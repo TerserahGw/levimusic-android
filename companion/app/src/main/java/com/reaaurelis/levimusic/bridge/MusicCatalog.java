@@ -293,7 +293,7 @@ public final class MusicCatalog {
         if(spotify!=null||input.regionMatches(true,0,"spotify:",0,8)||input.startsWith("https://open.spotify.com/")){
             List<Song> items;
             if(spotify!=null)items=spotify.isPlaylist()?SpotifyWebEngine.playlist(spotify).songs:List.of(SpotifyWebEngine.track(spotify));
-            else if(input.regionMatches(true,0,"spotify: ",0,9))items=SpotifyWebEngine.search(input.substring(9).trim());
+            else if(input.regionMatches(true,0,"spotify: ",0,9)){String query=input.substring(9).trim();if(query.isEmpty())return List.of();items=SpotifyWebEngine.search(query);}
             else throw new IllegalArgumentException("Use a Spotify track/playlist URL or spotify: <title>");
             synchronized(MusicCatalog.class){RESULTS.clear();RESULTS.addAll(items);}
             return items;

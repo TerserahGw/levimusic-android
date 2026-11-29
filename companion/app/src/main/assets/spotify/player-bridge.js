@@ -61,9 +61,6 @@
     return {
       platform,
       player,
-      playback: get('PlaybackAPI'),
-      library: get('LibraryAPI'),
-      token: get('TokenProvider'),
       graphql: platform.getGraphQLLoader(),
       byName,
       resolve: name => get(name),
@@ -130,7 +127,12 @@
   const commands = {
     'player.state': () => mapState(need().player.getState()),
     'player.queue': () => mapQueue(need().player.getQueue()),
-    'player.play': a => need().player.play({uri:a.contextUri}, {}, a.trackUri ? {skipTo:{uri:a.trackUri}} : {}),
+    'player.play': a => {
+      const context = Array.isArray(a.order) && a.order.length
+        ? {uri:a.contextUri,url:'context://'+a.contextUri+'?order='+Date.now(),pages:[{items:a.order.map(uri=>({uri}))}]}
+        : {uri:a.contextUri};
+      return need().player.play(context, {}, a.trackUri ? {skipTo:{uri:a.trackUri}} : {});
+    },
     'player.pause': () => need().player.pause(),
     'player.resume': () => need().player.resume(),
     'player.seek': a => need().player.seekTo(a.positionMs),

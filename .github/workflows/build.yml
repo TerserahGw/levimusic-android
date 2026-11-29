@@ -2,7 +2,7 @@ name: Build & Release LeviMusic Android ARM64
 
 on:
   push:
-    branches: [main, 'work/levimusic-1.6.6']
+    branches: [main, 'work/levimusic-1.6.6', 'beta/1.7.2-spotify']
   workflow_dispatch:
 
 permissions:
@@ -61,7 +61,11 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$channel" == stable && ( "$(cat VERSION)" == 1.6.0 || "$(cat VERSION)" == 1.7.0 || "$(cat VERSION)" == 1.7.1 ) ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-spotify ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.2 && "$(cat BETA_ITERATION)" == 1 ]] || { echo "Invalid Spotify beta version"; exit 1; }
+            version=1.7.2
+            already_released=false
+          elif [[ "$channel" == stable && ( "$(cat VERSION)" == 1.6.0 || "$(cat VERSION)" == 1.7.0 || "$(cat VERSION)" == 1.7.1 ) ]]; then
             # Rebuild a requested stable tag and replace its published assets.
             version="$(cat VERSION)"
             already_released=true
@@ -149,6 +153,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Verify Spotify source parser and JavaScript syntax
+        run: |
+          mkdir -p build/spotify-test
+          javac -encoding UTF-8 -d build/spotify-test companion/app/src/main/java/com/reaaurelis/levimusic/bridge/SpotifyLink.java tests/SpotifyLinkSmoke.java
+          java -cp build/spotify-test SpotifyLinkSmoke
+          node --check companion/app/src/main/assets/spotify/player-bridge.js
 
       - name: Verify word-timed QRC conversion
         run: |
@@ -292,7 +303,7 @@ jobs:
           if-no-files-found: error
 
       - name: Require permanent APK signing before publishing
-        if: github.ref == 'refs/heads/main' && steps.signing.outputs.enabled != 'true'
+        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1')) && steps.signing.outputs.enabled != 'true'
         run: |
           echo '::error::Release blocked. Configure permanent APK signing with scripts/setup_apk_signing_termux.sh in Termux.'
           exit 1
@@ -310,7 +321,7 @@ jobs:
           fi
 
       - name: Prepare version notes
-        if: github.ref == 'refs/heads/main' && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1')) && steps.signing.outputs.enabled == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
@@ -325,7 +336,9 @@ jobs:
           channel = os.environ["CHANNEL"]
           previous = os.environ.get("PREVIOUS_TAG", "")
           label = "beta" if channel == "beta" else "stable"
-          if version == "1.7.1":
+          if version == "1.7.2" and channel == "beta":
+              notes = Path("release-notes/v1.7.2-Beta1.md").read_text(encoding="utf-8")
+          elif version == "1.7.1":
               notes = Path("release-notes/v1.7.1.md").read_text(encoding="utf-8")
           elif version in {"1.6.14", "1.6.15", "1.7.0"}:
               notes = ""
@@ -483,7 +496,7 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        if: github.ref == 'refs/heads/main' && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1')) && steps.signing.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -496,8 +509,10 @@ jobs:
         run: |
           set -euo pipefail
           release_flags=()
-          if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease); fi
-          if [[ "${{ steps.release_check.outputs.exists }}" == true ]]; then
+          if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease --latest=false); fi
+          if [[ "${{ steps.release_check.outputs.exists }}" == true && "$TAG" == v1.7.2-Beta1 ]]; then
+            echo "Beta1 already published; do not replace it automatically."; exit 0
+          elif [[ "${{ steps.release_check.outputs.exists }}" == true ]]; then
             gh release upload "$TAG" "$PACKAGE" "$APK" --clobber
             gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \

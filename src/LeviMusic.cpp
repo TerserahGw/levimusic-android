@@ -1492,10 +1492,10 @@ std::string bridgeGet(const std::string& path,const std::string& token) {
     int fd=::socket(AF_INET,SOCK_STREAM,0);
     if(fd<0)return {};
     // External searches run on the native worker and may take several seconds.
-    const int timeoutMs=path.rfind("/v1/search?",0)==0?30000:
+    const int timeoutMs=path.rfind("/v1/search?",0)==0?80000:
                        path.rfind("/v1/lyrics?",0)==0?26000:
                        path.rfind("/v1/offline/save?",0)==0?180000:
-                       path.rfind("/v1/playlist/import?",0)==0?45000:
+                       path.rfind("/v1/playlist/import?",0)==0?80000:
                        path.rfind("/v1/play?",0)==0?3500:1500;
     timeval timeout{};timeout.tv_sec=timeoutMs/1000;
     timeout.tv_usec=(timeoutMs%1000)*1000;
@@ -4636,7 +4636,7 @@ private:
                             std::lock_guard lock(mu_);
                             title_=state.title.empty()?"Unknown track":state.title;
                             artist_=state.artist.empty()?state.provider:state.artist;
-                            info_=state.provider+" • Music session connected";
+                            info_=state.message.empty()?state.provider+" • Music session connected":state.message;
                             playing_=state.playing;elapsed_=state.elapsed;total_=state.duration;
                             repeatMode_=state.repeatMode=="one"?2:state.repeatMode=="off"?0:1;
                             shuffle_=state.shuffle;bridgePlaylistQueue_=state.queueMode=="playlist";

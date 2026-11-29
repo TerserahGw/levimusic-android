@@ -1,25 +1,19 @@
-# Spotify engine — v1.7.2 Beta 1 work in progress
+# Spotify engine — v1.7.2 Beta 1
 
-This branch is not a released build. It leaves v1.7.1 stable and the existing lyric/rendering and playback pipeline unchanged.
+Experimental integration adapted from Myspoti (GPL-3.0), pinned to f25ddfe4e012f22a4d2f7fe07d6d775adb2b61f5. Stable v1.7.1 is unchanged.
 
-## Implemented prototype
+## Use
+- Install the matching Bridge and LeviPack.
+- Open Bridge Settings → Spotify Web Player (Experimental), sign in on Spotify's own page, then return to LeviMusic.
+- Search with `spotify: song title artist` or paste an open.spotify.com track/playlist URL or Spotify URI.
+- Import a Spotify playlist through the existing Import URL dialog; the limit is 300 unique available tracks.
+- Spotify playback uses the device's WebView and its protected media support. The old Media3/NewPipe engine remains for YouTube and offline audio.
+- Track IDs and metadata are persisted locally. Playback position is provided to the existing lyric system. The provider may refuse playback or controls based on account or device restrictions.
 
-- `SpotifyLink`: canonical track/playlist URLs, localized links and Spotify URIs; strict host and ID validation; provider-specific track keys.
-- `SpotifyCatalog`: experimental, authorized official Web API metadata adapter. Reads one track, search results and paginated playlist items (up to 300 unique tracks, with truncation indication). No audio URL is returned. The adapter is not wired into the UI or Bridge HTTP API yet. It needs an authorized access token supplied by a future login component; development-mode app owners require Premium under the February 2026 rules, and some playlists may be inaccessible.
-- `tests/SpotifyLinkSmoke.java`: pure-Java regression coverage for accepted and rejected links. Run with:
-  ```sh
-  javac -d /tmp/levimusic-spotify-test companion/app/src/main/java/com/reaaurelis/levimusic/bridge/SpotifyLink.java tests/SpotifyLinkSmoke.java
-  java -cp /tmp/levimusic-spotify-test SpotifyLinkSmoke
-  ```
-
-## Integration design
-
-Reference: https://github.com/qwestttt666/myspoti- (GPL-3.0). The upstream `:api`, `:api-spotify` and `:host-android` use Kotlin, coroutines, Android WebView and a separate playback state machine. Its playback is via Spotify's web player and device DRM, not an ordinary Media3 audio URL. Do not assume the official Web API metadata prototype replaces that player or supports free-account playback.
-
-Before release:
-1. Isolate a Spotify provider adapter with login through Spotify itself, lifecycle, transport controls and current-track state. Confirm the runtime and dependency versions against the existing companion Gradle configuration. Respect provider playback restrictions; do not disable advertising, circumvent DRM or disguise the app's identity.
-2. Add provider-specific catalog routing in Bridge search and URL import, and persist provider identity in `PlaylistStore` rather than reconstructing every track as YouTube. Retain compatibility with old playlists. Handle unsupported, inaccessible and truncated playlists explicitly.
-3. Route selected tracks and playback commands to the correct engine, expose provider, title, artist, cover, position and duration via the authenticated loopback API, and prevent both engines playing simultaneously. Keep lyric timing and 3D rendering unchanged. WebView audio is separate from the existing Media3 PCM processing path; immersive effects and beat analysis cannot be assumed to work.
-4. Any extension installer needs an explicit trusted source, signature/hash verification, version compatibility, restricted permissions, user consent and safe removal. Upstream download extensions use third-party catalogues, not Spotify audio; require authorization to download. Never accept an arbitrary executable extension or transfer Spotify login credentials to an extension.
-5. Test login, DRM playback on Android, track/playlist URL routing, search, playlist persistence, queue/repeat/shuffle, pause/seek and fallback, including non-Premium behavior and actual lyrics sync in Minecraft.
-6. Only after the implementation and build pass, prepare VERSION=1.7.2, RELEASE_CHANNEL=beta and BETA_ITERATION=1. Publish the matching signed Bridge APK and ARM64 LeviPack via the existing release workflow. No version bump or release trigger is part of this prototype.
+## Known limits
+- Web Player services and persisted catalog operation descriptors are unofficial and may change without notice. The pinned operation table does not auto-update. The internal player does not guarantee Android WebView DRM support, background playback, free-account on-demand selection or login with every identity provider.
+- No ad blocking, DRM bypass or Spotify audio extraction. No SpotiFLAC extension execution or offline Spotify download. The upstream download extension implementation is separate and has not been integrated.
+- Immersive PCM processing and audio beats are only for the existing Media3 path. Spotify queue, repeat and shuffle behavior depends on provider restrictions; mixed-provider queue transitions and automatic playback need device testing.
+- No account credentials are sent to Minecraft or the loopback API. Spotify login is in the WebView itself.
+- The separate authorized Web API prototype is not used by the WebView runtime. It remains as reference for a future official catalog integration.
+- CI only checks parser syntax and compilation; real account playback and 3D lyrics synchronization on Android/LeviLauncher must be validated on-device.

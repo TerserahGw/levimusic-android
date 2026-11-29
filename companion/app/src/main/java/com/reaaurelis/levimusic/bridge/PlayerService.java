@@ -70,7 +70,8 @@ public final class PlayerService extends MediaSessionService {
     private volatile boolean beatEnabled=false;
     private MediaSession session;
     private volatile MusicCatalog.Song song;
-    private volatile boolean spotifyMode=false;
+    private volatile boolean spotifyMode=false,spotifyAd=false;
+    private volatile String spotifyFailure="";
     private long spotifyStartedAt;
     private String spotifyExpected="";
     private volatile long positionMs=0L,durationMs=0L;
@@ -86,7 +87,7 @@ public final class PlayerService extends MediaSessionService {
     private EnvironmentalReverb immersiveReverb;
     private int immersiveSession=-1;
     private String appliedImmersiveEnvironment="open";
-    private int navigationGeneration=0;
+    private volatile int navigationGeneration=0;
     private boolean endQueued=false;
     private boolean radioFilling=false, pendingNext=false;
 
@@ -277,7 +278,7 @@ public final class PlayerService extends MediaSessionService {
     public static long getAccuratePosition() {
         PlayerService current=active;
         if(current==null)return 0;
-        if(current.spotifyMode)return SpotifyWebEngine.position(SpotifyWebEngine.state());
+        if(current.spotifyMode)return current.spotifyAd||current.loading?0:SpotifyWebEngine.position(SpotifyWebEngine.state());
         try{return current.player==null?current.positionMs:
             Math.max(0,current.player.getCurrentPosition());}
         catch(RuntimeException ignored){return current.positionMs;}
@@ -510,7 +511,7 @@ public final class PlayerService extends MediaSessionService {
         if(selected==null||player==null)return;
         navigationGeneration++;
         if(SpotifyWebEngine.isSpotify(selected.id)){startSpotify(selected);return;}
-        if(spotifyMode){SpotifyWebEngine.command("player.pause",new JSONObject());spotifyMode=false;}
+        if(spotifyMode){SpotifyWebEngine.command("player.pause",new JSONObject());spotifyMode=false;spotifyAd=false;}
         if(recentSongs.isEmpty() || !selected.id.equals(recentSongs.peekLast())){
             recentSongs.addLast(selected.id);
             while(recentSongs.size()>16)recentSongs.removeFirst();
@@ -554,17 +555,30 @@ public final class PlayerService extends MediaSessionService {
         });
     }
     private void startSpotify(MusicCatalog.Song selected){
-        spotifyMode=true;song=selected;pendingNext=false;loading=true;playing=false;
+        spotifyMode=true;spotifyAd=false;spotifyFailure="";song=selected;pendingNext=false;loading=true;playing=false;
         positionMs=0;durationMs=selected.durationMs;spotifyStartedAt=SystemClock.uptimeMillis();
         spotifyExpected=selected.id;statusMessage="Starting Spotify Web Player...";
         player.stop();releaseBeat();releaseImmersiveSound();
         final int generation=navigationGeneration;
         resolver.execute(()->{
             try{
-                SpotifyWebEngine.call("player.play",new JSONObject().put("contextUri",SpotifyWebEngine.uri(selected.id)),18);
+                if(!spotifyMode||navigationGeneration!=generation)return;
+                JSONObject args=new JSONObject().put("contextUri",SpotifyWebEngine.uri(selected.id));
+                if(MusicCatalog.isPlaylistQueue()){
+                    List<MusicCatalog.Song> queued=MusicCatalog.queueSnapshot();
+                    org.json.JSONArray order=new org.json.JSONArray();
+                    boolean spotifyOnly=true;
+                    for(MusicCatalog.Song entry:queued){
+                        if(!SpotifyWebEngine.isSpotify(entry.id)){spotifyOnly=false;break;}
+                        order.put(SpotifyWebEngine.uri(entry.id));
+                    }
+                    if(spotifyOnly&&order.length()>1)args.put("order",order).put("trackUri",SpotifyWebEngine.uri(selected.id));
+                }
+                SpotifyWebEngine.call("player.play",args,18);
+                if(!spotifyMode)SpotifyWebEngine.command("player.pause",new JSONObject());
                 handler.post(()->{if(spotifyMode&&navigationGeneration==generation)statusMessage="Waiting for Spotify playback";});
             }catch(Exception e){
-                handler.post(()->{if(spotifyMode&&navigationGeneration==generation){loading=false;playing=false;statusMessage="Spotify: "+e.getMessage();}});
+                handler.post(()->{if(spotifyMode&&navigationGeneration==generation){loading=false;playing=false;spotifyFailure="Spotify: "+e.getMessage();statusMessage=spotifyFailure;}});
             }
         });
     }
@@ -591,24 +605,28 @@ public final class PlayerService extends MediaSessionService {
                 case "autoplay_off":autoplay=false;return;
                 default:return;
             }
-            SpotifyWebEngine.command(method,args);
+            final String request=method;
+            final int generation=navigationGeneration;
+            resolver.execute(()->{try{if(spotifyMode&&navigationGeneration==generation)SpotifyWebEngine.call(request,args,10);}catch(Exception e){handler.post(()->{if(spotifyMode&&navigationGeneration==generation)statusMessage="Spotify control: "+e.getMessage();});}});
         }catch(Exception e){statusMessage="Spotify control unavailable";}
     }
     private void refreshSpotify(){
         JSONObject s=SpotifyWebEngine.state(),item=s==null?null:s.optJSONObject("track");
         if(!SpotifyWebEngine.ready()){loading=false;playing=false;statusMessage=SpotifyWebEngine.message();return;}
-        if(item==null){playing=false;return;}
+        if(item==null){playing=false;if(SystemClock.uptimeMillis()-spotifyStartedAt>18000){loading=false;statusMessage=spotifyFailure.isEmpty()?"Spotify did not start; open Web Player and try again":spotifyFailure;}return;}
         SpotifyLink link=SpotifyLink.parse(item.optString("uri"));
         if("ad".equals(item.optString("kind"))){
-            playing=!s.optBoolean("isPaused",true);loading=false;positionMs=0;durationMs=0;
+            spotifyAd=true;playing=!s.optBoolean("isPaused",true);loading=false;positionMs=0;durationMs=0;
             statusMessage="Spotify advertisement";return;
         }
+        spotifyAd=false;
         if(link==null||link.isPlaylist())return;
         String id=link.trackKey();
         if(!spotifyExpected.isEmpty()&&!spotifyExpected.equals(id)){
             if(SystemClock.uptimeMillis()-spotifyStartedAt<18000)return;
+            if(!spotifyFailure.isEmpty()){loading=false;playing=false;statusMessage=spotifyFailure;return;}
             spotifyExpected="";statusMessage="Spotify may restrict requested track";
-        }else if(spotifyExpected.equals(id))spotifyExpected="";
+        }else if(spotifyExpected.equals(id)){spotifyExpected="";spotifyFailure="";}
         if(song==null||!id.equals(song.id)){
             StringBuilder a=new StringBuilder();org.json.JSONArray ar=item.optJSONArray("artists");
             if(ar!=null)for(int i=0;i<ar.length();i++){JSONObject x=ar.optJSONObject(i);if(x!=null){if(a.length()>0)a.append(", ");a.append(x.optString("name"));}}
@@ -624,16 +642,16 @@ public final class PlayerService extends MediaSessionService {
         try{
             json.put("available",current!=null)
                 .put("provider",spotifyMode?"Spotify Web Player (experimental)":"LeviMusic • YouTube (unofficial)")
-                .put("art",current==null?"":current.art)
-                .put("id",current==null?"":current.id)
-                .put("title",current==null?"":current.title)
-                .put("artist",current==null?"":current.artist)
+                .put("art",current==null||spotifyAd?"":current.art)
+                .put("id",current==null||spotifyAd?"":current.id)
+                .put("title",current==null||spotifyAd?"":current.title)
+                .put("artist",spotifyAd?"Spotify advertisement":current==null?"":current.artist)
                 .put("playing",playing)
                 .put("loading",loading)
                 .put("autoplay",autoplay)
                 .put("repeatMode",repeatMode)
                 .put("shuffle",MusicCatalog.isShuffle())
-                .put("immersiveEnvironment",immersiveEnvironment)
+                .put("immersiveEnvironment",spotifyMode?"open":immersiveEnvironment)
                 .put("queueMode",MusicCatalog.isPlaylistQueue()?"playlist":"radio")
                 .put("nextCount",MusicCatalog.upcomingCount(current==null?"":current.id))
                 .put("positionMs",positionMs)

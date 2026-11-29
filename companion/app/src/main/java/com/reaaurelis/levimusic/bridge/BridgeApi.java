@@ -180,7 +180,7 @@ public final class BridgeApi {
     private void serve(Socket socket) throws Exception {
         BufferedReader reader=new BufferedReader(new InputStreamReader(socket.getInputStream(),StandardCharsets.US_ASCII));
         String first=reader.readLine();
-        if(first==null||first.length()>2048)return;
+        if(first==null||first.length()>8192)return;
         String token="";
         String header;
         int headerCount=0;
@@ -326,7 +326,7 @@ public final class BridgeApi {
             else if(path.startsWith("/v1/play?")){
                 String id=getParam(path,"id");
                 MusicCatalog.Song song=MusicCatalog.find(id);
-                if(song!=null)MusicCatalog.activateSearchQueue(song);
+                if(song!=null&&(!SpotifyWebEngine.isSpotify(song.id)||SpotifyWebEngine.ready()))MusicCatalog.activateSearchQueue(song);
                 boolean started=PlayerService.play(context,song);
                 json=new JSONObject().put("accepted",started)
                     .put("message",started?"Playback requested":"Open LeviMusic app first or search again");

@@ -27,7 +27,7 @@ final class SpotifyWebEngine {
     private static volatile String error="Open Spotify in Bridge Settings and sign in.";
     private static WebView web;
     private static String script;
-    private static JSONObject operations;
+    private static volatile JSONObject operations;
     private SpotifyWebEngine(){}
     static boolean ready(){return ready;}
     static String message(){return error;}
@@ -229,6 +229,8 @@ final class SpotifyWebEngine {
     static String uri(String id){return "spotify:track:"+id.substring(8);}
     static long position(JSONObject s){
         if(s==null)return 0;
+        JSONObject track=s.optJSONObject("track");
+        if(track!=null&&"ad".equals(track.optString("kind")))return 0;
         long pos=Math.max(0,s.optLong("positionMs"));
         long stamp=s.optLong("timestamp");
         if(!s.optBoolean("isPaused",true)&&!s.optBoolean("isBuffering")&&stamp>0)

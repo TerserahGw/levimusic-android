@@ -366,7 +366,7 @@ public final class MainActivity extends Activity {
                     searching=false;
                     trackCount.setText("Unavailable");
                     list.removeAllViews();
-                    TextView error=text("Search failed: "+(e.getMessage()==null?"check your connection":e.getMessage())+"",13,SECONDARY,false);
+                    TextView error=text("Search failed: "+(e.getMessage()==null?"check your connection":e.getMessage()),13,SECONDARY,false);
                     error.setPadding(0,dp(24),0,dp(24));
                     add(list,error,-1,-2);
                 });
@@ -688,8 +688,9 @@ public final class MainActivity extends Activity {
             }).setNegativeButton("Cancel",null).show();
     }
     private void songMenu(MusicCatalog.Song song){
+        String[] actions=SpotifyWebEngine.isSpotify(song.id)?new String[]{"Play now","Add to Up Next","Add to playlist"}:new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline"};
         new AlertDialog.Builder(this).setTitle(song.title)
-            .setItems(new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline"},(dialog,index)->{
+            .setItems(actions,(dialog,index)->{
                 if(index==0){MusicCatalog.activateSearchQueue(song);PlayerService.play(this,song);}
                 else if(index==1){
                     boolean added=MusicCatalog.enqueue(song);

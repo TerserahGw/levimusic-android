@@ -78,3 +78,7 @@ Source: https://github.com/callmehuda/World-Analysis (commit 4669e3072f79ede9b07
 
 Copyright © 2026 Ekowat. World Analysis is a GPL-3.0-only derivative of BedrockTools (original author RadiantByte). LeviMusic adapts its render-stage approach, hashed material lookup, Tessellator and MeshHelpers ABI, and audited 1.26.52 and 1.26.60 ARM64 bindings. Relevant code is in src/WorldLyrics3D.hpp and src/WorldLyricsBindings.hpp. The source remains GPL-3.0; no World Analysis binary or art is bundled. Build-specific profiles are deliberately checked before a hook is installed.
 
+
+## Myspoti (experimental Spotify Web Player adapter)
+
+GPL-3.0. Adapted player-bridge.js and four operation descriptors from [qwestttt666/myspoti-](https://github.com/qwestttt666/myspoti-/tree/f25ddfe4e012f22a4d2f7fe07d6d775adb2b61f5), based on Myspoti by kota-zo and contributors. Local changes restrict the bridge to catalog reads and normal playback; advertising and protected media remain handled by the Web Player. See repository LICENSE (GPL-3.0). The Spotify service is not affiliated with LeviMusic.
