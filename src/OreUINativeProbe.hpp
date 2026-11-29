@@ -9,6 +9,7 @@
 #include <mutex>
 #include <thread>
 #include <cstring>
+#include <new>
 
 namespace lm_oreui::probe {
 using Load=void(*)(void*,const char*,bool);
@@ -36,6 +37,7 @@ inline std::mutex lifecycle;
 inline void* loadTarget=nullptr;
 inline void* advanceTarget=nullptr;
 inline void* destroyTarget=nullptr;
+inline void* gamefaceAllocator=nullptr;
 inline bool installed=false;
 inline void* primary=nullptr;
 inline uint64_t generation=0;
@@ -87,6 +89,21 @@ struct CommandHandler final:EventHandler {
     const void* GetTarget() override{return target;}
     void SetTarget(void* value) override{target=value;}
 };
+
+// BindCall stores handlers in a TaggedDeleter<..., MemTagsType::Scripting>
+// and later releases them through Gameface's IAllocator. Allocating the handler
+// with the process-wide C++ allocator corrupts that ownership boundary when a
+// view is destroyed/reloaded (Scudo reports a misaligned pointer). Construct it
+// directly in memory supplied by the exact allocator that BindCall uses.
+inline CommandHandler* makeCommandHandler(){
+    if(!gamefaceAllocator)return nullptr;
+    auto vtable=*reinterpret_cast<void***>(gamefaceAllocator);
+    if(!vtable||!vtable[0])return nullptr;
+    using Allocate=void*(*)(void*,unsigned,int);
+    void* memory=reinterpret_cast<Allocate>(vtable[0])(
+        gamefaceAllocator,static_cast<unsigned>(sizeof(CommandHandler)),17);
+    return memory?new(memory) CommandHandler():nullptr;
+}
 
 struct View {
     std::thread::id thread;
@@ -149,10 +166,14 @@ inline void advanceHook(void* view,double delta){
     if(remove&&execute&&ready&&ready(view))execute(view,removeScript);
     if(use&&ready&&ready(view)){
         if(bind&&bindCall){
-            bindCall(view,"LeviMusicCommand",new CommandHandler());
-            std::lock_guard lock(mu);auto it=views.find(view);
-            if(it!=views.end()&&it->second.generation==gen)it->second.bound=true;
-            __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","JavaScript-C++ command binding installed");
+            if(auto* handler=makeCommandHandler()){
+                bindCall(view,"LeviMusicCommand",handler);
+                std::lock_guard lock(mu);auto it=views.find(view);
+                if(it!=views.end()&&it->second.generation==gen)it->second.bound=true;
+                __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","JavaScript-C++ command binding installed");
+            }else{
+                __android_log_print(ANDROID_LOG_WARN,"LeviMusicOreUI","Gameface allocator unavailable; binding skipped");
+            }
         }
         if(inject&&execute){
             execute(view,lmOreUIBundle);
@@ -205,6 +226,17 @@ inline bool start(Snapshot state,IsOpen opened,Command commands){
         __android_log_print(ANDROID_LOG_WARN,"LeviMusicOreUI","Ready check unresolved; legacy retained");return false;
     }
     ready=reinterpret_cast<Ready>(symbol);
+    // Global used by TaggedAllocator/TaggedDeleter in ViewImpl::BindCall for
+    // Minecraft 1.26.66.1. The first IAllocator virtual is Allocate and the
+    // third is Deallocate, matching the BindCall teardown sequence.
+    if(!image.contains(image.base+0x13f9bd28,sizeof(void*),PF_R)){
+        __android_log_print(ANDROID_LOG_WARN,"LeviMusicOreUI","Gameface allocator unresolved; legacy retained");return false;
+    }
+    auto allocatorHandle=*reinterpret_cast<void***>(image.base+0x13f9bd28);
+    gamefaceAllocator=allocatorHandle?*allocatorHandle:nullptr;
+    if(!gamefaceAllocator){
+        __android_log_print(ANDROID_LOG_WARN,"LeviMusicOreUI","Gameface allocator unavailable; legacy retained");return false;
+    }
     execute=reinterpret_cast<Execute>(image.base+0x70ec888);
     bindCall=reinterpret_cast<Bind>(image.base+0x70f0db0);
     loadTarget=reinterpret_cast<void*>(image.base+0x70de204);
@@ -230,6 +262,6 @@ inline void unload(){
     pl::memory::unhook(advanceTarget,reinterpret_cast<void*>(&advanceHook));
     pl::memory::unhook(destroyTarget,reinterpret_cast<void*>(&destroyHook));
     {std::lock_guard state(mu);views.clear();primary=nullptr;}
-    installed=false;snapshot=nullptr;isOpen=nullptr;command=nullptr;
+    installed=false;snapshot=nullptr;isOpen=nullptr;command=nullptr;gamefaceAllocator=nullptr;
 }
 }
