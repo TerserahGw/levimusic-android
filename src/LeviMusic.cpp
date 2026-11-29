@@ -2444,6 +2444,7 @@ public:
         return "{\"version\":1,\"title\":"+jsonQuoted(title)+",\"artist\":"+jsonQuoted(artist)+
             ",\"playing\":"+(playing?"true":"false")+",\"compact\":"+(compactUi_?"true":"false")+
             ",\"elapsed\":"+std::to_string(pos)+",\"duration\":"+std::to_string(dur)+
+            ",\"art\":"+jsonQuoted(lm_oreui::thumbnailFor(art))+
             ",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]}";
     }
     std::string oreSnapshot(){
