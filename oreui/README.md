@@ -1,6 +1,6 @@
 # LeviMusic 1.7.2 Beta2 — Ore UI development branch
 
-Status: experimental front end, **not a releasable integrated LeviPack**. Branched from beta/1.7.2-spotify; the existing renderer, native audio engine, Bridge and Beta1 features are unchanged.
+Status: experimental front end and native model, **not a releasable integrated LeviPack**. Branched from beta/1.7.2-spotify; the existing renderer, native audio engine, Bridge and Beta1 features remain the working fallback. No Gameface host is installed yet.
 
 ## Preview
 Serve this directory using `python3 -m http.server 8000 --bind 127.0.0.1` and open `http://127.0.0.1:8000/preview.html?levimusicPreview=1`. This is a simulated browser preview, not the Minecraft renderer. The live front end intentionally does not silently simulate playback when the native host is absent.
@@ -23,3 +23,8 @@ The legacy renderer must remain active until a verified native route, input life
 - Connect real player data, cover palette, complete settings and playlist interactions.
 - Validate Gameface CSS/DOM compatibility, device FPS and crash logs on 1.26.66 and 1.26.66.1.
 - Build and publish only after native integration and actual device validation. No release tag or version metadata has been changed here.
+
+## Automatic selection and native model
+The exact 1.26.66.1 ELF Build ID and seven exported function addresses are checked by `src/OreUIProfile.hpp`. Other binaries retain legacy UI, even if their game version label looks similar. An exact match is a **candidate**, not a working Ore UI renderer. The native adapter must own a live route and input, complete binding registration, and call `oreClaimView` on the correct thread before legacy draw commands are suppressed. Renew that claim at least every 500 ms. A missing heartbeat (>2.2 s) restores legacy rendering; the host must release input and destroy/close its own view on failure, disable, or route exit. These lifecycle callbacks have not yet been wired to a Gameface view.
+`LeviMusic::oreSnapshot` serializes real playback state, search, queue, playlist, word cues and settings. `oreCommand` validates bounded values and track membership before forwarding to existing job handlers; the transport must parse protocol v1 and handle visibility/close separately, only releasing the native route once input is restored. `src/OreUIPalette.hpp` extracts and caches colors from the existing decoded cover art, with a neutral fallback. The original 3D renderer is kept independent.
+The JavaScript was syntax-parsed in a V8 runtime. No Android compilation or device test is confirmed. The asset generator and symbol check do not register or navigate a native route by themselves. Do not publish as Beta2 until that transport and lifecycle are validated.
