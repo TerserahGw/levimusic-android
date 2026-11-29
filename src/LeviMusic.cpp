@@ -103,7 +103,14 @@ struct Lyric {
 };
 
 enum class Action { Search, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, RepeatCycle, ShuffleToggle };
-struct Job { Action action; std::string query; };
+struct Job {
+    Action action;
+    std::string query;
+    // Seek is kept numeric end-to-end. Touch input must never construct or
+    // parse a transient string from a lyric row because a corrupted string
+    // length would turn one tap into an unbounded allocation on the UI thread.
+    int positionMs=-1;
+};
 
 bool clearException(JNIEnv* env, const char* step) {
     if (!env->ExceptionCheck()) return false;
@@ -2594,7 +2601,10 @@ public:
             try{n=std::stoi(value,&end);}catch(...){return false;}
             if(end!=value.size()||n<0||n>(action=="seek"?total_:100))return false;
             if(action=="volume"){volume_=n;return enqueue(Action::SetVolume);}
-            return enqueue(Action::Seek,std::to_string(n));
+            elapsed_=n;
+            bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
+            if(jobs_.size()>=30)return false;
+            jobs_.push_back({Action::Seek,{},n});cv_.notify_one();return true;
         }
         if(action=="search"){
             if(value.empty())return false;
@@ -2773,7 +2783,22 @@ public:
         restoringSettings_=false;
         static std::once_flag registered;
         std::call_once(registered,[](){
-            pl::input::registerTouchCallback([](const pl::input::TouchEvent& e){return instance().touch(e);});
+            pl::input::registerTouchCallback([](const pl::input::TouchEvent& e){
+                try{return instance().touch(e);}
+                catch(const std::bad_alloc&){
+                    __android_log_print(ANDROID_LOG_ERROR,TAG,
+                        "Rejected touch action after allocation failure");
+                    return true;
+                }catch(const std::exception& error){
+                    __android_log_print(ANDROID_LOG_ERROR,TAG,
+                        "Rejected touch action: %s",error.what());
+                    return true;
+                }catch(...){
+                    __android_log_print(ANDROID_LOG_ERROR,TAG,
+                        "Rejected touch action after unknown native exception");
+                    return true;
+                }
+            });
             pl::input::registerTextInputCallback([](const pl::input::TextInputEvent& e){return instance().input(e);});
             pl::input::registerKeyCallback([](const pl::input::KeyEvent& e){return instance().key(e);});
         });
@@ -3126,7 +3151,7 @@ private:
         const int target=std::clamp(positionMs,0,total_);
         elapsed_=target;
         bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
-        if(jobs_.size()<30){jobs_.push_back({Action::Seek,std::to_string(target)});cv_.notify_one();}
+        if(jobs_.size()<30){jobs_.push_back({Action::Seek,{},target});cv_.notify_one();}
     }
     void update(std::string title,std::string artist,std::string message){
         {
@@ -3538,7 +3563,7 @@ private:
                 int selected=-1;
                 std::string id,name;
                 bool plus=false,minus=false,playlistAdd=false,playlistRemove=false,offlineSave=false;
-                bool lyricSeek=false;
+                int lyricTarget=-1;
                 bool renamePlaylist=false,deletePlaylist=false;
                 {
                     std::lock_guard lock(mu_);
@@ -3564,8 +3589,7 @@ private:
                         if(tab==0){id=results_[static_cast<size_t>(index)].id;
                             if(saveOffline)offlineSave=true;}
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
-                        else if(tab==2){id=std::to_string(lyrics_[static_cast<size_t>(index)].ms);
-                            lyricSeek=true;}
+                        else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
                         else if(mode==1)name=playlistNames_[static_cast<size_t>(index)];
                         if(tab==3&&mode==1){
                             deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
@@ -3580,12 +3604,10 @@ private:
                                       playlistAdd?Action::PlaylistAdd:
                                       offlineSave?Action::OfflineSave:Action::Select,id);
                     else if(tab==1)addJob(minus?Action::QueueRemove:Action::QueuePlay,id);
-                    else if(lyricSeek){
-                        int target=0;
-                        try{target=std::stoi(id);}catch(...){target=-1;}
-                        if(target>=0){
+                    else if(lyricTarget>=0){
+                        if(lyricTarget<=24*60*60*1000){
                             {std::lock_guard lock(mu_);lyricsAutoScroll_=true;}
-                            seekTo(target);
+                            seekTo(lyricTarget);
                         }
                     }
                     else if(mode==1){
@@ -4967,7 +4989,10 @@ private:
                                 "Start a saved playlist before enabling shuffle");break;}
                             action="shuffle_toggle";break;
                         }
-                        case Action::Seek: action="seek&position="+job.query;break;
+                        case Action::Seek:
+                            if(job.positionMs>=0)
+                                action="seek&position="+std::to_string(job.positionMs);
+                            break;
                         case Action::Search: {
                             if(job.query.empty()){
                                 std::lock_guard lock(mu_);
@@ -5294,7 +5319,8 @@ private:
                         player.setVolume(env,v);break;
                     }
                     case Action::Seek:
-                        try{player.seek(env,std::stoi(job.query));}catch(...){}break;
+                        if(job.positionMs>=0)player.seek(env,job.positionMs);
+                        break;
                     case Action::OpenBrowser:
 #if defined(LEVI_STANDALONE)
                         if(browserEnabled_) openEmbeddedBrowser(env,self_.getModDir());
