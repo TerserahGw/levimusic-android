@@ -2437,6 +2437,7 @@ class LeviMusic {
     bool lyricsAutoScroll_=true;
     // The Android dialog is experimental. Never remove the classic UI until JS is ready.
     std::atomic<bool> webVisible_{false},webSearchWanted_{false};
+    std::atomic<int> webPairStatus_{0};
     bool webAttempted_=false;
     jclass webClass_=nullptr;
     struct WebCommand {std::string action,setting,value;};
@@ -2511,14 +2512,19 @@ public:
     }
     std::string oreSnapshot(bool web=false){
         if(!enabled_||(!web&&!lm_oreui::profileSupported))return "{}";
-        std::string title,artist,art,playlist;
+        std::string title,artist,art,playlist,server,language,info;
+        std::array<int,12> webKeys{};
         std::vector<Track> search,queue,songs;
         std::vector<std::string> names;
         std::vector<Lyric> cues;
         int pos,dur,vol,repeat;bool playing,shuffle,hud,lyricsOn;
         {
             std::lock_guard lock(mu_);
-            title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;
+            title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;info=info_;
+            webKeys=keybinds_;
+#if defined(LEVI_STANDALONE)
+            server=chruBase_;language=romanizationLanguage_;
+#endif
             search=searchCache_;queue=queueTracks_;names=playlistNames_;
             if(libraryMode_==2)songs=results_;
             pos=elapsed_;dur=total_;vol=volume_;repeat=repeatMode_;
@@ -2551,12 +2557,18 @@ public:
             ",\"playlistTracks\":"+list(songs)+",\"activePlaylist\":"+jsonQuoted(playlist);
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
+        if(web)out+=",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(!playlist.empty()&&!songs.empty());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),300);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         for(const auto& row:quickSettings){
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
+        }
+        if(web){
+            out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language)+",\"chruServer\":"+jsonQuoted(server);
+            static constexpr const char* keys[]={"keyOpen","keySearch","keyNext","keyPrevious","keyPlay","keyStop","keyRepeat","keyShuffle","keyVolumeUp","keyVolumeDown","keyLyrics","keyHud"};
+            for(size_t i=0;i<webKeys.size();++i)out+=","+jsonQuoted(keys[i])+":"+std::to_string(webKeys[i]);
         }
         out+="},\"lyrics\":[";
         for(size_t i=0;i<std::min<size_t>(cues.size(),1500);++i){
@@ -2587,6 +2599,14 @@ public:
         }
         if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
         if(action=="setting"){
+            if(web){
+                if((setting=="floatingLyrics"||setting=="lyricBelow"||setting=="embeddedBrowser")&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
+                if(setting=="romanizeLanguage"&&(value=="auto"||value=="ja"||value=="ko"||value=="zh")){setConfig(setting,value);return true;}
+                if(setting=="chruServer"&&value.size()<350&&(value.starts_with("https://")||value.starts_with("http://127.0.0.1:")||value.starts_with("http://localhost:"))){setConfig(setting,value);return true;}
+                static constexpr std::array<std::string_view,12> keys{{"keyOpen","keySearch","keyNext","keyPrevious","keyPlay","keyStop","keyRepeat","keyShuffle","keyVolumeUp","keyVolumeDown","keyLyrics","keyHud"}};
+                bool key=std::find(keys.begin(),keys.end(),setting)!=keys.end();
+                if(key||setting=="panelTop"||setting=="worldTextScript"){try{size_t n=0;int v=std::stoi(value,&n);int lo=key?1:setting=="panelTop"?12:0,hi=key?288:setting=="panelTop"?32:1;if(n==value.size()&&v>=lo&&v<=hi){setConfig(setting,value);return true;}}catch(...){}return false;}
+            }
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
             for(const auto& row:quickSettings)if(setting==row.key){
                 if(row.toggle){if(value!="true"&&value!="false")return false;}
@@ -2599,7 +2619,9 @@ public:
         if(shutdown_||jobs_.size()>=30)return false;
         auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
         auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
-        if(action=="pair")return enqueue(Action::Pair);
+        if(action=="pair"){if(!value.empty()&&!validToken(value))return false;webPairStatus_=1;return enqueue(Action::Pair,value);}
+        if(web&&action=="playlistDelete"&&value!="Offline"&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
+        if(web&&action=="playlistRename"&&setting!="Offline"&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
         if(action=="offlineSave"&&member(searchCache_)!=searchCache_.end())return enqueue(Action::OfflineSave,value);
         if(action=="toggle")return enqueue(Action::PlayPause);
         if(action=="next")return enqueue(Action::Next);
@@ -2854,6 +2876,9 @@ private:
             return activity;
         } catch(...) {return nullptr;}
     }
+    static jstring JNICALL webClipboard(JNIEnv* e,jclass) {
+        try{if(instance().enabled_&&instance().webVisible_)return toJava(e,clipboardToken(e));}catch(...){}return toJava(e,"");
+    }
     static jstring JNICALL webSnapshot(JNIEnv* e,jclass) {
         try {return toJava(e,instance().oreSnapshot(true));}
         catch(...) {return toJava(e,"{}");}
@@ -2908,11 +2933,12 @@ private:
             if(!panel||clearException(e,"MusicPanel load"))break;
             JNINativeMethod methods[]={
                 {const_cast<char*>("nativeActivity"),const_cast<char*>("()Landroid/app/Activity;"),reinterpret_cast<void*>(webActivity)},
+                {const_cast<char*>("nativeClipboard"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(webClipboard)},
                 {const_cast<char*>("nativeSnapshot"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(webSnapshot)},
                 {const_cast<char*>("nativeCommand"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),reinterpret_cast<void*>(webCommand)},
                 {const_cast<char*>("nativeState"),const_cast<char*>("(I)V"),reinterpret_cast<void*>(webState)}
             };
-            if(e->RegisterNatives(panel,methods,4)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
+            if(e->RegisterNatives(panel,methods,5)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
             webClass_=static_cast<jclass>(e->NewGlobalRef(panel));
             ok=webClass_!=nullptr;
             if(!ok)e->UnregisterNatives(panel);
@@ -3233,6 +3259,7 @@ private:
                 "keyVolumeDown","keyLyrics","keyHud"}};
             const auto it=std::find(keys.begin(),keys.end(),k);
             if(it!=keys.end())try{
+                std::lock_guard lock(mu_);
                 keybinds_[static_cast<size_t>(it-keys.begin())]=
                     std::clamp(std::stoi(std::string(v)),1,288);
             }catch(...){}
@@ -4921,7 +4948,7 @@ private:
                     std::string action;
                     switch(job.action) {
                         case Action::Pair: {
-                            const std::string candidate=clipboardToken(env);
+                            const std::string candidate=validToken(job.query)?job.query:clipboardToken(env);
                             if(validToken(candidate) && !bridgeGet("/v1/health",candidate).empty()){
                                 try{
                                     std::filesystem::create_directories(self_.getConfigDir());
@@ -4929,10 +4956,11 @@ private:
                                     if(file)file<<candidate;
                                 } catch(...) {}
                                 {std::lock_guard lock(mu_);bridgeKey_=candidate;}
-                                key=candidate;
+                                key=candidate;webPairStatus_=2;
                                 update("LeviMusic connected","Android Bridge",
                                        "Pairing saved. Search and playlists ready.");
                             }else{
+                                webPairStatus_=3;
                                 update("Pairing unsuccessful","LeviMusic Bridge",
                                        "Copy key in the APK, then tap PAIR here");
                             }
@@ -5651,14 +5679,15 @@ private:
                     case Action::Pair:
 #if defined(LEVI_UNIFIED)
                     {
-                        std::string candidate=clipboardToken(env);
+                        std::string candidate=validToken(job.query)?job.query:clipboardToken(env);
                         if(!validToken(candidate))candidate=automaticBridgeToken(env);
                         if(validToken(candidate)&&!bridgeGet("/v1/health",candidate).empty()){
                             {std::lock_guard lock(mu_);bridgeKey_=candidate;}
-                            useBridge_=true;bridgeHealthFailures=0;
+                            useBridge_=true;bridgeHealthFailures=0;webPairStatus_=2;
+                            try{std::filesystem::create_directories(self_.getConfigDir());std::ofstream file(self_.getConfigDir()/"bridge.token",std::ios::trunc);if(file)file<<candidate;}catch(...){}
                             update("Bridge connected","Aurelis Symphony","Engine switched automatically");
-                        }else update("Aurelis fallback active","Bridge not detected",
-                                    "Open LeviMusic - Aurelis Symphony, then retry");
+                        }else {webPairStatus_=3;update("Aurelis fallback active","Bridge not detected",
+                                    "Open LeviMusic - Aurelis Symphony, then retry");}
                         break;
                     }
 #endif
