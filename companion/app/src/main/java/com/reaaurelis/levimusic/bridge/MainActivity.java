@@ -366,7 +366,7 @@ public final class MainActivity extends Activity {
                     searching=false;
                     trackCount.setText("Unavailable");
                     list.removeAllViews();
-                    TextView error=text("Search failed. Try another title or check your connection.",13,SECONDARY,false);
+                    TextView error=text("Search failed: "+(e.getMessage()==null?"check your connection":e.getMessage())+"",13,SECONDARY,false);
                     error.setPadding(0,dp(24),0,dp(24));
                     add(list,error,-1,-2);
                 });
@@ -540,9 +540,9 @@ public final class MainActivity extends Activity {
     }
     private void importPublicPlaylist(){
         EditText url=new EditText(this);
-        url.setSingleLine(true);url.setHint("https://music.youtube.com/playlist?list=...");
+        url.setSingleLine(true);url.setHint("YouTube or Spotify playlist URL");
         url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        new AlertDialog.Builder(this).setTitle("Import public YouTube playlist")
+        new AlertDialog.Builder(this).setTitle("Import music playlist")
             .setView(url).setNegativeButton("Cancel",null)
             .setPositiveButton("Import",(dialog,which)->{
                 String link=url.getText().toString().trim();
@@ -604,7 +604,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams backupMargin=new LinearLayout.LayoutParams(-1,dp(48));
         backupMargin.bottomMargin=dp(12);
         list.addView(backupControls,backupMargin);
-        TextView importUrl=text("+ Import YouTube playlist URL",13,PRIMARY,true);
+        TextView importUrl=text("+ Import YouTube / Spotify playlist URL",13,PRIMARY,true);
         importUrl.setPadding(dp(15),dp(15),dp(15),dp(15));
         importUrl.setBackground(bg(SURFACE,12));
         importUrl.setOnClickListener(v->importPublicPlaylist());
@@ -749,6 +749,11 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("OK",null).show();
         });
         add(list,beats,-1,72);
+        TextView spotify=text("Spotify Web Player [Experimental]  ›",16,PRIMARY,true);
+        spotify.setPadding(dp(14),dp(18),dp(14),dp(18));
+        spotify.setOnClickListener(v->showSpotify());add(list,spotify,-1,62);
+        TextView spotifyNote=text("Sign in using Spotify’s own page. Search with spotify: title or paste a Spotify link. Account and device restrictions apply.",12,SECONDARY,false);
+        spotifyNote.setPadding(dp(14),0,dp(14),dp(12));add(list,spotifyNote,-1,-2);
         TextView connection=text("Minecraft connection  ›",16,PRIMARY,true);
         connection.setPadding(dp(14),dp(18),dp(14),dp(18));
         connection.setBackground(bg(SURFACE,14));
@@ -758,6 +763,18 @@ public final class MainActivity extends Activity {
         importLrc.setPadding(dp(14),dp(18),dp(14),dp(18));
         importLrc.setOnClickListener(v->importLyrics());
         add(list,importLrc,-1,62);
+    }
+    private void showSpotify(){
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        TextView done=text("Back to LeviMusic",15,PRIMARY,true);
+        done.setPadding(dp(16),dp(16),dp(16),dp(16));done.setOnClickListener(v->dialog.dismiss());
+        panel.addView(done,new LinearLayout.LayoutParams(-1,-2));
+        android.widget.FrameLayout holder=new android.widget.FrameLayout(this);
+        panel.addView(holder,new LinearLayout.LayoutParams(-1,0,1));
+        dialog.setContentView(panel);dialog.setOnDismissListener(v->SpotifyWebEngine.detach());
+        try{SpotifyWebEngine.show(this,holder);dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);}
+        catch(Exception error){SpotifyWebEngine.detach();new AlertDialog.Builder(this).setMessage(error.getMessage()).setPositiveButton("OK",null).show();}
     }
     private void expandPlayer(boolean expanded){
         mainArea.setVisibility(expanded?View.GONE:View.VISIBLE);

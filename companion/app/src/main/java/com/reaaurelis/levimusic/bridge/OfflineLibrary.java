@@ -67,6 +67,7 @@ final class OfflineLibrary {
         return known.size();
     }
     static String save(Context ctx,MusicCatalog.Song song) throws Exception {
+        if(song!=null&&SpotifyWebEngine.isSpotify(song.id))throw new IllegalArgumentException("Spotify offline audio is not available in this beta");
         if(song==null||file(ctx,song.id)==null)throw new IllegalArgumentException("Invalid song");
         File existing=file(ctx,song.id);
         if(existing.isFile()&&existing.length()>0){

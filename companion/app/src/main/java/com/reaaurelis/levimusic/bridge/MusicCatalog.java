@@ -57,7 +57,7 @@ public final class MusicCatalog {
             JSONObject x=new JSONObject();
             try{
                 x.put("id",id).put("title",title).put("artist",artist)
-                 .put("durationMs",durationMs).put("art",art);
+                 .put("durationMs",durationMs).put("art",art).put("provider",SpotifyWebEngine.isSpotify(id)?"Spotify":"YouTube");
             } catch(Exception ignored){}
             return x;
         }
@@ -99,6 +99,8 @@ public final class MusicCatalog {
     }
     public static ImportedPlaylist importPublicPlaylist(String link) throws Exception {
         if(link==null||link.length()>2048)throw new IllegalArgumentException("Invalid playlist URL");
+        SpotifyLink spotify=SpotifyLink.parse(link);
+        if(spotify!=null){if(!spotify.isPlaylist())throw new IllegalArgumentException("Spotify playlist URL required");return SpotifyWebEngine.playlist(spotify);}
         android.net.Uri uri=android.net.Uri.parse(link);
         String host=uri.getHost(),list=uri.getQueryParameter("list");
         if(host==null||!(host.equals("music.youtube.com")||host.equals("www.youtube.com")||
@@ -286,8 +288,17 @@ public final class MusicCatalog {
 
     public static List<Song> search(String keyword) throws Exception {
         if(keyword==null||keyword.trim().isEmpty())return List.of();
-        initialize();
         String input=keyword.trim();
+        SpotifyLink spotify=SpotifyLink.parse(input);
+        if(spotify!=null||input.regionMatches(true,0,"spotify:",0,8)||input.startsWith("https://open.spotify.com/")){
+            List<Song> items;
+            if(spotify!=null)items=spotify.isPlaylist()?SpotifyWebEngine.playlist(spotify).songs:List.of(SpotifyWebEngine.track(spotify));
+            else if(input.regionMatches(true,0,"spotify: ",0,9))items=SpotifyWebEngine.search(input.substring(9).trim());
+            else throw new IllegalArgumentException("Use a Spotify track/playlist URL or spotify: <title>");
+            synchronized(MusicCatalog.class){RESULTS.clear();RESULTS.addAll(items);}
+            return items;
+        }
+        initialize();
         android.net.Uri direct=android.net.Uri.parse(input);
         String host=direct.getHost();
         boolean youtube=host!=null&&(host.equals("youtu.be")||host.equals("www.youtube.com")||
@@ -365,7 +376,7 @@ public final class MusicCatalog {
             JSONArray items=new JSONArray();
             for(Song s:data)items.put(s.json());
             reply.put("success",true).put("tracks",items)
-                 .put("source","YouTube via NewPipeExtractor")
+                 .put("source",data.stream().anyMatch(s->SpotifyWebEngine.isSpotify(s.id))?"Spotify Web Player":"YouTube via NewPipeExtractor")
                  .put("count",items.length());
         } catch(Exception e){
             Log.w(TAG,"Search failed",e);
@@ -383,6 +394,7 @@ public final class MusicCatalog {
     public static List<Song> recommendMany(Song previous,List<String> recentlyPlayed,int requested) throws Exception {
         if(previous==null || requested<1)return List.of();
         int target=Math.min(requested,3);
+        if(SpotifyWebEngine.isSpotify(previous.id))return List.of();
         initialize();
         java.util.Set<String> seen=new java.util.LinkedHashSet<>();
         if(recentlyPlayed!=null)seen.addAll(recentlyPlayed);
@@ -429,6 +441,7 @@ public final class MusicCatalog {
 
     public static String resolveAudio(Song song) throws Exception {
         if(song==null)throw new IOException("Song missing");
+        if(SpotifyWebEngine.isSpotify(song.id))throw new IOException("Spotify playback uses the Web Player");
         initialize();
         StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,song.url);
         List<AudioStream> streams=info.getAudioStreams();

@@ -221,7 +221,7 @@ public final class BridgeApi {
             }
             else if(path.equals("/v1/health")){
                 PlayerService.minecraftHeartbeat();
-                json=new JSONObject().put("ok",true).put("version","1.7.1").put("api",5)
+                json=new JSONObject().put("ok",true).put("version","1.7.2-Beta1").put("api",5)
                     .put("engine","unified-auto");
             }
             else if(path.equals("/v1/queue")){
@@ -268,7 +268,7 @@ public final class BridgeApi {
                     .put("player",true).put("radio3",true)
                     .put("queueEditing",true).put("audioBeats",true)
                     .put("repeat",true).put("shufflePlaylist",true).put("immersiveSound",true)
-                    .put("pairing","local-clipboard");
+                    .put("pairing","local-clipboard").put("spotify",true).put("spotifyReady",SpotifyWebEngine.ready());
             else if(path.equals("/v1/playlists")||path.startsWith("/v1/playlists?")){
                 OfflineLibrary.reconcilePlaylist(context);
                 String filter=URLDecoder.decode(getParam(path,"query"),"UTF-8");

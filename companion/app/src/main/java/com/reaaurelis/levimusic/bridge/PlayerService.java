@@ -70,6 +70,9 @@ public final class PlayerService extends MediaSessionService {
     private volatile boolean beatEnabled=false;
     private MediaSession session;
     private volatile MusicCatalog.Song song;
+    private volatile boolean spotifyMode=false;
+    private long spotifyStartedAt;
+    private String spotifyExpected="";
     private volatile long positionMs=0L,durationMs=0L;
     private volatile boolean playing=false,loading=false;
     private volatile String statusMessage="Choose a song";
@@ -274,12 +277,14 @@ public final class PlayerService extends MediaSessionService {
     public static long getAccuratePosition() {
         PlayerService current=active;
         if(current==null)return 0;
+        if(current.spotifyMode)return SpotifyWebEngine.position(SpotifyWebEngine.state());
         try{return current.player==null?current.positionMs:
             Math.max(0,current.player.getCurrentPosition());}
         catch(RuntimeException ignored){return current.positionMs;}
     }
     public static boolean play(Context ctx,MusicCatalog.Song s) {
         if(s==null)return false;
+        if(SpotifyWebEngine.isSpotify(s.id)&&!SpotifyWebEngine.ready())return false;
         PlayerService instance=active;
         if(instance!=null){
             instance.handler.post(()->instance.startTrack(s));
@@ -302,6 +307,7 @@ public final class PlayerService extends MediaSessionService {
         if(instance==null||instance.player==null)return false;
         instance.handler.post(()->{
             try{
+                if(instance.spotifyMode){instance.spotifyControl(action,seek);return;}
                 switch(action){
                     case "play": instance.player.play();break;
                     case "pause": instance.player.pause();break;
@@ -329,6 +335,7 @@ public final class PlayerService extends MediaSessionService {
         instance.stoppingFromGame=true;
         instance.handler.postDelayed(()->{
             try{
+                if(instance.spotifyMode)SpotifyWebEngine.command("player.pause",new JSONObject());
                 if(instance.player!=null){instance.player.pause();instance.player.stop();}
                 instance.playing=false;instance.loading=false;
                 instance.statusMessage="Minecraft closed";
@@ -369,7 +376,7 @@ public final class PlayerService extends MediaSessionService {
      */
     private void fillRadio(){
         MusicCatalog.Song current=song;
-        if(current==null || MusicCatalog.isPlaylistQueue() || radioFilling)return;
+        if(current==null || SpotifyWebEngine.isSpotify(current.id) || MusicCatalog.isPlaylistQueue() || radioFilling)return;
         int required=3-MusicCatalog.upcomingCount(current.id);
         if(required<=0){
             if(pendingNext){pendingNext=false;advance(1,false);}
@@ -457,6 +464,7 @@ public final class PlayerService extends MediaSessionService {
         @Override public void run(){
             if(player!=null){
                 try{
+                    if(spotifyMode){refreshSpotify();if(minecraftConnected&&SystemClock.uptimeMillis()-minecraftHeartbeat>12000){stopFromGame();return;}handler.postDelayed(this,400);return;}
                     positionMs=Math.max(0,player.getCurrentPosition());
                     durationMs=Math.max(0,player.getDuration());
                     playing=player.isPlaying();
@@ -501,6 +509,8 @@ public final class PlayerService extends MediaSessionService {
     private void startTrack(MusicCatalog.Song selected){
         if(selected==null||player==null)return;
         navigationGeneration++;
+        if(SpotifyWebEngine.isSpotify(selected.id)){startSpotify(selected);return;}
+        if(spotifyMode){SpotifyWebEngine.command("player.pause",new JSONObject());spotifyMode=false;}
         if(recentSongs.isEmpty() || !selected.id.equals(recentSongs.peekLast())){
             recentSongs.addLast(selected.id);
             while(recentSongs.size()>16)recentSongs.removeFirst();
@@ -543,12 +553,77 @@ public final class PlayerService extends MediaSessionService {
             }
         });
     }
+    private void startSpotify(MusicCatalog.Song selected){
+        spotifyMode=true;song=selected;pendingNext=false;loading=true;playing=false;
+        positionMs=0;durationMs=selected.durationMs;spotifyStartedAt=SystemClock.uptimeMillis();
+        spotifyExpected=selected.id;statusMessage="Starting Spotify Web Player...";
+        player.stop();releaseBeat();releaseImmersiveSound();
+        final int generation=navigationGeneration;
+        resolver.execute(()->{
+            try{
+                SpotifyWebEngine.call("player.play",new JSONObject().put("contextUri",SpotifyWebEngine.uri(selected.id)),18);
+                handler.post(()->{if(spotifyMode&&navigationGeneration==generation)statusMessage="Waiting for Spotify playback";});
+            }catch(Exception e){
+                handler.post(()->{if(spotifyMode&&navigationGeneration==generation){loading=false;playing=false;statusMessage="Spotify: "+e.getMessage();}});
+            }
+        });
+    }
+    private void spotifyControl(String action,long seek){
+        try{
+            JSONObject args=new JSONObject();String method="";
+            switch(action){
+                case "play":method="player.resume";break;
+                case "pause":method="player.pause";break;
+                case "seek":method="player.seek";args.put("positionMs",Math.max(0,seek));break;
+                case "next":case "previous":
+                    if(MusicCatalog.isPlaylistQueue()&&song!=null){
+                        MusicCatalog.Song next=MusicCatalog.neighbor(song.id,"next".equals(action)?1:-1,true);
+                        if(next!=null){startTrack(next);return;}
+                    }
+                    method="next".equals(action)?"player.next":"player.previous";break;
+                case "repeat_cycle":
+                    repeatMode="all".equals(repeatMode)?"one":"one".equals(repeatMode)?"off":"all";
+                    method="player.setRepeat";args.put("mode","one".equals(repeatMode)?2:"all".equals(repeatMode)?1:0);break;
+                case "shuffle_toggle":
+                    boolean sh=!MusicCatalog.isShuffle();MusicCatalog.setShuffle(sh,song==null?"":song.id);
+                    method="player.setShuffle";args.put("on",sh);break;
+                case "autoplay_on":autoplay=true;return;
+                case "autoplay_off":autoplay=false;return;
+                default:return;
+            }
+            SpotifyWebEngine.command(method,args);
+        }catch(Exception e){statusMessage="Spotify control unavailable";}
+    }
+    private void refreshSpotify(){
+        JSONObject s=SpotifyWebEngine.state(),item=s==null?null:s.optJSONObject("track");
+        if(!SpotifyWebEngine.ready()){loading=false;playing=false;statusMessage=SpotifyWebEngine.message();return;}
+        if(item==null){playing=false;return;}
+        SpotifyLink link=SpotifyLink.parse(item.optString("uri"));
+        if("ad".equals(item.optString("kind"))){
+            playing=!s.optBoolean("isPaused",true);loading=false;positionMs=0;durationMs=0;
+            statusMessage="Spotify advertisement";return;
+        }
+        if(link==null||link.isPlaylist())return;
+        String id=link.trackKey();
+        if(!spotifyExpected.isEmpty()&&!spotifyExpected.equals(id)){
+            if(SystemClock.uptimeMillis()-spotifyStartedAt<18000)return;
+            spotifyExpected="";statusMessage="Spotify may restrict requested track";
+        }else if(spotifyExpected.equals(id))spotifyExpected="";
+        if(song==null||!id.equals(song.id)){
+            StringBuilder a=new StringBuilder();org.json.JSONArray ar=item.optJSONArray("artists");
+            if(ar!=null)for(int i=0;i<ar.length();i++){JSONObject x=ar.optJSONObject(i);if(x!=null){if(a.length()>0)a.append(", ");a.append(x.optString("name"));}}
+            song=new MusicCatalog.Song(id,item.optString("name"),a.toString(),link.url(),item.optString("image"),item.optLong("durationMs"));
+        }
+        positionMs=SpotifyWebEngine.position(s);durationMs=Math.max(0,s.optLong("durationMs",song.durationMs));
+        playing=!s.optBoolean("isPaused",true)&&!s.optBoolean("isBuffering");
+        loading=s.optBoolean("isBuffering");statusMessage=loading?"Spotify buffering":playing?"Spotify Web Player":"Spotify paused";
+    }
     private JSONObject makeStatus(){
         JSONObject json=new JSONObject();
         MusicCatalog.Song current=song;
         try{
             json.put("available",current!=null)
-                .put("provider","LeviMusic • YouTube (unofficial)")
+                .put("provider",spotifyMode?"Spotify Web Player (experimental)":"LeviMusic • YouTube (unofficial)")
                 .put("art",current==null?"":current.art)
                 .put("id",current==null?"":current.id)
                 .put("title",current==null?"":current.title)
@@ -570,6 +645,7 @@ public final class PlayerService extends MediaSessionService {
     @Override public MediaSession onGetSession(MediaSession.ControllerInfo info){return session;}
     @Override public void onDestroy(){
         active=null;
+        if(spotifyMode)SpotifyWebEngine.command("player.pause",new JSONObject());
         releaseBeat();
         releaseImmersiveSound();
         handler.removeCallbacks(snapshot);
