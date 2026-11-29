@@ -4,6 +4,7 @@
 #include <pl/Input.hpp>
 #include "LucideIcons.hpp"
 #include "WorldLyrics3D.hpp"
+#include "OreUIProfile.hpp"
 #include "WordTiming.hpp"
 #include "OfflineAudio.hpp"
 #include "LyricText.hpp"
@@ -2545,6 +2546,7 @@ public:
         });
         levimusic_icons::registerAll();
         enabled_=true;
+        lm_oreui::report();
         lyricWorker_=std::thread([this](){processLyrics();});
         worker_=std::thread([this](){process();});
         paint();
