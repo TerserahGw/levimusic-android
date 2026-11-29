@@ -42,27 +42,82 @@ inline bool gameplayURL(std::string_view url){
 inline constexpr const char* removeScript=
     "(function(){var e=document.getElementById('lm-native-probe');if(e&&e.parentNode)e.parentNode.removeChild(e);})()";
 inline std::string renderScript(const std::string& state){
-    // Only serialized native data is appended. No arbitrary user-supplied JS.
+    // Explicit absolute dimensions: the vanilla gameplay document can have
+    // a collapsed body. Percent max-width previously squeezed the panel.
     return R"JS((function(s){
-        if(!document.body||!s||s.version!==1)return;
-        var e=document.getElementById('lm-native-probe');
-        if(!e){
-          e=document.createElement('div');e.id='lm-native-probe';
-          e.style.cssText='position:absolute;right:12px;top:12px;width:260px;max-width:42%;padding:12px;border-radius:16px;color:#fff;z-index:9999;pointer-events:none;font-family:sans-serif;overflow:hidden;transition:background-color 400ms ease,width 360ms cubic-bezier(.2,.8,.3,1.1);background-color:#34445b;';
-          var label=document.createElement('div');label.textContent='LEVI MUSIC · NATIVE ORE UI TEST';label.style.cssText='font-size:11px;opacity:.8;margin-bottom:6px;';
-          var title=document.createElement('div');title.id='lm-native-title';title.style.cssText='font-size:16px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-          var artist=document.createElement('div');artist.id='lm-native-artist';artist.style.cssText='font-size:12px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-          var rail=document.createElement('div');rail.style.cssText='height:4px;background-color:#27303e;border-radius:4px;margin-top:9px;overflow:hidden;';
-          var fill=document.createElement('div');fill.id='lm-native-fill';fill.style.cssText='height:4px;width:0%;background-color:#d0dfff;transition:width 350ms linear;';rail.appendChild(fill);
-          e.appendChild(label);e.appendChild(title);e.appendChild(artist);e.appendChild(rail);document.body.appendChild(e);
-        }
-        e.style.width=s.compact?'190px':'260px';
-        if(s.palette&&s.palette[0])e.style.backgroundColor=s.palette[0];
-        var title=document.getElementById('lm-native-title'),artist=document.getElementById('lm-native-artist'),fill=document.getElementById('lm-native-fill');
-        title.textContent=(s.playing?'▶ ':'')+(s.title||'No track');
-        artist.textContent=s.artist||'Legacy controls active';
-        fill.style.width=Math.max(0,Math.min(100,s.duration>0?s.elapsed/s.duration*100:0))+'%';
-        if(s.palette&&s.palette[2])fill.style.backgroundColor=s.palette[2];
+      if(!document.body||!s||s.version!==1)return;
+      var e=document.getElementById('lm-native-probe'),fresh=!e;
+      function el(tag,id,css,parent){
+        var n=document.createElement(tag);n.id=id;n.style.cssText=css;parent.appendChild(n);return n;
+      }
+      function get(id){return document.getElementById('lm-ambient-'+id);}
+      function place(n,x,y,w,h){
+        n.style.left=x+'px';n.style.top=y+'px';n.style.width=w+'px';n.style.height=h+'px';
+      }
+      function text(n,t){if(n.textContent!==t)n.textContent=t;}
+      function time(ms){var n=Math.max(0,Math.floor((ms||0)/1000)),m=Math.floor(n/60),sec=n%60;return m+':'+(sec<10?'0':'')+sec;}
+      if(fresh){
+        e=el('div','lm-native-probe','position:absolute;right:16px;top:16px;width:340px;height:144px;min-width:340px;max-width:none;box-sizing:border-box;border-radius:22px;overflow:hidden;z-index:9999;pointer-events:none;color:#ffffff;font-family:sans-serif;background-color:#28354a;border:1px solid #8390ad;opacity:0;transform:translateY(-8px) scale(.94);transition:width 420ms cubic-bezier(.2,.8,.25,1.08),height 420ms cubic-bezier(.2,.8,.25,1.08),min-width 420ms cubic-bezier(.2,.8,.25,1.08),background-color 850ms ease,border-radius 350ms ease,opacity 260ms ease,transform 420ms cubic-bezier(.2,.8,.25,1.08);',document.body);
+        el('div','lm-ambient-tint','position:absolute;left:0;top:0;right:0;bottom:0;background-color:#34445b;opacity:.36;transition:background-color 850ms ease;',e);
+        el('div','lm-ambient-cover','position:absolute;overflow:hidden;border-radius:13px;background-color:#445778;transition:left 420ms,top 420ms,width 420ms,height 420ms,background-color 850ms;',e);
+        // Cover fallback is a drawn music note, not an ASCII glyph.
+        var note=el('div','lm-ambient-note','position:absolute;left:44%;top:24%;width:11%;height:50%;border-radius:2px;background-color:#ffffff;opacity:.8;',get('cover'));
+        el('div','lm-ambient-notehead','position:absolute;left:24%;top:63%;width:32%;height:23%;border-radius:50%;background-color:#ffffff;opacity:.8;',get('cover'));
+        el('div','lm-ambient-noteflag','position:absolute;left:49%;top:24%;width:27%;height:13%;border-radius:2px;background-color:#ffffff;opacity:.8;',get('cover'));
+        el('img','lm-ambient-art0','position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transition:opacity 480ms ease;',get('cover'));
+        el('img','lm-ambient-art1','position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transition:opacity 480ms ease;',get('cover'));
+        el('div','lm-ambient-label','position:absolute;font-size:10px;font-weight:bold;letter-spacing:1px;color:#e2e9fa;white-space:nowrap;overflow:hidden;',e);
+        el('div','lm-ambient-title','position:absolute;font-size:17px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 200ms ease;',e);
+        el('div','lm-ambient-artist','position:absolute;font-size:12px;color:#e1e6ee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',e);
+        el('div','lm-ambient-status','position:absolute;border-radius:18px;background-color:#d0dfff;transition:background-color 850ms,width 420ms,height 420ms;',e);
+        el('div','lm-ambient-play','position:absolute;width:0;height:0;left:39%;top:27%;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:11px solid #162033;',get('status'));
+        el('div','lm-ambient-pause0','position:absolute;left:34%;top:29%;width:4px;height:42%;border-radius:2px;background-color:#162033;',get('status'));
+        el('div','lm-ambient-pause1','position:absolute;left:55%;top:29%;width:4px;height:42%;border-radius:2px;background-color:#162033;',get('status'));
+        el('div','lm-ambient-rail','position:absolute;height:4px;border-radius:3px;background-color:#192335;overflow:hidden;',e);
+        el('div','lm-ambient-fill','position:absolute;left:0;top:0;height:100%;width:0%;border-radius:3px;background-color:#d0dfff;transition:width 350ms linear,background-color 850ms ease;',get('rail'));
+        el('div','lm-ambient-elapsed','position:absolute;font-size:10px;color:#e5ebf5;white-space:nowrap;',e);
+        el('div','lm-ambient-duration','position:absolute;font-size:10px;color:#e5ebf5;text-align:right;white-space:nowrap;',e);
+        e.lmArt='';e.lmSlot=0;
+      }
+      var small=!!s.compact;
+      // Window bounds, never body percentage. Keep room for game buttons.
+      var vw=Number(window.innerWidth)||0;
+      var w=small?244:340;
+      if(vw>=180&&vw<w+32)w=Math.max(148,vw-32);
+      var h=small?70:144,cover=small?42:88,pad=small?10:14;
+      var x=pad+cover+(small?10:14),status=small?28:38;
+      var label=get('label'),title=get('title'),artist=get('artist');
+      e.style.width=w+'px';e.style.minWidth=w+'px';e.style.height=h+'px';e.style.borderRadius=(small?18:23)+'px';
+      e.style.opacity='1';e.style.transform='translateY(0px) scale(1)';
+      if(s.palette&&s.palette.length>=3){
+        e.style.backgroundColor=s.palette[0];
+        get('tint').style.backgroundColor=s.palette[1];
+        get('cover').style.backgroundColor=s.palette[1];
+        get('status').style.backgroundColor=s.palette[2];
+        get('fill').style.backgroundColor=s.palette[2];
+      }
+      place(get('cover'),pad,small?9:14,cover,cover);
+      place(label,x,14,Math.max(30,w-x-54),14);
+      label.style.display=small?'none':'block';text(label,'AURELIS  /  NOW PLAYING');
+      var tw=Math.max(30,w-x-status-pad-8);
+      place(title,x,small?10:35,tw,small?19:24);title.style.fontSize=small?'13px':'17px';
+      place(artist,x,small?31:62,tw,17);artist.style.fontSize=small?'10px':'12px';
+      text(title,s.title||'No track');text(artist,s.artist||'LeviMusic');
+      place(get('status'),w-pad-status,small?15:39,status,status);
+      get('play').style.display=s.playing?'none':'block';
+      get('pause0').style.display=s.playing?'block':'none';get('pause1').style.display=s.playing?'block':'none';
+      place(get('rail'),pad,small?59:113,w-pad*2,small?3:5);
+      place(get('elapsed'),pad,125,70,13);place(get('duration'),w-pad-70,125,70,13);
+      get('elapsed').style.display=small?'none':'block';get('duration').style.display=small?'none':'block';
+      text(get('elapsed'),time(s.elapsed));text(get('duration'),time(s.duration));
+      get('fill').style.width=Math.max(0,Math.min(100,s.duration>0?s.elapsed/s.duration*100:0))+'%';
+      var art=typeof s.art==='string'&&s.art.indexOf('data:image/png;base64,')===0?s.art:'';
+      if(e.lmArt!==art){
+        e.lmArt=art;var old=get('art'+e.lmSlot);e.lmSlot=1-e.lmSlot;var next=get('art'+e.lmSlot);
+        old.style.opacity='0';next.style.opacity='0';
+        if(art){next.onload=function(){if(e.lmArt===art&&get('art'+e.lmSlot)===next)next.style.opacity='1';};
+          next.onerror=function(){next.style.opacity='0';};next.src=art;}
+      }
     })()JS"+state+");";
 }
 inline void loadHook(void* view,const char* url,bool force){
@@ -88,7 +143,7 @@ inline void advanceHook(void* view,double delta){
         if(it!=views.end()&&it->second.thread==std::this_thread::get_id()){
             auto& v=it->second;gen=v.generation;
             if(!active){remove=v.mounted;views.erase(it);}
-            else if(clockMs()-v.last>=750){v.last=clockMs();draw=true;}
+            else if(clockMs()-v.last>=400){v.last=clockMs();draw=true;}
         }
     }
     if(remove&&execute&&ready&&ready(view))execute(view,removeScript);
