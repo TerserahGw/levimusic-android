@@ -1,0 +1,55 @@
+name: Build LeviMusic OreUI Asset Hook Test
+
+on:
+  push:
+    branches: ['test/oreui-asset-hook']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout LeviMusic test branch
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned Android OreUI asset loader
+        uses: actions/checkout@v4
+        with:
+          repository: OpenMCBE/Patch-Ore-UI
+          ref: 977a099cc0dc4f0f55b39ec820d41a4b52406f74
+          path: build/Patch-Ore-UI
+
+      - name: Prepare exact gameplay asset probe
+        run: python3 oreui_asset_test/patch_upstream.py build/Patch-Ore-UI
+
+      - name: Set up Android Rust toolchain
+        uses: taiki-e/setup-cross-toolchain-action@v1
+        with:
+          target: aarch64-linux-android
+
+      - name: Build native asset hook
+        working-directory: build/Patch-Ore-UI
+        run: cargo build --profile githubci --target aarch64-linux-android
+
+      - name: Package test-only LeviPack
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/levipack-test
+          cp oreui_asset_test/manifest.json build/levipack-test/manifest.json
+          cp build/Patch-Ore-UI/LICENSE build/levipack-test/PATCH_ORE_UI_LICENSE.txt
+          cp build/Patch-Ore-UI/target/aarch64-linux-android/githubci/libPatchOreUI.so \
+             build/levipack-test/libLeviMusicOreUIAssetTest.so
+          (cd build/levipack-test && zip -9 ../LeviMusic-OreUI-Asset-Hook-Test-1.26.66.1.levipack \
+             manifest.json libLeviMusicOreUIAssetTest.so PATCH_ORE_UI_LICENSE.txt)
+          test -s build/LeviMusic-OreUI-Asset-Hook-Test-1.26.66.1.levipack
+
+      - name: Upload test artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeviMusic-OreUI-Asset-Hook-Test-1.26.66.1
+          path: build/LeviMusic-OreUI-Asset-Hook-Test-1.26.66.1.levipack
+          if-no-files-found: error
