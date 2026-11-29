@@ -38,7 +38,7 @@ inline void* loadTarget=nullptr;
 inline void* advanceTarget=nullptr;
 inline void* destroyTarget=nullptr;
 inline void* gamefaceAllocator=nullptr;
-inline bool installed=false;
+inline std::atomic<bool> installed{false};
 inline void* primary=nullptr;
 inline uint64_t generation=0;
 
@@ -59,6 +59,7 @@ struct EventHandler {
     virtual const void* GetTarget()=0;
     virtual void SetTarget(void*)=0;
 };
+inline void acknowledgeHost(void* view);
 inline bool readString(void* binder,std::string& out){
     if(!binder)return false;
     auto vtable=*reinterpret_cast<void***>(binder);
@@ -73,8 +74,14 @@ inline bool readString(void* binder,std::string& out){
     out.assign(bytes,size);return true;
 }
 struct CommandHandler final:EventHandler {
+    explicit CommandHandler(void* owner):owner(owner){}
+    void* owner=nullptr;
     void* target=nullptr;
     void Invoke(ArgumentsBinder* args) override {
+        // Reaching this exact named handler is itself the authoritative
+        // JavaScript -> C++ acknowledgement; do not depend on argument
+        // conversion before transferring menu ownership.
+        acknowledgeHost(owner);
         std::string action,value,setting;
         bool okay=args&&args->GetArgumentsCount()>=1&&readString(args->GetArgument(0),action);
         if(okay&&args->GetArgumentsCount()>1)okay=readString(args->GetArgument(1),setting);
@@ -95,24 +102,52 @@ struct CommandHandler final:EventHandler {
 // with the process-wide C++ allocator corrupts that ownership boundary when a
 // view is destroyed/reloaded (Scudo reports a misaligned pointer). Construct it
 // directly in memory supplied by the exact allocator that BindCall uses.
-inline CommandHandler* makeCommandHandler(){
+inline CommandHandler* makeCommandHandler(void* owner){
     if(!gamefaceAllocator)return nullptr;
     auto vtable=*reinterpret_cast<void***>(gamefaceAllocator);
     if(!vtable||!vtable[0])return nullptr;
     using Allocate=void*(*)(void*,unsigned,int);
     void* memory=reinterpret_cast<Allocate>(vtable[0])(
         gamefaceAllocator,static_cast<unsigned>(sizeof(CommandHandler)),17);
-    return memory?new(memory) CommandHandler():nullptr;
+    return memory?new(memory) CommandHandler(owner):nullptr;
 }
 
 struct View {
     std::thread::id thread;
-    int64_t lastAdvance=0,lastPublish=0;
+    int64_t observed=0,lastAdvance=0,lastPublish=0;
     int priority=0;
-    bool bundle=false,bound=false,mounted=false;
+    bool bundle=false,bound=false,mounted=false,acknowledged=false;
     uint64_t generation=0;
 };
 inline std::map<void*,View> views;
+inline void acknowledgeHost(void* view){
+    bool accepted=false;
+    {
+        std::lock_guard lock(mu);
+        auto it=views.find(view);
+        if(it!=views.end()&&it->second.priority==3&&it->second.bound&&it->second.mounted){
+            it->second.acknowledged=true;accepted=true;
+        }
+    }
+    if(accepted){
+        lm_oreui::confirmVisible(true,true,true);
+        __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Visible gameplay host acknowledged JavaScript input");
+    }
+}
+inline bool shouldOwnMenu(){
+    if(!active||!installed.load()||!profileSupported)return false;
+    const int64_t now=clockMs();
+    std::lock_guard lock(mu);
+    for(const auto& [_,view]:views){
+        if(now-view.lastAdvance>2200)continue;
+        if(view.acknowledged)return true;
+        // Do not flash the legacy menu while a newly observed gameplay route
+        // is still mounting/binding. If JavaScript never acknowledges within
+        // five seconds, normal legacy fallback becomes available again.
+        if(view.priority==3&&now-view.observed<=5000)return true;
+    }
+    return false;
+}
 inline int documentPriority(std::string_view url){
     if(auto i=url.find_first_of("?#");i!=std::string_view::npos)url=url.substr(0,i);
     // The gameplay document owns the visible in-world surface and input. The
@@ -137,7 +172,8 @@ inline void loadHook(void* view,const char* url,bool force){
         views.erase(view);
         const int priority=url?documentPriority(url):0;
         if(active&&priority){
-            views.emplace(view,View{std::this_thread::get_id(),clockMs(),0,priority,false,false,false,++generation});
+            const auto now=clockMs();
+            views.emplace(view,View{std::this_thread::get_id(),now,now,0,priority,false,false,false,false,++generation});
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Observed Ore UI host document (priority %d)",priority);
         }
     }
@@ -169,7 +205,7 @@ inline void advanceHook(void* view,double delta){
     if(remove&&execute&&ready&&ready(view))execute(view,removeScript);
     if(use&&ready&&ready(view)){
         if(bind&&bindCall){
-            if(auto* handler=makeCommandHandler()){
+            if(auto* handler=makeCommandHandler(view)){
                 bindCall(view,"LeviMusicCommand",handler);
                 std::lock_guard lock(mu);auto it=views.find(view);
                 if(it!=views.end()&&it->second.generation==gen)it->second.bound=true;
@@ -179,9 +215,11 @@ inline void advanceHook(void* view,double delta){
             }
         }
         if(inject&&execute){
+            // Mark the route before ExecuteScript: engine.whenReady may resolve
+            // the JavaScript acknowledgement synchronously inside this call.
+            {std::lock_guard lock(mu);auto it=views.find(view);
+                if(it!=views.end()&&it->second.generation==gen){it->second.bundle=true;it->second.mounted=true;}}
             execute(view,lmOreUIBundle);
-            std::lock_guard lock(mu);auto it=views.find(view);
-            if(it!=views.end()&&it->second.generation==gen){it->second.bundle=true;it->second.mounted=true;}
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Mounted independent LeviMusic Ore UI host");
         }
         if(publish&&execute&&snapshot&&isOpen){
@@ -190,7 +228,7 @@ inline void advanceHook(void* view,double delta){
                 if(data.size()>2&&data.size()<1048576){
                     auto js=publishScript(data,opened);execute(view,js.c_str());
                     bool healthy=false;
-                    {std::lock_guard lock(mu);auto it=views.find(view);healthy=it!=views.end()&&it->second.bound&&it->second.bundle;}
+                    {std::lock_guard lock(mu);auto it=views.find(view);healthy=it!=views.end()&&it->second.bound&&it->second.bundle&&it->second.acknowledged;}
                     if(healthy)lm_oreui::confirmVisible(true,true,true);
                 }
             }catch(...){lm_oreui::resetSession();}

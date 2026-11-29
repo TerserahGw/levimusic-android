@@ -213,6 +213,7 @@
     nav=node('nav','lm-nav');[['playing','music','Playing'],['search','search','Search'],['queue','queue','Queue'],['library','library','Library'],['lyrics','lyrics','Lyrics'],['settings','settings','Settings']].forEach(function(n){var b=button('',function(){select(n[0]);});b.appendChild(icon(n[1]));b.appendChild(node('span','',n[2]));b.setAttribute('aria-label',n[2]);b.setAttribute('data-tab',n[0]);nav.appendChild(b);});
     content=node('main','lm-content');status=node('footer','lm-status','Native bindings pending');append(panel,[header,nav,content,status]);append(root,[panel,mini]);document.body.appendChild(root);
     document.addEventListener('keydown',function(e){if(open&&e.key==='Escape'){setOpen(false,true);e.stopPropagation();}});
+    if(!preview)call('LeviMusicCommand',['hostReady','','true']).then(function(){connected=true;showStatus('Native connection ready');},function(){showStatus('Native handshake failed • legacy fallback available');});
     if(preview){
       state.title='Aether Bloom';state.artist='Aurelis Studio';state.duration=248000;state.elapsed=46000;state.playing=true;state.compact=false;state.demoIndex=0;
       state.queue=[{id:'a',title:'Aether Bloom',artist:'Aurelis Studio',palette:['#5a4b7d','#343f63','#e2c8ff']},{id:'b',title:'Quiet Constellations',artist:'Aurelis Studio',palette:['#255e59','#274149','#a4e6ce']},{id:'c',title:'Afterglow',artist:'Aurelis Studio',palette:['#784d3d','#4a3149','#ffd0a8']}];state.tracks=state.queue;state.palette=state.queue[0].palette;

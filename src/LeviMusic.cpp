@@ -2514,6 +2514,7 @@ public:
     // handshake. No public listener or unverified Gameface ABI is installed.
     bool oreCommand(std::string_view action,std::string value={},std::string_view setting={}){
         if(!enabled_||value.size()>2048||value.find('\n')!=std::string::npos||value.find('\0')!=std::string::npos)return false;
+        if(action=="hostReady")return value=="true";
         if(action=="visibility"){
             if(value!="true"&&value!="false")return false;
             {std::lock_guard lock(mu_);
@@ -3130,7 +3131,7 @@ private:
     }
     bool touch(const pl::input::TouchEvent& e){
         if(!enabled_)return false;
-        const bool native=lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native;
+        const bool native=lm_oreui::probe::shouldOwnMenu();
         if(e.action==0||e.action==5)lm_cinematic::noteActivity();
         UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
         reserveHudLyricSpace(l,hudLyrics_,hudLyricPosition_);
@@ -3176,7 +3177,10 @@ private:
                         open_=true;settingsOpen_=false;typing_=false;
                         panelToggled_=std::chrono::steady_clock::now();
                     }}
-                if(!moved&&hud&&l.mini.contains(e.x,e.y)){paint();return true;}
+                if(!moved&&hud&&l.mini.contains(e.x,e.y)){
+                    __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Legacy HUD requested native music menu");
+                    paint();return true;
+                }
                 return false;
             }
             return false;
@@ -3503,7 +3507,7 @@ private:
         return true;
     }
     bool input(const pl::input::TextInputEvent& e){
-        if(lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native)return false;
+        if(lm_oreui::probe::shouldOwnMenu())return false;
         if(!enabled_)return false;
         if(!e.text.empty())lm_cinematic::noteActivity();
         bool editing=false,submit=false;std::string query;
@@ -3530,7 +3534,7 @@ private:
         return editing;
     }
     bool key(const pl::input::KeyEvent& e){
-        const bool native=lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native;
+        const bool native=lm_oreui::probe::shouldOwnMenu();
         if(!enabled_)return false;
         if(e.isKeyDown)lm_cinematic::noteActivity();
         int bind=-1;
@@ -3662,7 +3666,7 @@ private:
         lm_cinematic::setPlaying(playing);
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(110);
-        const bool native=lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native;
+        const bool native=lm_oreui::probe::shouldOwnMenu();
         // Native mode replaces only the large music menu. The proven legacy
         // compact HUD remains visible and is the launcher for the Ore UI.
         if(native&&open)showHud=false;
