@@ -25,8 +25,17 @@ add_custom_command(
     VERBATIM)
 add_custom_target(oreui_bundle DEPENDS "${OREUI_BUNDLE_HEADER}")
 
-add_library(levimusic SHARED src/LeviMusic.cpp "${OREUI_BUNDLE_HEADER}")
-add_dependencies(levimusic oreui_bundle)
+set(BROWSER_DEX "${CMAKE_CURRENT_BINARY_DIR}/browser-dex/classes.dex")
+set(WEBUI_DEX_HEADER "${OREUI_GENERATED_DIR}/MusicPanelDex.hpp")
+add_custom_command(
+    OUTPUT "${WEBUI_DEX_HEADER}"
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/webui/embed_dex.py"
+            "${BROWSER_DEX}" "${WEBUI_DEX_HEADER}"
+    DEPENDS "${BROWSER_DEX}" webui/embed_dex.py
+    VERBATIM)
+add_custom_target(webui_dex DEPENDS "${WEBUI_DEX_HEADER}")
+add_library(levimusic SHARED src/LeviMusic.cpp "${OREUI_BUNDLE_HEADER}" "${WEBUI_DEX_HEADER}")
+add_dependencies(levimusic oreui_bundle webui_dex)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/DIAGNOSTIC_PROBE")
     target_compile_definitions(levimusic PRIVATE LEVI_DIAGNOSTIC_PROBE=1)
 endif()
