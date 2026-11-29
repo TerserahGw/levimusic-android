@@ -34,6 +34,7 @@ public final class MusicPanel {
     private static WebView web;
     private static native Activity nativeActivity();
     private static native String nativeSnapshot();
+    private static native String nativeClipboard();
     private static native boolean nativeCommand(String action,String setting,String value);
     // 0 = failure, 1 = ready, 2 = closed, 3 = classic fallback
     private static native void nativeState(int state);
@@ -150,6 +151,9 @@ public final class MusicPanel {
         @JavascriptInterface public boolean startInSearch(){synchronized(GATE){return current()&&search;}}
         @JavascriptInterface public void ready(){
             synchronized(GATE){if(current()&&!ready){ready=true;Log.i(TAG,"HTML mounted and ready");nativeState(1);}}
+        }
+        @JavascriptInterface public String clipboardKey(){
+            synchronized(GATE){return current()&&ready?nativeClipboard():"";}
         }
         @JavascriptInterface public String snapshot(){
             synchronized(GATE){return current()?nativeSnapshot():"{}";}
