@@ -2517,7 +2517,7 @@ public:
         std::vector<Track> search,queue,songs;
         std::vector<std::string> names;
         std::vector<Lyric> cues;
-        int pos,dur,vol,repeat;bool playing,shuffle,hud,lyricsOn;
+        int pos,dur,vol,repeat;bool playing,shuffle,hud,lyricsOn,playlistLoaded;
         {
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;info=info_;
@@ -2526,7 +2526,8 @@ public:
             server=chruBase_;language=romanizationLanguage_;
 #endif
             search=searchCache_;queue=queueTracks_;names=playlistNames_;
-            if(libraryMode_==2)songs=results_;
+            playlistLoaded=libraryMode_==2;
+            if(playlistLoaded)songs=results_;
             pos=elapsed_;dur=total_;vol=volume_;repeat=repeatMode_;
             playing=playing_;shuffle=shuffle_;hud=hud_;lyricsOn=lyricsOn_;
             if(lyricsOn)cues=lyrics_;
@@ -2557,7 +2558,7 @@ public:
             ",\"playlistTracks\":"+list(songs)+",\"activePlaylist\":"+jsonQuoted(playlist);
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
-        if(web)out+=",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(!playlist.empty()&&!songs.empty());
+        if(web)out+=",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),300);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
