@@ -2425,7 +2425,7 @@ public:
     // Transport-independent model for the future verified Gameface host.
     // Never exposes bridge credentials, local paths or arbitrary native calls.
     std::string oreSnapshot(){
-        if(!enabled_)return "{}";
+        if(!enabled_||!lm_oreui::profileSupported)return "{}";
         std::string title,artist,art,playlist;
         std::vector<Track> search,queue,songs;
         std::vector<std::string> names;
@@ -2490,6 +2490,7 @@ public:
     // Adapter must call on the verified game UI thread, after authentic view
     // handshake. No public listener or unverified Gameface ABI is installed.
     bool oreCommand(std::string_view action,std::string value={},std::string_view setting={}){
+        if(lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
         if(!enabled_||value.size()>2048||value.find('\n')!=std::string::npos||value.find('\0')!=std::string::npos)return false;
         if(action=="setting"){
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
@@ -2554,6 +2555,23 @@ public:
             return enqueue(Action::PlaylistAdd,value);
         }
         return false;
+    }
+    // Called only by the future verified, game-thread-owned native host.
+    // Input must be released before ownership is transferred.
+    bool oreClaimView(bool routeOwned,bool bindingsReady,bool inputOwned){
+        if(!enabled_)return false;
+        std::lock_guard lock(mu_);
+        if(!menuPointers_.empty()||!hudGesturePointers_.empty()||
+           !lyricPointers_.empty()||!pressedKeys_.empty()||typing_)return false;
+        if(!lm_oreui::confirmVisible(routeOwned,bindingsReady,inputOwned))return false;
+        if(!open_){open_=true;panelToggled_=std::chrono::steady_clock::now();}
+        return true;
+    }
+    void oreReleaseView(bool closedByUser){
+        lm_oreui::resetSession();
+        std::lock_guard lock(mu_);
+        if(closedByUser){open_=false;settingsOpen_=false;typing_=false;
+            panelToggled_=std::chrono::steady_clock::now();}
     }
     bool load(){
         vm_=self_.getJavaVM();
@@ -2691,6 +2709,7 @@ public:
     }
     bool disable(){
         enabled_=false;
+        lm_oreui::resetSession();
         lm_cinematic::shutdown();
         lm_immersive::request(false);
         {std::lock_guard lock(mu_);shutdown_=true;typing_=false;jobs_.clear();
@@ -3071,6 +3090,7 @@ private:
         return row.low;
     }
     bool touch(const pl::input::TouchEvent& e){
+        if(lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native)return false;
         if(!enabled_)return false;
         if(e.action==0||e.action==5)lm_cinematic::noteActivity();
         UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
@@ -3401,6 +3421,7 @@ private:
         return true;
     }
     bool input(const pl::input::TextInputEvent& e){
+        if(lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native)return false;
         if(!enabled_)return false;
         if(!e.text.empty())lm_cinematic::noteActivity();
         bool editing=false,submit=false;std::string query;
@@ -3427,6 +3448,7 @@ private:
         return editing;
     }
     bool key(const pl::input::KeyEvent& e){
+        if(lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native)return false;
         if(!enabled_)return false;
         if(e.isKeyDown)lm_cinematic::noteActivity();
         int bind=-1;
@@ -3633,6 +3655,12 @@ private:
         }
         else if(lm_world3d::installed)
             lm_world3d::publish("");
+        // Keep 3D lyrics running. Only suppress legacy draw commands after
+        // the actual host claims a visible, input-owning view with heartbeat.
+        if(lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native){
+            pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});
+            return;
+        }
         auto box=[&](Rect r,uint32_t color,float radius=9.f){
             pl::modmenu::DrawCommand c;
             c.type=pl::modmenu::DrawCommandType::RectFilled;
@@ -4225,6 +4253,8 @@ private:
             if(!tr.art.empty()){
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
                 std::lock_guard lock(mu_);coverImageId_=one.front().imageId;coverUrl_=tr.art;
+            }else{
+                std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_.clear();
             }
 #else
             update(tr.title,tr.artist,"Streaming online (Audius)");
