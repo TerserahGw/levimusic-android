@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: levimusic-release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   sync-english-notes:
@@ -333,6 +333,8 @@ jobs:
             mv "$source_file" "$release_file"
           fi
           unzip -t "$release_file"
+          test -s build/generated/MusicPanelDex.hpp
+          unzip -p "$release_file" liblevimusic.so | python3 -c 'import sys; data=sys.stdin.buffer.read(); assert b"dex\n" in data and b"LeviMusicWebUI" in data, "Embedded WebView missing"'
           unzip -p "$release_file" manifest.json | python3 -c 'import json,os,sys; data=json.load(sys.stdin); assert data["version"]==os.environ["MANIFEST_VERSION"], data'
           echo "file=$release_file" >> "$GITHUB_OUTPUT"
 
