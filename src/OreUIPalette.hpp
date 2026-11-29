@@ -36,7 +36,10 @@ inline Palette extractPalette(const std::vector<unsigned char>& pixels){
         return rgb(int(v.r/v.w*scale)+lift,int(v.g/v.w*scale)+lift,int(v.b/v.w*scale)+lift);
     };
     const auto& secondary=buckets[1].w>buckets[0].w*.14?buckets[1]:buckets[0];
-    return {color(buckets[0],.48,20),color(secondary,.36,18),color(buckets[0],.45,138)};
+    const auto& tertiary=buckets[2].w>buckets[0].w*.08?buckets[2]:secondary;
+    // Preserve up to three genuinely different cover buckets. The third color
+    // is lifted for readable accents, but no longer derived from primary only.
+    return {color(buckets[0],.48,20),color(secondary,.40,18),color(tertiary,.52,92)};
 }
 // A small self-contained PNG, sampled from the already-decoded 96x96 cover.
 // No network or JavaScript image downloader is needed by Gameface.

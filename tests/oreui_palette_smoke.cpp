@@ -20,5 +20,13 @@ int main(){
     assert(lm_oreui::thumbnailFor("unknown").empty());
     assert(lm_oreui::coverThumbnail({}).empty());
     assert(thumb!=lm_oreui::coverThumbnail(blue));
+    std::vector<unsigned char> tri;
+    for(int y=0;y<96;++y)for(int x=0;x<96;++x){
+        if(x<32)tri.insert(tri.end(),{220,45,55,255});
+        else if(x<64)tri.insert(tri.end(),{45,205,90,255});
+        else tri.insert(tri.end(),{45,85,225,255});
+    }
+    const auto three=lm_oreui::extractPalette(tri);
+    assert(three[0]!=three[1]&&three[1]!=three[2]&&three[0]!=three[2]);
     std::cout<<"Ore UI cover palette and thumbnail smoke passed\n";
 }
