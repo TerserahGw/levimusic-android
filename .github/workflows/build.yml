@@ -118,7 +118,7 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/oreui_palette_smoke.cpp -o /tmp/oreui-palette-smoke
           /tmp/oreui-palette-smoke
           node --check oreui/levimusic.js
-          python3 -c 'import pathlib; s=pathlib.Path("src/OreUINativeProbe.hpp").read_text(); pathlib.Path("/tmp/native-oreui-check.js").write_text(s.split("R\\\"JS(")[1].split(")JS\\\"")[0]+"{});")'
+          python3 -c 'import pathlib; s=pathlib.Path("src/OreUINativeProbe.hpp").read_text(); q=chr(34); pathlib.Path("/tmp/native-oreui-check.js").write_text(s.split("R"+q+"JS(",1)[1].split(")JS"+q,1)[0]+"{});")'
           node --check /tmp/native-oreui-check.js
           python3 -m py_compile oreui/profile_26661.py oreui/create_route_probe.py
 
