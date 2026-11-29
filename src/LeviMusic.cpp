@@ -10,6 +10,8 @@
 #include "WordTiming.hpp"
 #include "OfflineAudio.hpp"
 #include "LyricText.hpp"
+#include "MusicPanelDex.hpp"
+#include "WebActivity.hpp"
 #include <cmath>
 #include <jni.h>
 #include <iterator>
@@ -2845,6 +2847,13 @@ public:
     }
     bool unload(){lm_oreui::probe::unload();lm_world3d::unload();return true;}
 private:
+    static jobject JNICALL webActivity(JNIEnv* e,jclass) {
+        try {
+            auto activity=lm_web_activity::resolve(e);
+            if(!activity)__android_log_print(ANDROID_LOG_WARN,"LeviMusicWebUI","Preloader Activity unavailable; trying Java fallback");
+            return activity;
+        } catch(...) {return nullptr;}
+    }
     static jstring JNICALL webSnapshot(JNIEnv* e,jclass) {
         try {return toJava(e,instance().oreSnapshot(true));}
         catch(...) {return toJava(e,"{}");}
@@ -2865,7 +2874,9 @@ private:
             auto& mod=instance();
             std::lock_guard lock(mod.mu_);
             mod.webVisible_=state==1&&mod.enabled_&&mod.open_;
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
+            if(state==0){mod.info_="Web UI unavailable - see LeviMusicWebUI log";}
             if(state!=1)mod.webCommands_.clear();
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
@@ -2876,24 +2887,9 @@ private:
         if(e->PushLocalFrame(32)<0)return false;
         bool ok=false;
         do {
-            // Android 14+ requires dynamically loaded on-disk DEX to be read-only.
-            // Load our packaged DEX in memory instead, with the system class loader.
-            std::ifstream file(self_.getModDir()/"browser.dex",std::ios::binary|std::ios::ate);
-            if(!file)break;
-            const auto size=file.tellg();
-            if(size<=0||size>8*1024*1024)break;
-            std::vector<char> bytes(static_cast<size_t>(size));
-            file.seekg(0);if(!file.read(bytes.data(),static_cast<std::streamsize>(bytes.size())))break;
-            jbyteArray dex=e->NewByteArray(static_cast<jsize>(bytes.size()));
-            if(!dex||clearException(e,"music DEX allocation"))break;
-            e->SetByteArrayRegion(dex,0,static_cast<jsize>(bytes.size()),reinterpret_cast<const jbyte*>(bytes.data()));
-            if(clearException(e,"music DEX copy"))break;
-            auto bufferClass=e->FindClass("java/nio/ByteBuffer");
-            if(!bufferClass||clearException(e,"ByteBuffer"))break;
-            auto wrap=e->GetStaticMethodID(bufferClass,"wrap","([B)Ljava/nio/ByteBuffer;");
-            if(!wrap||clearException(e,"ByteBuffer.wrap"))break;
-            auto buffer=e->CallStaticObjectMethod(bufferClass,wrap,dex);
-            if(!buffer||clearException(e,"DEX buffer"))break;
+            // Embedded DEX remains resident for the lifetime of the mod.
+            auto buffer=e->NewDirectByteBuffer(const_cast<unsigned char*>(lm_webui::dex),sizeof(lm_webui::dex));
+            if(!buffer||clearException(e,"embedded DEX buffer"))break;
             auto cl=e->FindClass("java/lang/ClassLoader");
             if(!cl||clearException(e,"ClassLoader"))break;
             auto system=e->GetStaticMethodID(cl,"getSystemClassLoader","()Ljava/lang/ClassLoader;");
@@ -2911,17 +2907,19 @@ private:
             auto panel=static_cast<jclass>(e->CallObjectMethod(loader,load,name));
             if(!panel||clearException(e,"MusicPanel load"))break;
             JNINativeMethod methods[]={
+                {const_cast<char*>("nativeActivity"),const_cast<char*>("()Landroid/app/Activity;"),reinterpret_cast<void*>(webActivity)},
                 {const_cast<char*>("nativeSnapshot"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(webSnapshot)},
                 {const_cast<char*>("nativeCommand"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),reinterpret_cast<void*>(webCommand)},
                 {const_cast<char*>("nativeState"),const_cast<char*>("(I)V"),reinterpret_cast<void*>(webState)}
             };
-            if(e->RegisterNatives(panel,methods,3)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
+            if(e->RegisterNatives(panel,methods,4)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
             webClass_=static_cast<jclass>(e->NewGlobalRef(panel));
             ok=webClass_!=nullptr;
             if(!ok)e->UnregisterNatives(panel);
         }while(false);
         clearException(e,"MusicPanel setup");
         e->PopLocalFrame(nullptr);
+        __android_log_print(ok?ANDROID_LOG_INFO:ANDROID_LOG_ERROR,"LeviMusicWebUI","Embedded DEX %s",ok?"registered":"failed");
         return ok;
     }
     void stopWebPanel(bool releaseClass=false) {
@@ -2957,10 +2955,16 @@ private:
         webAttempted_=true;
         EnvScope scope(vm_);
         auto e=scope.env;
-        if(!e||!ensureWebClass(e))return;
+        __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Opening WebView (search=%d)",int(search));
+        if(!e||!ensureWebClass(e)){
+            std::lock_guard lock(mu_);info_="Web UI DEX initialization failed";return;
+        }
         auto open=e->GetStaticMethodID(webClass_,"open","(Z)Z");
-        if(open)e->CallStaticBooleanMethod(webClass_,open,search?JNI_TRUE:JNI_FALSE);
-        clearException(e,"MusicPanel.open");
+        bool posted=open&&e->CallStaticBooleanMethod(webClass_,open,search?JNI_TRUE:JNI_FALSE);
+        if(clearException(e,"MusicPanel.open")||!posted){
+            __android_log_print(ANDROID_LOG_ERROR,"LeviMusicWebUI","Main-thread open request failed");
+            std::lock_guard lock(mu_);info_="Web UI open request failed";
+        }
     }
     void processDraw(){
         auto next=std::chrono::steady_clock::now();
