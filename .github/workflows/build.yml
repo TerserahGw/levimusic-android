@@ -359,9 +359,10 @@ jobs:
           if version == "1.7.2" and channel == "beta" and os.environ.get("GITHUB_REF") == "refs/heads/beta/1.7.2-oreui":
               notes = """# LeviMusic 1.7.2 Beta2 — Ore UI diagnostic test
           
-          Experimental pre-release for device testing. The LeviPack retains the legacy music UI on all versions, including 1.26.66.1. The new frontend is NOT connected to native playback and automatic native route activation is NOT implemented.
+          Experimental pre-release for device testing. The LeviPack includes a native Gameface Now Playing rendering probe on the exact Minecraft 1.26.66.1 build. Open a vanilla gameplay Ore UI screen to test it. Legacy music controls remain active on every version. Independent custom route activation and JS-to-C++ commands are not implemented.
           
-          - Exact 1.26.66.1 Gameface runtime symbol diagnostics; log tag LeviMusicOreUI.
+          - Exact 1.26.66.1 Gameface runtime symbol diagnostics and guarded view lifecycle hooks; log tag LeviMusicOreUI.
+          - Passive native Now Playing panel with real title, artist, progress, compact sizing and album-art ambient color. No separate mod is required for this probe; it is not a standalone music menu.
           - Album-art palette extraction, frontend morph animations and compact layout.
           - Optional separate visual test ZIP: requires local original GUI and ELF files plus Patch-Ore-UI. Simulated controls only. See included README.
           - No Minecraft assets redistributed.
