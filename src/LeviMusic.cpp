@@ -1492,10 +1492,10 @@ std::string bridgeGet(const std::string& path,const std::string& token) {
     int fd=::socket(AF_INET,SOCK_STREAM,0);
     if(fd<0)return {};
     // External searches run on the native worker and may take several seconds.
-    const int timeoutMs=path.rfind("/v1/search?",0)==0?80000:
+    const int timeoutMs=path.rfind("/v1/search?",0)==0?240000:
                        path.rfind("/v1/lyrics?",0)==0?26000:
                        path.rfind("/v1/offline/save?",0)==0?180000:
-                       path.rfind("/v1/playlist/import?",0)==0?80000:
+                       path.rfind("/v1/playlist/import?",0)==0?240000:
                        path.rfind("/v1/play?",0)==0?3500:1500;
     timeval timeout{};timeout.tv_sec=timeoutMs/1000;
     timeout.tv_usec=(timeoutMs%1000)*1000;

@@ -150,7 +150,7 @@ public final class PlaylistStore {
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(MusicCatalog.Song song:songs){
             if(tracks.length()>=MAX_TRACKS)break;
-            if(song!=null&&(song.id.matches("[A-Za-z0-9_-]{11}")||SpotifyWebEngine.isSpotify(song.id))&&seen.add(song.id))tracks.put(song.json());
+            if(song!=null&&(song.id.matches("[A-Za-z0-9_-]{11}")||SpotifyLink.isTrackKey(song.id))&&seen.add(song.id))tracks.put(song.json());
         }
         if(tracks.length()==0)return result(false,"No playable music entries found");
         JSONObject entry=new JSONObject();
@@ -188,11 +188,11 @@ public final class PlaylistStore {
             JSONObject song=tracks.optJSONObject(i);
             if(song==null)continue;
             String id=song.optString("id","");
-            if(!id.matches("[A-Za-z0-9_-]{11}")&&!SpotifyWebEngine.isSpotify(id))continue;
-            String url=SpotifyWebEngine.isSpotify(id)?"https://open.spotify.com/track/"+id.substring(8):"https://www.youtube.com/watch?v="+id;
+            if(!id.matches("[A-Za-z0-9_-]{11}")&&!SpotifyLink.isTrackKey(id))continue;
+            String url=SpotifyLink.isTrackKey(id)?"https://open.spotify.com/track/"+id.substring(8):"https://www.youtube.com/watch?v="+id;
             out.add(new MusicCatalog.Song(id,song.optString("title"),
                 song.optString("artist"),url,song.optString("art"),
-                Math.max(0,song.optLong("durationMs")),song.optString("album"),song.optString("isrc").isEmpty()?null:song.optString("isrc")));
+                Math.max(0,song.optLong("durationMs")),song.optString("album"),song.optString("isrc").isEmpty()?null:song.optString("isrc"),song.optString("spotifyId",SpotifyLink.isTrackKey(id)?id.substring(8):"")));
         }
         return out;
     }
@@ -242,7 +242,7 @@ public final class PlaylistStore {
                     JSONObject song=songs.optJSONObject(j);
                     if(song==null)return result(false,"Invalid song data");
                     String id=song.optString("id");
-                    if(!id.matches("[A-Za-z0-9_-]{11}")&&!SpotifyWebEngine.isSpotify(id))continue;
+                    if(!id.matches("[A-Za-z0-9_-]{11}")&&!SpotifyLink.isTrackKey(id))continue;
                     String title=song.optString("title");
                     String artist=song.optString("artist");
                     String art=song.optString("art");
@@ -255,6 +255,7 @@ public final class PlaylistStore {
                     cleanSong.put("artist",artist);
                     cleanSong.put("art",art);
                     cleanSong.put("album",song.optString("album").substring(0,Math.min(200,song.optString("album").length())));
+                    cleanSong.put("spotifyId",song.optString("spotifyId").matches("[A-Za-z0-9]{22}")?song.optString("spotifyId"):SpotifyLink.isTrackKey(id)?id.substring(8):"");
                     cleanSong.put("isrc",song.optString("isrc").matches("[A-Za-z0-9]{12}")?song.optString("isrc"):"");
                     cleanSong.put("durationMs",Math.min(Math.max(0,song.optLong("durationMs")),86400000L));
                     valid.put(cleanSong);

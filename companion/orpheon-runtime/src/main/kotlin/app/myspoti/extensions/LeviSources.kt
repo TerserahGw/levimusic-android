@@ -150,7 +150,7 @@ object LeviSources {
         try{rt.start();runtime[id]=rt;rt}catch(e:Exception){rt.close();throw e}
     }
     @JvmStatic fun resolve(id:String,title:String,artist:String,album:String,duration:Long,cover:String?,isrc:String?):Resolved{
-        val track=TrackInfo(id,"spotify:track:$id",title,artist,artist.split(", ").filter{it.isNotBlank()},album,duration,isrc,cover)
+        val track=TrackInfo(id,if(id.isBlank()) "" else "spotify:track:$id",title,artist,artist.split(", ").filter{it.isNotBlank()},album,duration,isrc,cover)
         val input=AudioQuery.toJson(track,false)
         var reason="No enabled audio-source extension"
         for(p in list().filter{it.enabled&&it.manifest.declares(Action.AUDIO_SOURCE)}){
@@ -168,7 +168,7 @@ object LeviSources {
         throw IOException(reason)
     }
     @JvmStatic fun download(id:String,title:String,artist:String,album:String,duration:Long,cover:String?,isrc:String?):Download{
-        val t=TrackInfo(id,"spotify:track:$id",title,artist,artist.split(", ").filter{it.isNotBlank()},album,duration,isrc,cover)
+        val t=TrackInfo(id,if(id.isBlank()) "" else "spotify:track:$id",title,artist,artist.split(", ").filter{it.isNotBlank()},album,duration,isrc,cover)
         var reason="No enabled download-source extension"
         for(p in list().filter{it.enabled&&it.manifest.declares(Action.DOWNLOAD_SOURCE)}){
             try{

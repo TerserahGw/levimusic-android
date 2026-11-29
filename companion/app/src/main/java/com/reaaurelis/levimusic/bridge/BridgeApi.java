@@ -268,7 +268,7 @@ public final class BridgeApi {
                     .put("player",true).put("radio3",true)
                     .put("queueEditing",true).put("audioBeats",true)
                     .put("repeat",true).put("shufflePlaylist",true).put("immersiveSound",true)
-                    .put("pairing","local-clipboard").put("spotify",true).put("spotifyReady",SpotifyWebEngine.ready()).put("orpheonExtensions",true);
+                    .put("pairing","local-clipboard").put("spotify",true).put("spotifyConversion",true).put("orpheonExtensions",true);
             else if(path.equals("/v1/playlists")||path.startsWith("/v1/playlists?")){
                 OfflineLibrary.reconcilePlaylist(context);
                 String filter=URLDecoder.decode(getParam(path,"query"),"UTF-8");
@@ -311,6 +311,8 @@ public final class BridgeApi {
                             MusicCatalog.ImportedPlaylist imported=MusicCatalog.importPublicPlaylist(
                                 URLDecoder.decode(getParam(path,"url"),"UTF-8"));
                             json=PlaylistStore.importSongs(context,imported.name,imported.songs);
+                            json.put("scanned",imported.scanned).put("skipped",imported.skipped).put("partial",imported.partial);
+                            json.put("message",json.optString("message")+imported.summary());
                         }catch(Exception error){json=new JSONObject().put("accepted",false)
                             .put("message","Playlist import failed: "+error.getMessage());}
                         break;

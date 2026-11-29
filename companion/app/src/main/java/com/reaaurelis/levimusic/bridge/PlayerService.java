@@ -521,8 +521,9 @@ public final class PlayerService extends MediaSessionService {
                 java.io.File offline=OfflineLibrary.file(this,selected.id);
                 boolean local=offline!=null&&offline.isFile()&&offline.length()>0;
                 app.myspoti.extensions.LeviSources.Resolved extension=null;
-                if(!local&&SpotifyWebEngine.isSpotify(selected.id)){
-                    extension=app.myspoti.extensions.LeviSources.resolve(selected.id.substring(8),selected.title,selected.artist,selected.album,selected.durationMs,selected.art,selected.isrc);
+                if(!local){
+                    try{extension=app.myspoti.extensions.LeviSources.resolve(selected.spotifyId,selected.title,selected.artist,selected.album,selected.durationMs,selected.art,selected.isrc);}
+                    catch(Exception unavailable){/* No eligible extension: use the normal YouTube route. */}
                 }
                 final app.myspoti.extensions.LeviSources.Resolved resolved=extension;
                 String source=local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(selected);
@@ -562,7 +563,7 @@ public final class PlayerService extends MediaSessionService {
         MusicCatalog.Song current=song;
         try{
             json.put("available",current!=null)
-                .put("provider",current!=null&&SpotifyWebEngine.isSpotify(current.id)?(extensionProvider.isEmpty()?"Spotify catalog • Extensions":"Spotify catalog • "+extensionProvider):"LeviMusic • YouTube (unofficial)")
+                .put("provider",!extensionProvider.isEmpty()?"LeviMusic • "+extensionProvider:"LeviMusic • YouTube (unofficial)")
                 .put("art",current==null?"":current.art)
                 .put("id",current==null?"":current.id)
                 .put("title",current==null?"":current.title)

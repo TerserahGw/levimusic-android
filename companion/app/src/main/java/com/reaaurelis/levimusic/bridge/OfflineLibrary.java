@@ -27,7 +27,7 @@ final class OfflineLibrary {
     private OfflineLibrary(){}
     private static File dir(Context ctx){return new File(ctx.getFilesDir(),"offline-music");}
     static File file(Context ctx,String id){
-        if(id==null||(!id.matches("[A-Za-z0-9_-]{11}")&&!SpotifyWebEngine.isSpotify(id)))return null;
+        if(id==null||(!id.matches("[A-Za-z0-9_-]{11}")&&!SpotifyLink.isTrackKey(id)))return null;
         for(String ext:new String[]{".m4a",".webm",".mp3",".ogg",".aac",".opus",".flac",".wav",".mp4"}){
             File candidate=new File(dir(ctx),id+ext);
             if(candidate.isFile())return candidate;
@@ -53,7 +53,7 @@ final class OfflineLibrary {
             int dot=name.lastIndexOf('.');
             if(dot<=0)continue;
             String id=name.substring(0,dot),ext=name.substring(dot).toLowerCase(Locale.ROOT);
-            if((id.matches("[A-Za-z0-9_-]{11}")||SpotifyWebEngine.isSpotify(id))&&
+            if((id.matches("[A-Za-z0-9_-]{11}")||SpotifyLink.isTrackKey(id))&&
                 ext.matches("\\.(m4a|webm|mp3|ogg|aac|opus|flac|wav|mp4)"))audio.add(candidate);
         }
         if(audio.isEmpty())return known.size();
@@ -76,21 +76,24 @@ final class OfflineLibrary {
         File temporary=new File(dir(ctx),song.id+".part");
         if(!dir(ctx).isDirectory()&&!dir(ctx).mkdirs())throw new java.io.IOException("Storage unavailable");
         String extension=null;Exception downloadFailure=null;
-        if(SpotifyWebEngine.isSpotify(song.id)){
+        if(!song.spotifyId.isEmpty()){
             app.myspoti.extensions.LeviSources.init(new File(ctx.getFilesDir(),"orpheon-extensions"));
-            app.myspoti.extensions.LeviSources.Download result=app.myspoti.extensions.LeviSources.download(song.id.substring(8),song.title,song.artist,song.album,song.durationMs,song.art,song.isrc);
+            try{
+            app.myspoti.extensions.LeviSources.Download result=app.myspoti.extensions.LeviSources.download(song.spotifyId,song.title,song.artist,song.album,song.durationMs,song.art,song.isrc);
             try(app.myspoti.extensions.ExtensionMediaHttp.Opened opened=app.myspoti.extensions.LeviSources.open(result.getFile().getUrl(),result.getFile().getHeaders(),java.util.Collections.emptyMap())){
                 extension=writeResponse(opened.getResponse(),temporary);
                 android.media.MediaMetadataRetriever mmr=new android.media.MediaMetadataRetriever();
                 try{mmr.setDataSource(temporary.getAbsolutePath());long actual=Long.parseLong(mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));if(song.durationMs>0&&Math.abs(actual-song.durationMs)>Math.max(5000,song.durationMs/30))throw new java.io.IOException("Recording duration mismatch");}
                 finally{mmr.release();}
-            }catch(Exception error){temporary.delete();throw error;}
-        }else try{
+            }
+            }catch(Exception error){temporary.delete();extension=null;downloadFailure=error;}
+        }
+        if(extension==null)try{
             String source=MusicCatalog.resolveAudio(song);
             if(!source.startsWith("https://"))throw new java.io.IOException("No secure audio source");
             extension=downloadSource(source,temporary);
         }catch(Exception error){temporary.delete();downloadFailure=error;}
-        if(extension==null&&!SpotifyWebEngine.isSpotify(song.id)){
+        if(extension==null&&!SpotifyLink.isTrackKey(song.id)){
             try{extension=downloadSource(aurelisSource(song.id),temporary);}
             catch(Exception error){temporary.delete();downloadFailure=error;}
         }

@@ -553,7 +553,7 @@ public final class MainActivity extends Activity {
                     try{
                         MusicCatalog.ImportedPlaylist imported=MusicCatalog.importPublicPlaylist(link);
                         JSONObject result=PlaylistStore.importSongs(this,imported.name,imported.songs);
-                        handler.post(()->{headerStatus.setText(result.optString("message"));showPlaylists();});
+                        handler.post(()->{headerStatus.setText(result.optString("message")+imported.summary());showPlaylists();});
                     }catch(Exception error){
                         handler.post(()->headerStatus.setText("Import failed: "+error.getMessage()));
                     }
@@ -754,10 +754,7 @@ public final class MainActivity extends Activity {
         add(list,beats,-1,72);
         TextView sources=text("Extensions & audio sources  ›",16,PRIMARY,true);
         sources.setPadding(dp(14),dp(18),dp(14),dp(18));sources.setOnClickListener(v->OrpheonSettings.open(this));add(list,sources,-1,62);
-        TextView spotify=text("Spotify catalog login  ›",16,PRIMARY,true);
-        spotify.setPadding(dp(14),dp(18),dp(14),dp(18));
-        spotify.setOnClickListener(v->showSpotify());add(list,spotify,-1,62);
-        TextView spotifyNote=text("Sign in for Spotify catalog search/import. Audio plays through installed Orpheon extensions, not the Web Player. YouTube remains separate.",12,SECONDARY,false);
+        TextView spotifyNote=text("Paste a public Spotify track or playlist URL to match songs on YouTube. No Spotify login needed.",12,SECONDARY,false);
         spotifyNote.setPadding(dp(14),0,dp(14),dp(12));add(list,spotifyNote,-1,-2);
         TextView connection=text("Minecraft connection  ›",16,PRIMARY,true);
         connection.setPadding(dp(14),dp(18),dp(14),dp(18));
@@ -768,18 +765,6 @@ public final class MainActivity extends Activity {
         importLrc.setPadding(dp(14),dp(18),dp(14),dp(18));
         importLrc.setOnClickListener(v->importLyrics());
         add(list,importLrc,-1,62);
-    }
-    private void showSpotify(){
-        android.app.Dialog dialog=new android.app.Dialog(this);
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
-        TextView done=text("Back to LeviMusic",15,PRIMARY,true);
-        done.setPadding(dp(16),dp(16),dp(16),dp(16));done.setOnClickListener(v->dialog.dismiss());
-        panel.addView(done,new LinearLayout.LayoutParams(-1,-2));
-        android.widget.FrameLayout holder=new android.widget.FrameLayout(this);
-        panel.addView(holder,new LinearLayout.LayoutParams(-1,0,1));
-        dialog.setContentView(panel);dialog.setOnDismissListener(v->{SpotifyWebEngine.command("player.pause",new JSONObject());SpotifyWebEngine.detach();});
-        try{SpotifyWebEngine.show(this,holder);dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);}
-        catch(Exception error){SpotifyWebEngine.detach();new AlertDialog.Builder(this).setMessage(error.getMessage()).setPositiveButton("OK",null).show();}
     }
     private void expandPlayer(boolean expanded){
         mainArea.setVisibility(expanded?View.GONE:View.VISIBLE);
