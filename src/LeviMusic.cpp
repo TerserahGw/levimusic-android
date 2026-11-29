@@ -5,6 +5,7 @@
 #include "LucideIcons.hpp"
 #include "WorldLyrics3D.hpp"
 #include "OreUIProfile.hpp"
+#include "OreUIPalette.hpp"
 #include "WordTiming.hpp"
 #include "OfflineAudio.hpp"
 #include "LyricText.hpp"
@@ -1651,6 +1652,7 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id){
     if(pixels)env->DeleteLocalRef(pixels);
     env->DeleteLocalRef(reduced);
     if(bmp)env->DeleteLocalRef(bmp);
+    if(okay)lm_oreui::rememberPalette(url,rgba);
     return okay && pl::modmenu::registerImage(id,rgba,dimension,dimension);
 }
 
@@ -2419,6 +2421,140 @@ class LeviMusic {
 public:
     LeviMusic():self_(*ll::mod::NativeMod::current()){}
     static LeviMusic& instance(){static LeviMusic mod;return mod;}
+
+    // Transport-independent model for the future verified Gameface host.
+    // Never exposes bridge credentials, local paths or arbitrary native calls.
+    std::string oreSnapshot(){
+        if(!enabled_)return "{}";
+        std::string title,artist,art,playlist;
+        std::vector<Track> search,queue,songs;
+        std::vector<std::string> names;
+        std::vector<Lyric> cues;
+        int pos,dur,vol,repeat;bool playing,shuffle,hud,lyricsOn;
+        {
+            std::lock_guard lock(mu_);
+            title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;
+            search=searchCache_;queue=queueTracks_;names=playlistNames_;
+            if(libraryMode_==2)songs=results_;
+            pos=elapsed_;dur=total_;vol=volume_;repeat=repeatMode_;
+            playing=playing_;shuffle=shuffle_;hud=hud_;lyricsOn=lyricsOn_;
+            if(lyricsOn)cues=lyrics_;
+            if(playing){
+                const auto stamp=useBridge_?bridgePositionStamp_:playerPositionStamp_;
+                auto age=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now()-stamp).count();
+                pos=int(std::min<int64_t>(dur>0?dur:INT32_MAX,int64_t(pos)+
+                    std::clamp<int64_t>(age,0,useBridge_?1300:30000)));
+            }
+        }
+        auto boolean=[](bool v){return v?"true":"false";};
+        auto list=[](const std::vector<Track>& tracks){
+            std::string out="[";
+            for(size_t i=0;i<std::min<size_t>(tracks.size(),300);++i){
+                const auto& t=tracks[i];if(i)out+=',';
+                out+="{\"id\":"+jsonQuoted(t.id)+",\"title\":"+jsonQuoted(t.title)+
+                    ",\"artist\":"+jsonQuoted(t.artist)+",\"art\":"+jsonQuoted(t.art)+"}";
+            }
+            return out+"]";
+        };
+        std::string out="{\"version\":1,\"title\":"+jsonQuoted(title)+",\"artist\":"+jsonQuoted(artist)+
+            ",\"art\":"+jsonQuoted(art)+",\"playing\":"+boolean(playing)+
+            ",\"compact\":"+boolean(compactUi_)+",\"animation\":"+boolean(animation_)+
+            ",\"elapsed\":"+std::to_string(pos)+",\"duration\":"+std::to_string(dur)+
+            ",\"volume\":"+std::to_string(vol)+",\"repeat\":"+std::to_string(repeat)+
+            ",\"shuffle\":"+boolean(shuffle)+",\"tracks\":"+list(search)+",\"queue\":"+list(queue)+
+            ",\"playlistTracks\":"+list(songs)+",\"activePlaylist\":"+jsonQuoted(playlist);
+        auto palette=lm_oreui::paletteFor(art);
+        out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
+        out+=",\"playlists\":[";
+        for(size_t i=0;i<std::min<size_t>(names.size(),300);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
+        out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
+        for(const auto& row:quickSettings){
+            int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
+            out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
+        }
+        out+="},\"lyrics\":[";
+        for(size_t i=0;i<std::min<size_t>(cues.size(),1500);++i){
+            const auto& c=cues[i];if(i)out+=',';
+            out+="{\"ms\":"+std::to_string(c.ms)+",\"endMs\":"+std::to_string(c.endMs)+
+                ",\"line\":"+jsonQuoted(c.line)+",\"romanized\":"+jsonQuoted(c.romanized)+",\"words\":[";
+            for(size_t j=0;j<std::min<size_t>(c.words.size(),160);++j){
+                const auto& w=c.words[j];if(j)out+=',';
+                out+="{\"text\":"+jsonQuoted(w.text)+",\"startMs\":"+std::to_string(w.startMs)+
+                    ",\"endMs\":"+std::to_string(w.endMs)+"}";
+            }
+            out+="]}";
+        }
+        return out+"]}";
+    }
+    // Adapter must call on the verified game UI thread, after authentic view
+    // handshake. No public listener or unverified Gameface ABI is installed.
+    bool oreCommand(std::string_view action,std::string value={},std::string_view setting={}){
+        if(!enabled_||value.size()>2048||value.find('\n')!=std::string::npos||value.find('\0')!=std::string::npos)return false;
+        if(action=="setting"){
+            if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
+            for(const auto& row:quickSettings)if(setting==row.key){
+                if(row.toggle){if(value!="true"&&value!="false")return false;}
+                else {try{size_t n=0;int v=std::stoi(value,&n);if(n!=value.size()||v<row.low||v>row.high)return false;}catch(...){return false;}}
+                setConfig(setting,value);return true;
+            }
+            return false;
+        }
+        std::lock_guard lock(mu_);
+        if(shutdown_||jobs_.size()>=30)return false;
+        auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
+        auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
+        if(action=="toggle")return enqueue(Action::PlayPause);
+        if(action=="next")return enqueue(Action::Next);
+        if(action=="previous")return enqueue(Action::Previous);
+        if(action=="stop")return enqueue(Action::Stop);
+        if(action=="repeat")return enqueue(Action::RepeatCycle);
+        if(action=="shuffle")return enqueue(Action::ShuffleToggle);
+        if(action=="seek"||action=="volume"){
+            int n;size_t end=0;
+            try{n=std::stoi(value,&end);}catch(...){return false;}
+            if(end!=value.size()||n<0||n>(action=="seek"?total_:100))return false;
+            if(action=="volume"){volume_=n;return enqueue(Action::SetVolume);}
+            return enqueue(Action::Seek,std::to_string(n));
+        }
+        if(action=="search"){
+            if(value.empty())return false;
+            libraryMode_=0;rightTab_=0;page_=0;selected_=-1;
+            return enqueue(Action::Search,value);
+        }
+        if(action=="play"){
+            auto i=member(searchCache_);if(i==searchCache_.end())return false;
+            auto index=std::distance(searchCache_.cbegin(),std::vector<Track>::const_iterator(i));
+            results_=searchCache_;libraryMode_=0;rightTab_=0;selected_=int(index);
+            return enqueue(Action::Select,value);
+        }
+        if(action=="queueRefresh")return enqueue(Action::QueueRefresh);
+        if(action=="queuePlay"||action=="queueRemove"){
+            if(member(queueTracks_)==queueTracks_.end())return false;
+            return enqueue(action=="queuePlay"?Action::QueuePlay:Action::QueueRemove,value);
+        }
+        if(action=="queueAdd"){
+            if(member(searchCache_)==searchCache_.end())return false;
+            return enqueue(Action::QueueAdd,value);
+        }
+        if(action=="playlistList")return enqueue(Action::PlaylistList);
+        if(action=="playlistCreate"&&!value.empty())return enqueue(Action::PlaylistCreate,value);
+        if(action=="playlistOpen"){
+            if(std::find(playlistNames_.begin(),playlistNames_.end(),value)==playlistNames_.end())return false;
+            return enqueue(Action::PlaylistOpen,value);
+        }
+        if(action=="playlistPlay"||action=="playlistRemove"){
+            if(libraryMode_!=2||activePlaylist_.empty())return false;
+            auto i=member(results_);if(i==results_.end())return false;
+            return enqueue(action=="playlistPlay"?Action::PlaylistPlay:Action::PlaylistRemove,
+                action=="playlistPlay"?std::to_string(std::distance(results_.cbegin(),std::vector<Track>::const_iterator(i))):value);
+        }
+        if(action=="playlistAdd"){
+            if(activePlaylist_.empty()||member(searchCache_)==searchCache_.end())return false;
+            return enqueue(Action::PlaylistAdd,value);
+        }
+        return false;
+    }
     bool load(){
         vm_=self_.getJavaVM();
         try{
