@@ -118,9 +118,9 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/oreui_palette_smoke.cpp -o /tmp/oreui-palette-smoke
           /tmp/oreui-palette-smoke
           node --check oreui/levimusic.js
+          python3 -c 'import pathlib; s=pathlib.Path("src/OreUINativeProbe.hpp").read_text(); pathlib.Path("/tmp/native-oreui-check.js").write_text(s.split("R\\\"JS(")[1].split(")JS\\\"")[0]+"{});")'
+          node --check /tmp/native-oreui-check.js
           python3 -m py_compile oreui/profile_26661.py oreui/create_route_probe.py
-          mkdir -p build
-          zip -j build/LeviMusic-OreUI-Visual-Test.zip oreui/levimusic.js oreui/preview.html oreui/profile_26661.py oreui/README.md
 
       - name: Set Android versionCode and versionName
         env:
@@ -356,20 +356,7 @@ jobs:
           channel = os.environ["CHANNEL"]
           previous = os.environ.get("PREVIOUS_TAG", "")
           label = "beta" if channel == "beta" else "stable"
-          if version == "1.7.2" and channel == "beta" and os.environ.get("GITHUB_REF") == "refs/heads/beta/1.7.2-oreui":
-              notes = """# LeviMusic 1.7.2 Beta2 — Ore UI diagnostic test
-          
-          Experimental pre-release for device testing. The LeviPack includes a native Gameface Now Playing rendering probe on the exact Minecraft 1.26.66.1 build. Open a vanilla gameplay Ore UI screen to test it. Legacy music controls remain active on every version. Independent custom route activation and JS-to-C++ commands are not implemented.
-          
-          - Exact 1.26.66.1 Gameface runtime symbol diagnostics and guarded view lifecycle hooks; log tag LeviMusicOreUI.
-          - Passive native Now Playing panel with real title, artist, progress, compact sizing and album-art ambient color. No separate mod is required for this probe; it is not a standalone music menu.
-          - Album-art palette extraction, frontend morph animations and compact layout.
-          - Optional separate visual test ZIP: requires local original GUI and ELF files plus Patch-Ore-UI. Simulated controls only. See included README.
-          - No Minecraft assets redistributed.
-          
-          Install the matching signed Bridge APK for Bridge mode. Android device behavior remains unverified.
-          """
-          elif version == "1.7.2" and channel == "beta":
+          if version == "1.7.2" and channel == "beta":
               notes = ""
           elif version == "1.7.1":
               notes = Path("release-notes/v1.7.1.md").read_text(encoding="utf-8")
@@ -543,19 +530,21 @@ jobs:
           set -euo pipefail
           release_flags=()
           if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease --latest=false); fi
-          extra_assets=()
           if [[ "$TAG" == v1.7.2-Beta2 ]]; then
             [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]] || exit 1
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.2-oreui" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'A newer beta revision exists; skip stale publication'; exit 0; }
-            test -s build/LeviMusic-OreUI-Visual-Test.zip
-            extra_assets+=(build/LeviMusic-OreUI-Visual-Test.zip)
           fi
           if [[ "$TAG" == v1.7.2-Beta1 ]]; then
             [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-spotify ]] || exit 1
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.2-spotify" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'A newer beta revision exists; skip stale publication'; exit 0; }
           fi
           if [[ "${{ steps.release_check.outputs.exists }}" == true ]]; then
-            gh release upload "$TAG" "$PACKAGE" "$APK" "${extra_assets[@]}" --clobber
+            gh release upload "$TAG" "$PACKAGE" "$APK" --clobber
+            if [[ "$TAG" == v1.7.2-Beta2 ]]; then
+              if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "LeviMusic-OreUI-Visual-Test.zip"; then
+                gh release delete-asset "$TAG" LeviMusic-OreUI-Visual-Test.zip --yes
+              fi
+            fi
             gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md "${release_flags[@]}"
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
               -f sha="$GITHUB_SHA" -F force=true >/dev/null
@@ -575,7 +564,7 @@ jobs:
               fi
             fi
           else
-            gh release create "$TAG" "$PACKAGE" "$APK" "${extra_assets[@]}" \
+            gh release create "$TAG" "$PACKAGE" "$APK" \
               --target "$GITHUB_SHA" \
               "${release_flags[@]}" \
               --title "LeviMusic - Aurelis Online v$DISPLAY_VERSION" \
