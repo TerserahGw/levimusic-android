@@ -64,6 +64,7 @@ def main():
     p.add_argument("elf", type=Path)
     p.add_argument("--probe-dir", type=Path, help="Optional new folder for a local manual Patch-Ore-UI override; no automatic install")
     p.add_argument("--frontend", type=Path, help="Path to LeviMusic's own levimusic.js (required with --probe-dir)")
+    p.add_argument("--visual-test", action="store_true", help="Explicitly enable simulated controls for in-game rendering test")
     a = p.parse_args()
     if sha(a.gui_zip) != GUI_SHA or sha(a.elf) != ELF_SHA:
         raise SystemExit("Input SHA mismatch: do not use this profile on other versions")
@@ -95,7 +96,10 @@ def main():
             out.mkdir(parents=True)
             for name, data in patches.items():
                 (out / name).write_bytes(data)
-            shutil.copyfile(a.frontend, out / "levimusic-experimental.js")
+            if a.visual_test:
+                (out / "levimusic-experimental.js").write_bytes(b"window.__LM_OREUI_DIAGNOSTIC=true;\n" + a.frontend.read_bytes())
+            else:
+                shutil.copyfile(a.frontend, out / "levimusic-experimental.js")
             print("\nLocal probe overlay created:", out)
             print("Manual use only. No route registration, no native bindings; legacy mod stays enabled.")
     scan(a.elf)
