@@ -10,7 +10,7 @@
 #include <string>
 namespace levimusic_icons {
 struct SvgIcon { const char* name; const char* svg; };
-inline constexpr std::array<SvgIcon,25> icons = {{
+inline constexpr std::array<SvgIcon,26> icons = {{
     {"play",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /> </svg>)lvsvg"},
     {"pause",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" /> </svg>)lvsvg"},
     {"skip-back",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" /> <path d="M3 20V4" /> </svg>)lvsvg"},
@@ -36,6 +36,7 @@ inline constexpr std::array<SvgIcon,25> icons = {{
     {"sparkles",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.1L5 10l5.1 1.9L12 17l1.9-5.1L19 10l-5.1-1.9Z"/><path d="m5 3-.6 1.4L3 5l1.4.6L5 7l.6-1.4L7 5l-1.4-.6Z"/><path d="m19 17-.9 2.1L16 20l2.1.9L19 23l.9-2.1L22 20l-2.1-.9Z"/></svg>)lvsvg"},
     {"radio",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>)lvsvg"},
     {"arrow-left",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>)lvsvg"},
+    {"mic-vocal",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 7.6-5.8 5.8a2 2 0 0 0 0 2.8l2.6 2.6a2 2 0 0 0 2.8 0l5.8-5.8"/><path d="m15.5 12.5-4-4"/><path d="M18 2a4 4 0 0 1 4 4c0 2.5-2 5-4 6.5L11.5 6C13 4 15.5 2 18 2"/><path d="m5 21 3-3"/></svg>)lvsvg"},
 }};
 inline void registerAll() {
     for (const auto& icon : icons) {

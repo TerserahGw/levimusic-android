@@ -1649,6 +1649,19 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id){
             rgba[static_cast<size_t>(i)*4+2]=static_cast<unsigned char>(pixel&255);
             rgba[static_cast<size_t>(i)*4+3]=static_cast<unsigned char>((pixel>>24)&255);
         }
+        // Preloader images have no clip-path primitive. Bake smooth rounded
+        // corners into the registered cover so large 1:1 artwork remains clean.
+        if(okay){
+            constexpr float radius=11.f;
+            for(int y=0;y<dimension;++y)for(int x=0;x<dimension;++x){
+                const float dx=x<radius?radius-x:(x>dimension-1-radius?x-(dimension-1-radius):0.f);
+                const float dy=y<radius?radius-y:(y>dimension-1-radius?y-(dimension-1-radius):0.f);
+                if(dx<=0.f||dy<=0.f)continue;
+                const float coverage=std::clamp(radius+.5f-std::sqrt(dx*dx+dy*dy),0.f,1.f);
+                auto& alpha=rgba[(static_cast<size_t>(y)*dimension+x)*4+3];
+                alpha=static_cast<unsigned char>(std::round(float(alpha)*coverage));
+            }
+        }
     }
     if(pixels)env->DeleteLocalRef(pixels);
     env->DeleteLocalRef(reduced);
@@ -2174,7 +2187,7 @@ struct Rect {
 struct UI {
     float w{},h{},s{},m{};
     Rect mini,outer,left,lyrics,right,close,settings,pair,library,addSong,searchBox,searchGo,repeat,shuffle,prev,play,next,stop,seek,pagePrev,pageNext;
-    Rect tabSearch,tabQueue,tabPlaylist,queueNow,queueSaved,savedInput,savedCreate;
+    Rect tabSearch,tabQueue,tabLyrics,tabPlaylist,queueNow,queueSaved,savedInput,savedCreate;
     std::vector<Rect> rows;
     bool ok()const{return w>0&&h>0;}
 };
@@ -2261,13 +2274,14 @@ UI measure(int hudScale=84,int hudX=3,int hudY=93,int panelTop=15,bool compact=f
     p.left={contentX,contentY,playerW,contentH};
     p.right={contentX+playerW+gutter,contentY,
              contentW-playerW-gutter,contentH};
-    // Lyrics live inside Now Playing; the former Lyrics tab is now Playlist.
+    // Search, queue, synchronized lyrics and playlists are equal top-level views.
     const float tabGap=4*m;
-    const float tabW=(p.right.w-20*m-tabGap*2.f)/3.f;
+    const float tabW=(p.right.w-20*m-tabGap*3.f)/4.f;
     const float tabY=p.right.y+6*m;
     p.tabSearch={p.right.x+10*m,tabY,tabW,27*m};
     p.tabQueue={p.tabSearch.x+tabW+tabGap,tabY,tabW,27*m};
-    p.tabPlaylist={p.tabQueue.x+tabW+tabGap,tabY,tabW,27*m};
+    p.tabLyrics={p.tabQueue.x+tabW+tabGap,tabY,tabW,27*m};
+    p.tabPlaylist={p.tabLyrics.x+tabW+tabGap,tabY,tabW,27*m};
     p.close={p.outer.x+p.outer.w-42*m,p.outer.y+10*m,30*m,30*m};
     p.settings={p.close.x-39*m,p.close.y,30*m,30*m};
     p.pair={p.settings.x-69*m,p.close.y,61*m,30*m};
@@ -2390,7 +2404,7 @@ class LeviMusic {
     std::vector<Track> playlistOrder_;
     bool standaloneQueueSelection_=false;
     bool standalonePlaylistQueue_=false;
-    int rightTab_=0; // 0 Search, 1 Up Next, 2 Playlist
+    int rightTab_=0; // 0 Search, 1 Up Next, 2 Lyrics, 3 Playlist
     std::vector<std::string> playlistNames_;
     std::string activePlaylist_;
     std::string renameTarget_,pendingDelete_;
@@ -2803,7 +2817,9 @@ private:
         auto next=std::chrono::steady_clock::now();
         while(enabled_){
             paint();
-            next+=std::chrono::milliseconds(animation_?33:250);
+            // 60 Hz animation clock keeps panel morphs and list transitions
+            // continuous on high-refresh Android devices.
+            next+=std::chrono::milliseconds(animation_?16:250);
             if(next<std::chrono::steady_clock::now())next=std::chrono::steady_clock::now();
             std::this_thread::sleep_until(next);
         }
@@ -3238,7 +3254,7 @@ private:
                 (hiddenHudTarget&&hiddenLyricTarget.contains(e.x,e.y));
             if(capture){std::lock_guard lock(mu_);menuPointers_.insert(e.pointerId);
                 pointerStartY_[e.pointerId]=e.y;
-                const bool playerLyrics=!compactUi_&&!settingsOpen_&&l.lyrics.contains(e.x,e.y);
+                const bool playerLyrics=false; // Lyrics scrolling now belongs to its dedicated tab.
                 if(playerLyrics)lyricPointers_.insert(e.pointerId);
                 pointerStartPage_[e.pointerId]=settingsOpen_?settingsScroll_:
                     playerLyrics?playerLyricOffset_:page_;
@@ -3312,12 +3328,14 @@ private:
                             return row.page==settingsPage_;
                         }));
                 }else count=rightTab_==0?results_.size():rightTab_==1?queueTracks_.size():
+                    rightTab_==2?lyrics_.size():
                     (libraryMode_==1?playlistNames_.size():results_.size());
                 const int visible=settingsOpen_?7:int(l.rows.size());
                 const int limit=std::max(0,int(count)-visible);
                 const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,34*l.s))),0,limit);
                 if(settingsOpen_){changed=next!=settingsScroll_;settingsScroll_=next;}
-                else {changed=next!=page_;page_=next;}
+                else {changed=next!=page_;page_=next;
+                    if(changed)contentChanged_=std::chrono::steady_clock::now();}
             }
             if(changed)paint();return true;
         }
@@ -3432,9 +3450,19 @@ private:
             }
             pl::input::hideKeyboard();
             if(useBridge_)addJob(Action::QueueRefresh);
+        }else if(l.tabLyrics.contains(e.x,e.y)){
+            {std::lock_guard lock(mu_);
+                rightTab_=2;page_=0;selected_=-1;typing_=false;
+                contentChanged_=std::chrono::steady_clock::now();
+                int active=0;
+                for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
+                if(compactUi_)page_=std::max(0,active-2);
+                else page_=std::max(0,active/5);
+            }
+            pl::input::hideKeyboard();
         }else if(l.tabPlaylist.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
-                rightTab_=2;libraryMode_=1;page_=0;selected_=-1;typing_=false;
+                rightTab_=3;libraryMode_=1;page_=0;selected_=-1;typing_=false;
                 contentChanged_=std::chrono::steady_clock::now();
             }
             pl::input::hideKeyboard();
@@ -3462,10 +3490,10 @@ private:
                 {std::lock_guard lock(mu_);q=query_;typing_=false;page_=0;}
                 pl::input::hideKeyboard();
                 addJob(Action::Search,q);
-            }else if(tab==2 && mode==1 && l.savedInput.contains(e.x,e.y)){
+            }else if(tab==3 && mode==1 && l.savedInput.contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);query_.clear();typing_=true;}
                 pl::input::showKeyboard();
-            }else if(tab==2 && mode==1 && l.savedCreate.contains(e.x,e.y)){
+            }else if(tab==3 && mode==1 && l.savedCreate.contains(e.x,e.y)){
                 std::string name;
                 {std::lock_guard lock(mu_);name=query_;typing_=false;}
                 pl::input::hideKeyboard();
@@ -3474,18 +3502,22 @@ private:
                 addJob(old.empty()?Action::PlaylistCreate:Action::PlaylistRename,
                     old.empty()?name:old+"\n"+name);
             }else if(l.pagePrev.contains(e.x,e.y)){
-                if(!compactUi_){std::lock_guard lock(mu_);page_=std::max(0,page_-1);}
+                if(!compactUi_){std::lock_guard lock(mu_);page_=std::max(0,page_-1);
+                    contentChanged_=std::chrono::steady_clock::now();}
             }else if(l.pageNext.contains(e.x,e.y)){
                 if(!compactUi_){std::lock_guard lock(mu_);
                     const size_t count=tab==0?results_.size():
                             tab==1?queueTracks_.size():
+                            tab==2?lyrics_.size():
                             mode==1?playlistNames_.size():results_.size();
-                    if(static_cast<size_t>((page_+1)*5)<count)++page_;
+                    if(static_cast<size_t>((page_+1)*5)<count){++page_;
+                        contentChanged_=std::chrono::steady_clock::now();}
                 }
             }else{
                 int selected=-1;
                 std::string id,name;
                 bool plus=false,minus=false,playlistAdd=false,playlistRemove=false,offlineSave=false;
+                bool lyricSeek=false;
                 bool renamePlaylist=false,deletePlaylist=false;
                 {
                     std::lock_guard lock(mu_);
@@ -3493,10 +3525,12 @@ private:
                         int index=(compactUi_?page_:page_*5)+static_cast<int>(i);
                         const bool inRange=tab==0?index<static_cast<int>(results_.size()):
                             tab==1?index<static_cast<int>(queueTracks_.size()):
+                            tab==2?index<static_cast<int>(lyrics_.size()):
                             mode==1?index<static_cast<int>(playlistNames_.size()):
                                     index<static_cast<int>(results_.size());
                         if(!inRange || !l.rows[i].contains(e.x,e.y))continue;
-                        selected_=index;selected=index;
+                        if(tab!=2)selected_=index;
+                        selected=index;
                         plus=tab==0 && e.x>l.rows[i].x+l.rows[i].w-42*l.s;
                         playlistAdd=tab==0 && !plus &&
                             e.x>l.rows[i].x+l.rows[i].w-83*l.s;
@@ -3504,13 +3538,15 @@ private:
                             e.x>l.rows[i].x+l.rows[i].w-124*l.s;
                         minus=tab==1 && index>0
                             && e.x>l.rows[i].x+l.rows[i].w-42*l.s;
-                        playlistRemove=tab==2 && mode==2 &&
+                        playlistRemove=tab==3 && mode==2 &&
                             e.x>l.rows[i].x+l.rows[i].w-42*l.s;
                         if(tab==0){id=results_[static_cast<size_t>(index)].id;
                             if(saveOffline)offlineSave=true;}
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
+                        else if(tab==2){id=std::to_string(lyrics_[static_cast<size_t>(index)].ms);
+                            lyricSeek=true;}
                         else if(mode==1)name=playlistNames_[static_cast<size_t>(index)];
-                        if(tab==2&&mode==1){
+                        if(tab==3&&mode==1){
                             deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
                             renamePlaylist=!deletePlaylist&&e.x>l.rows[i].x+l.rows[i].w-70*l.s;
                         }
@@ -3523,6 +3559,7 @@ private:
                                       playlistAdd?Action::PlaylistAdd:
                                       offlineSave?Action::OfflineSave:Action::Select,id);
                     else if(tab==1)addJob(minus?Action::QueueRemove:Action::QueuePlay,id);
+                    else if(lyricSeek)addJob(Action::Seek,id);
                     else if(mode==1){
                         if(renamePlaylist){
                             {std::lock_guard lock(mu_);renameTarget_=name;query_=name;typing_=true;}
@@ -3670,7 +3707,7 @@ private:
         std::vector<Lyric> timedLyrics;
         float lyricAge=100.f;
         int current,page,elapsed,total,volume,libraryMode,rightTab,settingsPage,settingsScroll,
-            repeatMode,bindingAction,playerLyricOffset;
+            repeatMode,bindingAction;
         bool open,showHud,playing,typing,settingsOpen,shuffle,bridgePlaylist,playlistQueue;
         std::array<int,12> keybinds{};
         float panelAge=1.f,contentAge=1.f;
@@ -3679,8 +3716,7 @@ private:
             title=title_;artist=artist_;info=info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;
             tracks=results_;queueTracks=queueTracks_;playlistNames=playlistNames_;
-            activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,2);
-            playerLyricOffset=playerLyricOffset_;
+            activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
             timedLyrics=lyrics_;
             panelAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-panelToggled_).count();
@@ -3729,7 +3765,8 @@ private:
         const uint32_t ambientPanel=mixColor(ambientSecondary,0xFF11141AU,.66f,239);
         const uint32_t ambientCard=mixColor(ambientPrimary,0xFF171A20U,.72f,224);
         const uint32_t ambientSoft=mixColor(ambientAccent,0xFFFFFFFFU,.17f);
-        const float contentMotion=animation_?std::clamp(contentAge/.28f,0.f,1.f):1.f;
+        const float contentRaw=animation_?std::clamp(contentAge/.34f,0.f,1.f):1.f;
+        const float contentMotion=contentRaw*contentRaw*(3.f-2.f*contentRaw);
         // Client-only native 3D scene: independent from Behavior Packs or servers.
         if(worldLyrics3D_){
             std::string worldLine;
@@ -3844,12 +3881,12 @@ private:
         const float miniScale=std::clamp(hudSize_.load(),55,125)/100.f;
         if(legacyOpen&&settingsOpen){
             box({0,0,l.w,l.h},0xB0080B11U,0.f);
-            disc(l.outer.x+l.outer.w*.15f,l.outer.y+l.outer.h*.22f,
-                 std::max(l.outer.w,l.outer.h)*.42f,withAlpha(ambientPrimary,60));
-            disc(l.outer.x+l.outer.w*.86f,l.outer.y+l.outer.h*.78f,
-                 std::max(l.outer.w,l.outer.h)*.38f,withAlpha(ambientSecondary,54));
             box({l.outer.x,l.outer.y+4*u,l.outer.w,l.outer.h},0x99000000U,18.f);
             box(l.outer,withAlpha(ambientDeep,248),22.f);
+            box({l.outer.x+3*u,l.outer.y+3*u,l.outer.w*.48f,l.outer.h-6*u},
+                withAlpha(ambientPrimary,34),19.f);
+            box({l.outer.x+l.outer.w*.52f,l.outer.y+3*u,l.outer.w*.48f-3*u,l.outer.h-6*u},
+                withAlpha(ambientSecondary,30),19.f);
             box({l.outer.x+21*u,l.outer.y+17*u,3*u,25*u},ambientSoft,2.f);
             text(l.outer.x+34*u,l.outer.y+35*u,"AURELIS / SETTINGS",18*u,C_TEXT,32);
             text(l.outer.x+34*u,l.outer.y+52*u,"Changes are saved automatically",9.2f*u,C_DIM,48);
@@ -4058,18 +4095,30 @@ private:
             return;
         }
 
-        // Ambient Morph: cover-derived light behind a translucent native panel.
+        // Ambient Morph: three cover-derived colors, strictly clipped by using
+        // only rectangles contained inside the panel (no giant circles outside).
         box({0,0,l.w,l.h},0xA606080DU,0.f);
-        disc(l.outer.x+l.outer.w*.14f,l.outer.y+l.outer.h*.18f,
-             std::max(l.outer.w,l.outer.h)*.48f,withAlpha(ambientPrimary,72));
-        disc(l.outer.x+l.outer.w*.91f,l.outer.y+l.outer.h*.82f,
-             std::max(l.outer.w,l.outer.h)*.42f,withAlpha(ambientSecondary,64));
-        box({0,0,l.w,l.h},0x5A06080CU,0.f);
         const size_t panelTransformStart=out.size();
         box({l.outer.x,l.outer.y+8*u,l.outer.w,l.outer.h},0x8A000000U,24.f);
         box({l.outer.x-1.2f*u,l.outer.y-1.2f*u,l.outer.w+2.4f*u,l.outer.h+2.4f*u},
             withAlpha(ambientAccent,66),24.f);
         box(l.outer,withAlpha(ambientDeep,247),23.f);
+        for(int i=0;i<7;++i){
+            const float inset=(3.f+i*9.f)*u;
+            const float height=l.outer.h-2*inset;
+            if(height<=0)break;
+            box({l.outer.x+inset,l.outer.y+inset,l.outer.w*(.56f-i*.045f),height},
+                withAlpha(ambientPrimary,static_cast<uint8_t>(25-i*2)),20.f);
+            const float width=l.outer.w*(.54f-i*.042f);
+            box({l.outer.x+l.outer.w-width-inset,l.outer.y+inset,width,height},
+                withAlpha(ambientSecondary,static_cast<uint8_t>(23-i*2)),20.f);
+        }
+        for(int i=0;i<5;++i){
+            const float h=l.outer.h*(.30f-i*.045f);
+            box({l.outer.x+(12+i*12)*u,l.outer.y+l.outer.h-h-(5+i*5)*u,
+                 l.outer.w-(24+i*24)*u,h},
+                withAlpha(ambientAccent,static_cast<uint8_t>(19-i*3)),18.f);
+        }
         box({l.outer.x+3*u,l.outer.y+3*u,l.outer.w-6*u,1.2f*u},
             withAlpha(ambientSoft,118),2.f);
         box({l.outer.x+14*u,l.outer.y+12*u,31*u,31*u},withAlpha(ambientCard,246),10.f);
@@ -4100,84 +4149,40 @@ private:
         box({l.left.x+1*u,l.left.y+1*u,l.left.w-2*u,1*u},withAlpha(ambientSoft,54),2.f);
         box({l.right.x+1*u,l.right.y+1*u,l.right.w-2*u,1*u},withAlpha(ambientSoft,54),2.f);
 
-        // Normal keeps lyrics in the player card; Compact becomes a focused cover-first deck.
-        const float artSide=(compact?96.f:82.f)*u;
-        const float artX=compact?l.left.x+l.left.w*.5f:l.left.x+58*u;
-        const float artY=l.left.y+(compact?68.f:62.f)*u;
-        box({artX-artSide*.5f-4*u,artY-artSide*.5f+5*u,artSide+8*u,artSide+8*u},
-            0x66000000U,18.f);
+        // Full 1:1 cover. Metadata sits on a progressively darkened lower edge,
+        // visually matching a blurred caption area without requiring a blur shader.
+        const float artSide=std::max(80.f*u,std::min(l.left.w-18*u,
+            l.seek.y-l.left.y-16*u));
+        const float artX=l.left.x+(l.left.w-artSide)*.5f;
+        const float artY=l.left.y+8*u;
+        box({artX-3*u,artY+5*u,artSide+6*u,artSide+3*u},0x72000000U,18.f);
         if(!coverImage.empty()) {
             pl::modmenu::DrawCommand c;
             c.type=pl::modmenu::DrawCommandType::Image;c.imageId=coverImage;
-            c.x=artX-artSide*.5f;c.y=artY-artSide*.5f;c.w=artSide;c.h=artSide;
+            c.x=artX;c.y=artY;c.w=artSide;c.h=artSide;
             c.color=0xFFFFFFFFU;
             out.push_back(std::move(c));
         } else {
-            disc(artX,artY,artSide*.50f,withAlpha(ambientCard,255));
-            disc(artX,artY,artSide*.40f,withAlpha(ambientDeep,255));
-            disc(artX,artY,artSide*.27f,withAlpha(ambientAccent,190));
-            disc(artX,artY,artSide*.10f,ambientSoft);
+            box({artX,artY,artSide,artSide},withAlpha(ambientCard,255),17.f);
+            icon("disc-3",artX+artSide*.35f,artY+artSide*.35f,artSide*.30f);
         }
-        const float ix=compact?l.left.x+16*u:l.left.x+110*u;
-        const float metaTop=compact?l.left.y+128*u:l.left.y;
-        text(ix,metaTop+32*u,"NOW PLAYING",9.8f*u,ambientSoft,35);
+        for(int i=0;i<9;++i){
+            const float start=.52f+float(i)*.052f;
+            const float y=artY+artSide*start;
+            const float h=artY+artSide-y;
+            box({artX,y,artSide,h},withAlpha(ambientDeep,
+                static_cast<uint8_t>(18+i*18)),i==8?16.f:2.f);
+        }
+        const float ix=artX+16*u;
+        const float artBottom=artY+artSide;
+        text(ix,artBottom-88*u,"NOW PLAYING",9.6f*u,ambientSoft,35);
         const size_t titleChars=static_cast<size_t>(
-            std::clamp((l.left.w-(compact?32:119)*u)/(7.5f*u),9.f,35.f));
-        text(ix,metaTop+56*u,animation_?marqueeTitle(title,titleChars,tick):title,
-             (compact?14.f:14.5f)*u,C_TEXT,static_cast<size_t>(titleChars*4));
-        text(ix,metaTop+76*u,artist,11.2f*u,withAlpha(C_DIM,232),43);
-        text(l.left.x+17*u,metaTop+101*u,info,8.7f*u,withAlpha(C_DIM,205),
-             static_cast<size_t>(std::max(12.f,l.left.w/(7.3f*u))));
-
-        // Auto-following lyrics now live inside Now Playing. Drag this region
-        // vertically to inspect another line; tap it to return to the live line.
-        if(!compact)box(l.lyrics,withAlpha(ambientCard,102),12.f);
-        if(!compact){
-        int activeLine=-1;
-        for(size_t i=0;i<timedLyrics.size();++i){
-            if(timedLyrics[i].ms>elapsed)break;
-            activeLine=int(i);
-        }
-        if(timedLyrics.empty()){
-            const std::string waiting=playing?"♪  Instrumental / waiting for lyrics  ♫":"No synchronized lyrics";
-            const float size=10.2f*u;
-            const float x=l.lyrics.x+(l.lyrics.w-float(lm_timing::utf8Length(waiting))*size*.53f)*.5f;
-            text(std::max(l.lyrics.x+4*u,x),l.lyrics.y+l.lyrics.h*.52f,waiting,size,C_DIM,55);
-        }else{
-            const int center=std::clamp(std::max(0,activeLine)+playerLyricOffset,0,
-                int(timedLyrics.size())-1);
-            constexpr int visible=5;
-            const float step=std::min(25.5f*u,l.lyrics.h/float(visible));
-            const float blockTop=l.lyrics.y+std::max(0.f,(l.lyrics.h-step*visible)*.5f);
-            const int first=center-2;
-            const size_t maxChars=static_cast<size_t>(std::max(10.f,l.lyrics.w/(5.45f*u)));
-            auto centered=[&](float y,std::string value,float size,uint32_t color){
-                value=shorten(std::move(value),maxChars);
-                const float width=lyricTextWidth(value,size);
-                text(std::max(l.lyrics.x+4*u,l.lyrics.x+(l.lyrics.w-width)*.5f),
-                     y,std::move(value),size,color,maxChars);
-            };
-            for(int row=0;row<visible;++row){
-                const int index=first+row;if(index<0||index>=int(timedLyrics.size()))continue;
-                const auto& item=timedLyrics[size_t(index)];
-                const float y=blockTop+(row+.61f)*step;
-                const bool live=index==activeLine;
-                if(live)box({l.lyrics.x+4*u,y-step*.58f,l.lyrics.w-8*u,step*.83f},
-                            0x553F444DU,6.f);
-                if(live&&!item.words.empty()){
-                    const std::string full=shorten(item.line,maxChars);
-                    const float size=9.7f*u;
-                    const float width=lyricTextWidth(full,size);
-                    const float x=std::max(l.lyrics.x+4*u,l.lyrics.x+(l.lyrics.w-width)*.5f);
-                    text(x,y,full,size,0xFF777B84U,maxChars);
-                    const std::string revealed=lm_timing::revealedText(item.line,item.words,elapsed);
-                    if(!revealed.empty())text(x,y,revealed,size,C_TEXT,maxChars);
-                }else centered(y,item.line,live?9.7f*u:8.35f*u,live?C_TEXT:0xFF777B84U);
-                if(live&&romanizeLyrics_&&!item.romanized.empty()&&step>=24*u)
-                    centered(y+8.2f*u,item.romanized,6.4f*u,C_DIM);
-            }
-        }
-        }
+            std::clamp((artSide-32*u)/(7.3f*u),11.f,42.f));
+        text(ix,artBottom-63*u,animation_?marqueeTitle(title,titleChars,tick):title,
+             14.8f*u,C_TEXT,static_cast<size_t>(titleChars*4));
+        text(ix,artBottom-41*u,artist,11.2f*u,withAlpha(C_DIM,242),43);
+        text(ix,artBottom-20*u,info,8.7f*u,withAlpha(C_DIM,220),
+             static_cast<size_t>(std::max(12.f,artSide/(7.2f*u))));
         const float prog=total>0?std::clamp(float(elapsed)/total,0.f,1.f):0.f;
         const float lineY=l.seek.y+l.seek.h*.5f;
         box({l.seek.x,lineY-1.35f*u,l.seek.w,2.7f*u},withAlpha(ambientSoft,58),2.f);
@@ -4215,16 +4220,15 @@ private:
              9.7f*u,C_DIM);
 
 
-        // Lyrics moved into Now Playing; Playlist now owns the third tab.
-        for(int tab=0;tab<3;tab++){
-            Rect r=tab==0?l.tabSearch:tab==1?l.tabQueue:l.tabPlaylist;
+        for(int tab=0;tab<4;tab++){
+            Rect r=tab==0?l.tabSearch:tab==1?l.tabQueue:tab==2?l.tabLyrics:l.tabPlaylist;
             const bool active=rightTab==tab;
             box(r,active?withAlpha(ambientAccent,205):withAlpha(ambientCard,205),10.f);
-            const char* tabIcon=tab==0?"search":tab==1?"list-music":"library";
+            const char* tabIcon=tab==0?"search":tab==1?"list-music":tab==2?"mic-vocal":"library";
             icon(tabIcon,r.x+10*u,r.y+6*u,15*u);
-            const std::string label=tab==0?"SEARCH":tab==1?"QUEUE":"PLAYLIST";
+            const std::string label=tab==0?"SEARCH":tab==1?"QUEUE":tab==2?"LYRICS":"LIBRARY";
             const float alignX=r.x+30*u;
-            text(alignX,r.y+18*u,label,9.6f*u,active?C_TEXT:C_DIM,14);
+            text(alignX,r.y+18*u,label,8.9f*u,active?C_TEXT:C_DIM,12);
             if(active)box({r.x+9*u,r.y+r.h-2.5f*u,r.w-18*u,1.5f*u},ambientSoft,2.f);
         }
         const auto drawPage=[&](size_t count,const std::string& prefix){
@@ -4247,9 +4251,12 @@ private:
                 if(n>=songs.size())break;
                 Rect row=l.rows[i];
                 const bool chosen=isRadio?n==0:static_cast<int>(n)==current;
-                const float rowIn=animation_?std::clamp(contentMotion*1.35f-float(i)*.07f,0.f,1.f):1.f;
-                row.x+=(1.f-rowIn)*18*u;
-                box(row,chosen?withAlpha(ambientAccent,150):withAlpha(ambientCard,205),10.f);
+                const float rowRaw=animation_?std::clamp(contentMotion*1.42f-float(i)*.055f,0.f,1.f):1.f;
+                const float rowIn=rowRaw*rowRaw*(3.f-2.f*rowRaw);
+                row.y+=(1.f-rowIn)*9*u;
+                const uint8_t rowAlpha=static_cast<uint8_t>(std::round(205.f*rowIn));
+                box(row,chosen?withAlpha(ambientAccent,static_cast<uint8_t>(150.f*rowIn)):
+                    withAlpha(ambientCard,rowAlpha),10.f);
                 const std::string prefix=isRadio?(n==0?"NOW  ":"NEXT "+std::to_string(n)+"  "):
                     (std::to_string(n+1)+".  ");
                 const float suffixWidth=addControl?125*u:(isRadio&&n>0)||isSaved?45*u:12*u;
@@ -4259,13 +4266,15 @@ private:
                 if(!songs[n].imageId.empty()){
                     pl::modmenu::DrawCommand art;
                     art.type=pl::modmenu::DrawCommandType::Image;art.imageId=songs[n].imageId;
-                    art.x=row.x+7*u;art.y=row.y+4*u;art.w=30*u;art.h=30*u;art.color=0xFFFFFFFFU;
+                    art.x=row.x+7*u;art.y=row.y+4*u;art.w=30*u;art.h=30*u;
+                    art.color=withAlpha(0xFFFFFFFFU,static_cast<uint8_t>(255.f*rowIn));
                     out.push_back(std::move(art));labelX=row.x+44*u;
                 }else{disc(row.x+22*u,row.y+row.h*.5f,11*u,0xFF3B4048U);labelX=row.x+40*u;}
                 text(labelX,row.y+std::min(row.h-5*u,15*u),
-                     prefix+songs[n].title,10.9f*u,C_TEXT,maxChars);
+                     prefix+songs[n].title,10.9f*u,withAlpha(C_TEXT,static_cast<uint8_t>(255.f*rowIn)),maxChars);
                 text(labelX,row.y+std::min(row.h-3*u,30*u),
-                     songs[n].artist.empty()?"Unknown artist":songs[n].artist,8.8f*u,C_DIM,maxChars);
+                     songs[n].artist.empty()?"Unknown artist":songs[n].artist,8.8f*u,
+                     withAlpha(C_DIM,static_cast<uint8_t>(255.f*rowIn)),maxChars);
                 if(isRadio && n>0){
                     icon("x",row.x+row.w-28*u,row.y+5*u,18*u);
                 }else if(isSaved){
@@ -4289,7 +4298,7 @@ private:
             box(l.searchGo,withAlpha(ambientAccent,220),10.f);
             icon("search",l.searchGo.x+13*u,l.searchGo.y+7*u,20*u);
             text(l.right.x+15*u,l.right.y+106*u,
-                 "SEARCH RESULTS  •  Tap play | DL offline | P+ playlist | + queue",
+                 "SEARCH RESULTS  •  PLAY  •  DOWNLOAD  •  SAVE  •  QUEUE",
                  10*u,C_DIM,75);
             if(tracks.empty()){
                 text(l.right.x+18*u,l.right.y+169*u,
@@ -4312,6 +4321,54 @@ private:
                      "  •  Tap to play  •  X removes",10*u,C_DIM,67);
             }
         }else if(rightTab==2){
+            text(l.right.x+15*u,l.right.y+64*u,
+                 "SYNCHRONIZED LYRICS  •  TAP A LINE TO SEEK",10.2f*u,C_DIM,61);
+            int active=-1;
+            for(size_t i=0;i<timedLyrics.size();++i){
+                if(timedLyrics[i].ms>elapsed)break;
+                active=static_cast<int>(i);
+            }
+            const float lyricMorph=lm_world3d::smoothstep(lyricAge/.34f);
+            if(timedLyrics.empty()){
+                icon("mic-vocal",l.right.x+l.right.w*.5f-15*u,
+                     l.right.y+l.right.h*.42f-15*u,30*u);
+                const std::string waiting=playing?"Waiting for synchronized lyrics...":"Play a song to open Lyrics";
+                const float width=lyricTextWidth(waiting,11.5f*u);
+                text(std::max(l.right.x+16*u,l.right.x+(l.right.w-width)*.5f),
+                     l.right.y+l.right.h*.55f,waiting,11.5f*u,C_DIM,58);
+            }else{
+                for(size_t i=0;i<l.rows.size();++i){
+                    const size_t n=static_cast<size_t>(compact?page:page*5)+i;
+                    if(n>=timedLyrics.size())break;
+                    Rect row=l.rows[i];
+                    const float raw=animation_?std::clamp(contentMotion*1.45f-float(i)*.055f,0.f,1.f):1.f;
+                    const float in=raw*raw*(3.f-2.f*raw);
+                    row.y+=(1.f-in)*9*u;
+                    const bool live=static_cast<int>(n)==active;
+                    box(row,live?withAlpha(ambientAccent,static_cast<uint8_t>((142.f+33.f*lyricMorph)*in)):
+                        withAlpha(ambientCard,static_cast<uint8_t>(195.f*in)),11.f);
+                    text(row.x+10*u,row.y+18*u,clockText(timedLyrics[n].ms),8.5f*u,
+                         withAlpha(C_DIM,static_cast<uint8_t>(230.f*in)),8);
+                    const float lyricX=row.x+58*u;
+                    const size_t maxChars=static_cast<size_t>(std::max(14.f,(row.w-78*u)/(6.3f*u)));
+                    if(live&&!timedLyrics[n].words.empty()){
+                        text(lyricX,row.y+16*u,timedLyrics[n].line,10.7f*u,
+                             withAlpha(C_DIM,static_cast<uint8_t>(220.f*in)),maxChars);
+                        const std::string revealed=lm_timing::revealedText(
+                            timedLyrics[n].line,timedLyrics[n].words,elapsed);
+                        if(!revealed.empty())text(lyricX,row.y+16*u,revealed,10.7f*u,
+                            withAlpha(C_TEXT,static_cast<uint8_t>(255.f*in)),maxChars);
+                    }else text(lyricX,row.y+16*u,timedLyrics[n].line,live?10.7f*u:9.7f*u,
+                        withAlpha(live?C_TEXT:C_DIM,static_cast<uint8_t>((live?255.f:220.f)*in)),maxChars);
+                    if(romanizeLyrics_&&!timedLyrics[n].romanized.empty()&&row.h>29*u)
+                        text(lyricX,row.y+31*u,timedLyrics[n].romanized,7.8f*u,
+                             withAlpha(C_DIM,static_cast<uint8_t>(205.f*in)),maxChars);
+                    if(live)icon(playing?"audio-lines":"play",
+                        row.x+row.w-27*u,row.y+6*u,17*u);
+                }
+                drawPage(timedLyrics.size(),"LYRICS");
+            }
+        }else if(rightTab==3){
             if(libraryMode==1){
                 box(l.savedInput,withAlpha(ambientCard,210),10.f);
                 text(l.savedInput.x+9*u,l.savedInput.y+21*u,
@@ -4323,9 +4380,13 @@ private:
                     size_t index=static_cast<size_t>(compact?page:page*5)+i;
                     if(index>=playlistNames.size())break;
                     Rect row=l.rows[i];
-                    box(row,withAlpha(ambientCard,205),10.f);
+                    const float raw=animation_?std::clamp(contentMotion*1.42f-float(i)*.055f,0.f,1.f):1.f;
+                    const float in=raw*raw*(3.f-2.f*raw);
+                    row.y+=(1.f-in)*9*u;
+                    box(row,withAlpha(ambientCard,static_cast<uint8_t>(205.f*in)),10.f);
                     text(row.x+11*u,row.y+std::min(19*u,row.h-3*u),
-                         playlistNames[index],11.8f*u,C_TEXT,58);
+                         playlistNames[index],11.8f*u,
+                         withAlpha(C_TEXT,static_cast<uint8_t>(255.f*in)),58);
                     icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);
                     icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);
                 }
@@ -4335,9 +4396,6 @@ private:
                      activePlaylist.empty()?"SAVED PLAYLIST":activePlaylist,
                      12.6f*u,C_TEXT,56);
                 drawSongs(tracks,false,false,true);
-                text(l.right.x+16*u,l.right.y+l.right.h-15*u,
-                     "Tap song to play • X removes it • Search P+ adds songs",
-                     9.4f*u,C_DIM,70);
             }
         }
         if(animation_ && (panelFade<1.f||(legacyOpen&&panelAge<.46f))){
