@@ -1,11 +1,13 @@
 #pragma once
-// Exact-build, passive native Gameface rendering probe. No route replacement,
-// native input ownership, custom handler vtable or game asset modification.
+// Exact-build Gameface host for Minecraft 1.26.66.1. The host attaches to the
+// persistent Ore UI document (index.html) and falls back to gameplay documents
+// only when needed. It never replaces or patches Minecraft assets on disk.
 #include "OreUIProfile.hpp"
-#include <map>
-#include <thread>
-#include <mutex>
+#include "OreUIBundle.hpp"
 #include <functional>
+#include <map>
+#include <mutex>
+#include <thread>
 #include <cstring>
 
 namespace lm_oreui::probe {
@@ -14,11 +16,20 @@ using Advance=void(*)(void*,double);
 using Destroy=void(*)(void*);
 using Execute=void(*)(void*,const char*);
 using Ready=bool(*)(const void*);
+using Bind=void*(*)(void*,const char*,void*);
+using Snapshot=std::string(*)();
+using IsOpen=bool(*)();
+using Command=bool(*)(std::string_view,std::string,std::string_view);
+
 inline Load originalLoad=nullptr;
 inline Advance originalAdvance=nullptr;
 inline Destroy originalDestroy=nullptr;
 inline Execute execute=nullptr;
 inline Ready ready=nullptr;
+inline Bind bindCall=nullptr;
+inline Snapshot snapshot=nullptr;
+inline IsOpen isOpen=nullptr;
+inline Command command=nullptr;
 inline std::atomic<bool> active{false};
 inline std::mutex mu;
 inline std::mutex lifecycle;
@@ -26,147 +37,145 @@ inline void* loadTarget=nullptr;
 inline void* advanceTarget=nullptr;
 inline void* destroyTarget=nullptr;
 inline bool installed=false;
-using Snapshot=std::string(*)();
-inline Snapshot snapshot=nullptr;
-struct View {std::thread::id thread;int64_t last=0;bool mounted=false;uint64_t generation=0;};
-inline std::map<void*,View> views;
+inline void* primary=nullptr;
 inline uint64_t generation=0;
 
-inline bool gameplayURL(std::string_view url){
-    if(auto i=url.find_first_of("?#");i!=std::string_view::npos)url=url.substr(0,i);
-    for(auto path:{"/hbui/gameplay.html","/hbui/gameplay-react.html","/hbui/gameplay-solid.html"}){
-        if(url.ends_with(path))return true;
+// Minimal ABI declarations from Gameface 3.2.1.2. BindCall owns the handler.
+// The Binder call below uses its verified interface slot for ReadAsString.
+struct ArgumentsBinder {
+    virtual ~ArgumentsBinder()=default;
+    virtual void* ResultBegin()=0;
+    virtual void ResultEnd()=0;
+    virtual void ResultVoid()=0;
+    virtual void* GetArgument(int)=0;
+    virtual int GetArgumentsCount() const=0;
+    virtual bool HasError() const=0;
+};
+struct EventHandler {
+    virtual ~EventHandler()=default;
+    virtual void Invoke(ArgumentsBinder*)=0;
+    virtual const void* GetTarget()=0;
+    virtual void SetTarget(void*)=0;
+};
+inline bool readString(void* binder,std::string& out){
+    if(!binder)return false;
+    auto vtable=*reinterpret_cast<void***>(binder);
+    if(!vtable)return false;
+    // Binder: two destructor slots followed by the documented virtual methods.
+    // ReadAsString is method 73, therefore Itanium ABI slot 74.
+    using Fn=void(*)(void*,const char*&,size_t&);
+    auto fn=reinterpret_cast<Fn>(vtable[74]);
+    const char* bytes=nullptr;size_t size=0;
+    fn(binder,bytes,size);
+    if(!bytes||size>4096)return false;
+    out.assign(bytes,size);return true;
+}
+struct CommandHandler final:EventHandler {
+    void* target=nullptr;
+    void Invoke(ArgumentsBinder* args) override {
+        std::string action,value,setting;
+        bool okay=args&&args->GetArgumentsCount()>=1&&readString(args->GetArgument(0),action);
+        if(okay&&args->GetArgumentsCount()>1)okay=readString(args->GetArgument(1),setting);
+        if(okay&&args->GetArgumentsCount()>2)okay=readString(args->GetArgument(2),value);
+        bool accepted=okay&&action.size()<=32&&setting.size()<=48&&value.size()<=2048&&
+            action.find_first_of("\r\n\0")==std::string::npos&&
+            setting.find_first_of("\r\n\0")==std::string::npos&&
+            value.find('\0')==std::string::npos&&command&&command(action,std::move(value),setting);
+        if(!accepted)__android_log_print(ANDROID_LOG_WARN,"LeviMusicOreUI","Rejected UI command");
+        if(args)args->ResultVoid();
     }
-    return false;
+    const void* GetTarget() override{return target;}
+    void SetTarget(void* value) override{target=value;}
+};
+
+struct View {
+    std::thread::id thread;
+    int64_t lastAdvance=0,lastPublish=0;
+    int priority=0;
+    bool bundle=false,bound=false,mounted=false;
+    uint64_t generation=0;
+};
+inline std::map<void*,View> views;
+inline int documentPriority(std::string_view url){
+    if(auto i=url.find_first_of("?#");i!=std::string_view::npos)url=url.substr(0,i);
+    if(url.ends_with("/hbui/index.html"))return 3;
+    if(url.ends_with("/hbui/gameplay.html")||url.ends_with("/hbui/gameplay-react.html")||
+       url.ends_with("/hbui/gameplay-solid.html"))return 2;
+    return 0;
 }
 inline constexpr const char* removeScript=
-    "(function(){var e=document.getElementById('lm-native-probe');if(e&&e.parentNode)e.parentNode.removeChild(e);})()";
-inline std::string renderScript(const std::string& state){
-    // Explicit absolute dimensions: the vanilla gameplay document can have
-    // a collapsed body. Percent max-width previously squeezed the panel.
-    return R"JS((function(s){
-      if(!document.body||!s||s.version!==1)return;
-      var e=document.getElementById('lm-native-probe'),fresh=!e;
-      function el(tag,id,css,parent){
-        var n=document.createElement(tag);n.id=id;n.style.cssText=css;parent.appendChild(n);return n;
-      }
-      function get(id){return document.getElementById('lm-ambient-'+id);}
-      function place(n,x,y,w,h){
-        n.style.left=x+'px';n.style.top=y+'px';n.style.width=w+'px';n.style.height=h+'px';
-      }
-      function text(n,t){if(n.textContent!==t)n.textContent=t;}
-      function time(ms){var n=Math.max(0,Math.floor((ms||0)/1000)),m=Math.floor(n/60),sec=n%60;return m+':'+(sec<10?'0':'')+sec;}
-      if(fresh){
-        e=el('div','lm-native-probe','position:absolute;right:16px;top:16px;width:340px;height:144px;min-width:340px;max-width:none;box-sizing:border-box;border-radius:22px;overflow:hidden;z-index:9999;pointer-events:none;color:#ffffff;font-family:sans-serif;background-color:#28354a;border:1px solid #8390ad;opacity:0;transform:translateY(-8px) scale(.94);transition:width 420ms cubic-bezier(.2,.8,.25,1.08),height 420ms cubic-bezier(.2,.8,.25,1.08),min-width 420ms cubic-bezier(.2,.8,.25,1.08),background-color 850ms ease,border-radius 350ms ease,opacity 260ms ease,transform 420ms cubic-bezier(.2,.8,.25,1.08);',document.body);
-        el('div','lm-ambient-tint','position:absolute;left:0;top:0;right:0;bottom:0;background-color:#34445b;opacity:.36;transition:background-color 850ms ease;',e);
-        el('div','lm-ambient-cover','position:absolute;overflow:hidden;border-radius:13px;background-color:#445778;transition:left 420ms,top 420ms,width 420ms,height 420ms,background-color 850ms;',e);
-        // Cover fallback is a drawn music note, not an ASCII glyph.
-        var note=el('div','lm-ambient-note','position:absolute;left:44%;top:24%;width:11%;height:50%;border-radius:2px;background-color:#ffffff;opacity:.8;',get('cover'));
-        el('div','lm-ambient-notehead','position:absolute;left:24%;top:63%;width:32%;height:23%;border-radius:50%;background-color:#ffffff;opacity:.8;',get('cover'));
-        el('div','lm-ambient-noteflag','position:absolute;left:49%;top:24%;width:27%;height:13%;border-radius:2px;background-color:#ffffff;opacity:.8;',get('cover'));
-        el('img','lm-ambient-art0','position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transition:opacity 480ms ease;',get('cover'));
-        el('img','lm-ambient-art1','position:absolute;left:0;top:0;width:100%;height:100%;opacity:0;transition:opacity 480ms ease;',get('cover'));
-        el('div','lm-ambient-label','position:absolute;font-size:10px;font-weight:bold;letter-spacing:1px;color:#e2e9fa;white-space:nowrap;overflow:hidden;',e);
-        el('div','lm-ambient-title','position:absolute;font-size:17px;font-weight:bold;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 200ms ease;',e);
-        el('div','lm-ambient-artist','position:absolute;font-size:12px;color:#e1e6ee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',e);
-        el('div','lm-ambient-status','position:absolute;border-radius:18px;background-color:#d0dfff;transition:background-color 850ms,width 420ms,height 420ms;',e);
-        el('div','lm-ambient-play','position:absolute;width:0;height:0;left:39%;top:27%;border-top:7px solid transparent;border-bottom:7px solid transparent;border-left:11px solid #162033;',get('status'));
-        el('div','lm-ambient-pause0','position:absolute;left:34%;top:29%;width:4px;height:42%;border-radius:2px;background-color:#162033;',get('status'));
-        el('div','lm-ambient-pause1','position:absolute;left:55%;top:29%;width:4px;height:42%;border-radius:2px;background-color:#162033;',get('status'));
-        el('div','lm-ambient-rail','position:absolute;height:4px;border-radius:3px;background-color:#192335;overflow:hidden;',e);
-        el('div','lm-ambient-fill','position:absolute;left:0;top:0;height:100%;width:0%;border-radius:3px;background-color:#d0dfff;transition:width 350ms linear,background-color 850ms ease;',get('rail'));
-        el('div','lm-ambient-elapsed','position:absolute;font-size:10px;color:#e5ebf5;white-space:nowrap;',e);
-        el('div','lm-ambient-duration','position:absolute;font-size:10px;color:#e5ebf5;text-align:right;white-space:nowrap;',e);
-        e.lmArt='';e.lmSlot=0;
-      }
-      var small=!!s.compact;
-      // Window bounds, never body percentage. Keep room for game buttons.
-      var vw=Number(window.innerWidth)||0;
-      var w=small?244:340;
-      if(vw>=180&&vw<w+32)w=Math.max(148,vw-32);
-      var h=small?70:144,cover=small?42:88,pad=small?10:14;
-      var x=pad+cover+(small?10:14),status=small?28:38;
-      var label=get('label'),title=get('title'),artist=get('artist');
-      e.style.width=w+'px';e.style.minWidth=w+'px';e.style.height=h+'px';e.style.borderRadius=(small?18:23)+'px';
-      e.style.opacity='1';e.style.transform='translateY(0px) scale(1)';
-      if(s.palette&&s.palette.length>=3){
-        e.style.backgroundColor=s.palette[0];
-        get('tint').style.backgroundColor=s.palette[1];
-        get('cover').style.backgroundColor=s.palette[1];
-        get('status').style.backgroundColor=s.palette[2];
-        get('fill').style.backgroundColor=s.palette[2];
-      }
-      place(get('cover'),pad,small?9:14,cover,cover);
-      place(label,x,14,Math.max(30,w-x-54),14);
-      label.style.display=small?'none':'block';text(label,'AURELIS  /  NOW PLAYING');
-      var tw=Math.max(30,w-x-status-pad-8);
-      place(title,x,small?10:35,tw,small?19:24);title.style.fontSize=small?'13px':'17px';
-      place(artist,x,small?31:62,tw,17);artist.style.fontSize=small?'10px':'12px';
-      text(title,s.title||'No track');text(artist,s.artist||'LeviMusic');
-      place(get('status'),w-pad-status,small?15:39,status,status);
-      get('play').style.display=s.playing?'none':'block';
-      get('pause0').style.display=s.playing?'block':'none';get('pause1').style.display=s.playing?'block':'none';
-      place(get('rail'),pad,small?59:113,w-pad*2,small?3:5);
-      place(get('elapsed'),pad,125,70,13);place(get('duration'),w-pad-70,125,70,13);
-      get('elapsed').style.display=small?'none':'block';get('duration').style.display=small?'none':'block';
-      text(get('elapsed'),time(s.elapsed));text(get('duration'),time(s.duration));
-      get('fill').style.width=Math.max(0,Math.min(100,s.duration>0?s.elapsed/s.duration*100:0))+'%';
-      var art=typeof s.art==='string'&&s.art.indexOf('data:image/png;base64,')===0?s.art:'';
-      if(e.lmArt!==art){
-        e.lmArt=art;var old=get('art'+e.lmSlot);e.lmSlot=1-e.lmSlot;var next=get('art'+e.lmSlot);
-        old.style.opacity='0';next.style.opacity='0';
-        if(art){next.onload=function(){if(e.lmArt===art&&get('art'+e.lmSlot)===next)next.style.opacity='1';};
-          next.onerror=function(){next.style.opacity='0';};next.src=art;}
-      }
-    })()JS"+state+");";
+    "(function(){if(window.LeviMusicOreUI)window.LeviMusicOreUI.destroy();"
+    "var e=document.querySelector('.lm-root');if(e)e.remove();})()";
+inline std::string publishScript(const std::string& state,bool opened){
+    return "(function(){if(window.LeviMusicOreUI){window.LeviMusicOreUI.publish("+state+
+        ");window.LeviMusicOreUI.sync("+(opened?"true":"false")+");}})()";
 }
 inline void loadHook(void* view,const char* url,bool force){
-    // Record the game-owned page only; never alter its URL.
     {
         std::lock_guard lock(mu);
+        if(primary==view)primary=nullptr;
         views.erase(view);
-        if(active&&url&&gameplayURL(url)&&views.size()<32){
-            views.emplace(view,View{std::this_thread::get_id(),0,false,++generation});
-            __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Observed game-owned gameplay view");
+        const int priority=url?documentPriority(url):0;
+        if(active&&priority){
+            views.emplace(view,View{std::this_thread::get_id(),clockMs(),0,priority,false,false,false,++generation});
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Observed Ore UI host document (priority %d)",priority);
         }
     }
     originalLoad(view,url,force);
 }
 inline void advanceHook(void* view,double delta){
-    // Before the original tick, so a destruction during Advance cannot leave
-    // us dereferencing a stale receiver afterwards. No game calls from worker.
-    bool draw=false,remove=false;
+    bool use=false,remove=false,inject=false,bind=false,publish=false,opened=false;
     uint64_t gen=0;
+    const int64_t now=clockMs();
     {
         std::lock_guard lock(mu);
         auto it=views.find(view);
         if(it!=views.end()&&it->second.thread==std::this_thread::get_id()){
-            auto& v=it->second;gen=v.generation;
-            if(!active){remove=v.mounted;views.erase(it);}
-            else if(clockMs()-v.last>=400){v.last=clockMs();draw=true;}
+            auto& item=it->second;item.lastAdvance=now;gen=item.generation;
+            if(!active){remove=item.mounted;views.erase(it);if(primary==view)primary=nullptr;}
+            else {
+                auto p=views.find(primary);
+                const bool stale=p==views.end()||now-p->second.lastAdvance>900;
+                if(stale||primary==view||item.priority>p->second.priority)primary=view;
+                use=primary==view;
+                if(use&&ready&&ready(view)){
+                    bind=!item.bound;inject=!item.bundle;
+                    publish=now-item.lastPublish>=250;
+                    if(publish)item.lastPublish=now;
+                }
+            }
         }
     }
     if(remove&&execute&&ready&&ready(view))execute(view,removeScript);
-    if(draw&&active&&execute&&ready&&snapshot&&ready(view)){
-        try{
-            auto data=snapshot();
-            if(data.size()>2&&data.size()<65536){
-                auto js=renderScript(data);
-                execute(view,js.c_str());
-                std::lock_guard lock(mu);
-                auto it=views.find(view);
-                if(it!=views.end()&&it->second.generation==gen){
-                    if(!it->second.mounted)
-                        __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Submitted native Gameface visual probe; inspect screen");
-                    it->second.mounted=true;
+    if(use&&ready&&ready(view)){
+        if(bind&&bindCall){
+            bindCall(view,"LeviMusicCommand",new CommandHandler());
+            std::lock_guard lock(mu);auto it=views.find(view);
+            if(it!=views.end()&&it->second.generation==gen)it->second.bound=true;
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","JavaScript-C++ command binding installed");
+        }
+        if(inject&&execute){
+            execute(view,lmOreUIBundle);
+            std::lock_guard lock(mu);auto it=views.find(view);
+            if(it!=views.end()&&it->second.generation==gen){it->second.bundle=true;it->second.mounted=true;}
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Mounted independent LeviMusic Ore UI host");
+        }
+        if(publish&&execute&&snapshot&&isOpen){
+            try{
+                auto data=snapshot();opened=isOpen();
+                if(data.size()>2&&data.size()<1048576){
+                    auto js=publishScript(data,opened);execute(view,js.c_str());
+                    bool healthy=false;
+                    {std::lock_guard lock(mu);auto it=views.find(view);healthy=it!=views.end()&&it->second.bound&&it->second.bundle;}
+                    if(healthy)lm_oreui::confirmVisible(true,true,true);
                 }
-            }
-        }catch(...){active=false;}
+            }catch(...){lm_oreui::resetSession();}
+        }
     }
     originalAdvance(view,delta);
 }
 inline void destroyHook(void* view){
-    {std::lock_guard lock(mu);views.erase(view);}
+    {std::lock_guard lock(mu);views.erase(view);if(primary==view)primary=nullptr;}
     originalDestroy(view);
 }
 
@@ -174,18 +183,19 @@ inline bool fingerprint(const lm_world3d::Image& image,uintptr_t elf,const std::
     uintptr_t p=image.base+elf;
     return image.contains(p,sizeof(words),PF_R|PF_X)&&std::memcmp(reinterpret_cast<const void*>(p),words.data(),sizeof(words))==0;
 }
-inline bool start(Snapshot cb){
+inline bool start(Snapshot state,IsOpen opened,Command commands){
     std::lock_guard lock(lifecycle);
-    if(!profileSupported||!cb)return false;
+    if(!profileSupported||!state||!opened||!commands)return false;
+    snapshot=state;isOpen=opened;command=commands;
     if(installed){active=true;return true;}
     auto image=lm_world3d::findImage();
     if(!image.selected||image.selected->buildId!=buildId)return false;
-    // Exact original instruction words from oreui_abi.txt.
     if(!fingerprint(image,0x70de204,{0xa9ba7bfd,0xa9016ffc,0xa90267fa,0xa9035ff8})||
        !fingerprint(image,0x70e3dfc,{0xd10403ff,0xa90a7bfd,0xa90b6ffc,0xa90c67fa})||
        !fingerprint(image,0x70e69c4,{0xa9bb6ffe,0xa90167fa,0xa9025ff8,0xa90357f6})||
-       !fingerprint(image,0x70ec888,{0xd10383ff,0xa9087bfd,0xa9096ffc,0xa90a67fa})){
-        __android_log_print(ANDROID_LOG_WARN,"LeviMusicOreUI","Probe instruction mismatch; legacy retained");return false;
+       !fingerprint(image,0x70ec888,{0xd10383ff,0xa9087bfd,0xa9096ffc,0xa90a67fa})||
+       !fingerprint(image,0x70f0db0,{0xd10203ff,0xa9027bfd,0xa9036ffc,0xa90467fa})){
+        __android_log_print(ANDROID_LOG_WARN,"LeviMusicOreUI","Native instruction mismatch; legacy retained");return false;
     }
     void* handle=dlopen("libminecraftpe.so",RTLD_NOW|RTLD_NOLOAD);
     void* symbol=dlsym(handle?handle:RTLD_DEFAULT,"_ZNK6cohtml8ViewImpl18IsReadyForBindingsEv");
@@ -196,7 +206,7 @@ inline bool start(Snapshot cb){
     }
     ready=reinterpret_cast<Ready>(symbol);
     execute=reinterpret_cast<Execute>(image.base+0x70ec888);
-    snapshot=cb;
+    bindCall=reinterpret_cast<Bind>(image.base+0x70f0db0);
     loadTarget=reinterpret_cast<void*>(image.base+0x70de204);
     advanceTarget=reinterpret_cast<void*>(image.base+0x70e3dfc);
     destroyTarget=reinterpret_cast<void*>(image.base+0x70e69c4);
@@ -209,17 +219,17 @@ inline bool start(Snapshot cb){
         pl::memory::unhook(destroyTarget,reinterpret_cast<void*>(&destroyHook));return false;
     }
     installed=true;active=true;
-    __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Native passive probe installed; open an actual gameplay Ore UI screen");
+    __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Independent Gameface host installed; persistent Ore UI preferred");
     return true;
 }
-inline void stop(){active=false;}
+inline void stop(){active=false;lm_oreui::resetSession();}
 inline void unload(){
     stop();std::lock_guard lock(lifecycle);
     if(!installed)return;
     pl::memory::unhook(loadTarget,reinterpret_cast<void*>(&loadHook));
     pl::memory::unhook(advanceTarget,reinterpret_cast<void*>(&advanceHook));
     pl::memory::unhook(destroyTarget,reinterpret_cast<void*>(&destroyHook));
-    {std::lock_guard state(mu);views.clear();}
-    installed=false;
+    {std::lock_guard state(mu);views.clear();primary=nullptr;}
+    installed=false;snapshot=nullptr;isOpen=nullptr;command=nullptr;
 }
 }

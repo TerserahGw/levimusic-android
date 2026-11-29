@@ -14,7 +14,19 @@ FetchContent_Declare(preloader_android
 )
 FetchContent_MakeAvailable(preloader_android)
 
-add_library(levimusic SHARED src/LeviMusic.cpp)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(OREUI_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(OREUI_BUNDLE_HEADER "${OREUI_GENERATED_DIR}/OreUIBundle.hpp")
+add_custom_command(
+    OUTPUT "${OREUI_BUNDLE_HEADER}"
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/oreui/embed_bundle.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/oreui/levimusic.js" "${OREUI_BUNDLE_HEADER}"
+    DEPENDS oreui/levimusic.js oreui/embed_bundle.py
+    VERBATIM)
+add_custom_target(oreui_bundle DEPENDS "${OREUI_BUNDLE_HEADER}")
+
+add_library(levimusic SHARED src/LeviMusic.cpp "${OREUI_BUNDLE_HEADER}")
+add_dependencies(levimusic oreui_bundle)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/DIAGNOSTIC_PROBE")
     target_compile_definitions(levimusic PRIVATE LEVI_DIAGNOSTIC_PROBE=1)
 endif()
@@ -22,7 +34,7 @@ target_compile_definitions(levimusic PRIVATE LEVI_STANDALONE=1 LEVI_UNIFIED=1)
 find_library(ANDROID_LOG_LIB log REQUIRED)
 find_library(ANDROID_DL_LIB dl REQUIRED)
 foreach(target IN ITEMS levimusic)
-    target_include_directories(${target} PRIVATE ${preloader_android_SOURCE_DIR}/include)
+    target_include_directories(${target} PRIVATE ${preloader_android_SOURCE_DIR}/include "${OREUI_GENERATED_DIR}")
     target_compile_options(${target} PRIVATE -Wall -Wextra -fvisibility=hidden -fvisibility-inlines-hidden)
     target_link_options(${target} PRIVATE "-Wl,-z,max-page-size=16384")
     target_link_libraries(${target} PRIVATE preloader fmt::fmt lunasvg::lunasvg ${ANDROID_LOG_LIB} ${ANDROID_DL_LIB})

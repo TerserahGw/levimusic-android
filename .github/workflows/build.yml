@@ -62,7 +62,7 @@ jobs:
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           if [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.2 && "$(cat BETA_ITERATION)" == 2 ]] || { echo "Invalid Ore UI diagnostic beta version"; exit 1; }
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.2 && "$(cat BETA_ITERATION)" == 3 ]] || { echo "Invalid Ore UI beta version"; exit 1; }
             version=1.7.2
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-spotify ]]; then
@@ -112,14 +112,15 @@ jobs:
             -Itests/stubs tests/world_lyrics_smoke.cpp -o /tmp/levimusic-world-smoke
           /tmp/levimusic-world-smoke
 
-      - name: Verify Ore UI diagnostics
+      - name: Verify independent Ore UI host
         if: github.ref == 'refs/heads/beta/1.7.2-oreui'
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/oreui_palette_smoke.cpp -o /tmp/oreui-palette-smoke
           /tmp/oreui-palette-smoke
           node --check oreui/levimusic.js
-          python3 -c 'import pathlib; s=pathlib.Path("src/OreUINativeProbe.hpp").read_text(); q=chr(34); pathlib.Path("/tmp/native-oreui-check.js").write_text(s.split("R"+q+"JS(",1)[1].split(")JS"+q,1)[0]+"{});")'
-          node --check /tmp/native-oreui-check.js
+          python3 oreui/embed_bundle.py oreui/levimusic.js /tmp/OreUIBundle.hpp
+          grep -Fq 'LeviMusicCommand' src/OreUINativeProbe.hpp
+          grep -Fq '/hbui/index.html' src/OreUINativeProbe.hpp
           python3 -m py_compile oreui/profile_26661.py oreui/create_route_probe.py
 
       - name: Set Android versionCode and versionName
@@ -323,7 +324,7 @@ jobs:
           if-no-files-found: error
 
       - name: Require permanent APK signing before publishing
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1') || (github.ref == 'refs/heads/beta/1.7.2-oreui' && steps.version.outputs.tag == 'v1.7.2-Beta2')) && steps.signing.outputs.enabled != 'true'
+        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1') || (github.ref == 'refs/heads/beta/1.7.2-oreui' && steps.version.outputs.tag == 'v1.7.2-Beta3')) && steps.signing.outputs.enabled != 'true'
         run: |
           echo '::error::Release blocked. Configure permanent APK signing with scripts/setup_apk_signing_termux.sh in Termux.'
           exit 1
@@ -341,7 +342,7 @@ jobs:
           fi
 
       - name: Prepare version notes
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1') || (github.ref == 'refs/heads/beta/1.7.2-oreui' && steps.version.outputs.tag == 'v1.7.2-Beta2')) && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1') || (github.ref == 'refs/heads/beta/1.7.2-oreui' && steps.version.outputs.tag == 'v1.7.2-Beta3')) && steps.signing.outputs.enabled == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
@@ -516,7 +517,7 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1') || (github.ref == 'refs/heads/beta/1.7.2-oreui' && steps.version.outputs.tag == 'v1.7.2-Beta2')) && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/beta/1.7.2-spotify' && steps.version.outputs.tag == 'v1.7.2-Beta1') || (github.ref == 'refs/heads/beta/1.7.2-oreui' && steps.version.outputs.tag == 'v1.7.2-Beta3')) && steps.signing.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -530,7 +531,7 @@ jobs:
           set -euo pipefail
           release_flags=()
           if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease --latest=false); fi
-          if [[ "$TAG" == v1.7.2-Beta2 ]]; then
+          if [[ "$TAG" == v1.7.2-Beta3 ]]; then
             [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]] || exit 1
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.2-oreui" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'A newer beta revision exists; skip stale publication'; exit 0; }
           fi
@@ -540,7 +541,7 @@ jobs:
           fi
           if [[ "${{ steps.release_check.outputs.exists }}" == true ]]; then
             gh release upload "$TAG" "$PACKAGE" "$APK" --clobber
-            if [[ "$TAG" == v1.7.2-Beta2 ]]; then
+            if [[ "$TAG" == v1.7.2-Beta3 ]]; then
               if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "LeviMusic-OreUI-Visual-Test.zip"; then
                 gh release delete-asset "$TAG" LeviMusic-OreUI-Visual-Test.zip --yes
               fi
