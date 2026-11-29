@@ -2202,7 +2202,7 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,31> quickSettings{{
+constexpr std::array<SettingRow,32> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",0,0,1,true},
     {"lyricTrailFollow","Follow player and rise",0,0,1,true},
     {"romanizeLyrics","Romanized subtitles",0,0,1,true},
@@ -2228,6 +2228,7 @@ constexpr std::array<SettingRow,31> quickSettings{{
     {"hudX","Compact HUD horizontal (%)",3,0,100,false},
     {"hudY","Compact HUD vertical (%)",3,0,100,false},
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
+    {"menuRenderer","Menu renderer: Classic / Modern",4,0,1,false},
     {"lyricBeats","3D Lyrics Beats (Bridge audio)",4,0,1,true},
     {"cinematicAfk","Cinematic AFK View [WIP - 26.66 Only]",4,0,1,true},
     {"cinematicDelay","AFK delay (seconds)",4,10,60,false},
@@ -2436,7 +2437,7 @@ class LeviMusic {
     bool open_=false,typing_=false,hud_=true,lyricsOn_=true,playing_=false,shutdown_=false;
     bool lyricsAutoScroll_=true;
     // The Android dialog is experimental. Never remove the classic UI until JS is ready.
-    std::atomic<bool> webVisible_{false},webSearchWanted_{false};
+    std::atomic<bool> webVisible_{false},webSearchWanted_{false},modernMenu_{false};
     std::atomic<int> webPairStatus_{0};
     bool webAttempted_=false;
     jclass webClass_=nullptr;
@@ -2801,6 +2802,7 @@ public:
             .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","5")
             .config("panelTop","Menu Distance from Top (%)",pl::modmenu::ConfigType::SliderInt,remembered("panelTop","15"),"12","32")
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
+            .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
             .config("cinematicAfk","Cinematic AFK View [WIP - 26.66 Only]",pl::modmenu::ConfigType::Toggle,remembered("cinematicAfk","false"))
             .config("cinematicDelay","Cinematic AFK Delay",pl::modmenu::ConfigType::SliderInt,remembered("cinematicDelay","15"),"10","60")
@@ -2899,10 +2901,10 @@ private:
         try{
             auto& mod=instance();
             std::lock_guard lock(mod.mu_);
-            mod.webVisible_=state==1&&mod.enabled_&&mod.open_;
+            mod.webVisible_=state==1&&mod.enabled_&&mod.open_&&mod.modernMenu_;
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
-            if(state==0){mod.info_="Web UI unavailable - see LeviMusicWebUI log";}
+            if(state==0){mod.info_="Modern UI unavailable - change renderer in Mod Menu";mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;}
             if(state!=1)mod.webCommands_.clear();
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
@@ -2971,26 +2973,27 @@ private:
             canOpen=menuPointers_.empty()&&hudGesturePointers_.empty()&&lyricPointers_.empty();
             pending.swap(webCommands_);
         }
-        if(!opened){if(webAttempted_)stopWebPanel();return;}
+        if(!opened||!modernMenu_){if(webAttempted_)stopWebPanel();return;}
         if(webVisible_){
             for(auto& cmd:pending){
-                try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
+                try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);if(!modernMenu_)break;}
                 catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
             }
         }
+        if(!modernMenu_){if(webAttempted_)stopWebPanel();return;}
         if(webAttempted_||!canOpen)return;
         webAttempted_=true;
         EnvScope scope(vm_);
         auto e=scope.env;
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Opening WebView (search=%d)",int(search));
         if(!e||!ensureWebClass(e)){
-            std::lock_guard lock(mu_);info_="Web UI DEX initialization failed";return;
+            std::lock_guard lock(mu_);info_="Modern UI initialization failed; select Classic in Mod Menu";open_=false;return;
         }
         auto open=e->GetStaticMethodID(webClass_,"open","(Z)Z");
         bool posted=open&&e->CallStaticBooleanMethod(webClass_,open,search?JNI_TRUE:JNI_FALSE);
         if(clearException(e,"MusicPanel.open")||!posted){
             __android_log_print(ANDROID_LOG_ERROR,"LeviMusicWebUI","Main-thread open request failed");
-            std::lock_guard lock(mu_);info_="Web UI open request failed";
+            std::lock_guard lock(mu_);info_="Modern UI open failed; select Classic in Mod Menu";open_=false;
         }
     }
     void processDraw(){
@@ -3156,6 +3159,18 @@ private:
                 if(k=="hudX")hudX_=percent;else hudY_=percent;
                 paint();return;
             }catch(...){return;}
+        }
+        if(k=="menuRenderer"){
+            if(v!="0"&&v!="1")return;
+            const bool modern=v=="1";
+            persistSetting(k,v);
+            if(modernMenu_.exchange(modern)!=modern){
+                {std::lock_guard lock(mu_);open_=false;settingsOpen_=false;typing_=false;webSearchWanted_=false;
+                    panelToggled_=std::chrono::steady_clock::now()-std::chrono::seconds(1);}
+                pl::input::hideKeyboard();
+                if(enabled_)paint();
+            }
+            return;
         }
         persistSetting(k,v);
         if(k=="romanizeLyrics"){
@@ -3335,6 +3350,7 @@ private:
         if(k=="worldLyrics3D")return worldLyrics3D_;
         if(k=="lyricTrailFollow")return lm_world3d::lyricTrailFollow;
         if(k=="lyricBeats")return lm_world3d::experimentalBeats;
+        if(k=="menuRenderer")return modernMenu_?1:0;
         if(k=="cinematicAfk")return cinematicAfk_;
         if(k=="cinematicDelay")return cinematicDelay_;
         if(k=="immersiveSound")return immersiveSound_;
@@ -3377,6 +3393,7 @@ private:
         bool opened,hud,settingsOpen,lyricsEnabled;int settingsPage;
         {std::lock_guard lock(mu_);opened=open_;hud=hud_;
             settingsOpen=settingsOpen_;settingsPage=settingsPage_;lyricsEnabled=lyricsOn_;}
+        if(modernMenu_&&opened)return false;
         // Native Ore UI owns all full-panel input, but the original HUD stays
         // as its launcher. A short HUD tap changes the shared open state; the
         // next Gameface publish morphs the new panel open. No legacy panel is
@@ -3597,7 +3614,8 @@ private:
                             ++categoryIndex;
                             if(!area.contains(e.x,e.y))continue;
                             const int old=quickValue(row);int value=old;
-                            if(row.toggle)value=1-old;
+                            if(std::string_view(row.key)=="menuRenderer")value=1-old;
+                            else if(row.toggle)value=1-old;
                             else if(e.x>area.x+area.w-36*l.s)value=old+1;
                             else if(e.x>area.x+area.w-76*l.s)value=old-1;
                             else if(e.x>area.x+area.w*.52f)
@@ -3862,17 +3880,17 @@ private:
         if(action==0){
             bool opened;
             {std::lock_guard lock(mu_);open_=!open_;opened=open_;settingsOpen_=false;
-                rightTab_=0;libraryMode_=0;page_=0;typing_=false;webSearchWanted_=opened;
+                rightTab_=0;libraryMode_=0;page_=0;typing_=opened&&!modernMenu_;webSearchWanted_=opened&&modernMenu_;
                 if(opened)query_.clear();panelToggled_=std::chrono::steady_clock::now();}
             if(opened&&native)lm_oreui::probe::requestOpen();
-            pl::input::hideKeyboard();
+            if(opened&&!modernMenu_)pl::input::showKeyboard();else pl::input::hideKeyboard();
             paint();return true;
         }
         if(action==1){
             {std::lock_guard lock(mu_);open_=true;settingsOpen_=false;rightTab_=0;
-                libraryMode_=0;page_=0;typing_=false;webSearchWanted_=true;query_.clear();
+                libraryMode_=0;page_=0;typing_=!modernMenu_;webSearchWanted_=modernMenu_;query_.clear();
                 panelToggled_=std::chrono::steady_clock::now();}
-            if(native)lm_oreui::probe::requestOpen();
+            if(!modernMenu_)pl::input::showKeyboard();
             paint();return true;
         }
         if(action==2){addJob(Action::Next);return true;}
@@ -3921,11 +3939,11 @@ private:
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;info=info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;
-            tracks=results_;queueTracks=queueTracks_;playlistNames=playlistNames_;
+            if(!modernMenu_&&!webVisible_){tracks=results_;queueTracks=queueTracks_;playlistNames=playlistNames_;}
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            timedLyrics=lyrics_;
-            if(rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
+            if(worldLyrics3D_||(!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
+            if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
                 const int follow=compactUi_?std::max(0,active-2):std::max(0,active/5);
@@ -3955,7 +3973,7 @@ private:
         lm_cinematic::setPlaying(playing);
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(110);
-        const bool native=webVisible_.load();
+        const bool native=modernMenu_.load()||webVisible_.load();
         // Native mode replaces only the large music menu. The proven legacy
         // compact HUD remains visible and is the launcher for the Ore UI.
         if(native&&open)showHud=false;
@@ -4045,6 +4063,9 @@ private:
         }
         else if(lm_world3d::installed)
             lm_world3d::publish("");
+        // The selected Modern menu owns the full surface even before HTML readiness.
+        // Keep world lyrics independent; avoid constructing hidden Classic commands.
+        if(native&&open){pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});return;}
         // Keep 3D lyrics and the old compact HUD running in native mode. Only
         // the old full menu is suppressed through legacyOpen/panelVisible.
         auto box=[&](Rect r,uint32_t color,float radius=9.f){
@@ -4150,7 +4171,11 @@ private:
                     box(row,withAlpha(ambientCard,categoryIndex%2?196:218),10.f);
                     text(row.x+14*u,row.y+row.h*.60f,item.label,10.9f*u,C_TEXT,45);
                     const int value=quickValue(item);
-                    if(item.toggle){
+                    if(std::string_view(item.key)=="menuRenderer"){
+                        const Rect pill{row.x+row.w-120*u,row.y+6*u,107*u,row.h-12*u};
+                        box(pill,withAlpha(ambientAccent,180),11.f);
+                        text(pill.x+9*u,pill.y+pill.h*.62f,value?"MODERN":"CLASSIC",10.f*u,C_TEXT,10);
+                    }else if(item.toggle){
                         const Rect pill{row.x+row.w-70*u,row.y+6*u,57*u,row.h-12*u};
                         box(pill,value?withAlpha(ambientAccent,225):withAlpha(ambientCard,245),11.f);
                         disc(pill.x+(value?pill.w-13*u:13*u),pill.y+pill.h*.5f,7*u,C_TEXT);
