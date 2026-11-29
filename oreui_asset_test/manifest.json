@@ -1,0 +1,10 @@
+{
+  "type": "preload-native",
+  "name": "LeviMusic OreUI Asset Hook Test",
+  "author": "Liliyana Rea de Aurelis",
+  "version": "0.1.0",
+  "entry": "libLeviMusicOreUIAssetTest.so",
+  "minecraft_versions": [
+    "1.26.66.1"
+  ]
+}
