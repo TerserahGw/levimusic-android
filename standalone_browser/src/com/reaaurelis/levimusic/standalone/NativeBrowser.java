@@ -49,7 +49,7 @@ public final class NativeBrowser {
         });
     }
 
-    private static Activity findCurrentActivity() {
+    static Activity findCurrentActivity() {
         try {
             Class<?> threadClass=Class.forName("android.app.ActivityThread");
             Method current=threadClass.getDeclaredMethod("currentActivityThread");
