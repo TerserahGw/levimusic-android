@@ -5,6 +5,7 @@
 #include "LucideIcons.hpp"
 #include "WorldLyrics3D.hpp"
 #include "OreUIProfile.hpp"
+#include "OreUINativeProbe.hpp"
 #include "OreUIPalette.hpp"
 #include "WordTiming.hpp"
 #include "OfflineAudio.hpp"
@@ -2424,6 +2425,27 @@ public:
 
     // Transport-independent model for the future verified Gameface host.
     // Never exposes bridge credentials, local paths or arbitrary native calls.
+    std::string oreProbeSnapshot(){
+        if(!enabled_)return "{}";
+        std::string title,artist,art;
+        int pos,dur;bool playing;
+        {
+            std::lock_guard lock(mu_);
+            title=title_;artist=artist_;art=coverUrl_;pos=elapsed_;dur=total_;playing=playing_;
+            if(playing){
+                auto stamp=useBridge_?bridgePositionStamp_:playerPositionStamp_;
+                auto age=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now()-stamp).count();
+                pos=int(std::min<int64_t>(dur>0?dur:INT32_MAX,int64_t(pos)+
+                    std::clamp<int64_t>(age,0,useBridge_?1300:30000)));
+            }
+        }
+        auto palette=lm_oreui::paletteFor(art);
+        return "{\"version\":1,\"title\":"+jsonQuoted(title)+",\"artist\":"+jsonQuoted(artist)+
+            ",\"playing\":"+(playing?"true":"false")+",\"compact\":"+(compactUi_?"true":"false")+
+            ",\"elapsed\":"+std::to_string(pos)+",\"duration\":"+std::to_string(dur)+
+            ",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]}";
+    }
     std::string oreSnapshot(){
         if(!enabled_||!lm_oreui::profileSupported)return "{}";
         std::string title,artist,art,playlist;
@@ -2701,6 +2723,7 @@ public:
         levimusic_icons::registerAll();
         enabled_=true;
         lm_oreui::report();
+        lm_oreui::probe::start(+[](){return instance().oreProbeSnapshot();});
         lyricWorker_=std::thread([this](){processLyrics();});
         worker_=std::thread([this](){process();});
         paint();
@@ -2709,6 +2732,7 @@ public:
     }
     bool disable(){
         enabled_=false;
+        lm_oreui::probe::stop();
         lm_oreui::resetSession();
         lm_cinematic::shutdown();
         lm_immersive::request(false);
@@ -2727,7 +2751,7 @@ public:
         pl::modmenu::unregisterModule(MODULE);
         return true;
     }
-    bool unload(){lm_world3d::unload();return true;}
+    bool unload(){lm_oreui::probe::unload();lm_world3d::unload();return true;}
 private:
     void processDraw(){
         auto next=std::chrono::steady_clock::now();
