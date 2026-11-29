@@ -14,5 +14,11 @@ int main(){
     lm_oreui::rememberPalette("red",red);
     assert(lm_oreui::paletteFor("red")==r);
     assert(lm_oreui::paletteFor("unknown")==lm_oreui::neutral);
-    std::cout<<"Ore UI cover palette smoke passed\n";
+    const auto thumb=lm_oreui::thumbnailFor("red");
+    assert(thumb.starts_with("data:image/png;base64,iVBORw0KGgo"));
+    assert(thumb.size()<24000);
+    assert(lm_oreui::thumbnailFor("unknown").empty());
+    assert(lm_oreui::coverThumbnail({}).empty());
+    assert(thumb!=lm_oreui::coverThumbnail(blue));
+    std::cout<<"Ore UI cover palette and thumbnail smoke passed\n";
 }
