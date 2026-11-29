@@ -3179,6 +3179,7 @@ private:
                     }}
                 if(!moved&&hud&&l.mini.contains(e.x,e.y)){
                     __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Legacy HUD requested native music menu");
+                    lm_oreui::probe::requestOpen();
                     paint();return true;
                 }
                 return false;
@@ -3585,6 +3586,7 @@ private:
             {std::lock_guard lock(mu_);open_=!open_;opened=open_;settingsOpen_=false;
                 rightTab_=0;libraryMode_=0;page_=0;typing_=opened&&!native;
                 if(opened)query_.clear();panelToggled_=std::chrono::steady_clock::now();}
+            if(opened&&native)lm_oreui::probe::requestOpen();
             if(opened&&!native)pl::input::showKeyboard();else pl::input::hideKeyboard();
             paint();return true;
         }
@@ -3592,6 +3594,7 @@ private:
             {std::lock_guard lock(mu_);open_=true;settingsOpen_=false;rightTab_=0;
                 libraryMode_=0;page_=0;typing_=!native;query_.clear();
                 panelToggled_=std::chrono::steady_clock::now();}
+            if(native)lm_oreui::probe::requestOpen();
             if(!native)pl::input::showKeyboard();paint();return true;
         }
         if(action==2){addJob(Action::Next);return true;}

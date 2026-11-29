@@ -39,6 +39,7 @@ inline void* advanceTarget=nullptr;
 inline void* destroyTarget=nullptr;
 inline void* gamefaceAllocator=nullptr;
 inline std::atomic<bool> installed{false};
+inline std::atomic<bool> openPending{false};
 inline void* primary=nullptr;
 inline uint64_t generation=0;
 
@@ -141,6 +142,12 @@ inline bool shouldOwnMenu(){
     for(const auto& [_,view]:views){
         if(now-view.lastAdvance>2200)continue;
         if(view.acknowledged)return true;
+        // Once the gameplay document has both the command binding and the
+        // LeviMusic bundle, it is the intended menu owner even if the first
+        // JavaScript handshake raced Gameface's binding registration. The
+        // bundle retries that handshake; falling back here would reopen the
+        // legacy panel underneath a healthy native host.
+        if(view.priority==3&&view.bound&&view.bundle&&view.mounted)return true;
         // Do not flash the legacy menu while a newly observed gameplay route
         // is still mounting/binding. If JavaScript never acknowledges within
         // five seconds, normal legacy fallback becomes available again.
@@ -148,6 +155,7 @@ inline bool shouldOwnMenu(){
     }
     return false;
 }
+inline void requestOpen(){openPending=true;}
 inline int documentPriority(std::string_view url){
     if(auto i=url.find_first_of("?#");i!=std::string_view::npos)url=url.substr(0,i);
     // The gameplay document owns the visible in-world surface and input. The
@@ -180,7 +188,7 @@ inline void loadHook(void* view,const char* url,bool force){
     originalLoad(view,url,force);
 }
 inline void advanceHook(void* view,double delta){
-    bool use=false,remove=false,inject=false,bind=false,publish=false,opened=false;
+    bool use=false,remove=false,inject=false,bind=false,publish=false,opened=false,openNow=false;
     uint64_t gen=0;
     const int64_t now=clockMs();
     {
@@ -221,6 +229,11 @@ inline void advanceHook(void* view,double delta){
                 if(it!=views.end()&&it->second.generation==gen){it->second.bundle=true;it->second.mounted=true;}}
             execute(view,lmOreUIBundle);
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Mounted independent LeviMusic Ore UI host");
+        }
+        openNow=openPending.exchange(false);
+        if(openNow&&execute){
+            execute(view,"(function(){if(window.LeviMusicOreUI)window.LeviMusicOreUI.open();})()");
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Delivered HUD open request to gameplay host");
         }
         if(publish&&execute&&snapshot&&isOpen){
             try{
@@ -303,6 +316,6 @@ inline void unload(){
     pl::memory::unhook(advanceTarget,reinterpret_cast<void*>(&advanceHook));
     pl::memory::unhook(destroyTarget,reinterpret_cast<void*>(&destroyHook));
     {std::lock_guard state(mu);views.clear();primary=nullptr;}
-    installed=false;snapshot=nullptr;isOpen=nullptr;command=nullptr;gamefaceAllocator=nullptr;
+    installed=false;openPending=false;snapshot=nullptr;isOpen=nullptr;command=nullptr;gamefaceAllocator=nullptr;
 }
 }
