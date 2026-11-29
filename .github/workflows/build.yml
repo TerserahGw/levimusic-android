@@ -69,7 +69,7 @@ jobs:
             [[ "$channel" == beta && "$(cat VERSION)" == 1.7.2 && "$(cat BETA_ITERATION)" == 1 ]] || { echo "Invalid Spotify beta version"; exit 1; }
             version=1.7.2
             already_released=false
-          elif [[ "$channel" == stable && ( "$(cat VERSION)" == 1.6.0 || "$(cat VERSION)" == 1.7.0 || "$(cat VERSION)" == 1.7.1 ) ]]; then
+          elif [[ "$channel" == stable && ( "$(cat VERSION)" == 1.6.0 || "$(cat VERSION)" == 1.7.0 || "$(cat VERSION)" == 1.7.1 || "$(cat VERSION)" == 1.7.2 ) ]]; then
             # Rebuild a requested stable tag and replace its published assets.
             version="$(cat VERSION)"
             already_released=true
