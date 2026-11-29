@@ -2187,7 +2187,7 @@ struct Rect {
 struct UI {
     float w{},h{},s{},m{};
     Rect mini,outer,left,lyrics,right,close,settings,pair,library,addSong,searchBox,searchGo,repeat,shuffle,prev,play,next,stop,seek,pagePrev,pageNext;
-    Rect tabSearch,tabQueue,tabLyrics,tabPlaylist,queueNow,queueSaved,savedInput,savedCreate;
+    Rect tabSearch,tabQueue,tabLyrics,tabPlaylist,lyricsFollow,queueNow,queueSaved,savedInput,savedCreate;
     std::vector<Rect> rows;
     bool ok()const{return w>0&&h>0;}
 };
@@ -2282,6 +2282,7 @@ UI measure(int hudScale=84,int hudX=3,int hudY=93,int panelTop=15,bool compact=f
     p.tabQueue={p.tabSearch.x+tabW+tabGap,tabY,tabW,27*m};
     p.tabLyrics={p.tabQueue.x+tabW+tabGap,tabY,tabW,27*m};
     p.tabPlaylist={p.tabLyrics.x+tabW+tabGap,tabY,tabW,27*m};
+    p.lyricsFollow={p.right.x+p.right.w-45*m,p.right.y+39*m,35*m,28*m};
     p.close={p.outer.x+p.outer.w-42*m,p.outer.y+10*m,30*m,30*m};
     p.settings={p.close.x-39*m,p.close.y,30*m,30*m};
     p.pair={p.settings.x-69*m,p.close.y,61*m,30*m};
@@ -2423,6 +2424,7 @@ class LeviMusic {
     int repeatMode_=1; // 0 off, 1 all, 2 one; playlists loop by default.
     bool shuffle_=false,bridgePlaylistQueue_=false;
     bool open_=false,typing_=false,hud_=true,lyricsOn_=true,playing_=false,shutdown_=false;
+    bool lyricsAutoScroll_=true;
     bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
     std::atomic<bool> cinematicAfk_{false},immersiveSound_{false},compactUi_{true};
     std::atomic<int> cinematicDelay_{15},immersiveMode_{0},hudTheme_{0};
@@ -3118,6 +3120,14 @@ private:
         std::lock_guard lock(mu_);
         if(!shutdown_&&jobs_.size()<30){jobs_.push_back({action,std::move(arg)});cv_.notify_one();}
     }
+    void seekTo(int positionMs){
+        std::lock_guard lock(mu_);
+        if(shutdown_||total_<=0)return;
+        const int target=std::clamp(positionMs,0,total_);
+        elapsed_=target;
+        bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
+        if(jobs_.size()<30){jobs_.push_back({Action::Seek,std::to_string(target)});cv_.notify_one();}
+    }
     void update(std::string title,std::string artist,std::string message){
         {
             std::lock_guard lock(mu_);
@@ -3335,6 +3345,7 @@ private:
                 const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,34*l.s))),0,limit);
                 if(settingsOpen_){changed=next!=settingsScroll_;settingsScroll_=next;}
                 else {changed=next!=page_;page_=next;
+                    if(changed&&rightTab_==2)lyricsAutoScroll_=false;
                     if(changed)contentChanged_=std::chrono::steady_clock::now();}
             }
             if(changed)paint();return true;
@@ -3453,6 +3464,7 @@ private:
         }else if(l.tabLyrics.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
                 rightTab_=2;page_=0;selected_=-1;typing_=false;
+                lyricsAutoScroll_=true;
                 contentChanged_=std::chrono::steady_clock::now();
                 int active=0;
                 for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
@@ -3477,11 +3489,11 @@ private:
             {std::lock_guard lock(mu_);duration=total_;}
             if(duration>0){
                 float ratio=std::clamp((e.x-l.seek.x)/l.seek.w,0.f,1.f);
-                addJob(Action::Seek,std::to_string(static_cast<int>(duration*ratio)));
+                seekTo(static_cast<int>(duration*ratio));
             }
         }else{
-            int tab,mode;
-            {std::lock_guard lock(mu_);tab=rightTab_;mode=libraryMode_;}
+            int tab,mode;bool lyricsAuto;
+            {std::lock_guard lock(mu_);tab=rightTab_;mode=libraryMode_;lyricsAuto=lyricsAutoScroll_;}
             if(tab==0 && l.searchBox.contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);if(!typing_)query_.clear();typing_=true;}
                 pl::input::showKeyboard();
@@ -3501,8 +3513,16 @@ private:
                 {std::lock_guard lock(mu_);old=renameTarget_;renameTarget_.clear();}
                 addJob(old.empty()?Action::PlaylistCreate:Action::PlaylistRename,
                     old.empty()?name:old+"\n"+name);
+            }else if(tab==2 && !lyricsAuto && l.lyricsFollow.contains(e.x,e.y)){
+                std::lock_guard lock(mu_);
+                lyricsAutoScroll_=true;
+                int active=0;
+                for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
+                page_=compactUi_?std::max(0,active-2):std::max(0,active/5);
+                contentChanged_=std::chrono::steady_clock::now();
             }else if(l.pagePrev.contains(e.x,e.y)){
                 if(!compactUi_){std::lock_guard lock(mu_);page_=std::max(0,page_-1);
+                    if(tab==2)lyricsAutoScroll_=false;
                     contentChanged_=std::chrono::steady_clock::now();}
             }else if(l.pageNext.contains(e.x,e.y)){
                 if(!compactUi_){std::lock_guard lock(mu_);
@@ -3511,6 +3531,7 @@ private:
                             tab==2?lyrics_.size():
                             mode==1?playlistNames_.size():results_.size();
                     if(static_cast<size_t>((page_+1)*5)<count){++page_;
+                        if(tab==2)lyricsAutoScroll_=false;
                         contentChanged_=std::chrono::steady_clock::now();}
                 }
             }else{
@@ -3559,7 +3580,14 @@ private:
                                       playlistAdd?Action::PlaylistAdd:
                                       offlineSave?Action::OfflineSave:Action::Select,id);
                     else if(tab==1)addJob(minus?Action::QueueRemove:Action::QueuePlay,id);
-                    else if(lyricSeek)addJob(Action::Seek,id);
+                    else if(lyricSeek){
+                        int target=0;
+                        try{target=std::stoi(id);}catch(...){target=-1;}
+                        if(target>=0){
+                            {std::lock_guard lock(mu_);lyricsAutoScroll_=true;}
+                            seekTo(target);
+                        }
+                    }
                     else if(mode==1){
                         if(renamePlaylist){
                             {std::lock_guard lock(mu_);renameTarget_=name;query_=name;typing_=true;}
@@ -3708,7 +3736,8 @@ private:
         float lyricAge=100.f;
         int current,page,elapsed,total,volume,libraryMode,rightTab,settingsPage,settingsScroll,
             repeatMode,bindingAction;
-        bool open,showHud,playing,typing,settingsOpen,shuffle,bridgePlaylist,playlistQueue;
+        bool open,showHud,playing,typing,settingsOpen,shuffle,bridgePlaylist,playlistQueue,
+            lyricsAutoScroll;
         std::array<int,12> keybinds{};
         float panelAge=1.f,contentAge=1.f;
         {
@@ -3719,10 +3748,16 @@ private:
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
             timedLyrics=lyrics_;
+            if(rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
+                int active=0;
+                for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
+                const int follow=compactUi_?std::max(0,active-2):std::max(0,active/5);
+                if(page_!=follow){page_=follow;contentChanged_=std::chrono::steady_clock::now();}
+            }
             panelAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-panelToggled_).count();
             contentAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-contentChanged_).count();
             lyricAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-lyricChanged_).count();
-            current=selected_;page=page_;
+            current=selected_;page=page_;lyricsAutoScroll=lyricsAutoScroll_;
             elapsed=elapsed_;total=total_;volume=volume_;
             open=open_;showHud=hud_;playing=playing_;typing=typing_;
             repeatMode=repeatMode_;shuffle=shuffle_;bridgePlaylist=bridgePlaylistQueue_;
@@ -4125,7 +4160,7 @@ private:
         icon("audio-lines",l.outer.x+20*u,l.outer.y+18*u,19*u);
         text(l.outer.x+57*u,l.outer.y+31*u,"LEVI MUSIC",15.5f*u,C_TEXT);
         text(l.outer.x+57*u,l.outer.y+47*u,
-             compact?"COMPACT AMBIENT PLAYER":"AURELIS AMBIENT PLAYER",9.2f*u,
+             "v1.7.2  •  By. Rea De Aurelis",9.2f*u,
              withAlpha(ambientSoft,230));
 #if defined(LEVI_STANDALONE)
         if(!streamingBridge){
@@ -4323,6 +4358,10 @@ private:
         }else if(rightTab==2){
             text(l.right.x+15*u,l.right.y+64*u,
                  "SYNCHRONIZED LYRICS  •  TAP A LINE TO SEEK",10.2f*u,C_DIM,61);
+            if(!lyricsAutoScroll){
+                box(l.lyricsFollow,withAlpha(ambientAccent,225),10.f);
+                icon("locate-fixed",l.lyricsFollow.x+8*u,l.lyricsFollow.y+5*u,19*u);
+            }
             int active=-1;
             for(size_t i=0;i<timedLyrics.size();++i){
                 if(timedLyrics[i].ms>elapsed)break;

@@ -357,7 +357,9 @@ jobs:
           channel = os.environ["CHANNEL"]
           previous = os.environ.get("PREVIOUS_TAG", "")
           label = "beta" if channel == "beta" else "stable"
-          if version == "1.7.2" and channel == "beta":
+          if version == "1.7.2" and channel == "stable":
+              notes = Path("release-notes/v1.7.2.md").read_text(encoding="utf-8")
+          elif version == "1.7.2" and channel == "beta":
               notes = ""
           elif version == "1.7.1":
               notes = Path("release-notes/v1.7.1.md").read_text(encoding="utf-8")
