@@ -204,6 +204,10 @@
     if(root||!document.body)return;
     var style=node('style');style.textContent=CSS;document.head.appendChild(style);
     root=node('div','lm-root');mini=button('',function(){setOpen(!open,true);},'lm-mini');mini.appendChild(icon('music'));mini.appendChild(node('span','lm-mini-title','LeviMusic'));
+    // The native preloader HUD remains the single in-game launcher. Keep this
+    // internal button for state/ARIA plumbing only; it must not duplicate or
+    // replace the established LeviMusic HUD.
+    mini.style.display='none';
     panel=node('div','lm-panel');panel.setAttribute('aria-label','LeviMusic player');panel.setAttribute('aria-hidden','true');
     var header=node('header','lm-header');var brand=node('div');append(brand,[node('strong','','LeviMusic'),node('small','lm-muted','AURELIS ONLINE / 1.7.2 BETA3')]);append(header,[brand,iconButton('close','Close',function(){setOpen(false,true);},'lm-icon')]);
     nav=node('nav','lm-nav');[['playing','music','Playing'],['search','search','Search'],['queue','queue','Queue'],['library','library','Library'],['lyrics','lyrics','Lyrics'],['settings','settings','Settings']].forEach(function(n){var b=button('',function(){select(n[0]);});b.appendChild(icon(n[1]));b.appendChild(node('span','',n[2]));b.setAttribute('aria-label',n[2]);b.setAttribute('data-tab',n[0]);nav.appendChild(b);});

@@ -3129,8 +3129,8 @@ private:
         return row.low;
     }
     bool touch(const pl::input::TouchEvent& e){
-        if(lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native)return false;
         if(!enabled_)return false;
+        const bool native=lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native;
         if(e.action==0||e.action==5)lm_cinematic::noteActivity();
         UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
         reserveHudLyricSpace(l,hudLyrics_,hudLyricPosition_);
@@ -3138,6 +3138,49 @@ private:
         bool opened,hud,settingsOpen,lyricsEnabled;int settingsPage;
         {std::lock_guard lock(mu_);opened=open_;hud=hud_;
             settingsOpen=settingsOpen_;settingsPage=settingsPage_;lyricsEnabled=lyricsOn_;}
+        // Native Ore UI owns all full-panel input, but the original HUD stays
+        // as its launcher. A short HUD tap changes the shared open state; the
+        // next Gameface publish morphs the new panel open. No legacy panel is
+        // allowed to capture touches while the native panel is visible.
+        if(native){
+            if(opened)return false;
+            if(e.action==0||e.action==5){
+                if(hud&&l.mini.contains(e.x,e.y)){
+                    std::lock_guard lock(mu_);hudGesturePointers_.insert(e.pointerId);
+                    pointerStartX_[e.pointerId]=e.x;pointerStartY_[e.pointerId]=e.y;
+                    pointerDragged_.erase(e.pointerId);
+                }
+                return false;
+            }
+            bool tracked=false;
+            {std::lock_guard lock(mu_);tracked=hudGesturePointers_.contains(e.pointerId);}
+            if(!tracked)return false;
+            if(e.action==2){
+                std::lock_guard lock(mu_);
+                const float sx=pointerStartX_.contains(e.pointerId)?pointerStartX_[e.pointerId]:e.x;
+                const float sy=pointerStartY_.contains(e.pointerId)?pointerStartY_[e.pointerId]:e.y;
+                if(std::hypot(e.x-sx,e.y-sy)>7.f*l.s)pointerDragged_.insert(e.pointerId);
+                return false;
+            }
+            if(e.action==3){
+                std::lock_guard lock(mu_);hudGesturePointers_.erase(e.pointerId);
+                pointerStartX_.erase(e.pointerId);pointerStartY_.erase(e.pointerId);
+                pointerDragged_.erase(e.pointerId);return false;
+            }
+            if(e.action==1||e.action==6){
+                bool moved=false;
+                {std::lock_guard lock(mu_);hudGesturePointers_.erase(e.pointerId);
+                    moved=pointerDragged_.erase(e.pointerId)>0;
+                    pointerStartX_.erase(e.pointerId);pointerStartY_.erase(e.pointerId);
+                    if(!moved&&hud&&l.mini.contains(e.x,e.y)){
+                        open_=true;settingsOpen_=false;typing_=false;
+                        panelToggled_=std::chrono::steady_clock::now();
+                    }}
+                if(!moved&&hud&&l.mini.contains(e.x,e.y)){paint();return true;}
+                return false;
+            }
+            return false;
+        }
         const Rect hiddenLyricTarget=hudLyricTouchArea(l,hudLyricPosition_);
         const bool hiddenHudTarget=!hud&&lyricsEnabled&&hudLyrics_;
         // Android actions: DOWN=0, UP=1, MOVE=2, CANCEL=3,
@@ -3619,11 +3662,16 @@ private:
         lm_cinematic::setPlaying(playing);
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(110);
+        const bool native=lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native;
+        // Native mode replaces only the large music menu. The proven legacy
+        // compact HUD remains visible and is the launcher for the Ore UI.
+        if(native&&open)showHud=false;
+        const bool legacyOpen=open&&!native;
         const bool moving=animation_ && playing;
         float panelProgress=std::clamp(panelAge/.24f,0.f,1.f);
         panelProgress=panelProgress*panelProgress*(3.f-2.f*panelProgress);
-        const float panelFade=animation_?(open?panelProgress:1.f-panelProgress):1.f;
-        const bool panelVisible=open||(animation_&&panelAge<.24f);
+        const float panelFade=animation_?(legacyOpen?panelProgress:1.f-panelProgress):1.f;
+        const bool panelVisible=legacyOpen||(!native&&animation_&&panelAge<.24f);
         const float u=panelVisible?l.m:l.s;
         const bool streamingBridge=useBridge_.load();
         const bool compact=compactUi_.load();
@@ -3694,12 +3742,8 @@ private:
         }
         else if(lm_world3d::installed)
             lm_world3d::publish("");
-        // Keep 3D lyrics running. Only suppress legacy draw commands after
-        // the actual host claims a visible, input-owning view with heartbeat.
-        if(lm_oreui::selectedRenderer()==lm_oreui::Renderer::Native){
-            pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});
-            return;
-        }
+        // Keep 3D lyrics and the old compact HUD running in native mode. Only
+        // the old full menu is suppressed through legacyOpen/panelVisible.
         auto box=[&](Rect r,uint32_t color,float radius=9.f){
             pl::modmenu::DrawCommand c;
             c.type=pl::modmenu::DrawCommandType::RectFilled;
@@ -3744,7 +3788,7 @@ private:
             }
         };
         const float miniScale=std::clamp(hudSize_.load(),55,125)/100.f;
-        if(open&&settingsOpen){
+        if(legacyOpen&&settingsOpen){
             box({0,0,l.w,l.h},0xAA080B11U,0.f);
             box({l.outer.x,l.outer.y+4*u,l.outer.w,l.outer.h},0x99000000U,18.f);
             box(l.outer,0xF51A1D23U,18.f);

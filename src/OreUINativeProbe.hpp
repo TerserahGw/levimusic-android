@@ -115,9 +115,12 @@ struct View {
 inline std::map<void*,View> views;
 inline int documentPriority(std::string_view url){
     if(auto i=url.find_first_of("?#");i!=std::string_view::npos)url=url.substr(0,i);
-    if(url.ends_with("/hbui/index.html"))return 3;
+    // The gameplay document owns the visible in-world surface and input. The
+    // persistent index document is only a shell/fallback and may keep ticking
+    // while remaining invisible, so it must never outrank gameplay.
     if(url.ends_with("/hbui/gameplay.html")||url.ends_with("/hbui/gameplay-react.html")||
-       url.ends_with("/hbui/gameplay-solid.html"))return 2;
+       url.ends_with("/hbui/gameplay-solid.html"))return 3;
+    if(url.ends_with("/hbui/index.html"))return 1;
     return 0;
 }
 inline constexpr const char* removeScript=
