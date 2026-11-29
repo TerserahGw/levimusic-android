@@ -2250,10 +2250,10 @@ UI measure(int hudScale=84,int hudX=3,int hudY=93,int panelTop=15,bool compact=f
         std::clamp((p.h-miniH)*std::clamp(hudY,0,100)/100.f,4*u,p.h-miniH-4*u),
         miniW,miniH
     };
-    p.m=p.s*(compact?.78f:1.f);
+    p.m=p.s*(compact?.82f:1.f);
     const float m=p.m;
     const float topPercent=std::clamp(panelTop,12,32)/100.f;
-    p.outer=compact?Rect{p.w*.14f,p.h*.14f,p.w*.72f,p.h*.72f}:
+    p.outer=compact?Rect{p.w*.18f,p.h*.12f,p.w*.64f,p.h*.78f}:
                     Rect{p.w*.055f,p.h*topPercent,p.w*.89f,p.h*(.967f-topPercent)};
     const float contentY=p.outer.y+48*m,contentH=p.outer.h-59*m;
     const float contentX=p.outer.x+13*m,contentW=p.outer.w-26*m;
@@ -2329,6 +2329,35 @@ constexpr uint32_t C_BORDER=0x447C8088U;
 constexpr uint32_t C_TEXT=0xFFFFFFFFU;
 constexpr uint32_t C_DIM=0xFFA9ABB4U;
 constexpr uint32_t C_MINT=0xFFE4E6E8U;
+
+uint32_t paletteColor(std::string_view value,uint8_t alpha=255){
+    if(value.size()!=7||value.front()!='#')return (uint32_t(alpha)<<24)|0x435372U;
+    auto nibble=[](char c)->int{
+        if(c>='0'&&c<='9')return c-'0';
+        if(c>='a'&&c<='f')return c-'a'+10;
+        if(c>='A'&&c<='F')return c-'A'+10;
+        return 0;
+    };
+    uint32_t rgb=0;
+    for(size_t i=1;i<7;++i)rgb=(rgb<<4)|uint32_t(nibble(value[i]));
+    return (uint32_t(alpha)<<24)|rgb;
+}
+uint32_t withAlpha(uint32_t color,uint8_t alpha){
+    return (color&0x00FFFFFFU)|(uint32_t(alpha)<<24);
+}
+uint32_t mixColor(uint32_t a,uint32_t b,float amount,uint8_t alpha=255){
+    const float t=std::clamp(amount,0.f,1.f);
+    auto channel=[&](int shift){
+        return uint32_t(std::round(float((a>>shift)&255U)*(1.f-t)+
+                                   float((b>>shift)&255U)*t));
+    };
+    return (uint32_t(alpha)<<24)|(channel(16)<<16)|(channel(8)<<8)|channel(0);
+}
+float springEnter(float progress){
+    const float t=std::clamp(progress,0.f,1.f);
+    // One restrained overshoot: it feels responsive without making text wobble.
+    return 1.f-std::exp(-7.8f*t)*std::cos(10.8f*t);
+}
 
 class LeviMusic {
     ll::mod::NativeMod& self_;
@@ -2416,6 +2445,7 @@ class LeviMusic {
     std::chrono::steady_clock::time_point bridgePositionStamp_{std::chrono::steady_clock::now()};
     std::chrono::steady_clock::time_point playerPositionStamp_{std::chrono::steady_clock::now()};
     std::chrono::steady_clock::time_point panelToggled_{std::chrono::steady_clock::now()};
+    std::chrono::steady_clock::time_point contentChanged_{std::chrono::steady_clock::now()};
     std::chrono::steady_clock::time_point lastHiddenHudTap_{};
     std::string playbackError_;
 
@@ -3131,7 +3161,9 @@ private:
     }
     bool touch(const pl::input::TouchEvent& e){
         if(!enabled_)return false;
-        const bool native=lm_oreui::probe::shouldOwnMenu();
+        // The primary music panel is always the proven preloader renderer.
+        // Gameface/OreUI probing remains diagnostic and can never steal HUD taps.
+        constexpr bool native=false;
         if(e.action==0||e.action==5)lm_cinematic::noteActivity();
         UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
         reserveHudLyricSpace(l,hudLyrics_,hudLyricPosition_);
@@ -3206,7 +3238,7 @@ private:
                 (hiddenHudTarget&&hiddenLyricTarget.contains(e.x,e.y));
             if(capture){std::lock_guard lock(mu_);menuPointers_.insert(e.pointerId);
                 pointerStartY_[e.pointerId]=e.y;
-                const bool playerLyrics=!settingsOpen_&&l.lyrics.contains(e.x,e.y);
+                const bool playerLyrics=!compactUi_&&!settingsOpen_&&l.lyrics.contains(e.x,e.y);
                 if(playerLyrics)lyricPointers_.insert(e.pointerId);
                 pointerStartPage_[e.pointerId]=settingsOpen_?settingsScroll_:
                     playerLyrics?playerLyricOffset_:page_;
@@ -3331,7 +3363,8 @@ private:
                 bool category=false;
                 for(int page=0;page<6;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
                     std::lock_guard lock(mu_);settingsPage_=page;settingsScroll_=0;
-                    bindingAction_=-1;category=true;break;
+                    bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();
+                    category=true;break;
                 }
                 if(!category){
                     if(settingsPage==5){
@@ -3375,7 +3408,8 @@ private:
             {std::lock_guard lock(mu_);open_=false;typing_=false;panelToggled_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
         }else if(l.settings.contains(e.x,e.y)){
-            {std::lock_guard lock(mu_);settingsOpen_=true;settingsPage_=0;settingsScroll_=0;typing_=false;}
+            {std::lock_guard lock(mu_);settingsOpen_=true;settingsPage_=0;settingsScroll_=0;
+                typing_=false;contentChanged_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
         }else if(l.pair.contains(e.x,e.y)&&!useBridge_){
@@ -3388,17 +3422,20 @@ private:
         }else if(l.tabSearch.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
                 rightTab_=0;libraryMode_=0;results_=searchCache_;page_=0;selected_=-1;typing_=false;
+                contentChanged_=std::chrono::steady_clock::now();
             }
             pl::input::hideKeyboard();
         }else if(l.tabQueue.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
                 rightTab_=1;libraryMode_=3;page_=0;selected_=-1;typing_=false;
+                contentChanged_=std::chrono::steady_clock::now();
             }
             pl::input::hideKeyboard();
             if(useBridge_)addJob(Action::QueueRefresh);
         }else if(l.tabPlaylist.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
                 rightTab_=2;libraryMode_=1;page_=0;selected_=-1;typing_=false;
+                contentChanged_=std::chrono::steady_clock::now();
             }
             pl::input::hideKeyboard();
             addJob(Action::PlaylistList);
@@ -3508,7 +3545,6 @@ private:
         return true;
     }
     bool input(const pl::input::TextInputEvent& e){
-        if(lm_oreui::probe::shouldOwnMenu())return false;
         if(!enabled_)return false;
         if(!e.text.empty())lm_cinematic::noteActivity();
         bool editing=false,submit=false;std::string query;
@@ -3535,7 +3571,7 @@ private:
         return editing;
     }
     bool key(const pl::input::KeyEvent& e){
-        const bool native=lm_oreui::probe::shouldOwnMenu();
+        constexpr bool native=false;
         if(!enabled_)return false;
         if(e.isKeyDown)lm_cinematic::noteActivity();
         int bind=-1;
@@ -3627,7 +3663,7 @@ private:
             pl::modmenu::HudSnapElements|pl::modmenu::HudSnapScreenCenter;
         pl::modmenu::submitHudEditorElements(MODULE,
             std::span<const pl::modmenu::HudEditorElement>(&hudElement,1));
-        std::string title,artist,info,query,lyric,coverImage;
+        std::string title,artist,info,query,lyric,coverImage,coverUrl;
         std::vector<Track> tracks,queueTracks;
         std::vector<std::string> playlistNames;
         std::string activePlaylist;
@@ -3637,16 +3673,18 @@ private:
             repeatMode,bindingAction,playerLyricOffset;
         bool open,showHud,playing,typing,settingsOpen,shuffle,bridgePlaylist,playlistQueue;
         std::array<int,12> keybinds{};
-        float panelAge=1.f;
+        float panelAge=1.f,contentAge=1.f;
         {
             std::lock_guard lock(mu_);
-            title=title_;artist=artist_;info=info_;query=query_;lyric=lyricsOn_?lyric_:"";coverImage=coverImageId_;
+            title=title_;artist=artist_;info=info_;query=query_;lyric=lyricsOn_?lyric_:"";
+            coverImage=coverImageId_;coverUrl=coverUrl_;
             tracks=results_;queueTracks=queueTracks_;playlistNames=playlistNames_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,2);
             playerLyricOffset=playerLyricOffset_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
             timedLyrics=lyrics_;
             panelAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-panelToggled_).count();
+            contentAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-contentChanged_).count();
             lyricAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-lyricChanged_).count();
             current=selected_;page=page_;
             elapsed=elapsed_;total=total_;volume=volume_;
@@ -3669,7 +3707,7 @@ private:
         lm_cinematic::setPlaying(playing);
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(110);
-        const bool native=lm_oreui::probe::shouldOwnMenu();
+        constexpr bool native=false;
         // Native mode replaces only the large music menu. The proven legacy
         // compact HUD remains visible and is the launcher for the Ore UI.
         if(native&&open)showHud=false;
@@ -3683,6 +3721,15 @@ private:
         const bool streamingBridge=useBridge_.load();
         const bool compact=compactUi_.load();
         const float tick=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const auto ambientPalette=lm_oreui::paletteFor(coverUrl);
+        const uint32_t ambientPrimary=paletteColor(ambientPalette[0]);
+        const uint32_t ambientSecondary=paletteColor(ambientPalette[1]);
+        const uint32_t ambientAccent=paletteColor(ambientPalette[2]);
+        const uint32_t ambientDeep=mixColor(ambientPrimary,0xFF080A0FU,.72f);
+        const uint32_t ambientPanel=mixColor(ambientSecondary,0xFF11141AU,.66f,239);
+        const uint32_t ambientCard=mixColor(ambientPrimary,0xFF171A20U,.72f,224);
+        const uint32_t ambientSoft=mixColor(ambientAccent,0xFFFFFFFFU,.17f);
+        const float contentMotion=animation_?std::clamp(contentAge/.28f,0.f,1.f):1.f;
         // Client-only native 3D scene: independent from Behavior Packs or servers.
         if(worldLyrics3D_){
             std::string worldLine;
@@ -3796,25 +3843,29 @@ private:
         };
         const float miniScale=std::clamp(hudSize_.load(),55,125)/100.f;
         if(legacyOpen&&settingsOpen){
-            box({0,0,l.w,l.h},0xAA080B11U,0.f);
+            box({0,0,l.w,l.h},0xB0080B11U,0.f);
+            disc(l.outer.x+l.outer.w*.15f,l.outer.y+l.outer.h*.22f,
+                 std::max(l.outer.w,l.outer.h)*.42f,withAlpha(ambientPrimary,60));
+            disc(l.outer.x+l.outer.w*.86f,l.outer.y+l.outer.h*.78f,
+                 std::max(l.outer.w,l.outer.h)*.38f,withAlpha(ambientSecondary,54));
             box({l.outer.x,l.outer.y+4*u,l.outer.w,l.outer.h},0x99000000U,18.f);
-            box(l.outer,0xF51A1D23U,18.f);
-            box({l.outer.x+21*u,l.outer.y+17*u,3*u,25*u},0xFF9EDCE7U,2.f);
+            box(l.outer,withAlpha(ambientDeep,248),22.f);
+            box({l.outer.x+21*u,l.outer.y+17*u,3*u,25*u},ambientSoft,2.f);
             text(l.outer.x+34*u,l.outer.y+35*u,"AURELIS / SETTINGS",18*u,C_TEXT,32);
             text(l.outer.x+34*u,l.outer.y+52*u,"Changes are saved automatically",9.2f*u,C_DIM,48);
-            box(l.close,0xFF41444CU,8.f);
+            box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
             static constexpr const char* tabs[]={"GENERAL","FIRST PERSON","OTHER CAMERAS","STYLE & HUD","EXPERIMENTAL","KEYBINDS"};
             const Rect sidebar=settingsSidebar(l);
             const Rect content=settingsContent(l);
-            box(sidebar,0xFF20242AU,11.f);
-            box(content,0xFF20242AU,11.f);
+            box(sidebar,ambientPanel,14.f);
+            box(content,ambientPanel,14.f);
             text(sidebar.x+10*u,sidebar.y-9*u,"CATEGORY",8.8f*u,C_DIM,12);
             text(content.x+10*u,content.y-9*u,tabs[settingsPage],8.8f*u,C_MINT,22);
             for(int n=0;n<6;++n){
                 Rect tab=settingsCategoryRow(l,n);const bool active=n==settingsPage;
-                box(tab,active?0xFF415661U:0xFF292D34U,8.f);
-                if(active)box({tab.x,tab.y+5*u,3*u,tab.h-10*u},0xFF9EDCE7U,2.f);
+                box(tab,active?withAlpha(ambientAccent,180):withAlpha(ambientCard,205),9.f);
+                if(active)box({tab.x,tab.y+5*u,3*u,tab.h-10*u},ambientSoft,2.f);
                 text(tab.x+11*u,tab.y+tab.h*.61f,tabs[n],9.8f*u,
                      active?C_TEXT:C_DIM,20);
             }
@@ -3831,12 +3882,12 @@ private:
                     const int bind=settingsScroll+visible;
                     if(bind>=categoryCount)break;
                     const Rect row=settingsContentRow(l,visible);
-                    box(row,bind%2?0xFF252930U:0xFF292D35U,9.f);
+                    box(row,withAlpha(ambientCard,bind%2?196:218),10.f);
                     text(row.x+13*u,row.y+row.h*.60f,keyLabels[bind],10.7f*u,C_TEXT,31);
                     const bool waiting=bindingAction==bind;
                     const std::string shown=waiting?"PRESS A KEY":keyName(keybinds[static_cast<size_t>(bind)]);
                     box({row.x+row.w-139*u,row.y+6*u,126*u,row.h-12*u},
-                        waiting?0xFF47747DU:0xFF3B4149U,8.f);
+                        waiting?withAlpha(ambientAccent,210):withAlpha(ambientCard,245),8.f);
                     text(row.x+row.w-128*u,row.y+row.h*.60f,shown,10.1f*u,C_TEXT,18);
                 }
             }else{
@@ -3847,13 +3898,13 @@ private:
                     const int visible=categoryIndex-settingsScroll;
                     if(visible>=7)break;
                     const Rect row=settingsContentRow(l,visible);
-                    box(row,categoryIndex%2?0xFF252930U:0xFF292D35U,9.f);
+                    box(row,withAlpha(ambientCard,categoryIndex%2?196:218),10.f);
                     text(row.x+14*u,row.y+row.h*.60f,item.label,10.9f*u,C_TEXT,45);
                     const int value=quickValue(item);
                     if(item.toggle){
                         const Rect pill{row.x+row.w-70*u,row.y+6*u,57*u,row.h-12*u};
-                        box(pill,value?0xFF47747DU:0xFF41454EU,11.f);
-                        text(pill.x+13*u,pill.y+pill.h*.70f,value?"ON":"OFF",10.5f*u,C_TEXT,4);
+                        box(pill,value?withAlpha(ambientAccent,225):withAlpha(ambientCard,245),11.f);
+                        disc(pill.x+(value?pill.w-13*u:13*u),pill.y+pill.h*.5f,7*u,C_TEXT);
                     }else{
                         const float left=row.x+row.w*.52f;
                         const float barWidth=row.w*.48f-80*u;
@@ -3861,8 +3912,8 @@ private:
                         box({left,row.y+row.h*.57f,
                             barWidth*float(value-item.low)/float(std::max(1,item.high-item.low)),3*u},
                             0xFF9EDCE7U,2.f);
-                        text(row.x+row.w-71*u,row.y+row.h*.63f,"-",14*u,C_TEXT,2);
-                        text(row.x+row.w-31*u,row.y+row.h*.63f,"+",14*u,C_TEXT,2);
+                        icon("chevron-left",row.x+row.w-76*u,row.y+8*u,16*u);
+                        icon("chevron-right",row.x+row.w-35*u,row.y+8*u,16*u);
                         text(left,row.y+row.h*.36f,std::to_string(value),9.8f*u,C_DIM,8);
                     }
                     ++categoryIndex;
@@ -3873,8 +3924,9 @@ private:
                     "SCROLL "+std::to_string(settingsScroll+1)+" / "+
                     std::to_string(categoryCount),8.7f*u,C_DIM,22);
             const Rect advanced=settingsAdvanced(l);
-            box(advanced,0xFF3A414AU,8.f);
-            text(advanced.x+13*u,advanced.y+20*u,"ADVANCED SETTINGS",10*u,C_TEXT,22);
+            box(advanced,withAlpha(ambientCard,238),9.f);
+            icon("settings-2",advanced.x+10*u,advanced.y+6*u,17*u);
+            text(advanced.x+34*u,advanced.y+20*u,"ADVANCED",9.5f*u,C_TEXT,12);
             pl::modmenu::submitDrawCommands(MODULE,out);
             return;
         }
@@ -4006,60 +4058,81 @@ private:
             return;
         }
 
-        // Upper safe zone is deliberately left free for other mods' on-screen buttons.
-        box({0,0,l.w,l.h},0x92000000U,0.f);
-        box({l.outer.x,l.outer.y+4*u,l.outer.w,l.outer.h},0x77000000U,18.f);
-        box(l.outer,C_BG,18.f);
-        box({l.outer.x+3*u,l.outer.y+3*u,l.outer.w-6*u,1.0f*u},0x33FFFFFFU,1.f);
-        box({l.outer.x+14*u,l.outer.y+12*u,31*u,31*u},0xFF35363AU,9.f);
+        // Ambient Morph: cover-derived light behind a translucent native panel.
+        box({0,0,l.w,l.h},0xA606080DU,0.f);
+        disc(l.outer.x+l.outer.w*.14f,l.outer.y+l.outer.h*.18f,
+             std::max(l.outer.w,l.outer.h)*.48f,withAlpha(ambientPrimary,72));
+        disc(l.outer.x+l.outer.w*.91f,l.outer.y+l.outer.h*.82f,
+             std::max(l.outer.w,l.outer.h)*.42f,withAlpha(ambientSecondary,64));
+        box({0,0,l.w,l.h},0x5A06080CU,0.f);
+        const size_t panelTransformStart=out.size();
+        box({l.outer.x,l.outer.y+8*u,l.outer.w,l.outer.h},0x8A000000U,24.f);
+        box({l.outer.x-1.2f*u,l.outer.y-1.2f*u,l.outer.w+2.4f*u,l.outer.h+2.4f*u},
+            withAlpha(ambientAccent,66),24.f);
+        box(l.outer,withAlpha(ambientDeep,247),23.f);
+        box({l.outer.x+3*u,l.outer.y+3*u,l.outer.w-6*u,1.2f*u},
+            withAlpha(ambientSoft,118),2.f);
+        box({l.outer.x+14*u,l.outer.y+12*u,31*u,31*u},withAlpha(ambientCard,246),10.f);
         icon("audio-lines",l.outer.x+20*u,l.outer.y+18*u,19*u);
-        text(l.outer.x+57*u,l.outer.y+33*u,"LEVI MUSIC - AURELIS ONLINE",15*u,C_TEXT);
-        text(l.outer.x+57*u,l.outer.y+48*u,"v1.7.2 BETA 3",9.2f*u,C_DIM);
+        text(l.outer.x+57*u,l.outer.y+31*u,"LEVI MUSIC",15.5f*u,C_TEXT);
+        text(l.outer.x+57*u,l.outer.y+47*u,
+             compact?"COMPACT AMBIENT PLAYER":"AURELIS AMBIENT PLAYER",9.2f*u,
+             withAlpha(ambientSoft,230));
 #if defined(LEVI_STANDALONE)
         if(!streamingBridge){
-            box(l.pair,0xFF33363CU,9.f);
-            text(l.pair.x+8*u,l.pair.y+21*u,"AUTO",10.2f*u,C_TEXT,8);
+            box(l.pair,withAlpha(ambientCard,238),10.f);
+            icon("sparkles",l.pair.x+8*u,l.pair.y+7*u,16*u);
+            text(l.pair.x+28*u,l.pair.y+20*u,"AUTO",8.6f*u,C_TEXT,6);
         }
 #endif
         if(streamingBridge){
-            box(l.pair,0xFF33363CU,9.f);
-            text(l.pair.x+8*u,l.pair.y+21*u,"BRIDGE",9.2f*u,C_TEXT,7);
+            box(l.pair,withAlpha(ambientCard,238),10.f);
+            icon("radio",l.pair.x+8*u,l.pair.y+7*u,16*u);
+            text(l.pair.x+28*u,l.pair.y+20*u,"LIVE",8.8f*u,C_TEXT,6);
 
         }
-        box(l.settings,0xFF32343AU,9.f);
+        box(l.settings,withAlpha(ambientCard,238),10.f);
         icon("settings-2",l.settings.x+6*u,l.settings.y+6*u,18*u);
-        box(l.close,0xFF32343AU,9.f);
+        box(l.close,withAlpha(ambientCard,238),10.f);
         icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
-        box(l.left,C_PANEL,12.f);
-        box(l.right,C_PANEL,12.f);
+        box(l.left,ambientPanel,16.f);
+        box(l.right,ambientPanel,16.f);
+        box({l.left.x+1*u,l.left.y+1*u,l.left.w-2*u,1*u},withAlpha(ambientSoft,54),2.f);
+        box({l.right.x+1*u,l.right.y+1*u,l.right.w-2*u,1*u},withAlpha(ambientSoft,54),2.f);
 
-        // Left: focused now-playing card. Small art leaves room for lyrics, seek and controls.
-        const float artX=l.left.x+54*u;
-        const float artY=l.left.y+60*u;
+        // Normal keeps lyrics in the player card; Compact becomes a focused cover-first deck.
+        const float artSide=(compact?96.f:82.f)*u;
+        const float artX=compact?l.left.x+l.left.w*.5f:l.left.x+58*u;
+        const float artY=l.left.y+(compact?68.f:62.f)*u;
+        box({artX-artSide*.5f-4*u,artY-artSide*.5f+5*u,artSide+8*u,artSide+8*u},
+            0x66000000U,18.f);
         if(!coverImage.empty()) {
             pl::modmenu::DrawCommand c;
             c.type=pl::modmenu::DrawCommandType::Image;c.imageId=coverImage;
-            c.x=artX-37*u;c.y=artY-37*u;c.w=74*u;c.h=74*u;c.color=0xFFFFFFFFU;
+            c.x=artX-artSide*.5f;c.y=artY-artSide*.5f;c.w=artSide;c.h=artSide;
+            c.color=0xFFFFFFFFU;
             out.push_back(std::move(c));
         } else {
-            disc(artX,artY,40*u,0xFF37393DU);
-            disc(artX,artY,33*u,0xFF1E2024U);
-            disc(artX,artY,23*u,0xFF4C4F55U);
-            disc(artX,artY,9*u,C_MINT);
+            disc(artX,artY,artSide*.50f,withAlpha(ambientCard,255));
+            disc(artX,artY,artSide*.40f,withAlpha(ambientDeep,255));
+            disc(artX,artY,artSide*.27f,withAlpha(ambientAccent,190));
+            disc(artX,artY,artSide*.10f,ambientSoft);
         }
-        const float ix=l.left.x+103*u;
-        text(ix,l.left.y+32*u,"NOW PLAYING",10.1f*u,C_MINT,35);
+        const float ix=compact?l.left.x+16*u:l.left.x+110*u;
+        const float metaTop=compact?l.left.y+128*u:l.left.y;
+        text(ix,metaTop+32*u,"NOW PLAYING",9.8f*u,ambientSoft,35);
         const size_t titleChars=static_cast<size_t>(
-            std::clamp((l.left.w-112*u)/(7.5f*u),9.f,35.f));
-        text(ix,l.left.y+56*u,animation_?marqueeTitle(title,titleChars,tick):title,
-             14.5f*u,C_TEXT,static_cast<size_t>(titleChars*4));
-        text(ix,l.left.y+76*u,artist,11.4f*u,C_DIM,43);
-        text(l.left.x+17*u,l.left.y+114*u,info,8.9f*u,C_DIM,
+            std::clamp((l.left.w-(compact?32:119)*u)/(7.5f*u),9.f,35.f));
+        text(ix,metaTop+56*u,animation_?marqueeTitle(title,titleChars,tick):title,
+             (compact?14.f:14.5f)*u,C_TEXT,static_cast<size_t>(titleChars*4));
+        text(ix,metaTop+76*u,artist,11.2f*u,withAlpha(C_DIM,232),43);
+        text(l.left.x+17*u,metaTop+101*u,info,8.7f*u,withAlpha(C_DIM,205),
              static_cast<size_t>(std::max(12.f,l.left.w/(7.3f*u))));
 
         // Auto-following lyrics now live inside Now Playing. Drag this region
         // vertically to inspect another line; tap it to return to the live line.
-        box(l.lyrics,0x4414161BU,8.f);
+        if(!compact)box(l.lyrics,withAlpha(ambientCard,102),12.f);
+        if(!compact){
         int activeLine=-1;
         for(size_t i=0;i<timedLyrics.size();++i){
             if(timedLyrics[i].ms>elapsed)break;
@@ -4104,26 +4177,32 @@ private:
                     centered(y+8.2f*u,item.romanized,6.4f*u,C_DIM);
             }
         }
+        }
         const float prog=total>0?std::clamp(float(elapsed)/total,0.f,1.f):0.f;
         const float lineY=l.seek.y+l.seek.h*.5f;
-        box({l.seek.x,lineY-1.35f*u,l.seek.w,2.7f*u},0xFF334758U,2.f);
-        if(total>0)box({l.seek.x,lineY-1.35f*u,std::max(.5f,l.seek.w*prog),2.7f*u},C_MINT,2.f);
-        if(total>0)disc(l.seek.x+l.seek.w*prog,lineY,4*u,C_MINT);
+        box({l.seek.x,lineY-1.35f*u,l.seek.w,2.7f*u},withAlpha(ambientSoft,58),2.f);
+        if(total>0)box({l.seek.x,lineY-1.35f*u,std::max(.5f,l.seek.w*prog),2.7f*u},ambientSoft,2.f);
+        if(total>0)disc(l.seek.x+l.seek.w*prog,lineY,4*u,ambientSoft);
         text(l.seek.x,l.seek.y+l.seek.h+9*u,clockText(elapsed),10*u,C_DIM);
         text(l.seek.x+l.seek.w-42*u,l.seek.y+l.seek.h+9*u,clockText(total),10*u,C_DIM);
         // One central Play/Pause button. Redundant Stop removed.
-        box(l.prev,0xFF294052U,10.f);
+        box(l.prev,withAlpha(ambientCard,244),12.f);
         icon("skip-back",l.prev.x+12*u,l.prev.y+12*u,22*u);
-        box(l.play,0xFF575B64U,13.f);
-        box({l.play.x+2*u,l.play.y+2*u,l.play.w-4*u,l.play.h-4*u},0xFF696E77U,12.f);
+        const float playPulse=playing&&animation_?1.f+.045f*std::sin(tick*3.2f):1.f;
+        const Rect pulsePlay{l.play.x+l.play.w*(1.f-playPulse)*.5f,
+            l.play.y+l.play.h*(1.f-playPulse)*.5f,l.play.w*playPulse,l.play.h*playPulse};
+        box(pulsePlay,withAlpha(ambientAccent,245),15.f);
+        box({pulsePlay.x+2*u,pulsePlay.y+2*u,pulsePlay.w-4*u,pulsePlay.h-4*u},
+            mixColor(ambientAccent,0xFFFFFFFFU,.18f),14.f);
         icon(playing?"pause":"play",l.play.x+(l.play.w-23*u)*.5f,l.play.y+10*u,23*u);
-        box(l.next,0xFF294052U,10.f);
+        box(l.next,withAlpha(ambientCard,244),12.f);
         icon("skip-forward",l.next.x+12*u,l.next.y+12*u,22*u);
-        box(l.repeat,repeatMode?0xFF49616CU:0xFF2B3138U,9.f);
+        box(l.repeat,repeatMode?withAlpha(ambientAccent,212):withAlpha(ambientCard,235),10.f);
         icon("repeat-2",l.repeat.x+8*u,l.repeat.y+8*u,18*u);
         if(repeatMode==2)text(l.repeat.x+24*u,l.repeat.y+12*u,"1",7.5f*u,C_TEXT,2);
         const bool canShuffle=bridgePlaylist||playlistQueue;
-        box(l.shuffle,shuffle?0xFF49616CU:(canShuffle?0xFF2B3138U:0xFF20242AU),9.f);
+        box(l.shuffle,shuffle?withAlpha(ambientAccent,212):
+            (canShuffle?withAlpha(ambientCard,235):0x9A20242AU),10.f);
         icon("shuffle",l.shuffle.x+8*u,l.shuffle.y+8*u,18*u);
         icon("volume-2",l.left.x+16*u,l.left.y+l.left.h-14*u,12*u);
         text(l.left.x+34*u,l.left.y+l.left.h-4*u,
@@ -4140,10 +4219,13 @@ private:
         for(int tab=0;tab<3;tab++){
             Rect r=tab==0?l.tabSearch:tab==1?l.tabQueue:l.tabPlaylist;
             const bool active=rightTab==tab;
-            box(r,active?0xFF525760U:0xFF282B31U,8.f);
+            box(r,active?withAlpha(ambientAccent,205):withAlpha(ambientCard,205),10.f);
+            const char* tabIcon=tab==0?"search":tab==1?"list-music":"library";
+            icon(tabIcon,r.x+10*u,r.y+6*u,15*u);
             const std::string label=tab==0?"SEARCH":tab==1?"QUEUE":"PLAYLIST";
-            const float alignX=r.x+(r.w-static_cast<float>(label.size())*5.8f*u)*.5f;
-            text(alignX,r.y+18*u,label,10.4f*u,active?C_TEXT:C_DIM,14);
+            const float alignX=r.x+30*u;
+            text(alignX,r.y+18*u,label,9.6f*u,active?C_TEXT:C_DIM,14);
+            if(active)box({r.x+9*u,r.y+r.h-2.5f*u,r.w-18*u,1.5f*u},ambientSoft,2.f);
         }
         const auto drawPage=[&](size_t count,const std::string& prefix){
             if(!compact&&count>5){
@@ -4165,7 +4247,9 @@ private:
                 if(n>=songs.size())break;
                 Rect row=l.rows[i];
                 const bool chosen=isRadio?n==0:static_cast<int>(n)==current;
-                box(row,chosen?0xFF414750U:0xFF292C32U,8.f);
+                const float rowIn=animation_?std::clamp(contentMotion*1.35f-float(i)*.07f,0.f,1.f):1.f;
+                row.x+=(1.f-rowIn)*18*u;
+                box(row,chosen?withAlpha(ambientAccent,150):withAlpha(ambientCard,205),10.f);
                 const std::string prefix=isRadio?(n==0?"NOW  ":"NEXT "+std::to_string(n)+"  "):
                     (std::to_string(n+1)+".  ");
                 const float suffixWidth=addControl?125*u:(isRadio&&n>0)||isSaved?45*u:12*u;
@@ -4185,12 +4269,10 @@ private:
                 if(isRadio && n>0){
                     icon("x",row.x+row.w-28*u,row.y+5*u,18*u);
                 }else if(isSaved){
-                    icon("x",row.x+row.w-28*u,row.y+5*u,18*u);
+                    icon("trash-2",row.x+row.w-28*u,row.y+5*u,18*u);
                 }else if(addControl){
-                    text(row.x+row.w-119*u,row.y+std::min(row.h-3*u,19*u),
-                         "DL",10*u,C_TEXT,3);
-                    text(row.x+row.w-73*u,row.y+std::min(row.h-3*u,19*u),
-                         "P+",11*u,C_TEXT,3);
+                    icon("download",row.x+row.w-119*u,row.y+5*u,18*u);
+                    icon("list-plus",row.x+row.w-74*u,row.y+5*u,18*u);
                     icon("plus",row.x+row.w-27*u,row.y+5*u,18*u);
                 }else if(chosen){
                     icon(playing?"audio-lines":"play",row.x+row.w-27*u,row.y+5*u,17*u);
@@ -4199,12 +4281,12 @@ private:
             if(!isRadio)drawPage(songs.size(),isSaved?"SAVED":"RESULTS");
         };
         if(rightTab==0){
-            box(l.searchBox,0xFF282B30U,8.f);
+            box(l.searchBox,withAlpha(ambientCard,210),10.f);
             text(l.searchBox.x+10*u,l.searchBox.y+22*u,
                  query.empty()?"Search title, song URL, or public playlist URL...":
                     ((typing?"_ ":"")+query),
                  11.9f*u,typing?C_TEXT:C_DIM,63);
-            box(l.searchGo,0xFF50555EU,8.f);
+            box(l.searchGo,withAlpha(ambientAccent,220),10.f);
             icon("search",l.searchGo.x+13*u,l.searchGo.y+7*u,20*u);
             text(l.right.x+15*u,l.right.y+106*u,
                  "SEARCH RESULTS  •  Tap play | DL offline | P+ playlist | + queue",
@@ -4231,21 +4313,21 @@ private:
             }
         }else if(rightTab==2){
             if(libraryMode==1){
-                box(l.savedInput,0xFF282B30U,8.f);
+                box(l.savedInput,withAlpha(ambientCard,210),10.f);
                 text(l.savedInput.x+9*u,l.savedInput.y+21*u,
                      typing?("_ "+query):(query.empty()?"Name or YouTube playlist URL...":query),
                      11.2f*u,typing?C_TEXT:C_DIM,47);
-                box(l.savedCreate,0xFF555960U,8.f);
+                box(l.savedCreate,withAlpha(ambientAccent,220),10.f);
                 icon("plus",l.savedCreate.x+14*u,l.savedCreate.y+6*u,18*u);
                 for(size_t i=0;i<l.rows.size();i++){
                     size_t index=static_cast<size_t>(compact?page:page*5)+i;
                     if(index>=playlistNames.size())break;
                     Rect row=l.rows[i];
-                    box(row,0xFF292C32U,8.f);
+                    box(row,withAlpha(ambientCard,205),10.f);
                     text(row.x+11*u,row.y+std::min(19*u,row.h-3*u),
                          playlistNames[index],11.8f*u,C_TEXT,58);
-                    text(row.x+row.w-61*u,row.y+std::min(19*u,row.h-3*u),"R",11*u,C_DIM,2);
-                    text(row.x+row.w-27*u,row.y+std::min(19*u,row.h-3*u),"X",11*u,C_DIM,2);
+                    icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);
+                    icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);
                 }
                 drawPage(playlistNames.size(),"PLAYLISTS");
             }else if(libraryMode==2){
@@ -4258,10 +4340,19 @@ private:
                      9.4f*u,C_DIM,70);
             }
         }
-        if(animation_ && panelFade<1.f){
+        if(animation_ && (panelFade<1.f||(legacyOpen&&panelAge<.46f))){
+            const float spring=legacyOpen?springEnter(std::clamp(panelAge/.42f,0.f,1.f)):
+                std::clamp(panelFade,0.f,1.f);
+            const float scale=legacyOpen?.90f+.10f*spring:.965f+.035f*spring;
+            const float cx=l.outer.x+l.outer.w*.5f;
+            const float cy=l.outer.y+l.outer.h*.5f;
             for(size_t i=0;i<out.size();i++){
                 auto& c=out[i];
-                if(i>0)c.y+=(1.f-panelFade)*14*u;
+                if(i>=panelTransformStart){
+                    c.x=cx+(c.x-cx)*scale;
+                    c.y=cy+(c.y-cy)*scale+(1.f-panelFade)*10*u;
+                    c.w*=scale;c.h*=scale;c.size*=scale;c.x3*=scale;
+                }
                 uint32_t alpha=static_cast<uint32_t>(std::round(((c.color>>24)&255U)*panelFade));
                 c.color=(c.color&0x00FFFFFFU)|(alpha<<24);
             }
