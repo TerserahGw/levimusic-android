@@ -82,3 +82,7 @@ Copyright © 2026 Ekowat. World Analysis is a GPL-3.0-only derivative of Bedrock
 ## Myspoti (experimental Spotify Web Player adapter)
 
 GPL-3.0. Adapted player-bridge.js and four operation descriptors from [qwestttt666/myspoti-](https://github.com/qwestttt666/myspoti-/tree/f25ddfe4e012f22a4d2f7fe07d6d775adb2b61f5), based on Myspoti by kota-zo and contributors. Local changes restrict the bridge to catalog reads and normal playback; advertising and protected media remain handled by the Web Player. See repository LICENSE (GPL-3.0). The Spotify service is not affiliated with LeviMusic.
+
+## Orpheon extension runtime
+
+GPL-3.0, kota-zo and contributors, [pinned corresponding source](https://github.com/kota-zo/Orpheon/tree/773dcc7be06f254ac7e6291f643f1e5a51946f0e/base/extensions). The build script retrieves the exact revision and includes its GPL source and license; the LeviMusic adapter uses the upstream sandbox and package parser. Rhino 1.8.1 (MPL-2.0), Kotlin and kotlinx libraries (Apache-2.0). No extensions or audio catalogues are bundled.

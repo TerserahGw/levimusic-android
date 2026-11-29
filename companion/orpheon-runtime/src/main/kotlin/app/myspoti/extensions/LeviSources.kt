@@ -160,7 +160,8 @@ object LeviSources {
                 val outcome=Outcome.parse(Hook.AUDIO_SOURCE,raw)
                 if(outcome!=null){reason=p.name+": "+outcome.key;continue}
                 val audio=AudioStream.parse(raw)?:continue
-                if(audio.url.isNotEmpty()) require(URI(audio.url).scheme=="https"){"Only HTTPS audio is supported"}
+                if(audio.url.isNotEmpty()) {val u=URI(audio.url);require(u.scheme=="https"&&!u.host.isNullOrBlank()&&!SpotifyHosts.isSpotify(u.host.lowercase())){"Only authorized HTTPS audio sources are supported"}}
+                if(duration>0&&audio.durationMs!=null&&audio.durationMs>0&&kotlin.math.abs(audio.durationMs-duration)>maxOf(5000L,duration/30)) {reason=p.name+": duration mismatch";continue}
                 return Resolved(p.name,audio.copy(providerId=p.id))
             }catch(e:Exception){reason=p.name+": source unavailable"}
         }
@@ -181,7 +182,9 @@ object LeviSources {
         throw IOException(reason)
     }
     @JvmStatic fun open(url:String,headers:Map<String,String>,fixed:Map<String,String>):ExtensionMediaHttp.Opened{
-        require(URI(url).scheme=="https"){"Only HTTPS media is supported"}
+        val uri=URI(url)
+        require(uri.scheme=="https"&&uri.userInfo==null&&!uri.host.isNullOrBlank()){"Only public HTTPS media is supported"}
+        require(!SpotifyHosts.isSpotify(uri.host.lowercase())){"Spotify protected media is not an extension source"}
         return media.open(url,headers=headers,fixed=fixed,timeoutMs=15000)
     }
 }

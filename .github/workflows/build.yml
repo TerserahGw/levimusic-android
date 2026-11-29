@@ -216,6 +216,11 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Prepare pinned Orpheon runtime and test extensions
+        run: |
+          bash scripts/prepare_orpheon_runtime.sh
+          gradle -p companion :orpheon-runtime:test --no-daemon
+
       - name: Restore permanent Android release signing key
         id: signing
         env:
@@ -510,11 +515,13 @@ jobs:
           set -euo pipefail
           release_flags=()
           if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease --latest=false); fi
-          if [[ "${{ steps.release_check.outputs.exists }}" == true && "$TAG" == v1.7.2-Beta1 ]]; then
-            echo "Beta1 already published; do not replace it automatically."; exit 0
-          elif [[ "${{ steps.release_check.outputs.exists }}" == true ]]; then
+          if [[ "$TAG" == v1.7.2-Beta1 ]]; then
+            [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-spotify ]] || exit 1
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.2-spotify" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'A newer beta revision exists; skip stale publication'; exit 0; }
+          fi
+          if [[ "${{ steps.release_check.outputs.exists }}" == true ]]; then
             gh release upload "$TAG" "$PACKAGE" "$APK" --clobber
-            gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md
+            gh release edit "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md "${release_flags[@]}"
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" \
               -f sha="$GITHUB_SHA" -F force=true >/dev/null
             echo "Replaced release $TAG assets and updated its source tag."

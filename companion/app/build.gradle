@@ -16,7 +16,7 @@ android {
     }
     packaging {
         resources {
-            pickFirsts += ['META-INF/CONTRIBUTORS.md', 'META-INF/LICENSE.md', 'META-INF/NOTICE.md']
+            pickFirsts += ['META-INF/CONTRIBUTORS.md', 'META-INF/LICENSE.md', 'META-INF/NOTICE.md', 'META-INF/LICENSE', 'META-INF/NOTICE', 'META-INF/DEPENDENCIES', 'META-INF/LICENSE.txt', 'META-INF/NOTICE.txt']
         }
     }
     // The same private GitHub Actions signing key must be reused for every APK.
