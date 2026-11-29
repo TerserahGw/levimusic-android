@@ -1,0 +1,75 @@
+name: Build Native Ambient UI Test
+
+on:
+  push:
+    branches: ['feature/native-ambient-ui']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-native-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run host smoke tests
+        run: |
+          set -euo pipefail
+          g++ -std=c++20 -D_GNU_SOURCE -Wall -Wextra -Werror \
+            -Itests/stubs tests/world_lyrics_smoke.cpp -o /tmp/world-smoke
+          /tmp/world-smoke
+          g++ -std=c++20 -Wall -Wextra -Werror \
+            tests/oreui_palette_smoke.cpp -o /tmp/palette-smoke
+          /tmp/palette-smoke
+          g++ -std=c++20 -Wall -Wextra -Werror \
+            tests/offline_audio_smoke.cpp -o /tmp/offline-smoke
+          /tmp/offline-smoke
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android NDK and build tools
+        run: |
+          sdkmanager --install "ndk;28.2.13676358" "platforms;android-35" "build-tools;35.0.0"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build embedded browser DEX
+        run: |
+          set -euo pipefail
+          mkdir -p build/native-ui/browser-classes build/native-ui/browser-dex
+          javac -encoding UTF-8 --release 8 \
+            -classpath "$ANDROID_HOME/platforms/android-35/android.jar" \
+            -d build/native-ui/browser-classes \
+            standalone_browser/src/com/reaaurelis/levimusic/standalone/NativeBrowser.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 28 \
+            --lib "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --output build/native-ui/browser-dex \
+            $(find build/native-ui/browser-classes -name '*.class' -type f)
+
+      - name: Compile ARM64 LeviPack
+        run: |
+          cmake -S . -B build/native-ui -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/native-ui --target levipack --parallel 2
+
+      - name: Collect test package
+        run: |
+          set -euo pipefail
+          pack="$(find build/native-ui -type f -name '*.levipack' -print -quit)"
+          test -n "$pack"
+          cp "$pack" LeviMusic-1.7.2-Native-Ambient-UI-Test.levipack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeviMusic-1.7.2-Native-Ambient-UI-Test
+          path: LeviMusic-1.7.2-Native-Ambient-UI-Test.levipack
+          if-no-files-found: error
