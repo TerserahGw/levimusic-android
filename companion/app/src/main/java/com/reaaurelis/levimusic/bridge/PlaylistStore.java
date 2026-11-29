@@ -192,7 +192,7 @@ public final class PlaylistStore {
             String url=SpotifyWebEngine.isSpotify(id)?"https://open.spotify.com/track/"+id.substring(8):"https://www.youtube.com/watch?v="+id;
             out.add(new MusicCatalog.Song(id,song.optString("title"),
                 song.optString("artist"),url,song.optString("art"),
-                Math.max(0,song.optLong("durationMs"))));
+                Math.max(0,song.optLong("durationMs")),song.optString("album"),song.optString("isrc").isEmpty()?null:song.optString("isrc")));
         }
         return out;
     }
@@ -254,6 +254,8 @@ public final class PlaylistStore {
                     cleanSong.put("title",title);
                     cleanSong.put("artist",artist);
                     cleanSong.put("art",art);
+                    cleanSong.put("album",song.optString("album").substring(0,Math.min(200,song.optString("album").length())));
+                    cleanSong.put("isrc",song.optString("isrc").matches("[A-Za-z0-9]{12}")?song.optString("isrc"):"");
                     cleanSong.put("durationMs",Math.min(Math.max(0,song.optLong("durationMs")),86400000L));
                     valid.put(cleanSong);
                     totalSongs++;

@@ -47,17 +47,20 @@ public final class MusicCatalog {
     private MusicCatalog(){}
 
     public static final class Song {
-        public final String id,title,artist,url,art;
+        public final String id,title,artist,url,art,album,isrc;
         public final long durationMs;
         public Song(String id,String title,String artist,String url,String art,long durationMs){
+            this(id,title,artist,url,art,durationMs,"",null);
+        }
+        public Song(String id,String title,String artist,String url,String art,long durationMs,String album,String isrc){
             this.id=id;this.title=title;this.artist=artist;
-            this.url=url;this.art=art;this.durationMs=durationMs;
+            this.url=url;this.art=art;this.durationMs=durationMs;this.album=album==null?"":album;this.isrc=isrc;
         }
         JSONObject json(){
             JSONObject x=new JSONObject();
             try{
                 x.put("id",id).put("title",title).put("artist",artist)
-                 .put("durationMs",durationMs).put("art",art).put("provider",SpotifyWebEngine.isSpotify(id)?"Spotify":"YouTube");
+                 .put("durationMs",durationMs).put("art",art).put("provider",SpotifyWebEngine.isSpotify(id)?"Spotify":"YouTube").put("album",album).put("isrc",isrc==null?"":isrc);
             } catch(Exception ignored){}
             return x;
         }

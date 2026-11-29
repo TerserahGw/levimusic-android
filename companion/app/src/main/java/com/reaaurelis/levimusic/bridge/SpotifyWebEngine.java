@@ -181,7 +181,7 @@ final class SpotifyWebEngine {
         if(d==null)return null;
         SpotifyLink l=SpotifyLink.parse(d.optString("uri"));
         if(l==null||l.isPlaylist()||d.optString("name").isEmpty())return null;
-        JSONObject playable=obj(d,"playability");if(playable!=null&&!playable.optBoolean("playable",true))return null;
+        // Catalog availability is independent of the selected audio extension.
         StringBuilder a=new StringBuilder();artists(a,obj(d,"artists"));
         if(a.length()==0){artists(a,obj(d,"firstArtist"));artists(a,obj(d,"otherArtists"));}
         JSONObject duration=obj(d,"duration");if(duration==null)duration=obj(d,"trackDuration");
@@ -189,7 +189,7 @@ final class SpotifyWebEngine {
         String cover=covers!=null&&covers.optJSONObject(0)!=null?covers.optJSONObject(0).optString("url"):"";
         if(!cover.startsWith("https://"))cover="";
         return new MusicCatalog.Song(l.trackKey(),d.optString("name"),a.toString(),l.url(),cover,
-            duration==null?0:Math.max(0,duration.optLong("totalMilliseconds")));
+            duration==null?0:Math.max(0,duration.optLong("totalMilliseconds")),obj(d,"albumOfTrack")==null?"":obj(d,"albumOfTrack").optString("name"),d.optString("isrc","").matches("[A-Za-z0-9]{12}")?d.optString("isrc"):null);
     }
     static List<MusicCatalog.Song> search(String q) throws Exception{
         JSONObject v=new JSONObject().put("searchTerm",q).put("offset",0).put("limit",25).put("numberOfTopResults",25)
