@@ -12,6 +12,7 @@
 #include "LyricText.hpp"
 #include <cmath>
 #include <jni.h>
+#include <iterator>
 #include <android/log.h>
 
 #include <algorithm>
@@ -2432,6 +2433,12 @@ class LeviMusic {
     bool shuffle_=false,bridgePlaylistQueue_=false;
     bool open_=false,typing_=false,hud_=true,lyricsOn_=true,playing_=false,shutdown_=false;
     bool lyricsAutoScroll_=true;
+    // The Android dialog is experimental. Never remove the classic UI until JS is ready.
+    std::atomic<bool> webVisible_{false},webSearchWanted_{false};
+    bool webAttempted_=false;
+    jclass webClass_=nullptr;
+    struct WebCommand {std::string action,setting,value;};
+    std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
     std::atomic<bool> cinematicAfk_{false},immersiveSound_{false},compactUi_{true};
     std::atomic<int> cinematicDelay_{15},immersiveMode_{0},hudTheme_{0};
@@ -2500,8 +2507,8 @@ public:
             ",\"art\":"+jsonQuoted(lm_oreui::thumbnailFor(art))+
             ",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]}";
     }
-    std::string oreSnapshot(){
-        if(!enabled_||!lm_oreui::profileSupported)return "{}";
+    std::string oreSnapshot(bool web=false){
+        if(!enabled_||(!web&&!lm_oreui::profileSupported))return "{}";
         std::string title,artist,art,playlist;
         std::vector<Track> search,queue,songs;
         std::vector<std::string> names;
@@ -2565,7 +2572,7 @@ public:
     }
     // Adapter must call on the verified game UI thread, after authentic view
     // handshake. No public listener or unverified Gameface ABI is installed.
-    bool oreCommand(std::string_view action,std::string value={},std::string_view setting={}){
+    bool oreCommand(std::string_view action,std::string value={},std::string_view setting={},bool web=false){
         if(!enabled_||value.size()>2048||value.find('\n')!=std::string::npos||value.find('\0')!=std::string::npos)return false;
         if(action=="hostReady")return value=="true";
         if(action=="visibility"){
@@ -2576,7 +2583,7 @@ public:
                 panelToggled_=std::chrono::steady_clock::now();}
             paint();return true;
         }
-        if(lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
+        if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
         if(action=="setting"){
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
             for(const auto& row:quickSettings)if(setting==row.key){
@@ -2590,6 +2597,8 @@ public:
         if(shutdown_||jobs_.size()>=30)return false;
         auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
         auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
+        if(action=="pair")return enqueue(Action::Pair);
+        if(action=="offlineSave"&&member(searchCache_)!=searchCache_.end())return enqueue(Action::OfflineSave,value);
         if(action=="toggle")return enqueue(Action::PlayPause);
         if(action=="next")return enqueue(Action::Next);
         if(action=="previous")return enqueue(Action::Previous);
@@ -2805,12 +2814,7 @@ public:
         levimusic_icons::registerAll();
         enabled_=true;
         lm_oreui::report();
-        lm_oreui::probe::start(
-            +[](){return instance().oreSnapshot();},
-            +[](){return instance().oreOpenState();},
-            +[](std::string_view action,std::string value,std::string_view setting){
-                return instance().oreCommand(action,std::move(value),setting);
-            });
+        // WebView beta: do not install the experimental Gameface route probe.
         lyricWorker_=std::thread([this](){processLyrics();});
         worker_=std::thread([this](){process();});
         paint();
@@ -2828,6 +2832,7 @@ public:
             bindingAction_=-1;++lyricSerial_;}
         cv_.notify_all();lyricCv_.notify_all();
         if(drawWorker_.joinable())drawWorker_.join();
+        stopWebPanel(true);
         if(worker_.joinable())worker_.join();
         if(lyricWorker_.joinable())lyricWorker_.join();
         lm_world3d::shutdown();
@@ -2840,9 +2845,127 @@ public:
     }
     bool unload(){lm_oreui::probe::unload();lm_world3d::unload();return true;}
 private:
+    static jstring JNICALL webSnapshot(JNIEnv* e,jclass) {
+        try {return toJava(e,instance().oreSnapshot(true));}
+        catch(...) {return toJava(e,"{}");}
+    }
+    static jboolean JNICALL webCommand(JNIEnv* e,jclass,jstring action,jstring setting,jstring value) {
+        try {
+            auto& mod=instance();
+            if(!mod.enabled_||!mod.webVisible_)return JNI_FALSE;
+            WebCommand cmd{fromJava(e,action),fromJava(e,setting),fromJava(e,value)};
+            if(cmd.action.size()>32||cmd.setting.size()>40||cmd.value.size()>2048)return JNI_FALSE;
+            std::lock_guard lock(mod.mu_);
+            if(mod.shutdown_||mod.webCommands_.size()>=24)return JNI_FALSE;
+            mod.webCommands_.push_back(std::move(cmd));return JNI_TRUE;
+        }catch(...){return JNI_FALSE;}
+    }
+    static void JNICALL webState(JNIEnv*,jclass,jint state) {
+        try{
+            auto& mod=instance();
+            std::lock_guard lock(mod.mu_);
+            mod.webVisible_=state==1&&mod.enabled_&&mod.open_;
+            if(state==1)mod.typing_=false;
+            if(state!=1)mod.webCommands_.clear();
+            if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
+                mod.panelToggled_=std::chrono::steady_clock::now();}
+        }catch(...){}
+    }
+    bool ensureWebClass(JNIEnv* e) {
+        if(webClass_)return true;
+        if(e->PushLocalFrame(32)<0)return false;
+        bool ok=false;
+        do {
+            // Android 14+ requires dynamically loaded on-disk DEX to be read-only.
+            // Load our packaged DEX in memory instead, with the system class loader.
+            std::ifstream file(self_.getModDir()/"browser.dex",std::ios::binary|std::ios::ate);
+            if(!file)break;
+            const auto size=file.tellg();
+            if(size<=0||size>8*1024*1024)break;
+            std::vector<char> bytes(static_cast<size_t>(size));
+            file.seekg(0);if(!file.read(bytes.data(),static_cast<std::streamsize>(bytes.size())))break;
+            jbyteArray dex=e->NewByteArray(static_cast<jsize>(bytes.size()));
+            if(!dex||clearException(e,"music DEX allocation"))break;
+            e->SetByteArrayRegion(dex,0,static_cast<jsize>(bytes.size()),reinterpret_cast<const jbyte*>(bytes.data()));
+            if(clearException(e,"music DEX copy"))break;
+            auto bufferClass=e->FindClass("java/nio/ByteBuffer");
+            if(!bufferClass||clearException(e,"ByteBuffer"))break;
+            auto wrap=e->GetStaticMethodID(bufferClass,"wrap","([B)Ljava/nio/ByteBuffer;");
+            if(!wrap||clearException(e,"ByteBuffer.wrap"))break;
+            auto buffer=e->CallStaticObjectMethod(bufferClass,wrap,dex);
+            if(!buffer||clearException(e,"DEX buffer"))break;
+            auto cl=e->FindClass("java/lang/ClassLoader");
+            if(!cl||clearException(e,"ClassLoader"))break;
+            auto system=e->GetStaticMethodID(cl,"getSystemClassLoader","()Ljava/lang/ClassLoader;");
+            auto load=e->GetMethodID(cl,"loadClass","(Ljava/lang/String;)Ljava/lang/Class;");
+            if(!system||!load||clearException(e,"ClassLoader methods"))break;
+            auto parent=e->CallStaticObjectMethod(cl,system);
+            if(!parent||clearException(e,"system loader"))break;
+            auto dc=e->FindClass("dalvik/system/InMemoryDexClassLoader");
+            if(!dc||clearException(e,"InMemoryDexClassLoader"))break;
+            auto ctor=e->GetMethodID(dc,"<init>","(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V");
+            if(!ctor||clearException(e,"DEX loader constructor"))break;
+            auto loader=e->NewObject(dc,ctor,buffer,parent);
+            if(!loader||clearException(e,"DEX loader"))break;
+            auto name=toJava(e,"com.reaaurelis.levimusic.standalone.MusicPanel");
+            auto panel=static_cast<jclass>(e->CallObjectMethod(loader,load,name));
+            if(!panel||clearException(e,"MusicPanel load"))break;
+            JNINativeMethod methods[]={
+                {const_cast<char*>("nativeSnapshot"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(webSnapshot)},
+                {const_cast<char*>("nativeCommand"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),reinterpret_cast<void*>(webCommand)},
+                {const_cast<char*>("nativeState"),const_cast<char*>("(I)V"),reinterpret_cast<void*>(webState)}
+            };
+            if(e->RegisterNatives(panel,methods,3)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
+            webClass_=static_cast<jclass>(e->NewGlobalRef(panel));
+            ok=webClass_!=nullptr;
+            if(!ok)e->UnregisterNatives(panel);
+        }while(false);
+        clearException(e,"MusicPanel setup");
+        e->PopLocalFrame(nullptr);
+        return ok;
+    }
+    void stopWebPanel(bool releaseClass=false) {
+        if(webClass_){
+            EnvScope scope(vm_);
+            if(auto e=scope.env){
+                auto stop=e->GetStaticMethodID(webClass_,"stop","()V");
+                if(stop)e->CallStaticVoidMethod(webClass_,stop);
+                clearException(e,"MusicPanel.stop");
+                if(releaseClass){e->UnregisterNatives(webClass_);clearException(e,"MusicPanel unregister");
+                    e->DeleteGlobalRef(webClass_);webClass_=nullptr;}
+            }
+        }
+        webVisible_=false;webAttempted_=false;webSearchWanted_=false;
+        std::lock_guard lock(mu_);webCommands_.clear();
+    }
+    void tickWebPanel() {
+        bool opened,search,canOpen;
+        std::deque<WebCommand> pending;
+        {std::lock_guard lock(mu_);
+            opened=open_;search=typing_||webSearchWanted_;
+            canOpen=menuPointers_.empty()&&hudGesturePointers_.empty()&&lyricPointers_.empty();
+            pending.swap(webCommands_);
+        }
+        if(!opened){if(webAttempted_)stopWebPanel();return;}
+        if(webVisible_){
+            for(auto& cmd:pending){
+                try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
+                catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
+            }
+        }
+        if(webAttempted_||!canOpen)return;
+        webAttempted_=true;
+        EnvScope scope(vm_);
+        auto e=scope.env;
+        if(!e||!ensureWebClass(e))return;
+        auto open=e->GetStaticMethodID(webClass_,"open","(Z)Z");
+        if(open)e->CallStaticBooleanMethod(webClass_,open,search?JNI_TRUE:JNI_FALSE);
+        clearException(e,"MusicPanel.open");
+    }
     void processDraw(){
         auto next=std::chrono::steady_clock::now();
         while(enabled_){
+            try{tickWebPanel();}catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel unavailable; classic retained");}
             paint();
             // 60 Hz animation clock keeps panel morphs and list transitions
             // continuous on high-refresh Android devices.
@@ -3211,7 +3334,7 @@ private:
         return row.low;
     }
     bool touch(const pl::input::TouchEvent& e){
-        if(!enabled_)return false;
+        if(!enabled_||webVisible_)return false;
         // The primary music panel is always the proven preloader renderer.
         // Gameface/OreUI probing remains diagnostic and can never steal HUD taps.
         constexpr bool native=false;
@@ -3707,18 +3830,18 @@ private:
         if(action==0){
             bool opened;
             {std::lock_guard lock(mu_);open_=!open_;opened=open_;settingsOpen_=false;
-                rightTab_=0;libraryMode_=0;page_=0;typing_=opened&&!native;
+                rightTab_=0;libraryMode_=0;page_=0;typing_=false;webSearchWanted_=opened;
                 if(opened)query_.clear();panelToggled_=std::chrono::steady_clock::now();}
             if(opened&&native)lm_oreui::probe::requestOpen();
-            if(opened&&!native)pl::input::showKeyboard();else pl::input::hideKeyboard();
+            pl::input::hideKeyboard();
             paint();return true;
         }
         if(action==1){
             {std::lock_guard lock(mu_);open_=true;settingsOpen_=false;rightTab_=0;
-                libraryMode_=0;page_=0;typing_=!native;query_.clear();
+                libraryMode_=0;page_=0;typing_=false;webSearchWanted_=true;query_.clear();
                 panelToggled_=std::chrono::steady_clock::now();}
             if(native)lm_oreui::probe::requestOpen();
-            if(!native)pl::input::showKeyboard();paint();return true;
+            paint();return true;
         }
         if(action==2){addJob(Action::Next);return true;}
         if(action==3){addJob(Action::Previous);return true;}
@@ -3800,7 +3923,7 @@ private:
         lm_cinematic::setPlaying(playing);
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(110);
-        constexpr bool native=false;
+        const bool native=webVisible_.load();
         // Native mode replaces only the large music menu. The proven legacy
         // compact HUD remains visible and is the launcher for the Ore UI.
         if(native&&open)showHud=false;
