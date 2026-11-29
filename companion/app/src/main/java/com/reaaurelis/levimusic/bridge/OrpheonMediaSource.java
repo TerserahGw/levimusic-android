@@ -31,7 +31,9 @@ final class OrpheonMediaSource {
                 throw new IOException("Unsupported protected or unsafe manifest");
         }
         final byte[] inline=manifest;
-        final String origin=stream.getUrl().isEmpty()?"":Uri.parse(stream.getUrl()).getAuthority();
+        String mediaOrigin=stream.getUrl().isEmpty()?"":Uri.parse(stream.getUrl()).getAuthority();
+        if(inline!=null){java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:initialization|media)=\"(https://[^\"<>]+)\"").matcher(new String(inline,java.nio.charset.StandardCharsets.UTF_8));if(m.find())mediaOrigin=Uri.parse(m.group(1)).getAuthority();}
+        final String origin=mediaOrigin==null?"":mediaOrigin;
         final Map<String,String> headers=stream.getHeaders();
         DataSource.Factory f=()->new SafeDataSource(inline,origin,headers);
         return inline!=null?new DashMediaSource.Factory(f).createMediaSource(item.buildUpon().setMimeType("application/dash+xml").build())

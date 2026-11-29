@@ -268,7 +268,7 @@ public final class BridgeApi {
                     .put("player",true).put("radio3",true)
                     .put("queueEditing",true).put("audioBeats",true)
                     .put("repeat",true).put("shufflePlaylist",true).put("immersiveSound",true)
-                    .put("pairing","local-clipboard").put("spotify",true).put("spotifyReady",SpotifyWebEngine.ready());
+                    .put("pairing","local-clipboard").put("spotify",true).put("spotifyReady",SpotifyWebEngine.ready()).put("orpheonExtensions",true);
             else if(path.equals("/v1/playlists")||path.startsWith("/v1/playlists?")){
                 OfflineLibrary.reconcilePlaylist(context);
                 String filter=URLDecoder.decode(getParam(path,"query"),"UTF-8");
@@ -326,7 +326,7 @@ public final class BridgeApi {
             else if(path.startsWith("/v1/play?")){
                 String id=getParam(path,"id");
                 MusicCatalog.Song song=MusicCatalog.find(id);
-                if(song!=null&&(!SpotifyWebEngine.isSpotify(song.id)||SpotifyWebEngine.ready()))MusicCatalog.activateSearchQueue(song);
+                if(song!=null)MusicCatalog.activateSearchQueue(song);
                 boolean started=PlayerService.play(context,song);
                 json=new JSONObject().put("accepted",started)
                     .put("message",started?"Playback requested":"Open LeviMusic app first or search again");

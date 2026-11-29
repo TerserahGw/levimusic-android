@@ -83,6 +83,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        app.myspoti.extensions.LeviSources.init(new java.io.File(getFilesDir(),"orpheon-extensions"));
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -465,6 +466,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK||data==null)return;
+        if(request==OrpheonSettings.REQUEST_PACKAGE){if(data.getData()!=null)OrpheonSettings.importFile(this,data.getData());return;}
         if(request==REQUEST_LOCAL_MUSIC){
             java.util.ArrayList<android.net.Uri> selected=new java.util.ArrayList<>();
             if(data.getClipData()!=null){
@@ -688,7 +690,7 @@ public final class MainActivity extends Activity {
             }).setNegativeButton("Cancel",null).show();
     }
     private void songMenu(MusicCatalog.Song song){
-        String[] actions=SpotifyWebEngine.isSpotify(song.id)?new String[]{"Play now","Add to Up Next","Add to playlist"}:new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline"};
+        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline"};
         new AlertDialog.Builder(this).setTitle(song.title)
             .setItems(actions,(dialog,index)->{
                 if(index==0){MusicCatalog.activateSearchQueue(song);PlayerService.play(this,song);}
@@ -750,10 +752,12 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("OK",null).show();
         });
         add(list,beats,-1,72);
-        TextView spotify=text("Spotify Web Player [Experimental]  ›",16,PRIMARY,true);
+        TextView sources=text("Extensions & audio sources  ›",16,PRIMARY,true);
+        sources.setPadding(dp(14),dp(18),dp(14),dp(18));sources.setOnClickListener(v->OrpheonSettings.open(this));add(list,sources,-1,62);
+        TextView spotify=text("Spotify catalog login  ›",16,PRIMARY,true);
         spotify.setPadding(dp(14),dp(18),dp(14),dp(18));
         spotify.setOnClickListener(v->showSpotify());add(list,spotify,-1,62);
-        TextView spotifyNote=text("Sign in using Spotify’s own page. Search with spotify: title or paste a Spotify link. Account and device restrictions apply.",12,SECONDARY,false);
+        TextView spotifyNote=text("Sign in for Spotify catalog search/import. Audio plays through installed Orpheon extensions, not the Web Player. YouTube remains separate.",12,SECONDARY,false);
         spotifyNote.setPadding(dp(14),0,dp(14),dp(12));add(list,spotifyNote,-1,-2);
         TextView connection=text("Minecraft connection  ›",16,PRIMARY,true);
         connection.setPadding(dp(14),dp(18),dp(14),dp(18));
@@ -773,7 +777,7 @@ public final class MainActivity extends Activity {
         panel.addView(done,new LinearLayout.LayoutParams(-1,-2));
         android.widget.FrameLayout holder=new android.widget.FrameLayout(this);
         panel.addView(holder,new LinearLayout.LayoutParams(-1,0,1));
-        dialog.setContentView(panel);dialog.setOnDismissListener(v->SpotifyWebEngine.detach());
+        dialog.setContentView(panel);dialog.setOnDismissListener(v->{SpotifyWebEngine.command("player.pause",new JSONObject());SpotifyWebEngine.detach();});
         try{SpotifyWebEngine.show(this,holder);dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout(-1,-1);}
         catch(Exception error){SpotifyWebEngine.detach();new AlertDialog.Builder(this).setMessage(error.getMessage()).setPositiveButton("OK",null).show();}
     }

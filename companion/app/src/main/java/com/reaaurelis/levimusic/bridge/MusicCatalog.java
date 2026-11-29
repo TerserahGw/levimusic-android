@@ -397,7 +397,15 @@ public final class MusicCatalog {
     public static List<Song> recommendMany(Song previous,List<String> recentlyPlayed,int requested) throws Exception {
         if(previous==null || requested<1)return List.of();
         int target=Math.min(requested,3);
-        if(SpotifyWebEngine.isSpotify(previous.id))return List.of();
+        if(SpotifyWebEngine.isSpotify(previous.id)){
+            if(!SpotifyWebEngine.ready())return List.of();
+            java.util.Set<String> seen=new java.util.HashSet<>();if(recentlyPlayed!=null)seen.addAll(recentlyPlayed);seen.add(previous.id);
+            ArrayList<Song> matches=new ArrayList<>();
+            for(Song item:SpotifyWebEngine.search(previous.artist.isEmpty()?previous.title:previous.artist)){
+                if(seen.add(item.id))matches.add(item);if(matches.size()>=target)break;
+            }
+            return matches;
+        }
         initialize();
         java.util.Set<String> seen=new java.util.LinkedHashSet<>();
         if(recentlyPlayed!=null)seen.addAll(recentlyPlayed);

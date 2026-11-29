@@ -370,7 +370,7 @@ public final class PlayerService extends MediaSessionService {
      */
     private void fillRadio(){
         MusicCatalog.Song current=song;
-        if(current==null || SpotifyWebEngine.isSpotify(current.id) || MusicCatalog.isPlaylistQueue() || radioFilling)return;
+        if(current==null || MusicCatalog.isPlaylistQueue() || radioFilling)return;
         int required=3-MusicCatalog.upcomingCount(current.id);
         if(required<=0){
             if(pendingNext){pendingNext=false;advance(1,false);}
@@ -517,6 +517,7 @@ public final class PlayerService extends MediaSessionService {
         player.stop();
         resolver.execute(()->{
             try{
+                if(generation!=navigationGeneration)return;
                 java.io.File offline=OfflineLibrary.file(this,selected.id);
                 boolean local=offline!=null&&offline.isFile()&&offline.length()>0;
                 app.myspoti.extensions.LeviSources.Resolved extension=null;

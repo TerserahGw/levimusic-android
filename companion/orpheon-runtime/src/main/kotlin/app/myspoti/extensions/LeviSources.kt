@@ -55,6 +55,16 @@ object LeviSources {
         }
     }
     @JvmStatic fun index(url:String):Catalog=Catalog.parse(fetch(url,2*1024*1024).decodeToString())
+    @JvmStatic fun discover():List<String>{
+        val names=linkedSetOf<String>()
+        for(topic in listOf("myspoti-extension","orpheon-extension")){
+            val url="https://api.github.com/search/repositories?q=topic%3A$topic&sort=updated&per_page=50"
+            val j=runCatching{Json.parseToJsonElement(fetch(url,2*1024*1024).decodeToString()) as kotlinx.serialization.json.JsonObject}.getOrNull()?:continue
+            val items=j["items"] as? kotlinx.serialization.json.JsonArray?:continue
+            for(item in items){val obj=item as? kotlinx.serialization.json.JsonObject?:continue;val slug=(obj["full_name"] as? kotlinx.serialization.json.JsonPrimitive)?.content?:continue;if(slug.matches(Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")))names.add(slug)}
+        }
+        return names.toList()
+    }
     @JvmStatic fun prepareEntry(indexUrl:String,entry:Catalog.Entry):Pending{
         require(entry.sha256.matches(Regex("[A-Fa-f0-9]{64}"))){"Repository must publish package SHA-256"}
         val p=prepare(Catalog.resolve(indexUrl,entry.url),entry.sha256)
@@ -104,7 +114,7 @@ object LeviSources {
         if(on)f.delete() else {atomic(f,byteArrayOf(1));runtime.remove(id)?.close()}
     }}
     @JvmStatic fun moveFirst(id:String){synchronized(lock){check(id in ids());writeOrder(listOf(id)+ids().filter{it!=id})}}
-    @JvmStatic fun remove(id:String){synchronized(lock){check(id in ids());runtime.remove(id)?.close();writeOrder(ids().filter{it!=id});dir(id).deleteRecursively()}}
+    @JvmStatic fun remove(id:String){synchronized(lock){check(id in ids());runtime.remove(id)?.close();writeOrder(ids().filter{it!=id});stores.remove(id);dir(id).deleteRecursively()}}
     private fun settingFile(id:String,key:String):File{
         require(key.matches(Regex("[A-Za-z0-9_.-]{1,80}"))&&!key.contains("..")){"Invalid setting"}
         return File(dir(id),"settings/"+key)
