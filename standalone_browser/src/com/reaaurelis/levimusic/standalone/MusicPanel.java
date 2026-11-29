@@ -12,6 +12,9 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.ConsoleMessage;
+import android.widget.Toast;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -22,13 +25,14 @@ import android.webkit.WebViewClient;
  * Native operations are registered by the mod and limited to its music commands.
  */
 public final class MusicPanel {
-    private static final String TAG="LeviMusicPanel";
+    private static final String TAG="LeviMusicWebUI";
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final Object GATE=new Object();
     private static boolean active, ready, search, classic;
     private static long generation;
     private static Dialog dialog;
     private static WebView web;
+    private static native Activity nativeActivity();
     private static native String nativeSnapshot();
     private static native boolean nativeCommand(String action,String setting,String value);
     // 0 = failure, 1 = ready, 2 = closed, 3 = classic fallback
@@ -40,7 +44,7 @@ public final class MusicPanel {
             if(active) return true;
             active=true; ready=false; classic=false; search=inSearch;
             final long token=++generation;
-            if(!MAIN.post(()->show(token))) {active=false;return false;}
+            if(!MAIN.post(()->show(token,0))) {active=false;return false;}
             return true;
         }
     }
@@ -50,12 +54,18 @@ public final class MusicPanel {
             MAIN.post(()->{synchronized(GATE){if(token==generation)dispose(false,0);}});
         }
     }
-    private static void show(long token) {
+    private static void show(long token,int attempt) {
         synchronized(GATE) {
             if(!active||token!=generation)return;
             try {
-                Activity a=NativeBrowser.findCurrentActivity();
-                if(a==null||a.isFinishing()||a.isDestroyed()) {dispose(true,0);return;}
+                Activity a=nativeActivity();
+                if(a==null||a.isFinishing()||a.isDestroyed())a=NativeBrowser.findCurrentActivity();
+                if(a==null||a.isFinishing()||a.isDestroyed()) {
+                    Log.w(TAG,"Activity unavailable, attempt "+attempt);
+                    if(attempt<8){MAIN.postDelayed(()->show(token,attempt+1),250);return;}
+                    dispose(true,0);return;
+                }
+                Log.i(TAG,"Activity acquired: "+a.getClass().getName());
                 if(dialog!=null)dispose(false,0);
                 active=true;
                 Dialog d=new Dialog(a);
@@ -75,6 +85,13 @@ public final class MusicPanel {
                 s.setMediaPlaybackRequiresUserGesture(true);
                 if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
                 w.addJavascriptInterface(new Bridge(token),"NativePanel");
+                w.setWebChromeClient(new WebChromeClient(){
+                    @Override public boolean onConsoleMessage(ConsoleMessage m){
+                        if(m.messageLevel()==ConsoleMessage.MessageLevel.ERROR)
+                            Log.e(TAG,"HTML/JS line "+m.lineNumber()+": "+m.message());
+                        return true;
+                    }
+                });
                 w.setWebViewClient(new WebViewClient(){
                     @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
                     @Override public boolean shouldOverrideUrlLoading(WebView view,String url){return true;}
@@ -105,8 +122,9 @@ public final class MusicPanel {
                         win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
                     }
                 }
+                Log.i(TAG,"Dialog shown, loading bundled HTML");
                 w.loadDataWithBaseURL("https://levimusic.invalid/",MusicPanelHtml.VALUE,"text/html","UTF-8",null);
-                MAIN.postDelayed(()->{synchronized(GATE){if(active&&token==generation&&!ready)dispose(true,0);}},8000);
+                MAIN.postDelayed(()->{synchronized(GATE){if(active&&token==generation&&!ready){Log.e(TAG,"HTML handshake timed out");dispose(true,0);}}},8000);
             } catch(Throwable t){Log.e(TAG,"Web UI unavailable; using classic UI",t);dispose(true,0);}
         }
     }
@@ -120,7 +138,10 @@ public final class MusicPanel {
                 if(w.getParent() instanceof ViewGroup)((ViewGroup)w.getParent()).removeView(w);
                 w.destroy();}catch(Throwable ignored){}
         }
-        if(notify&&wasActive)try{nativeState(reason);}catch(Throwable ignored){}
+        if(notify&&wasActive){
+            if(reason==0&&d!=null)try{Toast.makeText(d.getContext(),"LeviMusic Web UI failed — Classic UI active",Toast.LENGTH_SHORT).show();}catch(Throwable ignored){}
+            try{nativeState(reason);}catch(Throwable ignored){}
+        }
     }
     public static final class Bridge {
         private final long token;
@@ -128,7 +149,7 @@ public final class MusicPanel {
         private boolean current(){return active&&token==generation;}
         @JavascriptInterface public boolean startInSearch(){synchronized(GATE){return current()&&search;}}
         @JavascriptInterface public void ready(){
-            synchronized(GATE){if(current()&&!ready){ready=true;nativeState(1);}}
+            synchronized(GATE){if(current()&&!ready){ready=true;Log.i(TAG,"HTML mounted and ready");nativeState(1);}}
         }
         @JavascriptInterface public String snapshot(){
             synchronized(GATE){return current()?nativeSnapshot():"{}";}
