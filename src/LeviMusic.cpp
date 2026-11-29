@@ -2437,7 +2437,7 @@ class LeviMusic {
     bool open_=false,typing_=false,hud_=true,lyricsOn_=true,playing_=false,shutdown_=false;
     bool lyricsAutoScroll_=true;
     // The Android dialog is experimental. Never remove the classic UI until JS is ready.
-    std::atomic<bool> webVisible_{false},webSearchWanted_{false},modernMenu_{false};
+    std::atomic<bool> webVisible_{false},webSearchWanted_{false},modernMenu_{false},webStopping_{false};
     std::atomic<int> webPairStatus_{0};
     bool webAttempted_=false;
     jclass webClass_=nullptr;
@@ -2901,6 +2901,7 @@ private:
         try{
             auto& mod=instance();
             std::lock_guard lock(mod.mu_);
+            if(state==4){mod.webStopping_=false;return;}
             mod.webVisible_=state==1&&mod.enabled_&&mod.open_&&mod.modernMenu_;
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
@@ -2956,13 +2957,14 @@ private:
             EnvScope scope(vm_);
             if(auto e=scope.env){
                 auto stop=e->GetStaticMethodID(webClass_,"stop","()V");
-                if(stop)e->CallStaticVoidMethod(webClass_,stop);
-                clearException(e,"MusicPanel.stop");
+                if(stop){webStopping_=!releaseClass;e->CallStaticVoidMethod(webClass_,stop);}
+                if(clearException(e,"MusicPanel.stop"))webStopping_=false;
                 if(releaseClass){e->UnregisterNatives(webClass_);clearException(e,"MusicPanel unregister");
                     e->DeleteGlobalRef(webClass_);webClass_=nullptr;}
             }
         }
         webVisible_=false;webAttempted_=false;webSearchWanted_=false;
+        if(releaseClass)webStopping_=false;
         std::lock_guard lock(mu_);webCommands_.clear();
     }
     void tickWebPanel() {
@@ -2973,6 +2975,7 @@ private:
             canOpen=menuPointers_.empty()&&hudGesturePointers_.empty()&&lyricPointers_.empty();
             pending.swap(webCommands_);
         }
+        if(webStopping_)return;
         if(!opened||!modernMenu_){if(webAttempted_)stopWebPanel();return;}
         if(webVisible_){
             for(auto& cmd:pending){
@@ -3382,7 +3385,7 @@ private:
         return row.low;
     }
     bool touch(const pl::input::TouchEvent& e){
-        if(!enabled_||webVisible_)return false;
+        if(!enabled_||webVisible_||webStopping_)return false;
         // The primary music panel is always the proven preloader renderer.
         // Gameface/OreUI probing remains diagnostic and can never steal HUD taps.
         constexpr bool native=false;
@@ -3973,10 +3976,10 @@ private:
         lm_cinematic::setPlaying(playing);
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(110);
-        const bool native=modernMenu_.load()||webVisible_.load();
+        const bool native=modernMenu_.load()||webVisible_.load()||webStopping_.load();
         // Native mode replaces only the large music menu. The proven legacy
         // compact HUD remains visible and is the launcher for the Ore UI.
-        if(native&&open)showHud=false;
+        if((native&&open)||webStopping_)showHud=false;
         const bool legacyOpen=open&&!native;
         const bool moving=animation_ && playing;
         float panelProgress=std::clamp(panelAge/.24f,0.f,1.f);
@@ -4065,7 +4068,7 @@ private:
             lm_world3d::publish("");
         // The selected Modern menu owns the full surface even before HTML readiness.
         // Keep world lyrics independent; avoid constructing hidden Classic commands.
-        if(native&&open){pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});return;}
+        if((native&&open)||webStopping_){pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});return;}
         // Keep 3D lyrics and the old compact HUD running in native mode. Only
         // the old full menu is suppressed through legacyOpen/panelVisible.
         auto box=[&](Rect r,uint32_t color,float radius=9.f){
