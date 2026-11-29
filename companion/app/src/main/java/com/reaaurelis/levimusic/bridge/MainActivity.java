@@ -83,6 +83,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        app.myspoti.extensions.LeviSources.init(new java.io.File(getFilesDir(),"orpheon-extensions"));
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -366,7 +367,7 @@ public final class MainActivity extends Activity {
                     searching=false;
                     trackCount.setText("Unavailable");
                     list.removeAllViews();
-                    TextView error=text("Search failed. Try another title or check your connection.",13,SECONDARY,false);
+                    TextView error=text("Search failed: "+(e.getMessage()==null?"check your connection":e.getMessage()),13,SECONDARY,false);
                     error.setPadding(0,dp(24),0,dp(24));
                     add(list,error,-1,-2);
                 });
@@ -465,6 +466,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK||data==null)return;
+        if(request==OrpheonSettings.REQUEST_PACKAGE){if(data.getData()!=null)OrpheonSettings.importFile(this,data.getData());return;}
         if(request==REQUEST_LOCAL_MUSIC){
             java.util.ArrayList<android.net.Uri> selected=new java.util.ArrayList<>();
             if(data.getClipData()!=null){
@@ -540,9 +542,9 @@ public final class MainActivity extends Activity {
     }
     private void importPublicPlaylist(){
         EditText url=new EditText(this);
-        url.setSingleLine(true);url.setHint("https://music.youtube.com/playlist?list=...");
+        url.setSingleLine(true);url.setHint("YouTube or Spotify playlist URL");
         url.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        new AlertDialog.Builder(this).setTitle("Import public YouTube playlist")
+        new AlertDialog.Builder(this).setTitle("Import music playlist")
             .setView(url).setNegativeButton("Cancel",null)
             .setPositiveButton("Import",(dialog,which)->{
                 String link=url.getText().toString().trim();
@@ -551,7 +553,7 @@ public final class MainActivity extends Activity {
                     try{
                         MusicCatalog.ImportedPlaylist imported=MusicCatalog.importPublicPlaylist(link);
                         JSONObject result=PlaylistStore.importSongs(this,imported.name,imported.songs);
-                        handler.post(()->{headerStatus.setText(result.optString("message"));showPlaylists();});
+                        handler.post(()->{headerStatus.setText(result.optString("message")+imported.summary());showPlaylists();});
                     }catch(Exception error){
                         handler.post(()->headerStatus.setText("Import failed: "+error.getMessage()));
                     }
@@ -604,7 +606,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams backupMargin=new LinearLayout.LayoutParams(-1,dp(48));
         backupMargin.bottomMargin=dp(12);
         list.addView(backupControls,backupMargin);
-        TextView importUrl=text("+ Import YouTube playlist URL",13,PRIMARY,true);
+        TextView importUrl=text("+ Import YouTube / Spotify playlist URL",13,PRIMARY,true);
         importUrl.setPadding(dp(15),dp(15),dp(15),dp(15));
         importUrl.setBackground(bg(SURFACE,12));
         importUrl.setOnClickListener(v->importPublicPlaylist());
@@ -688,8 +690,9 @@ public final class MainActivity extends Activity {
             }).setNegativeButton("Cancel",null).show();
     }
     private void songMenu(MusicCatalog.Song song){
+        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline"};
         new AlertDialog.Builder(this).setTitle(song.title)
-            .setItems(new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline"},(dialog,index)->{
+            .setItems(actions,(dialog,index)->{
                 if(index==0){MusicCatalog.activateSearchQueue(song);PlayerService.play(this,song);}
                 else if(index==1){
                     boolean added=MusicCatalog.enqueue(song);
@@ -749,6 +752,10 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("OK",null).show();
         });
         add(list,beats,-1,72);
+        TextView sources=text("Extensions & audio sources  ›",16,PRIMARY,true);
+        sources.setPadding(dp(14),dp(18),dp(14),dp(18));sources.setOnClickListener(v->OrpheonSettings.open(this));add(list,sources,-1,62);
+        TextView spotifyNote=text("Paste a public Spotify track or playlist URL to match songs on YouTube. No Spotify login needed.",12,SECONDARY,false);
+        spotifyNote.setPadding(dp(14),0,dp(14),dp(12));add(list,spotifyNote,-1,-2);
         TextView connection=text("Minecraft connection  ›",16,PRIMARY,true);
         connection.setPadding(dp(14),dp(18),dp(14),dp(18));
         connection.setBackground(bg(SURFACE,14));

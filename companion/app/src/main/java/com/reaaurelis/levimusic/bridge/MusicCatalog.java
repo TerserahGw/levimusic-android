@@ -47,17 +47,23 @@ public final class MusicCatalog {
     private MusicCatalog(){}
 
     public static final class Song {
-        public final String id,title,artist,url,art;
+        public final String id,title,artist,url,art,album,isrc,spotifyId;
         public final long durationMs;
         public Song(String id,String title,String artist,String url,String art,long durationMs){
+            this(id,title,artist,url,art,durationMs,"",null);
+        }
+        public Song(String id,String title,String artist,String url,String art,long durationMs,String album,String isrc){
+            this(id,title,artist,url,art,durationMs,album,isrc,SpotifyLink.isTrackKey(id)?id.substring(8):"");
+        }
+        public Song(String id,String title,String artist,String url,String art,long durationMs,String album,String isrc,String spotifyId){
             this.id=id;this.title=title;this.artist=artist;
-            this.url=url;this.art=art;this.durationMs=durationMs;
+            this.url=url;this.art=art;this.durationMs=durationMs;this.album=album==null?"":album;this.isrc=isrc;this.spotifyId=spotifyId!=null&&spotifyId.matches("[A-Za-z0-9]{22}")?spotifyId:"";
         }
         JSONObject json(){
             JSONObject x=new JSONObject();
             try{
                 x.put("id",id).put("title",title).put("artist",artist)
-                 .put("durationMs",durationMs).put("art",art);
+                 .put("durationMs",durationMs).put("art",art).put("provider",SpotifyLink.isTrackKey(id)?"Spotify":"YouTube").put("album",album).put("isrc",isrc==null?"":isrc).put("spotifyId",spotifyId);
             } catch(Exception ignored){}
             return x;
         }
@@ -95,10 +101,15 @@ public final class MusicCatalog {
     public static final class ImportedPlaylist {
         public final String name;
         public final List<Song> songs;
-        ImportedPlaylist(String name,List<Song> songs){this.name=name;this.songs=songs;}
+        public final int scanned,skipped;public final boolean partial;
+        ImportedPlaylist(String name,List<Song> songs){this(name,songs,songs.size(),0,false);}
+        ImportedPlaylist(String name,List<Song> songs,int scanned,int skipped,boolean partial){this.name=name;this.songs=songs;this.scanned=scanned;this.skipped=skipped;this.partial=partial;}
+        String summary(){return skipped>0||partial?" ("+songs.size()+"/"+scanned+" matched; "+skipped+" skipped"+(partial?"; public list may be incomplete":"")+")":"";}
     }
     public static ImportedPlaylist importPublicPlaylist(String link) throws Exception {
         if(link==null||link.length()>2048)throw new IllegalArgumentException("Invalid playlist URL");
+        SpotifyLink spotify=SpotifyLink.parse(link);
+        if(spotify!=null){if(!spotify.isPlaylist())throw new IllegalArgumentException("Spotify playlist URL required");return SpotifyConverter.playlist(spotify);}
         android.net.Uri uri=android.net.Uri.parse(link);
         String host=uri.getHost(),list=uri.getQueryParameter("list");
         if(host==null||!(host.equals("music.youtube.com")||host.equals("www.youtube.com")||
@@ -286,8 +297,15 @@ public final class MusicCatalog {
 
     public static List<Song> search(String keyword) throws Exception {
         if(keyword==null||keyword.trim().isEmpty())return List.of();
-        initialize();
         String input=keyword.trim();
+        SpotifyLink spotify=SpotifyLink.parse(input);
+        if(spotify!=null||input.startsWith("spotify:")||input.startsWith("https://open.spotify.com/")){
+            if(spotify==null)throw new IllegalArgumentException("Use a public Spotify track or playlist URL");
+            List<Song> items=spotify.isPlaylist()?SpotifyConverter.playlist(spotify).songs:List.of(SpotifyConverter.track(spotify));
+            synchronized(MusicCatalog.class){RESULTS.clear();RESULTS.addAll(items);}
+            return items;
+        }
+        initialize();
         android.net.Uri direct=android.net.Uri.parse(input);
         String host=direct.getHost();
         boolean youtube=host!=null&&(host.equals("youtu.be")||host.equals("www.youtube.com")||
@@ -308,6 +326,19 @@ public final class MusicCatalog {
                     "https://www.youtube.com/watch?v="+id,art,
                     Math.max(0,info.getDuration())*1000L));
         }else{
+        found.addAll(searchCandidates(input));
+        }
+        synchronized(MusicCatalog.class){
+            RESULTS.clear();
+            RESULTS.addAll(found);
+            // Keep the active playlist queue unchanged while the user searches.
+        }
+        return found;
+    }
+
+    /** Does not mutate the active search or queue; safe for playlist conversion. */
+    static List<Song> searchCandidates(String input) throws Exception {
+        initialize();List<Song> found=new ArrayList<>();
         SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(
                 input,List.of("videos"),"");
         extractor.fetchPage();
@@ -326,15 +357,8 @@ public final class MusicCatalog {
                     Math.max(0,stream.getDuration())*1000L));
             if(found.size()>=25)break;
         }
-        }
-        synchronized(MusicCatalog.class){
-            RESULTS.clear();
-            RESULTS.addAll(found);
-            // Keep the active playlist queue unchanged while the user searches.
-        }
         return found;
     }
-
     public static JSONObject queueJson(){return queueJson("");}
     public static String idFromUrl(String url){
         if(url==null)return "";
@@ -365,7 +389,7 @@ public final class MusicCatalog {
             JSONArray items=new JSONArray();
             for(Song s:data)items.put(s.json());
             reply.put("success",true).put("tracks",items)
-                 .put("source","YouTube via NewPipeExtractor")
+                 .put("source",SpotifyLink.parse(query)!=null?"Spotify → YouTube":"YouTube via NewPipeExtractor")
                  .put("count",items.length());
         } catch(Exception e){
             Log.w(TAG,"Search failed",e);
@@ -383,6 +407,9 @@ public final class MusicCatalog {
     public static List<Song> recommendMany(Song previous,List<String> recentlyPlayed,int requested) throws Exception {
         if(previous==null || requested<1)return List.of();
         int target=Math.min(requested,3);
+        if(SpotifyLink.isTrackKey(previous.id)){
+            previous=SpotifyConverter.match(previous);
+        }
         initialize();
         java.util.Set<String> seen=new java.util.LinkedHashSet<>();
         if(recentlyPlayed!=null)seen.addAll(recentlyPlayed);
@@ -429,6 +456,7 @@ public final class MusicCatalog {
 
     public static String resolveAudio(Song song) throws Exception {
         if(song==null)throw new IOException("Song missing");
+        if(SpotifyLink.isTrackKey(song.id))song=SpotifyConverter.match(song);
         initialize();
         StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,song.url);
         List<AudioStream> streams=info.getAudioStreams();

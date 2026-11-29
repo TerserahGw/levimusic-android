@@ -2,9 +2,7 @@
   "type": "preload-native",
   "name": "LeviMusic - Aurelis Online",
   "author": "Liliyana Rea de Aurelis",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "entry": "liblevimusic.so",
   "minecraft_versions": []
 }
-
-

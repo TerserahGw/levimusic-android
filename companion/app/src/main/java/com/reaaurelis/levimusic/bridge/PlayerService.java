@@ -70,6 +70,7 @@ public final class PlayerService extends MediaSessionService {
     private volatile boolean beatEnabled=false;
     private MediaSession session;
     private volatile MusicCatalog.Song song;
+    private volatile String extensionProvider="";
     private volatile long positionMs=0L,durationMs=0L;
     private volatile boolean playing=false,loading=false;
     private volatile String statusMessage="Choose a song";
@@ -83,7 +84,7 @@ public final class PlayerService extends MediaSessionService {
     private EnvironmentalReverb immersiveReverb;
     private int immersiveSession=-1;
     private String appliedImmersiveEnvironment="open";
-    private int navigationGeneration=0;
+    private volatile int navigationGeneration=0;
     private boolean endQueued=false;
     private boolean radioFilling=false, pendingNext=false;
 
@@ -404,6 +405,7 @@ public final class PlayerService extends MediaSessionService {
     @Override public void onCreate(){
         super.onCreate();
         active=this;
+        app.myspoti.extensions.LeviSources.init(new java.io.File(getFilesDir(),"orpheon-extensions"));
         immersiveEnvironment=requestedImmersiveEnvironment;
         immersiveProcessor.setEnvironment(immersiveEnvironment);
         BridgeApi.ensureStarted(getApplicationContext());
@@ -501,6 +503,8 @@ public final class PlayerService extends MediaSessionService {
     private void startTrack(MusicCatalog.Song selected){
         if(selected==null||player==null)return;
         navigationGeneration++;
+        final int generation=navigationGeneration;
+        extensionProvider="";
         if(recentSongs.isEmpty() || !selected.id.equals(recentSongs.peekLast())){
             recentSongs.addLast(selected.id);
             while(recentSongs.size()>16)recentSongs.removeFirst();
@@ -513,11 +517,18 @@ public final class PlayerService extends MediaSessionService {
         player.stop();
         resolver.execute(()->{
             try{
+                if(generation!=navigationGeneration)return;
                 java.io.File offline=OfflineLibrary.file(this,selected.id);
-                String source=offline!=null&&offline.isFile()&&offline.length()>0
-                    ?Uri.fromFile(offline).toString():MusicCatalog.resolveAudio(selected);
+                boolean local=offline!=null&&offline.isFile()&&offline.length()>0;
+                app.myspoti.extensions.LeviSources.Resolved extension=null;
+                if(!local){
+                    try{extension=app.myspoti.extensions.LeviSources.resolve(selected.spotifyId,selected.title,selected.artist,selected.album,selected.durationMs,selected.art,selected.isrc);}
+                    catch(Exception unavailable){/* No eligible extension: use the normal YouTube route. */}
+                }
+                final app.myspoti.extensions.LeviSources.Resolved resolved=extension;
+                String source=local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(selected);
                 handler.post(()->{
-                    if(player==null||song!=selected)return;
+                    if(player==null||song!=selected||generation!=navigationGeneration)return;
                     MediaMetadata.Builder meta=new MediaMetadata.Builder()
                             .setTitle(selected.title).setArtist(selected.artist);
                     if(selected.art!=null && selected.art.startsWith("https://")){
@@ -527,15 +538,19 @@ public final class PlayerService extends MediaSessionService {
                             .setMediaId(selected.id)
                             .setUri(Uri.parse(source))
                             .setMediaMetadata(meta.build()).build();
-                    player.setMediaItem(item);
-                    player.prepare();
-                    player.play();
-                    statusMessage=source.startsWith("file:")?"Playing offline":"Streaming";
+                    try{
+                        if(resolved!=null){
+                            extensionProvider=resolved.getProvider();
+                            player.setMediaSource(OrpheonMediaSource.create(item,resolved.getAudio()));
+                        }else player.setMediaItem(item);
+                        player.prepare();player.play();
+                        statusMessage=local?"Playing offline":resolved!=null?"Streaming via "+resolved.getProvider():"Streaming";
+                    }catch(Exception e){loading=false;playing=false;statusMessage="Source unavailable: "+e.getMessage();}
                 });
             }catch(Exception error){
                 Log.w(TAG,"Stream unavailable",error);
                 handler.post(()->{
-                    if(song==selected){
+                    if(song==selected&&generation==navigationGeneration){
                         loading=false;playing=false;
                         statusMessage="Stream unavailable: "+(error.getMessage()==null?"try another song":error.getMessage());
                     }
@@ -548,7 +563,7 @@ public final class PlayerService extends MediaSessionService {
         MusicCatalog.Song current=song;
         try{
             json.put("available",current!=null)
-                .put("provider","LeviMusic • YouTube (unofficial)")
+                .put("provider",!extensionProvider.isEmpty()?"LeviMusic • "+extensionProvider:"LeviMusic • YouTube (unofficial)")
                 .put("art",current==null?"":current.art)
                 .put("id",current==null?"":current.id)
                 .put("title",current==null?"":current.title)
