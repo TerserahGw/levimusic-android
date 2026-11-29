@@ -52,7 +52,7 @@ public final class MusicPanel {
     public static void stop() {
         synchronized(GATE) {
             active=false;ready=false;final long token=++generation;
-            MAIN.post(()->{synchronized(GATE){if(token==generation)dispose(false,0);}});
+            MAIN.post(()->{synchronized(GATE){if(token==generation){dispose(false,0);try{nativeState(4);}catch(Throwable ignored){}}}});
         }
     }
     private static void show(long token,int attempt) {
