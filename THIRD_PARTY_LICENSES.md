@@ -89,3 +89,6 @@ GPL-3.0, kota-zo and contributors, [pinned corresponding source](https://github.
 
 ## Embedded Engine (Beta6 mod)
 The GPL-3.0 LeviMusic mod now also bundles NewPipeExtractor v0.26.5 (GPL-3.0), OkHttp 4.12.0 (Apache-2.0), and their resolved runtime dependencies. Upstream corresponding source: https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.26.5 and https://github.com/square/okhttp/tree/parent-4.12.0 . Build instructions and pinned coordinates: embedded_engine/build.gradle and .github/workflows/build.yml. Dependency license/notice resources are retained in the bundled archive. The local adapter is original LeviMusic code; no Bridge APK or unrelated mod binary is embedded. Streaming availability remains subject to source permissions and upstream service restrictions.
+
+## Embedded Media3 (1.7.4 beta)
+The embedded runtime also includes AndroidX Media3 1.3.0 (Apache-2.0), with its transitive AndroidX dependencies. Corresponding sources: https://github.com/androidx/media/tree/1.3.0 . The original LeviMusic PCM processor is shared with the Bridge. See embedded_engine/build.gradle for pinned dependencies and LICENSE for LeviMusic/NewPipe's GPL-3.0.
