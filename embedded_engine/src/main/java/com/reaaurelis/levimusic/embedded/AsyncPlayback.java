@@ -26,7 +26,7 @@ final class AsyncPlayback {
         private boolean ready;
         public void prepare(String url,int seek,Listener cb)throws Exception{
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
-            p.setOnPreparedListener(m->{ready=true;if(seek>0)m.seekTo(seek);cb.ready();});
+            p.setOnPreparedListener(m->{try{ready=true;if(seek>0)m.seekTo(seek);cb.ready();}catch(Exception|LinkageError e){cb.error();}});
             p.setOnErrorListener((m,a,b)->{cb.error();return true;});
             p.setOnCompletionListener(m->cb.ended());
             p.setDataSource(url);p.prepareAsync();
@@ -58,7 +58,7 @@ final class AsyncPlayback {
     private String state="idle",id="",backend="";
     private int volume=75,environment,fadeSeconds=5,seekAt;
     private boolean wanted=true,normalize,meter,fadeEnabled,wantsMedia3,oldWasPlaying;
-    private long fadeStart,fadeDuration;
+    private long fadeStart,fadeDuration,prepareDeadline,requestedAt;
     private JSONArray candidates;
     private int candidateIndex;
     AsyncPlayback(){thread.start();handler=new Handler(thread.getLooper());handler.post(tick);}
@@ -89,7 +89,7 @@ final class AsyncPlayback {
         handler.postDelayed(this,outgoing==null?120:40);
     }};
     private static void release(Backend p){if(p!=null)try{p.close();}catch(Exception|LinkageError ignored){}}
-    private void finishFade(){release(outgoing);outgoing=null;if(current!=null)try{current.volume(volume/100f);}catch(Exception ignored){}}
+    private void finishFade(){release(outgoing);outgoing=null;if(current!=null)try{current.volume(volume/100f);}catch(Exception|LinkageError ignored){}}
     synchronized void start(JSONObject j){
         if(closed)return;
         final String next=j.optString("id");final long ticket=++generation;
@@ -98,13 +98,13 @@ final class AsyncPlayback {
         snapshot="{\"state\":\"loading\"}";
         handler.post(()->{
             if(closed||ticket!=generation)return;
-            activeGeneration=ticket;release(incoming);incoming=null;finishFade();
+            activeGeneration=ticket;requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
             oldWasPlaying=current!=null&&current.playing();
             id=next;state="loading";wanted=true;seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
             wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
             normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");environment=j.optInt("environment");
             if(!fadeEnabled||!oldWasPlaying){release(current);current=null;backend="";}
-            publish();
+            publish();}catch(Exception|LinkageError e){release(current);current=null;state="error";publish();}
         });
         pending=resolver.submit(()->{
             String reply="";
@@ -115,14 +115,14 @@ final class AsyncPlayback {
             handler.post(()->{
                 if(closed||ticket!=generation)return;
                 try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
-                candidateIndex=0;attempt(ticket,wantsMedia3&&context!=null);
+                candidateIndex=0;prepareDeadline=SystemClock.elapsedRealtime()+30000;attempt(ticket,wantsMedia3&&context!=null);
             });
         });
     }
     private void attempt(long ticket,boolean media3){
         if(closed||ticket!=generation)return;
         release(incoming);incoming=null;
-        if(candidates==null||candidateIndex>=candidates.length()){release(current);current=null;backend="";state="error";publish();return;}
+        if(candidates==null||candidateIndex>=candidates.length()||SystemClock.elapsedRealtime()>=prepareDeadline){release(current);current=null;backend="";state="error";publish();return;}
         final String url=candidates.optString(candidateIndex);
         try{
             Backend p=media3?new Media3Backend(context):new Platform();
@@ -144,7 +144,7 @@ final class AsyncPlayback {
                             else{release(old);p.volume(volume/100f);}
                             p.play();
                         }else{release(old);p.volume(volume/100f);state="paused";}
-                        publish();
+                        Log.i("LeviMusicEmbedded","Audio ready ("+backend+") in "+(SystemClock.elapsedRealtime()-requestedAt)+" ms");publish();
                     }catch(Exception|LinkageError e){release(current);current=null;state="error";publish();}
                 }
                 public void error(){
@@ -153,7 +153,7 @@ final class AsyncPlayback {
                 }
                 public void ended(){if(current==p&&ticket==generation){finishFade();state="ended";publish();}}
             });
-            handler.postDelayed(fail,15000);
+            handler.postDelayed(fail,Math.max(1,Math.min(12000,prepareDeadline-SystemClock.elapsedRealtime())));
         }catch(Exception|LinkageError e){release(incoming);incoming=null;if(media3)attempt(ticket,false);else{candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);}}
     }
     synchronized void prefetch(String next){
