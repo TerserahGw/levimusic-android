@@ -43,9 +43,21 @@ public final class LocalEngine {
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
     private static void begin(){deadline.set(System.nanoTime()+TimeUnit.SECONDS.toNanos(20));}
-    public static void cancel(){cancelled=true;OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
+    public static void cancel(){cancelled=true;EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
     private static boolean ready;
     private static volatile AsyncPlayback audio;
+    private static volatile EmbeddedDownloads downloads;
+    public static String offline(String input){
+        try{
+            JSONObject request=new JSONObject(input);String cmd=request.optString("cmd");
+            EmbeddedDownloads d=downloads;
+            if(cmd.equals("status"))return d==null?"":d.snapshot();
+            if(cmd.equals("cancel")){if(d!=null)d.cancel();return "ok";}
+            if(!cmd.equals("start")||cancelled)return "";
+            synchronized(LocalEngine.class){if(downloads==null)downloads=new EmbeddedDownloads();d=downloads;}
+            return d.start(request)?"ok":"busy";
+        }catch(Exception|LinkageError e){return failed("Offline",e);}
+    }
     private static volatile android.content.Context hostContext;
     public static void setContext(android.content.Context c){if(c!=null){android.content.Context app=c.getApplicationContext();hostContext=app!=null?app:c;AsyncPlayback a=audio;if(a!=null)a.context(hostContext);}}
     public static String playback(String input){
@@ -246,7 +258,7 @@ public final class LocalEngine {
         return (f.contains("m4a")||f.contains("aac")?1000:0)+Math.max(0,s.getAverageBitrate());
     }
     public static synchronized void close(){
-        ready=false;cancel();LyricsFinder.close();catalogCache.clear();AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
+        ready=false;cancel();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();catalogCache.clear();AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }
