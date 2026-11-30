@@ -3891,7 +3891,7 @@ private:
         }
         if(action==1){
             {std::lock_guard lock(mu_);open_=true;settingsOpen_=false;rightTab_=0;
-                libraryMode_=0;page_=0;typing_=!modernMenu_;webSearchWanted_=modernMenu_;query_.clear();
+                libraryMode_=0;page_=0;typing_=!modernMenu_;webSearchWanted_.store(modernMenu_.load());query_.clear();
                 panelToggled_=std::chrono::steady_clock::now();}
             if(!modernMenu_)pl::input::showKeyboard();
             paint();return true;
