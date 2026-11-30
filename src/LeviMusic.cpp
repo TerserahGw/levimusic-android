@@ -2230,8 +2230,8 @@ constexpr std::array<SettingRow,32> quickSettings{{
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",4,0,1,false},
     {"lyricBeats","3D Lyrics Beats (Bridge audio)",4,0,1,true},
-    {"cinematicAfk","Cinematic AFK View [WIP - 26.66 Only]",4,0,1,true},
-    {"cinematicDelay","AFK delay (seconds)",4,10,60,false},
+    {"crossfade","Crossfade [Bridge Only]",4,0,1,true},
+    {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
     {"immersiveSound","Immersive Sound [WIP - Bridge]",4,0,1,true},
     {"immersiveMode","Environment: Auto / Cave / Underwater",4,0,2,false},
     {"compactUi","Compact UI [WIP]",4,0,1,true},
@@ -2444,8 +2444,8 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
-    std::atomic<bool> cinematicAfk_{false},immersiveSound_{false},compactUi_{true};
-    std::atomic<int> cinematicDelay_{15},immersiveMode_{0},hudTheme_{0};
+    std::atomic<bool> crossfade_{false},immersiveSound_{false},compactUi_{true};
+    std::atomic<int> crossfadeSeconds_{5},immersiveMode_{0},hudTheme_{0};
     // Open, Search, Next, Previous, Play/Pause, Stop, Repeat, Shuffle,
     // Volume+, Volume-, Lyrics and HUD.
     std::array<int,12> keybinds_{{139,136,140,138,137,141,135,134,133,132,131,142}};
@@ -2804,8 +2804,8 @@ public:
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
-            .config("cinematicAfk","Cinematic AFK View [WIP - 26.66 Only]",pl::modmenu::ConfigType::Toggle,remembered("cinematicAfk","false"))
-            .config("cinematicDelay","Cinematic AFK Delay",pl::modmenu::ConfigType::SliderInt,remembered("cinematicDelay","15"),"10","60")
+            .config("crossfade","Experimental Crossfade [Bridge Only]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
+            .config("crossfadeSeconds","Crossfade duration (seconds)",pl::modmenu::ConfigType::SliderInt,remembered("crossfadeSeconds","5"),"1","10")
             .config("immersiveSound","Immersive Sound [WIP - Bridge]",pl::modmenu::ConfigType::Toggle,remembered("immersiveSound","false"))
             .config("immersiveMode","Immersive Environment (0 Auto / 1 Cave / 2 Underwater)",pl::modmenu::ConfigType::SliderInt,remembered("immersiveMode","0"),"0","2")
             .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
@@ -2813,9 +2813,8 @@ public:
             }).registerModule();
         if(!ok){restoringSettings_=false;return false;}
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
-        lm_cinematic::request(cinematicAfk_,cinematicDelay_);
         lm_immersive::request(immersiveSound_);
-        lm_world3d::request(worldLyrics3D_||cinematicAfk_||immersiveSound_,true);
+        lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
         restoringSettings_=false;
         static std::once_flag registered;
         std::call_once(registered,[](){
@@ -2852,7 +2851,6 @@ public:
         enabled_=false;
         lm_oreui::probe::stop();
         lm_oreui::resetSession();
-        lm_cinematic::shutdown();
         lm_immersive::request(false);
         {std::lock_guard lock(mu_);shutdown_=true;typing_=false;jobs_.clear();
             menuPointers_.clear();hudGesturePointers_.clear();pressedKeys_.clear();
@@ -3175,6 +3173,7 @@ private:
             }
             return;
         }
+        if(k=="cinematicAfk"||k=="cinematicDelay")return; // ignore obsolete saved settings
         persistSetting(k,v);
         if(k=="romanizeLyrics"){
             romanizeLyrics_=v=="true"||v=="1";
@@ -3182,14 +3181,11 @@ private:
             cv_.notify_all();
         } else if(k=="worldLyrics3D") {
             worldLyrics3D_=v=="true"||v=="1";
-            lm_world3d::request(worldLyrics3D_||cinematicAfk_||immersiveSound_,true);
-        } else if(k=="cinematicAfk") {
-            cinematicAfk_=v=="true"||v=="1";
-            lm_cinematic::request(cinematicAfk_,cinematicDelay_);
-            lm_world3d::request(worldLyrics3D_||cinematicAfk_||immersiveSound_,true);
-        } else if(k=="cinematicDelay") {
-            try{cinematicDelay_=std::clamp(std::stoi(std::string(v)),10,60);}catch(...){}
-            lm_cinematic::request(cinematicAfk_,cinematicDelay_);
+            lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        } else if(k=="crossfade") {
+            crossfade_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="crossfadeSeconds") {
+            try{crossfadeSeconds_=std::clamp(std::stoi(std::string(v)),1,10);}catch(...){}cv_.notify_all();
         } else if(k=="immersiveSound") {
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
             immersiveSound_=false;
@@ -3197,7 +3193,7 @@ private:
 #else
             immersiveSound_=v=="true"||v=="1";
             lm_immersive::request(immersiveSound_);
-            lm_world3d::request(worldLyrics3D_||cinematicAfk_||immersiveSound_,true);
+            lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
 #endif
         } else if(k=="immersiveMode") {
             try{immersiveMode_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){immersiveMode_=0;}
@@ -3354,8 +3350,8 @@ private:
         if(k=="lyricTrailFollow")return lm_world3d::lyricTrailFollow;
         if(k=="lyricBeats")return lm_world3d::experimentalBeats;
         if(k=="menuRenderer")return modernMenu_?1:0;
-        if(k=="cinematicAfk")return cinematicAfk_;
-        if(k=="cinematicDelay")return cinematicDelay_;
+        if(k=="crossfade")return crossfade_;
+        if(k=="crossfadeSeconds")return crossfadeSeconds_;
         if(k=="immersiveSound")return immersiveSound_;
         if(k=="immersiveMode")return immersiveMode_;
         if(k=="compactUi")return compactUi_;
@@ -3389,7 +3385,6 @@ private:
         // The primary music panel is always the proven preloader renderer.
         // Gameface/OreUI probing remains diagnostic and can never steal HUD taps.
         constexpr bool native=false;
-        if(e.action==0||e.action==5)lm_cinematic::noteActivity();
         UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
         reserveHudLyricSpace(l,hudLyrics_,hudLyricPosition_);
         if(!l.ok())return false;
@@ -3809,7 +3804,6 @@ private:
     }
     bool input(const pl::input::TextInputEvent& e){
         if(!enabled_)return false;
-        if(!e.text.empty())lm_cinematic::noteActivity();
         bool editing=false,submit=false;std::string query;
         {
             std::lock_guard lock(mu_);
@@ -3836,7 +3830,6 @@ private:
     bool key(const pl::input::KeyEvent& e){
         constexpr bool native=false;
         if(!enabled_)return false;
-        if(e.isKeyDown)lm_cinematic::noteActivity();
         int bind=-1;
         {
             std::lock_guard lock(mu_);
@@ -3973,7 +3966,6 @@ private:
                     static_cast<int64_t>(elapsed)+std::clamp<int64_t>(age,0,30000)));
             }
         }
-        lm_cinematic::setPlaying(playing);
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(110);
         const bool native=modernMenu_.load()||webVisible_.load()||webStopping_.load();
@@ -4791,6 +4783,8 @@ private:
         std::string previousId,previousTitle,previousArtist,previousProvider,previousArt;
         bool lastBridgeConnected=false;
         int bridgeHealthFailures=0;
+        int lastFade=-1,lastFadeSeconds=-1;
+        auto fadeSentAt=std::chrono::steady_clock::now()-std::chrono::seconds(30);
         while(true){
             Job job{};bool hasJob=false;
             {
@@ -4805,14 +4799,10 @@ private:
             }
             // Hook preparation is separate from playback and never scans the
             // entire game library during a music command.
-            bool musicPlaying=false;
-            {std::lock_guard lock(mu_);musicPlaying=playing_;}
-            lm_cinematic::setPlaying(musicPlaying);
-            lm_cinematic::diagnose();
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
-            lm_world3d::request(worldLyrics3D_||cinematicAfk_,true);
+            lm_world3d::request(worldLyrics3D_,true);
 #else
-            lm_world3d::request(worldLyrics3D_||cinematicAfk_||immersiveSound_,true);
+            lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
             const int forcedEnvironment=immersiveMode_.load();
             const int desiredEnvironment=immersiveSound_?
                 (forcedEnvironment?forcedEnvironment:static_cast<int>(lm_immersive::current())):0;
@@ -4890,6 +4880,7 @@ private:
                 if(alive){
                     bridgeHealthFailures=0;
                     bool switched=!useBridge_.exchange(true);
+                    if(switched){lastFade=-1;lastFadeSeconds=-1;}
                     {std::lock_guard lock(mu_);bridgeKey_=candidate;}
                     try{
                         std::filesystem::create_directories(self_.getConfigDir());
@@ -4911,6 +4902,12 @@ private:
                 {std::lock_guard lock(mu_);key=bridgeKey_;}
 #if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
                 const auto immersiveNow=std::chrono::steady_clock::now();
+                const int fade=crossfade_?1:0,seconds=crossfadeSeconds_.load();
+                if(!key.empty()&&(fade!=lastFade||seconds!=lastFadeSeconds||immersiveNow-fadeSentAt>std::chrono::seconds(10))){
+                    fadeSentAt=immersiveNow;
+                    lastFade=fade;lastFadeSeconds=seconds;
+                    bridgeGet("/v1/crossfade?enabled="+std::to_string(fade)+"&seconds="+std::to_string(seconds),key);
+                }
                 if(!key.empty()&&(desiredEnvironment!=lastImmersive||
                    immersiveNow-lastImmersiveSent>std::chrono::seconds(3))){
                     const auto value=lm_immersive::name(
