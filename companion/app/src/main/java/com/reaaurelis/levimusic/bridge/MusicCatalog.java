@@ -222,6 +222,12 @@ public final class MusicCatalog {
         if(PLAY_QUEUE.size()>=120)PLAY_QUEUE.remove(0);
         PLAY_QUEUE.add(song);
     }
+    static synchronized void restoreQueue(List<Song> ordered,List<Song> original,boolean playlist,boolean shuffled){
+        PLAY_QUEUE.clear();PLAYLIST_SOURCE.clear();REJECTED.clear();
+        PLAY_QUEUE.addAll(ordered);playlistQueueMode=playlist;shuffle=playlist&&shuffled;
+        if(playlist)PLAYLIST_SOURCE.addAll(original.isEmpty()?ordered:original);
+    }
+    static synchronized List<Song> originalPlaylistSnapshot(){return new ArrayList<>(PLAYLIST_SOURCE);}
     public static synchronized List<Song> queueSnapshot(){
         return new ArrayList<>(PLAY_QUEUE.isEmpty()?RESULTS:PLAY_QUEUE);
     }
