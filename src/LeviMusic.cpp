@@ -2202,7 +2202,7 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,32> quickSettings{{
+constexpr std::array<SettingRow,33> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",0,0,1,true},
     {"lyricTrailFollow","Follow player and rise",0,0,1,true},
     {"romanizeLyrics","Romanized subtitles",0,0,1,true},
@@ -2229,6 +2229,7 @@ constexpr std::array<SettingRow,32> quickSettings{{
     {"hudY","Compact HUD vertical (%)",3,0,100,false},
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",4,0,1,false},
+    {"performanceMode","Adaptive performance",4,0,1,true},
     {"lyricBeats","3D Lyrics Beats (Bridge audio)",4,0,1,true},
     {"crossfade","Crossfade [Bridge Only]",4,0,1,true},
     {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
@@ -2444,7 +2445,7 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
-    std::atomic<bool> crossfade_{false},immersiveSound_{false},compactUi_{true};
+    std::atomic<bool> adaptivePerformance_{true},crossfade_{false},immersiveSound_{false},compactUi_{true};
     std::atomic<int> crossfadeSeconds_{5},immersiveMode_{0},hudTheme_{0};
     // Open, Search, Next, Previous, Play/Pause, Stop, Repeat, Shuffle,
     // Volume+, Volume-, Lyrics and HUD.
@@ -2802,6 +2803,7 @@ public:
             .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","5")
             .config("panelTop","Menu Distance from Top (%)",pl::modmenu::ConfigType::SliderInt,remembered("panelTop","15"),"12","32")
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
+            .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
             .config("crossfade","Experimental Crossfade [Bridge Only]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
@@ -3004,7 +3006,8 @@ private:
             paint();
             // 60 Hz animation clock keeps panel morphs and list transitions
             // continuous on high-refresh Android devices.
-            next+=std::chrono::milliseconds(animation_?16:250);
+            const int interval=!animation_?250:(adaptivePerformance_&&webVisible_?33:16);
+            next+=std::chrono::milliseconds(interval);
             if(next<std::chrono::steady_clock::now())next=std::chrono::steady_clock::now();
             std::this_thread::sleep_until(next);
         }
@@ -3182,6 +3185,8 @@ private:
         } else if(k=="worldLyrics3D") {
             worldLyrics3D_=v=="true"||v=="1";
             lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        } else if(k=="performanceMode") {
+            adaptivePerformance_=v=="true"||v=="1";
         } else if(k=="crossfade") {
             crossfade_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="crossfadeSeconds") {
@@ -3350,6 +3355,7 @@ private:
         if(k=="lyricTrailFollow")return lm_world3d::lyricTrailFollow;
         if(k=="lyricBeats")return lm_world3d::experimentalBeats;
         if(k=="menuRenderer")return modernMenu_?1:0;
+        if(k=="performanceMode")return adaptivePerformance_;
         if(k=="crossfade")return crossfade_;
         if(k=="crossfadeSeconds")return crossfadeSeconds_;
         if(k=="immersiveSound")return immersiveSound_;
