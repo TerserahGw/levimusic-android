@@ -63,7 +63,7 @@ public final class MusicCatalog {
             JSONObject x=new JSONObject();
             try{
                 x.put("id",id).put("title",title).put("artist",artist)
-                 .put("durationMs",durationMs).put("art",art).put("provider",SpotifyLink.isTrackKey(id)?"Spotify":"YouTube").put("album",album).put("isrc",isrc==null?"":isrc).put("spotifyId",spotifyId);
+                 .put("durationMs",durationMs).put("art",art).put("provider",LocalStorage.isId(id)?"Local Storage":SpotifyLink.isTrackKey(id)?"Spotify":"YouTube").put("album",album).put("isrc",isrc==null?"":isrc).put("spotifyId",spotifyId);
             } catch(Exception ignored){}
             return x;
         }
@@ -183,6 +183,7 @@ public final class MusicCatalog {
 
     public static synchronized Song find(String id){
         if(id==null||id.isEmpty())return null;
+        if(LocalStorage.isId(id))return LocalStorage.find(id);
         for(Song x:RESULTS)if(x.id.equals(id))return x;
         for(Song x:PLAY_QUEUE)if(x.id.equals(id))return x;
         return null;
