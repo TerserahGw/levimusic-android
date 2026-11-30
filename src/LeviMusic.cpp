@@ -2518,7 +2518,7 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
-    std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{false};
+    std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{true};
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false};
     std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
     std::atomic<bool> adaptivePerformance_{true},crossfade_{false},immersiveSound_{false},compactUi_{true};
@@ -2885,7 +2885,7 @@ public:
             .config("engineWarmup","Embedded engine warm-up",pl::modmenu::ConfigType::Toggle,remembered("engineWarmup","true"))
             .config("asyncPreparation","Async audio preparation",pl::modmenu::ConfigType::Toggle,remembered("asyncPreparation","true"))
             .config("smartPrefetch","Smart prefetch",pl::modmenu::ConfigType::Toggle,remembered("smartPrefetch","true"))
-            .config("embeddedMedia3","Experimental embedded Media3",pl::modmenu::ConfigType::Toggle,remembered("embeddedMedia3","false"))
+            .config("embeddedMedia3","Experimental embedded Media3",pl::modmenu::ConfigType::Toggle,remembered("embeddedMedia3","true"))
             .config("embeddedEngine","Embedded engine (unpaired)",pl::modmenu::ConfigType::Toggle,remembered("embeddedEngine","true"))
             .config("aurelisFallback","Aurelis API fallback",pl::modmenu::ConfigType::Toggle,remembered("aurelisFallback","true"))
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
@@ -3171,6 +3171,35 @@ private:
             return true;
         }catch(...){return false;}
     }
+    std::vector<Lyric> sharedEmbeddedLyrics(JNIEnv* env,const LyricRequest& req){
+        if(env->PushLocalFrame(16)<0){clearException(env,"lyric local frame");return {};}
+        jclass cls=nullptr;
+        {std::lock_guard lock(lm_embedded::activeLock);if(lm_embedded::activeClass)cls=static_cast<jclass>(env->NewLocalRef(lm_embedded::activeClass));}
+        std::vector<Lyric> lines;
+        if(cls&&!clearException(env,"shared lyric class")){
+            auto fn=env->GetStaticMethodID(cls,"lyrics","(Ljava/lang/String;)Ljava/lang/String;");
+            if(fn&&!clearException(env,"shared lyric method")){
+                std::string query="{\"id\":"+jsonQuoted(req.track.id)+",\"title\":"+jsonQuoted(req.track.title)+
+                    ",\"artist\":"+jsonQuoted(req.track.artist)+",\"duration\":"+std::to_string(req.duration)+",\"language\":"+jsonQuoted(req.language)+"}";
+                auto j=toJava(env,query);
+                auto value=j?static_cast<jstring>(env->CallStaticObjectMethod(cls,fn,j)):nullptr;
+                if(!clearException(env,"shared embedded lyrics")&&value){
+                    auto body=fromJava(env,value);auto root=makeJson(env,body);
+                    if(root){
+                        lines=parseLrc(optString(env,root,"syncedLyrics"));
+                        auto reading=parseLrc(optString(env,root,"romanizedLyrics"));
+                        size_t i=0,k=0;while(i<lines.size()&&k<reading.size()){
+                            if(std::abs(lines[i].ms-reading[k].ms)<=15){lines[i].romanized=reading[k].line;++i;++k;}
+                            else if(lines[i].ms<reading[k].ms)++i;else ++k;
+                        }
+                        auto source=optString(env,root,"source");
+                        __android_log_print(ANDROID_LOG_INFO,"LeviMusicLyrics","Embedded source: %s, %zu lines",source.c_str(),lines.size());
+                    }
+                }
+            }
+        }
+        clearException(env,"shared lyric cleanup");env->PopLocalFrame(nullptr);return lines;
+    }
     void processLyrics(){
         EnvScope scope(vm_);
         if(!scope)return;
@@ -3186,14 +3215,15 @@ private:
             if(req.rebuild)found=std::move(req.original);
             else {
 #if defined(LEVI_STANDALONE)
-                if(req.standalone)found=aurelisLyrics(scope.env,req.server,req.track,req.duration);
+                if(req.standalone&&embeddedEnabled_)found=sharedEmbeddedLyrics(scope.env,req);
+                if(req.standalone&&found.empty()&&aurelisFallback_)found=aurelisLyrics(scope.env,req.server,req.track,req.duration);
 #endif
                 const auto wordCount=[](const std::vector<Lyric>& lyrics){
                     size_t count=0;for(const auto& line:lyrics)count+=line.words.size();return count;
                 };
                 // A line-timed Aurelis result must not hide an available QRC,
                 // TTML, enhanced-LRC, or local word-timed result.
-                if(found.empty()||wordCount(found)==0){
+                if(found.empty()||(!req.standalone&&wordCount(found)==0)){
                     auto alternative=searchLyrics(scope.env,req.track,req.duration,req.key);
                     if(found.empty()||wordCount(alternative)>wordCount(found))
                         found=std::move(alternative);
@@ -3202,7 +3232,7 @@ private:
             auto shown=found;
             if(romanizeLyrics_){
 #if defined(LEVI_STANDALONE)
-                if(req.standalone)aurelisRomanize(scope.env,req.server,shown,req.language);
+                if(req.standalone&&aurelisFallback_&&std::none_of(shown.begin(),shown.end(),[](const Lyric& l){return !l.romanized.empty();}))aurelisRomanize(scope.env,req.server,shown,req.language);
 #endif
                 romanizeLyrics(scope.env,shown);
             }
@@ -4819,10 +4849,10 @@ private:
         };
         auto localPlaylist=[&](const std::string& url){
             ImportedPlaylist result;
-            if(embeddedEnabled_){auto json=embedded.call("search",url);result.tracks=parseBridgeSearch(env,json,120);
+            if(embeddedEnabled_){auto json=embedded.call("search",url);result.tracks=parseBridgeSearch(env,json,300);
                 if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");result.partial=optString(env,root,"partial")=="true";env->DeleteLocalRef(root);}
-                    if(result.name.empty())result.name="YouTube Playlist";return result;}}
-            if(enabled_&&aurelisFallback_)return importYoutubePlaylist(env,url);return result;
+                    if(result.name.empty())result.name="Imported Playlist";return result;}}
+            if(enabled_&&aurelisFallback_&&youtubeUrl(url))return importYoutubePlaylist(env,url);return result;
         };
         auto localUrls=[&](const std::string& id){
             std::vector<std::string> urls;if(!embeddedEnabled_)return urls;
@@ -5605,11 +5635,11 @@ private:
                         std::string server;
                         {std::lock_guard lock(mu_);server=chruBase_;}
                         std::vector<Track> found;
-                        if(youtubeUrl(job.query)&&job.query.find("list=")!=std::string::npos){
+                        if((youtubeUrl(job.query)&&job.query.find("list=")!=std::string::npos)||job.query.rfind("spotify:playlist:",0)==0||(job.query.rfind("https://open.spotify.com/",0)==0&&job.query.find("/playlist/")!=std::string::npos)){
                             found=localPlaylist(job.query).tracks;
-                        }else if(youtubeUrl(job.query)){
+                        }else if(youtubeUrl(job.query)||job.query.rfind("https://open.spotify.com/",0)==0||job.query.rfind("spotify:track:",0)==0){
                             found=localCatalog("search",job.query);
-                            if(found.empty()&&enabled_&&aurelisFallback_){auto direct=resolveYoutubeTrack(env,job.query);
+                            if(found.empty()&&enabled_&&aurelisFallback_&&youtubeUrl(job.query)){auto direct=resolveYoutubeTrack(env,job.query);
                                 if(!direct.id.empty())found.push_back(std::move(direct));}
                         }else{
                             found=offlineTracks(self_.getConfigDir()/"music",job.query);
@@ -5804,10 +5834,12 @@ private:
                     }
                     case Action::PlaylistCreate:{
                         std::string name=job.query;
-                        if(name.rfind("https://",0)==0){
+                        if(name.rfind("https://",0)==0||name.rfind("spotify:playlist:",0)==0){
+                            const bool playlistLink=(youtubeUrl(name)&&name.find("list=")!=std::string::npos)||name.rfind("spotify:playlist:",0)==0||(name.rfind("https://open.spotify.com/",0)==0&&name.find("/playlist/")!=std::string::npos);
+                            if(!playlistLink){update("Playlist URL required","Library","Use a public YouTube or Spotify playlist");break;}
                             auto imported=localPlaylist(name);
                             if(imported.tracks.empty()){
-                                update("Playlist import failed","YouTube","Public playlist unavailable or empty");break;
+                                update("Playlist import failed","Online playlist","Public playlist unavailable, empty or no reliable matches");break;
                             }
                             name=imported.name;
                             if(name.size()>96)name.resize(96);
