@@ -2017,8 +2017,9 @@ public:
     void toggle(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"toggle\"}");else legacy_.toggle(e);}
     void seek(JNIEnv* e,int ms){if(embedded_)cmd("{\"cmd\":\"seek\",\"value\":"+std::to_string(std::max(0,ms))+"}");else legacy_.seek(e,ms);}
     void setVolume(JNIEnv* e,int vol){if(embedded_)cmd("{\"cmd\":\"volume\",\"value\":"+std::to_string(vol)+"}");else legacy_.setVolume(e,vol);}
-    void setEnvironment(JNIEnv* e,int env){if(!embedded_)legacy_.setEnvironment(e,env);if(env!=env_){env_=env;if(embedded_)effects(env,norm_,meter_);}}
+    void setEnvironment(JNIEnv* e,int env){if(!embedded_)legacy_.setEnvironment(e,env);effects(env,norm_,meter_);}
     void effects(int env,bool norm,bool meter){
+        if(env==env_&&norm==norm_&&meter==meter_)return;
         env_=env;norm_=norm;meter_=meter;if(!embedded_)return;
         cmd("{\"cmd\":\"effects\",\"env\":"+std::to_string(env)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+"}");
     }
@@ -2295,12 +2296,12 @@ constexpr std::array<SettingRow,42> quickSettings{{
     {"smartPrefetch","Smart prefetch",4,0,1,true},
     {"embeddedMedia3","Embedded Media3 (experimental)",4,0,1,true},
     {"aurelisFallback","Aurelis API fallback",4,0,1,true},
-    {"normalization","Loudness normalization [Bridge]",4,0,1,true},
-    {"ambientReactive","Reactive ambient [Bridge]",4,0,1,true},
+    {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
+    {"ambientReactive","Reactive ambient [Bridge / Media3]",4,0,1,true},
     {"lyricBeats","3D Lyrics Beats (Bridge audio)",4,0,1,true},
-    {"crossfade","Crossfade [Bridge Only]",4,0,1,true},
+    {"crossfade","Crossfade [Bridge / Embedded]",4,0,1,true},
     {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
-    {"immersiveSound","Immersive Sound [WIP - Bridge]",4,0,1,true},
+    {"immersiveSound","Immersive Sound [Bridge / Media3]",4,0,1,true},
     {"immersiveMode","Environment: Auto / Cave / Underwater",4,0,2,false},
     {"compactUi","Compact UI [WIP]",4,0,1,true},
 }};
@@ -2878,8 +2879,8 @@ public:
             .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","5")
             .config("panelTop","Menu Distance from Top (%)",pl::modmenu::ConfigType::SliderInt,remembered("panelTop","15"),"12","32")
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
-            .config("normalization","Loudness normalization (Bridge)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
-            .config("ambientReactive","Reactive ambient (Bridge)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
+            .config("normalization","Loudness normalization (Bridge / Media3)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
+            .config("ambientReactive","Reactive ambient (Bridge / Media3)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
             .config("engineWarmup","Embedded engine warm-up",pl::modmenu::ConfigType::Toggle,remembered("engineWarmup","true"))
             .config("smartPrefetch","Smart prefetch",pl::modmenu::ConfigType::Toggle,remembered("smartPrefetch","true"))
             .config("embeddedMedia3","Experimental embedded Media3",pl::modmenu::ConfigType::Toggle,remembered("embeddedMedia3","false"))
@@ -2888,9 +2889,9 @@ public:
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
-            .config("crossfade","Experimental Crossfade [Bridge Only]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
+            .config("crossfade","Experimental Crossfade [Bridge / Embedded]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
             .config("crossfadeSeconds","Crossfade duration (seconds)",pl::modmenu::ConfigType::SliderInt,remembered("crossfadeSeconds","5"),"1","10")
-            .config("immersiveSound","Immersive Sound [WIP - Bridge]",pl::modmenu::ConfigType::Toggle,remembered("immersiveSound","false"))
+            .config("immersiveSound","Immersive Sound [Bridge / Media3]",pl::modmenu::ConfigType::Toggle,remembered("immersiveSound","false"))
             .config("immersiveMode","Immersive Environment (0 Auto / 1 Cave / 2 Underwater)",pl::modmenu::ConfigType::SliderInt,remembered("immersiveMode","0"),"0","2")
             .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
                 instance().setConfig(k,v);
@@ -4821,7 +4822,7 @@ private:
         struct Recovery {Track song;std::vector<Track> queue,order;std::string playlist;int position=0,duration=0,repeat=1;bool playlistMode=false,shuffle=false;};
         Recovery saved;Track playingTrack,pendingTrack;bool recoveryPending=false,recoveryChecked=false;
         int pendingResume=0;std::string pendingKey,relatedTrack,prefetchedTrack;
-        bool warmingAttempted=false;const auto warmAt=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+        bool warmingAttempted=false,autoNextQueued=false;const auto warmAt=std::chrono::steady_clock::now()+std::chrono::seconds(2);
         int resumePosition=0;
         auto recoveryPath=self_.getConfigDir()/"playback-recovery.dat";
         auto validTrack=[](const Track& t){
@@ -4917,7 +4918,7 @@ private:
         };
         auto playSelected=[&](){
             const int resume=std::exchange(resumePosition,0);
-            recoveryPending=false;pendingTrack={};pendingKey.clear();pendingResume=0;embeddedLoading_=false;prefetchedTrack.clear();relatedTrack.clear();
+            recoveryPending=false;pendingTrack={};pendingKey.clear();pendingResume=0;embeddedLoading_=false;prefetchedTrack.clear();relatedTrack.clear();autoNextQueued=false;
             Track tr;int vol;std::string key;
             {
                 std::lock_guard lock(mu_);
@@ -4955,12 +4956,12 @@ private:
                 if(embeddedEnabled_&&enabled_){
                     if(embeddedMedia3_){
                         // The existing Activity resolver is used only for the optional Media3 path.
-                        auto activity=lm_web_activity::resolve(env);
-                        if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}
-                        clearException(env,"embedded host context");
+                        try{auto activity=lm_web_activity::resolve(env);
+                            if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}
+                        catch(...){}clearException(env,"embedded host context");
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
-                    if(player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_,crossfadeSeconds_,normalization_,ambientReactive_)){
+                    if(player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
                 }
@@ -5024,7 +5025,8 @@ private:
             const int forcedEnvironment=immersiveMode_.load();
             const int desiredEnvironment=immersiveSound_?
                 (forcedEnvironment?forcedEnvironment:static_cast<int>(lm_immersive::current())):0;
-            if(!useBridge_)player.setEnvironment(env,desiredEnvironment);
+            if(!useBridge_&&!player.embedded())player.setEnvironment(env,desiredEnvironment);
+            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);
 #endif
             const bool inWorld=lm_world3d::inWorld();
             if(!sawWorld&&inWorld){sawWorld=true;lastInWorld=true;}
@@ -5683,6 +5685,8 @@ private:
                                 standalonePlaylistQueue_=saved.playlistMode;standaloneQueueSelection_=!saved.playlistMode;
                                 shuffle_=saved.shuffle;playlistOrder_=saved.order;queueTracks_=saved.queue;activePlaylist_=saved.playlist;}
                             resumePosition=saved.position;playSelected();
+                        }else if(player.embedded()&&player.ended()){
+                            playSelected();
                         }else if(player.embedded()){
                             player.toggle(env);
                         }else if(player.isPlaying(env)){
@@ -5760,7 +5764,7 @@ private:
                         player.setVolume(env,v);break;
                     }
                     case Action::Seek:
-                        if(job.positionMs>=0)player.seek(env,job.positionMs);
+                        if(job.positionMs>=0){player.seek(env,job.positionMs);autoNextQueued=false;}
                         break;
                     case Action::OpenBrowser:
 #if defined(LEVI_STANDALONE)
@@ -5996,23 +6000,23 @@ private:
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1)next=queueTracks_[1].id;}
                 if(smartPrefetch_&&!repeatOne&&!next.empty()&&next!=prefetchedTrack&&dur-pos<=25000){prefetchedTrack=next;player.prefetch(next);}
-                if(crossfade_&&!repeatOne&&!next.empty()&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){addJob(Action::Next);}
+                if(crossfade_&&!autoNextQueued&&!repeatOne&&!next.empty()&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next);}
             }
             if(player.embedded()&&pendingTrack.id.empty()&&player.failed()){player.release(env);playing=false;pos=dur=0;standaloneSource_=0;update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to retry");}
-            if(player.embedded()&&pendingTrack.id.empty()&&player.dsp())player.effects(immersiveSound_?static_cast<int>(lm_immersive::current()):0,normalization_,ambientReactive_&&webVisible_);
+            if(player.embedded())player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
             if(!recoveryPending&&pendingTrack.id.empty()&&dur>0&&(recoveryNow-lastRecoverySave>std::chrono::seconds(5)||playing!=standaloneWasPlaying)){
                 lastRecoverySave=recoveryNow;saveRecovery(pos,dur);
             }
 #if defined(LEVI_STANDALONE)
-            if(pendingTrack.id.empty()&&!playing&&standaloneWasPlaying&&dur>0&&(player.ended()||pos>=dur-1500)){
+            if(pendingTrack.id.empty()&&!playing&&!autoNextQueued&&dur>0&&(player.embedded()?player.ended():(standaloneWasPlaying&&pos>=dur-1500))){
                 bool hasNext,repeatOne;
                 {std::lock_guard lock(mu_);
                     hasNext=standalonePlaylistQueue_||queueTracks_.size()>1;
                     repeatOne=repeatMode_==2;}
                 if(repeatOne)playSelected();
-                else if(hasNext)addJob(Action::Next);
+                else if(hasNext){autoNextQueued=true;addJob(Action::Next);}
             }
             standaloneWasPlaying=playing;
 #endif
