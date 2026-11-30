@@ -62,9 +62,10 @@ public final class PlayerService extends MediaSessionService {
     private MusicCatalog.Song stagedSong;
     private String stagedProvider="";
     private int stageSerial;
-    private boolean stageManual,fadeEnabled;
-    private int fadeSeconds=5;
-    private long fadeStart,fadeLength;
+    private boolean stageManual;
+    private volatile boolean fadeEnabled;
+    private volatile int fadeSeconds=5;
+    private long fadeStart,fadeLength,stageRetryAt,stageStartedAt;
     private final Handler fadeHandler=new Handler(Looper.getMainLooper());
     private Visualizer beatVisualizer;
     private int beatSession=-1;
@@ -99,8 +100,10 @@ public final class PlayerService extends MediaSessionService {
 
     public static void configureCrossfade(Context context,boolean enabled,int seconds){
         int clamped=Math.max(1,Math.min(10,seconds));
-        context.getSharedPreferences("crossfade",Context.MODE_PRIVATE).edit().putBoolean("enabled",enabled).putInt("seconds",clamped).apply();
-        PlayerService s=active;if(s!=null)s.handler.post(()->{s.fadeEnabled=enabled;s.fadeSeconds=clamped;if(!enabled){s.clearStage();s.finishFade();}});
+        android.content.SharedPreferences prefs=context.getSharedPreferences("crossfade",Context.MODE_PRIVATE);
+        if(prefs.getBoolean("enabled",false)!=enabled||prefs.getInt("seconds",5)!=clamped)
+            prefs.edit().putBoolean("enabled",enabled).putInt("seconds",clamped).apply();
+        PlayerService s=active;if(s!=null)s.handler.post(()->{if(s.fadeEnabled==enabled&&s.fadeSeconds==clamped)return;s.fadeEnabled=enabled;s.fadeSeconds=clamped;if(!enabled){s.clearStage();s.finishFade();}});
     }
     public static boolean isActive(){return active!=null;}
     public static void setEnvironment(String value){
@@ -608,19 +611,20 @@ public final class PlayerService extends MediaSessionService {
     }
     private void checkCrossfade(){
         if(player==null||outgoing!=null||song==null||!player.isPlaying())return;
+        if(stagedSong!=null&&SystemClock.uptimeMillis()-stageStartedAt>25000L&&(incoming==null||incoming.getPlaybackState()!=Player.STATE_READY)){clearStage();stageRetryAt=SystemClock.uptimeMillis()+4000;}
         long remaining=player.getDuration()-player.getCurrentPosition();
         if(remaining<=0)return;
         MusicCatalog.Song next=crossfadeNext();
         if(stageManual){if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY)promoteStage();return;}
         if(stagedSong!=null&&(next==null||!stagedSong.id.equals(next.id)))clearStage();
         if(next==null)return;
-        if(stagedSong==null&&remaining<=fadeSeconds*1000L+12000L)stageTrack(next,false);
+        if(stagedSong==null&&SystemClock.uptimeMillis()>=stageRetryAt&&remaining<=fadeSeconds*1000L+12000L)stageTrack(next,false);
         if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY&&remaining<=fadeSeconds*1000L)promoteStage();
     }
     private void stageTrack(MusicCatalog.Song target,boolean manual){
         if(target==null||player==null)return;
         if(stagedSong!=null&&target.id.equals(stagedSong.id)){stageManual|=manual;if(stageManual&&incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY)promoteStage();return;}
-        clearStage();stagedSong=target;stageManual=manual;final int ticket=stageSerial;
+        clearStage();stagedSong=target;stageManual=manual;stageStartedAt=SystemClock.uptimeMillis();final int ticket=stageSerial;
         resolver.execute(()->{
             try{
                 java.io.File offline=OfflineLibrary.file(this,target.id);
@@ -642,13 +646,17 @@ public final class PlayerService extends MediaSessionService {
                         stagedProvider=resolved==null?"":resolved.getProvider();
                         prepared.addListener(new Player.Listener(){
                             @Override public void onPlaybackStateChanged(int state){if(incoming==prepared&&state==Player.STATE_READY&&(stageManual||player.getPlaybackState()==Player.STATE_ENDED))promoteStage();}
-                            @Override public void onPlayerError(PlaybackException e){if(incoming==prepared){Log.w(TAG,"Crossfade preload failed",e);clearStage();}}
+                            @Override public void onPlayerError(PlaybackException e){if(incoming==prepared){Log.w(TAG,"Crossfade preload failed",e);stageFailed();}}
                         });
                         prepared.prepare();
-                    }catch(Exception e){Log.w(TAG,"Crossfade prepare failed",e);clearStage();}
+                    }catch(Exception e){Log.w(TAG,"Crossfade prepare failed",e);stageFailed();}
                 });
-            }catch(Exception e){handler.post(()->{if(ticket==stageSerial){clearStage();Log.w(TAG,"Crossfade source unavailable",e);}});}
+            }catch(Exception e){handler.post(()->{if(ticket==stageSerial){stageFailed();Log.w(TAG,"Crossfade source unavailable",e);}});}
         });
+    }
+    private void stageFailed(){
+        boolean manual=stageManual;clearStage();stageRetryAt=SystemClock.uptimeMillis()+4000;
+        if(manual)statusMessage="Next stream unavailable; current song continues";
     }
     private void promoteStage(){
         if(incoming==null||stagedSong==null||player==null||incoming.getPlaybackState()!=Player.STATE_READY)return;
@@ -688,6 +696,7 @@ public final class PlayerService extends MediaSessionService {
                 .put("repeatMode",repeatMode)
                 .put("shuffle",MusicCatalog.isShuffle())
                 .put("immersiveEnvironment",immersiveEnvironment)
+                .put("crossfade",fadeEnabled).put("crossfadeSeconds",fadeSeconds)
                 .put("queueMode",MusicCatalog.isPlaylistQueue()?"playlist":"radio")
                 .put("nextCount",MusicCatalog.upcomingCount(current==null?"":current.id))
                 .put("positionMs",positionMs)
