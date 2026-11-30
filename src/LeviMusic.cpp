@@ -53,7 +53,7 @@ constexpr const char* APP_NAME = "LeviMusicBedrock";
 
 constexpr std::string_view LibrarySearchPrefix="@library-search:";
 constexpr std::string_view LocalFolderPrefix="@folder:";
-bool libraryReadOnly(const std::string& name){return name=="Offline"||name.starts_with("Local Storage")||name.starts_with(LibrarySearchPrefix);}
+bool libraryReadOnly(const std::string& name){return name.starts_with("Local Storage")||name.starts_with(LibrarySearchPrefix);}
 std::vector<std::string> visibleLibrary(const std::vector<std::string>& names,const std::string& folder){
     std::vector<std::string> out;std::set<std::string> seen;
     const std::string root="Local Storage";
@@ -4003,7 +4003,7 @@ private:
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
                         else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
                         else if(mode==1)name=visible[static_cast<size_t>(index)];
-                        if(tab==3&&mode==1&&!libraryReadOnly(name)&&!name.starts_with(LocalFolderPrefix)&&name!="@back"){
+                        if(tab==3&&mode==1&&name!="Offline"&&!libraryReadOnly(name)&&!name.starts_with(LocalFolderPrefix)&&name!="@back"){
                             deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
                             renamePlaylist=!deletePlaylist&&e.x>l.rows[i].x+l.rows[i].w-70*l.s;
                         }
@@ -4880,7 +4880,7 @@ private:
                          libraryLabel(playlistNames[index],localFolder),11.8f*u,
                          withAlpha(C_TEXT,static_cast<uint8_t>(255.f*in)),58);
                     if(playlistNames[index].starts_with(LocalFolderPrefix)||playlistNames[index]=="@back")icon("chevron-right",row.x+row.w-29*u,row.y+5*u,17*u);
-                    else if(!libraryReadOnly(playlistNames[index])){icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);}
+                    else if(playlistNames[index]!="Offline"&&!libraryReadOnly(playlistNames[index])){icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);}
                 }
                 drawPage(playlistNames.size(),"PLAYLISTS");
             }else if(libraryMode==2){
