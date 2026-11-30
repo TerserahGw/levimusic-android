@@ -49,6 +49,8 @@ final class AsyncPlayback {
     private volatile String snapshot="{\"state\":\"idle\"}";
     private volatile boolean closed;
     private volatile long generation;
+    private long activeGeneration;
+    private long fadePlayed,fadeTick;
     private Future<?> pending,prefetchTask,relatedTask;
     private volatile String prefetchId="",prefetched="",relatedId="",relatedResult="";
     private volatile long prefetchAt;
@@ -63,6 +65,7 @@ final class AsyncPlayback {
     void context(Context c){if(c!=null){Context app=c.getApplicationContext();context=app!=null?app:c;}}
     String status(){return snapshot;}
     private void publish(){
+        if(activeGeneration!=generation)return;
         try{
             Backend p=current;
             snapshot=new JSONObject().put("state",state).put("id",id)
@@ -76,9 +79,10 @@ final class AsyncPlayback {
         if(closed)return;
         try{
             if(outgoing!=null&&current!=null){
-                float t=Math.min(1f,(SystemClock.uptimeMillis()-fadeStart)/(float)Math.max(1,fadeDuration));
+                long now=SystemClock.uptimeMillis();if(current.playing())fadePlayed+=Math.max(0,now-fadeTick);fadeTick=now;
+                float t=Math.min(1f,fadePlayed/(float)Math.max(1,fadeDuration));
                 outgoing.volume(volume/100f*(float)Math.cos(t*Math.PI*.5));current.volume(volume/100f*(float)Math.sin(t*Math.PI*.5));
-                if(t>=1||!outgoing.playing())finishFade();
+                if(t>=1||!outgoing.playing()||now-fadeStart>fadeDuration+3000)finishFade();
             }
             publish();
         }catch(Exception|LinkageError e){finishFade();}
@@ -94,7 +98,7 @@ final class AsyncPlayback {
         snapshot="{\"state\":\"loading\"}";
         handler.post(()->{
             if(closed||ticket!=generation)return;
-            release(incoming);incoming=null;finishFade();
+            activeGeneration=ticket;release(incoming);incoming=null;finishFade();
             oldWasPlaying=current!=null&&current.playing();
             id=next;state="loading";wanted=true;seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
             wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
@@ -105,7 +109,7 @@ final class AsyncPlayback {
         pending=resolver.submit(()->{
             String reply="";
             if(next.equals(prefetchId)&&SystemClock.elapsedRealtime()-prefetchAt<45000)reply=prefetched;
-            if(reply.isEmpty()&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
+            if(reply.isEmpty()&&!closed&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
             if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
             final String result=reply;
             handler.post(()->{
@@ -132,11 +136,11 @@ final class AsyncPlayback {
                 public void ready(){
                     if(closed||ticket!=generation||incoming!=p)return;
                     try{
-                        Backend old=current;current=p;incoming=null;backend=p.name();state="ready";
+                        Backend old=current;current=p;incoming=null;backend=p.name();state="ready";if(seekAt>0)p.seek(seekAt);
                         if(wanted){
                             int remaining=old==null?0:old.duration()-old.position();
                             long duration=Math.min(fadeSeconds*1000L,Math.max(0,remaining));
-                            if(fadeEnabled&&old!=null&&old.playing()&&duration>150){outgoing=old;fadeStart=SystemClock.uptimeMillis();fadeDuration=duration;p.volume(0);}
+                            if(fadeEnabled&&old!=null&&old.playing()&&duration>150){outgoing=old;fadeStart=fadeTick=SystemClock.uptimeMillis();fadePlayed=0;fadeDuration=duration;p.volume(0);}
                             else{release(old);p.volume(volume/100f);}
                             p.play();
                         }else{release(old);p.volume(volume/100f);state="paused";}
@@ -157,6 +161,7 @@ final class AsyncPlayback {
         if(prefetchTask!=null)prefetchTask.cancel(true);
         prefetchId=next;prefetched="";prefetchAt=0;
         prefetchTask=resolver.submit(()->{
+            if(closed||Thread.currentThread().isInterrupted())return;
             String result=LocalEngine.resolve(next);
             if(!closed&&!Thread.currentThread().isInterrupted()&&next.equals(prefetchId)&&!result.isEmpty()){prefetched=result;prefetchAt=SystemClock.elapsedRealtime();}
         });
@@ -165,7 +170,7 @@ final class AsyncPlayback {
         if(closed||video.equals(relatedId))return;
         relatedId=video;relatedResult="";
         if(relatedTask!=null)relatedTask.cancel(true);
-        relatedTask=recommendations.submit(()->{String result=LocalEngine.related(video);if(!closed&&video.equals(relatedId))relatedResult=result.isEmpty()?"{}":result;});
+        relatedTask=recommendations.submit(()->{if(closed||Thread.currentThread().isInterrupted())return;String result=LocalEngine.related(video);if(!closed&&video.equals(relatedId))relatedResult=result.isEmpty()?"{}":result;});
     }
     String related(String video){return video.equals(relatedId)?relatedResult:"";}
     void command(JSONObject j){
@@ -187,9 +192,9 @@ final class AsyncPlayback {
         }catch(Exception|LinkageError ignored){}});
     }
     synchronized void stop(){
-        ++generation;if(pending!=null)pending.cancel(true);if(prefetchTask!=null)prefetchTask.cancel(true);
+        final long ticket=++generation;if(pending!=null)pending.cancel(true);if(prefetchTask!=null)prefetchTask.cancel(true);
         prefetched="";prefetchId="";snapshot="{\"state\":\"idle\"}";
-        handler.post(()->{release(incoming);incoming=null;finishFade();release(current);current=null;id=backend="";state="idle";publish();});
+        handler.post(()->{if(ticket!=generation)return;activeGeneration=ticket;release(incoming);incoming=null;finishFade();release(current);current=null;id=backend="";state="idle";publish();});
     }
     synchronized void close(){
         if(closed)return;closed=true;++generation;resolver.shutdownNow();recommendations.shutdownNow();
