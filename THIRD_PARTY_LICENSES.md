@@ -86,3 +86,6 @@ GPL-3.0. Adapted player-bridge.js and four operation descriptors from [qwestttt6
 ## Orpheon extension runtime
 
 GPL-3.0, kota-zo and contributors, [pinned corresponding source](https://github.com/kota-zo/Orpheon/tree/773dcc7be06f254ac7e6291f643f1e5a51946f0e/base/extensions). The build script retrieves the exact revision and includes its GPL source and license; the LeviMusic adapter uses the upstream sandbox and package parser. Rhino 1.8.1 (MPL-2.0), Kotlin and kotlinx libraries (Apache-2.0). No extensions or audio catalogues are bundled.
+
+## Embedded Engine (Beta6 mod)
+The GPL-3.0 LeviMusic mod now also bundles NewPipeExtractor v0.26.5 (GPL-3.0), OkHttp 4.12.0 (Apache-2.0), and their resolved runtime dependencies. Upstream corresponding source: https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.26.5 and https://github.com/square/okhttp/tree/parent-4.12.0 . Build instructions and pinned coordinates: embedded_engine/build.gradle and .github/workflows/build.yml. Dependency license/notice resources are retained in the bundled archive. The local adapter is original LeviMusic code; no Bridge APK or unrelated mod binary is embedded. Streaming availability remains subject to source permissions and upstream service restrictions.
