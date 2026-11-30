@@ -307,6 +307,13 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     return !result.empty();
 }
 
+// Remove share/tracking suffixes only for the exact Spotify origin.
+std::string canonicalSpotifyShare(std::string value){
+    if(value.rfind("https://open.spotify.com/",0)==0){
+        auto suffix=value.find_first_of("?#");if(suffix!=std::string::npos)value.resize(suffix);
+    }
+    return value;
+}
 std::string encode(JNIEnv* env, const std::string& value) {
     jclass cl = env->FindClass("java/net/URLEncoder");
     if (!cl || clearException(env, "URLEncoder class")) return {};
@@ -2823,7 +2830,7 @@ public:
                 readLocalPlaylists(self_.getConfigDir()/"playlists.dat.bak");
             std::filesystem::create_directories(self_.getConfigDir()/"music");
         }catch(...){}
-        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.4 Beta3 unified loaded, vm=%p",(void*)vm_);
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.4 Beta4 unified loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
     }
     bool enable(){
@@ -4844,12 +4851,12 @@ private:
         HybridPlayer player(embedded);
         auto localCatalog=[&](const char* operation,const std::string& input,int limit=25){
             if(!embeddedEnabled_)return std::vector<Track>{};
-            auto reply=embedded.call(operation,input);if(reply.empty())return std::vector<Track>{};
+            auto reply=embedded.call(operation,canonicalSpotifyShare(input));if(reply.empty())return std::vector<Track>{};
             return parseBridgeSearch(env,reply,limit);
         };
         auto localPlaylist=[&](const std::string& url){
             ImportedPlaylist result;
-            if(embeddedEnabled_){auto json=embedded.call("search",url);result.tracks=parseBridgeSearch(env,json,300);
+            if(embeddedEnabled_){auto json=embedded.call("search",canonicalSpotifyShare(url));result.tracks=parseBridgeSearch(env,json,300);
                 if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");result.partial=optString(env,root,"partial")=="true";env->DeleteLocalRef(root);}
                     if(result.name.empty())result.name="Imported Playlist";return result;}}
             if(enabled_&&aurelisFallback_&&youtubeUrl(url))return importYoutubePlaylist(env,url);return result;
@@ -5312,7 +5319,7 @@ private:
                             if(job.query.empty()){update("Name required","New playlist","Enter a name");break;}
                             bool importing=job.query.rfind("https://",0)==0||job.query.rfind("spotify:playlist:",0)==0;
                             auto reply=importing?bridgeGet("/v1/playlist/import?url="+
-                                encode(env,job.query),key):bridgeGet("/v1/playlist/create?name="+
+                                encode(env,canonicalSpotifyShare(job.query)),key):bridgeGet("/v1/playlist/create?name="+
                                 encode(env,job.query),key);
                             auto root=makeJson(env,reply);
                             bool accepted=root&&optString(env,root,"accepted")=="true";
@@ -5455,7 +5462,7 @@ private:
                                 std::lock_guard lock(mu_);
                                 results_.clear();selected_=-1;page_=0;
                             } else if(!key.empty()){
-                                std::string query=job.query.substr(0,job.query.rfind("https://",0)==0?512:160);
+                                std::string query=canonicalSpotifyShare(job.query);query.resize(std::min(query.size(),query.rfind("https://",0)==0?size_t(2048):size_t(160)));
                                 update("Searching",job.query,"Searching via LeviMusic companion...");
                                 std::string reply=bridgeGet("/v1/search?query="+encode(env,query),key);
                                 auto found=parseBridgeSearch(env,reply);
