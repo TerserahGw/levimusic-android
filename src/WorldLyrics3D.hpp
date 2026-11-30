@@ -3,7 +3,6 @@
 // itself derived from BedrockTools by RadiantByte. GPL-3.0-only.
 #include "WorldLyricsBindings.hpp"
 #include "WordTiming.hpp"
-#include "CinematicAFK.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include <pl/memory/Hook.hpp>
 #include <pl/memory/Signature.hpp>
@@ -304,7 +303,6 @@ inline void tickHook(void* player){
     const float normalizedYaw=std::remainder(yaw,360.f);
     const auto world=read<uintptr_t>(player,profile->level);
     lastPlayerTick=nowMs();lastPlayerWorld=world;
-    lm_cinematic::observePlayer(player,position.x,position.y,position.z,pitch,normalizedYaw,world);
     lm_immersive::observePlayer(player,position.x,position.y,position.z);
     if(!enabled.load(std::memory_order_relaxed))return;
     Pose next{pitch,normalizedYaw,reinterpret_cast<uintptr_t>(player),
@@ -620,7 +618,6 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto* colors=read<float*>(ctx,0x30);
     if(!valid(rp)||!valid(tess)||!valid(colors))return;
     Vec3 cam=read<Vec3>(rp,profile->camera);
-    lm_cinematic::effectiveCamera(cam.x,cam.y,cam.z);
     if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)
        ||magnitude2(cam-view.position)>1024.f)return;
     resolveMaterial(now);
@@ -1027,7 +1024,6 @@ inline void prepare(){
 #if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
     lm_immersive::prepare(image.base,exact26661);
 #endif
-    lm_cinematic::discover(image.base,exact26661);
     std::array<uintptr_t,BindingCount> addresses{};
     auto exact=[&](const Profile& candidate){
         for(size_t i=0;i<addresses.size();++i){
@@ -1134,14 +1130,12 @@ inline bool inWorld(){
 }
 inline void shutdown(){
     request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;
-    lm_cinematic::shutdown();
     lm_immersive::request(false);
     std::lock_guard lock(lifecycle);
     if(installer.joinable())installer.join();
 }
 inline void unload(){
     shutdown();
-    lm_cinematic::unload();
     lm_immersive::unload();
     if(renderHooked)pl::memory::unhook(renderTarget,reinterpret_cast<void*>(&renderHook));
     if(tickHooked)pl::memory::unhook(tickTarget,reinterpret_cast<void*>(&tickHook));
