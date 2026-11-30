@@ -136,7 +136,7 @@ public final class LocalEngine {
         return "";
     }
     public static synchronized String search(String input){
-        if(!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
+        if(cancelled||!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
         if(cancelled)return "";input=input.trim();String cacheKey="search:"+input;String cached=cached(cacheKey);if(cached!=null)return cached;
         begin();try{
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();
@@ -168,7 +168,7 @@ public final class LocalEngine {
         }catch(Exception|LinkageError e){return failed("Catalog",e);}
     }
     public static synchronized String related(String video){
-        if(!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
+        if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
         if(cancelled)return "";String key="related:"+video;String cached=cached(key);if(cached!=null)return cached;
         begin();try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
@@ -177,7 +177,7 @@ public final class LocalEngine {
         }catch(Exception|LinkageError e){return failed("Related",e);}
     }
     public static synchronized String resolve(String video){
-        if(!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
+        if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
         begin();try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
             List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
