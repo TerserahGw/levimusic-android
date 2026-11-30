@@ -2,7 +2,7 @@ name: Build & Release LeviMusic Android ARM64
 
 on:
   push:
-    branches: [main, 'work/levimusic-1.6.6', 'beta/1.7.2-spotify', 'beta/1.7.2-oreui', 'beta/1.7.3-webview-v5']
+    branches: [main, 'work/levimusic-1.6.6', 'beta/1.7.2-spotify', 'beta/1.7.2-oreui', 'beta/1.7.3-webview-v6']
   workflow_dispatch:
 
 permissions:
@@ -61,8 +61,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v5 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.3 && "$(cat BETA_ITERATION)" == 5 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v6 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.3 && "$(cat BETA_ITERATION)" == 6 ]] || exit 1
             version=1.7.3
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]]; then
@@ -138,7 +138,7 @@ jobs:
           # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
           if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
           # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
-          if [[ "$DISPLAY_VERSION" == 1.7.3-Beta5 ]]; then code=10702; fi
+          if [[ "$DISPLAY_VERSION" == 1.7.3-Beta6 ]]; then code=10702; fi
           if [[ "$major" == 1 && "$minor" == 6 && "$patch" -ge 1 ]]; then code=$((code+1)); fi
           [[ "$code" -gt 112 ]] || { echo 'Android versionCode must increase'; exit 1; }
           echo "LEVIMUSIC_ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
@@ -233,6 +233,25 @@ jobs:
             --output build/browser-dex \
             $(find build/browser-classes -name '*.class' -type f)
           test -s build/browser-dex/classes.dex
+      - name: Set up Gradle for local engine
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build isolated embedded music engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p embedded_engine stageEmbedded --no-daemon
+          mkdir -p build/embedded-dex
+          mapfile -t jars < <(find embedded_engine/build/embedded-input -type f -name '*.jar' | sort)
+          [[ "${#jars[@]}" -gt 2 ]]
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 28 --release \
+            --lib "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --output build/embedded-dex "${jars[@]}"
+          python3 embedded_engine/pack.py embedded_engine/build/embedded-input build/embedded-dex build/embedded-engine.jar
+          unzip -tq build/embedded-engine.jar
+
       - name: Configure ARM64 Android
         run: |
           cmake -S . -B build -G Ninja \
@@ -248,11 +267,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.10.2'
 
       - name: Prepare pinned Orpheon runtime and test extensions
         run: |
@@ -348,7 +362,7 @@ jobs:
           if-no-files-found: error
 
       - name: Require permanent APK signing before publishing
-        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v5' && steps.version.outputs.tag == 'v1.7.3-Beta5') && steps.signing.outputs.enabled != 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v6' && steps.version.outputs.tag == 'v1.7.3-Beta6') && steps.signing.outputs.enabled != 'true'
         run: |
           echo '::error::Release blocked. Configure permanent APK signing with scripts/setup_apk_signing_termux.sh in Termux.'
           exit 1
@@ -366,7 +380,7 @@ jobs:
           fi
 
       - name: Prepare version notes
-        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v5' && steps.version.outputs.tag == 'v1.7.3-Beta5') && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v6' && steps.version.outputs.tag == 'v1.7.3-Beta6') && steps.signing.outputs.enabled == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
@@ -382,7 +396,7 @@ jobs:
           previous = os.environ.get("PREVIOUS_TAG", "")
           label = "beta" if channel == "beta" else "stable"
           if version == "1.7.3" and channel == "beta":
-              notes = "\n".join(["- Experimental RMS loudness normalization and smoother environmental audio transitions (Bridge).", "- Reactive Ambient Visual driven by audio intensity (Bridge).", "- Improved Up Next ranking and nonmusic filtering.", "- Per-track lyrics offset and five 3D lyrics presets plus Custom.", "- Playback stability and Modern UI cache and rendering improvements."])
+              notes = "\n".join(["- Experimental Embedded Engine: local catalog, playlist import, recommendations and audio resolution without a paired Bridge.", "- Existing Android MediaPlayer retained for standalone playback; optional Aurelis fallback.", "- Lazy isolated DEX loading from a trusted embedded archive; no additional APK installation required for embedded mode.", "- Bridge audio effects remain Bridge-only. Device testing is required."])
           elif version == "1.7.2" and channel == "stable":
               notes = Path("release-notes/v1.7.2.md").read_text(encoding="utf-8")
           elif version == "1.7.2" and channel == "beta":
@@ -545,7 +559,7 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v5' && steps.version.outputs.tag == 'v1.7.3-Beta5') && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v6' && steps.version.outputs.tag == 'v1.7.3-Beta6') && steps.signing.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -559,8 +573,8 @@ jobs:
           set -euo pipefail
           release_flags=()
           if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease --latest=false); fi
-          [[ "$TAG" == v1.7.3-Beta5 && "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v5 ]] || exit 1
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.3-webview-v5" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Newer beta revision exists; skip stale publication'; exit 0; }
+          [[ "$TAG" == v1.7.3-Beta6 && "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v6 ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.3-webview-v6" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Newer beta revision exists; skip stale publication'; exit 0; }
           if [[ "$TAG" == v1.7.2-Beta3 ]]; then
             [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]] || exit 1
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.2-oreui" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'A newer beta revision exists; skip stale publication'; exit 0; }
