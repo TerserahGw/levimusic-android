@@ -1,0 +1,199 @@
+package com.reaaurelis.levimusic.embedded;
+
+import android.content.Context;
+import android.media.MediaPlayer;
+import android.media.AudioAttributes;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.SystemClock;
+import android.util.Log;
+import org.json.JSONObject;
+import org.json.JSONArray;
+import java.util.concurrent.*;
+
+/** All player objects are confined to one looper. The extractor has a separate bounded worker. */
+final class AsyncPlayback {
+    interface Listener {void ready();void error();void ended();}
+    interface Backend {
+        void prepare(String url,int seek,Listener cb)throws Exception;
+        void play();void pause();void seek(int ms);void volume(float v);void close();
+        boolean playing();int position();int duration();String name();
+        default void effects(int env,boolean norm,boolean meter){}
+        default float intensity(){return 0;}
+    }
+    private static final class Platform implements Backend {
+        private final MediaPlayer p=new MediaPlayer();
+        private boolean ready;
+        public void prepare(String url,int seek,Listener cb)throws Exception{
+            p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            p.setOnPreparedListener(m->{ready=true;if(seek>0)m.seekTo(seek);cb.ready();});
+            p.setOnErrorListener((m,a,b)->{cb.error();return true;});
+            p.setOnCompletionListener(m->cb.ended());
+            p.setDataSource(url);p.prepareAsync();
+        }
+        public void play(){if(ready)p.start();}
+        public void pause(){if(ready&&p.isPlaying())p.pause();}
+        public void seek(int ms){if(ready)p.seekTo(Math.max(0,ms));}
+        public void volume(float v){p.setVolume(v,v);}
+        public void close(){ready=false;p.release();}
+        public boolean playing(){return ready&&p.isPlaying();}
+        public int position(){return ready?Math.max(0,p.getCurrentPosition()):0;}
+        public int duration(){return ready?Math.max(0,p.getDuration()):0;}
+        public String name(){return "MediaPlayer";}
+    }
+    private final HandlerThread thread=new HandlerThread("LeviMusicAudio",android.os.Process.THREAD_PRIORITY_AUDIO);
+    private final Handler handler;
+    private final ExecutorService resolver=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"LeviMusicResolve");t.setDaemon(true);return t;});
+    private final ExecutorService recommendations=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"LeviMusicRelated");t.setDaemon(true);return t;});
+    private volatile Context context;
+    private volatile String snapshot="{\"state\":\"idle\"}";
+    private volatile boolean closed;
+    private volatile long generation;
+    private Future<?> pending,prefetchTask,relatedTask;
+    private volatile String prefetchId="",prefetched="",relatedId="",relatedResult="";
+    private volatile long prefetchAt;
+    private Backend current,incoming,outgoing;
+    private String state="idle",id="",backend="";
+    private int volume=75,environment,fadeSeconds=5,seekAt;
+    private boolean wanted=true,normalize,meter,fadeEnabled,wantsMedia3,oldWasPlaying;
+    private long fadeStart,fadeDuration;
+    private JSONArray candidates;
+    private int candidateIndex;
+    AsyncPlayback(){thread.start();handler=new Handler(thread.getLooper());handler.post(tick);}
+    void context(Context c){if(c!=null){Context app=c.getApplicationContext();context=app!=null?app:c;}}
+    String status(){return snapshot;}
+    private void publish(){
+        try{
+            Backend p=current;
+            snapshot=new JSONObject().put("state",state).put("id",id)
+                .put("position",p==null?0:p.position()).put("duration",p==null?0:p.duration())
+                .put("playing",p!=null&&p.playing()&&state.equals("ready"))
+                .put("backend",backend).put("intensity",p==null?0:p.intensity())
+                .put("dsp",p!=null&&"Media3".equals(p.name())).toString();
+        }catch(Exception|LinkageError e){snapshot="{\"state\":\"error\"}";}
+    }
+    private final Runnable tick=new Runnable(){public void run(){
+        if(closed)return;
+        try{
+            if(outgoing!=null&&current!=null){
+                float t=Math.min(1f,(SystemClock.uptimeMillis()-fadeStart)/(float)Math.max(1,fadeDuration));
+                outgoing.volume(volume/100f*(float)Math.cos(t*Math.PI*.5));current.volume(volume/100f*(float)Math.sin(t*Math.PI*.5));
+                if(t>=1||!outgoing.playing())finishFade();
+            }
+            publish();
+        }catch(Exception|LinkageError e){finishFade();}
+        handler.postDelayed(this,outgoing==null?120:40);
+    }};
+    private static void release(Backend p){if(p!=null)try{p.close();}catch(Exception|LinkageError ignored){}}
+    private void finishFade(){release(outgoing);outgoing=null;if(current!=null)try{current.volume(volume/100f);}catch(Exception ignored){}}
+    synchronized void start(JSONObject j){
+        if(closed)return;
+        final String next=j.optString("id");final long ticket=++generation;
+        if(pending!=null)pending.cancel(true);
+        if(prefetchTask!=null&&!next.equals(prefetchId)){prefetchTask.cancel(true);prefetchId="";prefetched="";}
+        snapshot="{\"state\":\"loading\"}";
+        handler.post(()->{
+            if(closed||ticket!=generation)return;
+            release(incoming);incoming=null;finishFade();
+            oldWasPlaying=current!=null&&current.playing();
+            id=next;state="loading";wanted=true;seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
+            wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
+            normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");environment=j.optInt("environment");
+            if(!fadeEnabled||!oldWasPlaying){release(current);current=null;backend="";}
+            publish();
+        });
+        pending=resolver.submit(()->{
+            String reply="";
+            if(next.equals(prefetchId)&&SystemClock.elapsedRealtime()-prefetchAt<45000)reply=prefetched;
+            if(reply.isEmpty()&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
+            if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
+            final String result=reply;
+            handler.post(()->{
+                if(closed||ticket!=generation)return;
+                try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
+                candidateIndex=0;attempt(ticket,wantsMedia3&&context!=null);
+            });
+        });
+    }
+    private void attempt(long ticket,boolean media3){
+        if(closed||ticket!=generation)return;
+        release(incoming);incoming=null;
+        if(candidates==null||candidateIndex>=candidates.length()){release(current);current=null;backend="";state="error";publish();return;}
+        final String url=candidates.optString(candidateIndex);
+        try{
+            Backend p=media3?new Media3Backend(context):new Platform();
+            incoming=p;p.volume(0);p.effects(environment,normalize,meter);
+            final Runnable fail=()->{
+                if(closed||ticket!=generation||incoming!=p)return;
+                release(incoming);incoming=null;
+                if(media3)attempt(ticket,false);else{candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);}
+            };
+            p.prepare(url,seekAt,new Listener(){
+                public void ready(){
+                    if(closed||ticket!=generation||incoming!=p)return;
+                    try{
+                        Backend old=current;current=p;incoming=null;backend=p.name();state="ready";
+                        if(wanted){
+                            int remaining=old==null?0:old.duration()-old.position();
+                            long duration=Math.min(fadeSeconds*1000L,Math.max(0,remaining));
+                            if(fadeEnabled&&old!=null&&old.playing()&&duration>150){outgoing=old;fadeStart=SystemClock.uptimeMillis();fadeDuration=duration;p.volume(0);}
+                            else{release(old);p.volume(volume/100f);}
+                            p.play();
+                        }else{release(old);p.volume(volume/100f);state="paused";}
+                        publish();
+                    }catch(Exception|LinkageError e){release(current);current=null;state="error";publish();}
+                }
+                public void error(){
+                    if(incoming==p){fail.run();return;}
+                    if(current==p&&ticket==generation){finishFade();release(current);current=null;state="error";publish();}
+                }
+                public void ended(){if(current==p&&ticket==generation){finishFade();state="ended";publish();}}
+            });
+            handler.postDelayed(fail,15000);
+        }catch(Exception|LinkageError e){release(incoming);incoming=null;if(media3)attempt(ticket,false);else{candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);}}
+    }
+    synchronized void prefetch(String next){
+        if(closed||next==null||next.isEmpty()||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||SystemClock.elapsedRealtime()-prefetchAt<45000)))return;
+        if(prefetchTask!=null)prefetchTask.cancel(true);
+        prefetchId=next;prefetched="";prefetchAt=0;
+        prefetchTask=resolver.submit(()->{
+            String result=LocalEngine.resolve(next);
+            if(!closed&&!Thread.currentThread().isInterrupted()&&next.equals(prefetchId)&&!result.isEmpty()){prefetched=result;prefetchAt=SystemClock.elapsedRealtime();}
+        });
+    }
+    synchronized void requestRelated(String video){
+        if(closed||video.equals(relatedId))return;
+        relatedId=video;relatedResult="";
+        if(relatedTask!=null)relatedTask.cancel(true);
+        relatedTask=recommendations.submit(()->{String result=LocalEngine.related(video);if(!closed&&video.equals(relatedId))relatedResult=result.isEmpty()?"{}":result;});
+    }
+    String related(String video){return video.equals(relatedId)?relatedResult:"";}
+    void command(JSONObject j){
+        String c=j.optString("cmd");
+        if(c.equals("start")){start(j);return;}
+        if(c.equals("prefetch")){prefetch(j.optString("id"));return;}
+        if(c.equals("related")){requestRelated(j.optString("id"));return;}
+        if(c.equals("stop")){stop();return;}
+        handler.post(()->{if(closed)return;try{
+            switch(c){
+                case "toggle":wanted=!wanted;if(!wanted){finishFade();if(current!=null)current.pause();if(!state.equals("loading"))state="paused";}
+                    else if(current!=null&&!state.equals("loading")){current.play();state="ready";}break;
+                case "seek":seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading"))current.seek(seekAt);break;
+                case "volume":volume=Math.max(0,Math.min(100,j.optInt("value")));if(current!=null&&outgoing==null)current.volume(volume/100f);break;
+                case "effects":environment=j.optInt("env");normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");
+                    if(current!=null)current.effects(environment,normalize,meter);if(incoming!=null)incoming.effects(environment,normalize,meter);if(outgoing!=null)outgoing.effects(environment,normalize,false);break;
+            }
+            publish();
+        }catch(Exception|LinkageError ignored){}});
+    }
+    synchronized void stop(){
+        ++generation;if(pending!=null)pending.cancel(true);if(prefetchTask!=null)prefetchTask.cancel(true);
+        prefetched="";prefetchId="";snapshot="{\"state\":\"idle\"}";
+        handler.post(()->{release(incoming);incoming=null;finishFade();release(current);current=null;id=backend="";state="idle";publish();});
+    }
+    synchronized void close(){
+        if(closed)return;closed=true;++generation;resolver.shutdownNow();recommendations.shutdownNow();
+        handler.removeCallbacksAndMessages(null);handler.post(()->{release(incoming);release(outgoing);release(current);incoming=outgoing=current=null;thread.quitSafely();});
+        try{thread.join(2000);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+    }
+}
