@@ -59,8 +59,8 @@ public final class MusicPanel {
         synchronized(GATE) {
             if(!active||token!=generation)return;
             try {
-                Activity a=nativeActivity();
-                if(a==null||a.isFinishing()||a.isDestroyed())a=NativeBrowser.findCurrentActivity();
+                Activity a=NativeBrowser.findCurrentActivity();
+                if(a==null||a.isFinishing()||a.isDestroyed())a=nativeActivity();
                 if(a==null||a.isFinishing()||a.isDestroyed()) {
                     Log.w(TAG,"Activity unavailable, attempt "+attempt);
                     if(attempt<8){MAIN.postDelayed(()->show(token,attempt+1),250);return;}
