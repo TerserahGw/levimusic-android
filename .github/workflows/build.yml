@@ -351,6 +351,8 @@ jobs:
           unzip -t "$release_file"
           test -s build/generated/MusicPanelDex.hpp
           unzip -p "$release_file" liblevimusic.so | python3 -c 'import sys; data=sys.stdin.buffer.read(); assert b"dex\n" in data and b"LeviMusicWebUI" in data, "Embedded WebView missing"'
+          unzip -p "$release_file" liblevimusic.so | python3 -c 'import sys,pathlib; assert pathlib.Path("build/embedded-engine.jar").read_bytes() in sys.stdin.buffer.read(), "Embedded engine archive missing from ELF"'
+          unzip -p "$release_file" LICENSE | grep -F 'GNU GENERAL PUBLIC LICENSE'
           unzip -p "$release_file" manifest.json | python3 -c 'import json,os,sys; data=json.load(sys.stdin); assert data["version"]==os.environ["MANIFEST_VERSION"], data'
           echo "file=$release_file" >> "$GITHUB_OUTPUT"
 
