@@ -8,6 +8,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <cstdint>
+#include <atomic>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -17,8 +19,17 @@ extern const unsigned char lm_embedded_start[];
 extern const unsigned char lm_embedded_end[];
 }
 namespace lm_embedded {
+inline std::mutex activeLock;
+inline jclass activeClass=nullptr;
+inline void cancelActive(JNIEnv* env){
+    std::lock_guard lock(activeLock);if(!activeClass)return;
+    auto fn=env->GetStaticMethodID(activeClass,"cancel","()V");
+    if(!env->ExceptionCheck()&&fn)env->CallStaticVoidMethod(activeClass,fn);
+    if(env->ExceptionCheck())env->ExceptionClear();
+}
 class Engine {
     JNIEnv* env_;
+    const std::atomic<bool>& enabled_;
     jclass klass_=nullptr;
     std::string archive_;
     std::chrono::steady_clock::time_point retry_{};
@@ -59,6 +70,7 @@ class Engine {
         archive_=path.data();return true;
     }
     bool init(){
+        if(!enabled_.load())return false;
         if(klass_)return true;
         if(std::chrono::steady_clock::now()<retry_)return false;
         retry_=std::chrono::steady_clock::now()+std::chrono::seconds(30);
@@ -88,6 +100,8 @@ class Engine {
             auto started=env_->CallStaticBooleanMethod(c,fn);
             if(clear("initialize")||!started)break;
             klass_=static_cast<jclass>(env_->NewGlobalRef(c));ok=klass_!=nullptr;
+            if(ok){std::lock_guard lock(activeLock);activeClass=klass_;}
+            if(ok&&!enabled_.load())cancelActive(env_);
         }while(false);
         clear("setup");env_->PopLocalFrame(nullptr);
         if(!ok&&!archive_.empty()){unlink(archive_.c_str());archive_.clear();}
@@ -95,20 +109,20 @@ class Engine {
         return ok;
     }
 public:
-    explicit Engine(JNIEnv* env):env_(env){}
+    explicit Engine(JNIEnv* env,const std::atomic<bool>& enabled):env_(env),enabled_(enabled){}
     Engine(const Engine&)=delete;Engine& operator=(const Engine&)=delete;
     ~Engine(){reset();}
     void reset(){
         if(klass_){
             auto fn=env_->GetStaticMethodID(klass_,"close","()V");
             if(!clear("close method")&&fn){env_->CallStaticVoidMethod(klass_,fn);clear("close");}
-            env_->DeleteGlobalRef(klass_);klass_=nullptr;
+            {std::lock_guard lock(activeLock);if(activeClass==klass_)activeClass=nullptr;env_->DeleteGlobalRef(klass_);klass_=nullptr;}
         }
         if(!archive_.empty()){unlink(archive_.c_str());archive_.clear();}
         retry_={};
     }
     std::string call(const char* method,const std::string& input){
-        if(!init()||input.size()>2048)return {};
+        if(!init()||!enabled_.load()||input.size()>2048)return {};
         if(env_->PushLocalFrame(16)<0){clear("call frame");return {};}
         std::string out;
         do {
