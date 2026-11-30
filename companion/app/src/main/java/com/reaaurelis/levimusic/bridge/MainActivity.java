@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private LinearLayout list;
     private TextView libraryTitle;
     private boolean showingPlaylists=false;
+    private String localBrowseFolder="";
     private LinearLayout mainArea, fullPlayer, miniPlayer, navigation, queueList;
     private ScrollView queueScroll;
     private LyricKaraokePanel lyricPanel;
@@ -595,9 +596,11 @@ public final class MainActivity extends Activity {
         }
     }
     private void showPlaylists(){
+        localBrowseFolder="";
         showingPlaylists=true;libraryTitle.setText("My Playlists");
         trackCount.setText("");
         list.removeAllViews();
+        librarySearchControl();
         LinearLayout backupControls=new LinearLayout(this);
         backupControls.setOrientation(LinearLayout.HORIZONTAL);
         backupControls.setGravity(Gravity.CENTER_VERTICAL);
@@ -635,7 +638,7 @@ public final class MainActivity extends Activity {
         localMargin.bottomMargin=dp(12);list.addView(importLocal,localMargin);
         TextView scanLocal=text(LocalStorage.allowed(this)?"Refresh Local Storage":"Allow access to device music",13,PRIMARY,true);
         scanLocal.setPadding(dp(15),dp(15),dp(15),dp(15));scanLocal.setBackground(bg(SURFACE,12));
-        scanLocal.setOnClickListener(v->requestMusicAccess());add(list,scanLocal,-1,dp(52));
+        scanLocal.setOnClickListener(v->requestMusicAccess());add(list,scanLocal,-1,52);
         org.json.JSONArray items=PlaylistStore.list(this,"").optJSONArray("playlists");
         if(items==null||items.length()==0){
             TextView empty=text("No playlists yet. Tap + New to create one.",14,SECONDARY,false);
@@ -646,42 +649,92 @@ public final class MainActivity extends Activity {
             JSONObject entry=items.optJSONObject(i);
             if(entry==null)continue;
             String name=entry.optString("name");
-            TextView item=text("♫   "+name+"    ·    "+entry.optInt("count")+" songs",15,PRIMARY,true);
+            if(name.startsWith(LocalStorage.PREFIX))continue;
+            int count=entry.optInt("count");
+            if(name.equals(LocalStorage.ROOT)){
+                count=0;
+                for(String key:LocalStorage.playlists(this).keySet())
+                    if(key.equals(LocalStorage.ROOT)||key.matches("Local Storage / All songs \\(\\d+\\)"))count+=LocalStorage.playlists(this).get(key).size();
+            }
+            TextView item=text((name.equals(LocalStorage.ROOT)?"▸   ":"♫   ")+name+"    ·    "+count+" songs",15,PRIMARY,true);
             item.setBackground(bg(SURFACE,14));
             item.setPadding(dp(18),dp(16),dp(12),dp(16));
-            item.setOnClickListener(v->showPlaylistSongs(name));
+            item.setOnClickListener(v->{if(name.equals(LocalStorage.ROOT))showLocalFolder(name);else showPlaylistSongs(name);});
             if(!LocalStorage.reserved(name))item.setOnLongClickListener(v->{editPlaylist(name);return true;});
             LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);
             row.bottomMargin=dp(8);list.addView(item,row);
         }
     }
+    private void librarySearchControl(){
+        TextView search=text("Search library  ›",14,SECONDARY,true);
+        search.setPadding(dp(15),dp(12),dp(15),dp(12));search.setBackground(bg(SURFACE_ALT,14));
+        search.setOnClickListener(v->{
+            EditText field=new EditText(this);field.setSingleLine(true);field.setHint("Song, artist, folder or playlist");
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Search library").setView(field)
+                .setPositiveButton("Search",(d,w)->{String q=field.getText().toString().trim();if(!q.isEmpty())showPlaylistSongs(PlaylistStore.SEARCH_PREFIX+q);})
+                .setNegativeButton("Cancel",null).create();
+            field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            field.setOnEditorActionListener((t,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH){String q=field.getText().toString().trim();dialog.dismiss();if(!q.isEmpty())showPlaylistSongs(PlaylistStore.SEARCH_PREFIX+q);return true;}return false;});
+            dialog.show();
+        });
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);list.addView(search,lp);
+    }
+    private void localRow(String label,Runnable action){
+        TextView item=text(label,15,PRIMARY,true);item.setBackground(bg(SURFACE,14));
+        item.setPadding(dp(18),dp(16),dp(12),dp(16));item.setOnClickListener(v->action.run());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(8);list.addView(item,lp);
+    }
+    private void showLocalFolder(String folder){
+        localBrowseFolder=folder;showingPlaylists=true;
+        libraryTitle.setText(folder.equals(LocalStorage.ROOT)?folder:folder.substring(folder.lastIndexOf('/')+1));
+        trackCount.setText(folder);list.removeAllViews();librarySearchControl();
+        localRow("‹  "+(folder.equals(LocalStorage.ROOT)?"All playlists":"Parent folder"),()->{
+            if(folder.equals(LocalStorage.ROOT))showPlaylists();
+            else {int cut=folder.lastIndexOf('/');showLocalFolder(folder.substring(0,cut).trim());}
+        });
+        java.util.Map<String,List<MusicCatalog.Song>> entries=LocalStorage.playlists(this);
+        java.util.Set<String> children=new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        String prefix=folder.equals(LocalStorage.ROOT)?LocalStorage.PREFIX:folder+"/";
+        for(String key:entries.keySet()){
+            if(key.equals(folder)){localRow("♫   "+(folder.equals(LocalStorage.ROOT)?"All songs":"Songs in this folder")+" · "+entries.get(key).size(),()->showPlaylistSongs(key));continue;}
+            if(folder.equals(LocalStorage.ROOT)&&key.matches("Local Storage / All songs \\(\\d+\\)")){localRow("♫   "+key.substring(LocalStorage.PREFIX.length()),()->showPlaylistSongs(key));continue;}
+            if(!key.startsWith(prefix))continue;
+            String remaining=key.substring(prefix.length());int slash=remaining.indexOf('/');
+            children.add(slash<0?remaining:remaining.substring(0,slash));
+        }
+        for(String child:children)localRow("▸   "+child,()->showLocalFolder(prefix+child));
+    }
     private void showPlaylistSongs(String playlist){
-        showingPlaylists=true;libraryTitle.setText(playlist);
+        showingPlaylists=true;
+        boolean search=playlist.startsWith(PlaylistStore.SEARCH_PREFIX);
+        libraryTitle.setText(search?"Search results: "+playlist.substring(PlaylistStore.SEARCH_PREFIX.length()):LocalStorage.reserved(playlist)&&playlist.startsWith(LocalStorage.PREFIX)?playlist.substring(playlist.lastIndexOf('/')+1):playlist);
         List<MusicCatalog.Song> songs=PlaylistStore.songs(this,playlist);
         trackCount.setText(songs.size()+" songs");
         list.removeAllViews();
-        TextView back=text("‹  All playlists",13,SECONDARY,true);
+        TextView back=text("‹  "+(localBrowseFolder.isEmpty()?"All playlists":"Back to folder"),13,SECONDARY,true);
         back.setPadding(dp(12),dp(10),0,dp(16));
-        back.setOnClickListener(v->showPlaylists());add(list,back,-1,-2);
+        back.setOnClickListener(v->{if(localBrowseFolder.isEmpty())showPlaylists();else showLocalFolder(localBrowseFolder);});add(list,back,-1,-2);
+        librarySearchControl();
         for(int i=0;i<songs.size();i++){
             final int index=i;
             MusicCatalog.Song song=songs.get(i);
             LinearLayout row=new LinearLayout(this);
             row.setBackground(bg(SURFACE,12));
             row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView item=text(String.format(Locale.ROOT,"%02d",i+1)+"   "+song.title+
-                "  ·  "+song.artist,13,PRIMARY,false);
-            item.setSingleLine(true);item.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.addView(item,new LinearLayout.LayoutParams(0,dp(54),1));
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(12),0,dp(6),0);
+            LinearLayout details=column();details.setGravity(Gravity.CENTER_VERTICAL);details.setPadding(dp(12),0,dp(6),0);
+            TextView item=text(song.title,14,PRIMARY,true);
+            TextView sub=text(LocalStorage.subtitle(song),11,SECONDARY,false);
+            item.setSingleLine(true);sub.setSingleLine(true);
+            item.setEllipsize(android.text.TextUtils.TruncateAt.END);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            details.addView(item);details.addView(sub);
+            row.addView(details,new LinearLayout.LayoutParams(0,dp(54),1));
             TextView remove=text(" × ",18,SECONDARY,true);
             remove.setPadding(dp(10),dp(8),dp(10),dp(8));
             remove.setOnClickListener(v->{PlaylistStore.remove(this,playlist,song.id);showPlaylistSongs(playlist);});
             if(!LocalStorage.reserved(playlist))add(row,remove,48,54);
             row.setOnClickListener(v->{
-                JSONObject response=PlaylistStore.play(this,playlist,index);
-                headerStatus.setText(response.optString("message"));
+                if(search){MusicCatalog.activatePlaylistQueue(songs);headerStatus.setText(PlayerService.play(this,song)?"Playback requested":"Could not start player");}
+                else {JSONObject response=PlaylistStore.play(this,playlist,index);headerStatus.setText(response.optString("message"));}
             });
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(54));
             params.bottomMargin=dp(7);list.addView(row,params);
@@ -696,11 +749,12 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Cancel",null).show();
             return;
         }
-        String[] names=new String[items.length()];
+        java.util.ArrayList<String> writable=new java.util.ArrayList<>();
         for(int i=0;i<items.length();i++){
             JSONObject entry=items.optJSONObject(i);
-            names[i]=entry==null?"":entry.optString("name");
+            if(entry!=null&&!LocalStorage.reserved(entry.optString("name")))writable.add(entry.optString("name"));
         }
+        String[] names=writable.toArray(new String[0]);
         new AlertDialog.Builder(this).setTitle("Add to playlist")
             .setItems(names,(d,index)->{
                 JSONObject result=PlaylistStore.add(this,names[index],song);

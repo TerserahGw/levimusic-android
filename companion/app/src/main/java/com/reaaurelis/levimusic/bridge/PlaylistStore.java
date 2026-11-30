@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Local-only persistent playlists, independent of the current search result page. */
 public final class PlaylistStore {
+    static final String SEARCH_PREFIX="@library-search:";
     private static final String PREFS="levimusic_playlists";
     private static final String DATA="playlists_json";
     private static final int MAX_PLAYLISTS=40;
@@ -189,9 +190,12 @@ public final class PlaylistStore {
         return result;
     }
     public static synchronized List<MusicCatalog.Song> songs(Context context,String name) {
+        if(name!=null&&name.startsWith(SEARCH_PREFIX))return search(context,name.substring(SEARCH_PREFIX.length()));
         if(LocalStorage.reserved(name))return LocalStorage.songs(context,name);
+        return storedSongs(read(context),name);
+    }
+    private static List<MusicCatalog.Song> storedSongs(JSONArray all,String name){
         List<MusicCatalog.Song> out=new ArrayList<>();
-        JSONArray all=read(context);
         int index=find(all,cleanName(name));
         if(index<0)return out;
         JSONArray tracks=all.optJSONObject(index).optJSONArray("tracks");
@@ -208,10 +212,40 @@ public final class PlaylistStore {
         }
         return out;
     }
+    private static boolean matches(MusicCatalog.Song song,String q,String collection){
+        String searchable=(song.title+" "+song.artist+" "+song.album+" "+LocalStorage.source(song)+" "+collection).toLowerCase(Locale.ROOT);
+        for(String token:q.split("\\s+"))if(!searchable.contains(token))return false;
+        return true;
+    }
+    private static List<MusicCatalog.Song> search(Context context,String query){
+        String q=query.trim().toLowerCase(Locale.ROOT);
+        if(q.isEmpty())return new ArrayList<>();
+        java.util.LinkedHashMap<String,MusicCatalog.Song> found=new java.util.LinkedHashMap<>();
+        for(Map.Entry<String,List<MusicCatalog.Song>> entry:LocalStorage.playlists(context).entrySet())
+            for(MusicCatalog.Song song:entry.getValue())if(matches(song,q,entry.getKey()))found.putIfAbsent(song.id,song);
+        JSONArray data=read(context);
+        for(int i=0;i<data.length();i++){
+            JSONObject item=data.optJSONObject(i);if(item==null)continue;
+            String name=item.optString("name");
+            if(LocalStorage.reserved(name))continue;
+            for(MusicCatalog.Song song:storedSongs(data,name))if(matches(song,q,name))found.putIfAbsent(song.id,song);
+        }
+        List<MusicCatalog.Song> result=new ArrayList<>(found.values());
+        result.sort(java.util.Comparator.comparing((MusicCatalog.Song song)->song.title,String.CASE_INSENSITIVE_ORDER).thenComparing(song->song.id));
+        return result.size()>MAX_TRACKS?new ArrayList<>(result.subList(0,MAX_TRACKS)):result;
+    }
+    // Keep the exact read-only search snapshot used by the UI, so row indices do not drift.
+    private static String lastSearchName="";
+    private static List<MusicCatalog.Song> lastSearchSongs=new ArrayList<>();
     public static synchronized JSONObject tracks(Context context,String name) {
         List<MusicCatalog.Song> tracks=songs(context,name);
         JSONArray items=new JSONArray();
-        for(MusicCatalog.Song song:tracks)items.put(song.json());
+        if(name!=null&&name.startsWith(SEARCH_PREFIX)){lastSearchName=name;lastSearchSongs=new ArrayList<>(tracks);}
+        for(MusicCatalog.Song song:tracks){
+            JSONObject item=song.json();
+            try{item.put("artist",LocalStorage.subtitle(song));}catch(Exception ignored){}
+            items.put(item);
+        }
         JSONObject result=result(true,"OK");
         try{result.put("name",LocalStorage.reserved(name)?name:cleanName(name)).put("tracks",items).put("count",items.length());}
         catch(Exception ignored){}
@@ -285,7 +319,8 @@ public final class PlaylistStore {
     }
 
     public static synchronized JSONObject play(Context context,String name,int index) {
-        List<MusicCatalog.Song> songs=songs(context,name);
+        List<MusicCatalog.Song> songs=name!=null&&name.startsWith(SEARCH_PREFIX)&&name.equals(lastSearchName)?new ArrayList<>(lastSearchSongs):songs(context,name);
+        if(!LocalStorage.allowed(context)&&songs.stream().anyMatch(song->LocalStorage.isId(song.id)))return result(false,"Music access changed; refresh Library");
         if(songs.isEmpty())return result(false,"Playlist is empty");
         if(index<0||index>=songs.size())return result(false,"Invalid track index");
         MusicCatalog.activatePlaylistQueue(songs);

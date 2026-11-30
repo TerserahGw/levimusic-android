@@ -51,6 +51,40 @@ constexpr const char* MODULE = "levimusic.player";
 constexpr const char* API = "https://api.audius.co/v1";
 constexpr const char* APP_NAME = "LeviMusicBedrock";
 
+constexpr std::string_view LibrarySearchPrefix="@library-search:";
+constexpr std::string_view LocalFolderPrefix="@folder:";
+bool libraryReadOnly(const std::string& name){return name=="Offline"||name.starts_with("Local Storage")||name.starts_with(LibrarySearchPrefix);}
+std::vector<std::string> visibleLibrary(const std::vector<std::string>& names,const std::string& folder){
+    std::vector<std::string> out;std::set<std::string> seen;
+    const std::string root="Local Storage";
+    if(!folder.empty())out.emplace_back("@back");
+    for(const auto& name:names){
+        if(folder.empty()){
+            if(name==root){out.emplace_back("@folder:"+root);continue;}
+            if(!name.starts_with("Local Storage / "))out.push_back(name);
+        }else{
+            if(name==folder){out.push_back(name);continue;}
+            const std::string prefix=folder==root?root+" / ":folder+"/";
+            if(!name.starts_with(prefix))continue;
+            auto part=name.substr(prefix.size());auto slash=part.find('/');
+            if(folder==root&&part.starts_with("All songs (")&&slash==std::string::npos){out.push_back(name);continue;}
+            auto key="@folder:"+prefix+part.substr(0,slash);
+            if(seen.insert(key).second)out.push_back(key);
+        }
+    }
+    return out;
+}
+std::string libraryLabel(const std::string& key,const std::string& folder){
+    if(key=="@back")return "Back";
+    if(key.starts_with(LocalFolderPrefix)){
+        auto path=key.substr(LocalFolderPrefix.size());auto slash=path.rfind('/');
+        return slash==std::string::npos?path:path.substr(slash+1+(slash+1<path.size()&&path[slash+1]==' '?1:0));
+    }
+    if(key==folder)return key=="Local Storage"?"All songs":"Songs in this folder";
+    if(key.starts_with("Local Storage / All songs ("))return key.substr(16);
+    return key;
+}
+std::string libraryLower(std::string s){std::transform(s.begin(),s.end(),s.begin(),[](unsigned char c){return std::tolower(c);});return s;}
 struct Track {
     std::string id;
     std::string title;
@@ -2495,6 +2529,8 @@ class LeviMusic {
     bool standalonePlaylistQueue_=false;
     int rightTab_=0; // 0 Search, 1 Up Next, 2 Lyrics, 3 Playlist
     std::vector<std::string> playlistNames_;
+    std::string localFolder_;
+    bool librarySearchTyping_=false;
     std::string activePlaylist_;
     std::string renameTarget_,pendingDelete_;
     int libraryMode_=0; // 0 Search, 1 saved playlists, 2 saved tracks, 3 Up Next radio/playlist queue
@@ -2750,19 +2786,20 @@ public:
             return enqueue(Action::QueueAdd,value);
         }
         if(action=="playlistList")return enqueue(Action::PlaylistList);
+        if(action=="librarySearch"&&!value.empty())return enqueue(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+value);
         if(action=="playlistCreate"&&!value.empty())return enqueue(Action::PlaylistCreate,value);
         if(action=="playlistOpen"){
             if(std::find(playlistNames_.begin(),playlistNames_.end(),value)==playlistNames_.end())return false;
             return enqueue(Action::PlaylistOpen,value);
         }
         if(action=="playlistPlay"||action=="playlistRemove"){
-            if(libraryMode_!=2||activePlaylist_.empty())return false;
+            if(libraryMode_!=2||activePlaylist_.empty()||(action=="playlistRemove"&&libraryReadOnly(activePlaylist_)))return false;
             auto i=member(results_);if(i==results_.end())return false;
             return enqueue(action=="playlistPlay"?Action::PlaylistPlay:Action::PlaylistRemove,
                 action=="playlistPlay"?std::to_string(std::distance(results_.cbegin(),std::vector<Track>::const_iterator(i))):value);
         }
         if(action=="playlistAdd"){
-            if(activePlaylist_.empty()||member(searchCache_)==searchCache_.end())return false;
+            if(activePlaylist_.empty()||libraryReadOnly(activePlaylist_)||member(searchCache_)==searchCache_.end())return false;
             return enqueue(Action::PlaylistAdd,value);
         }
         return false;
@@ -3728,7 +3765,7 @@ private:
                         }));
                 }else count=rightTab_==0?results_.size():rightTab_==1?queueTracks_.size():
                     rightTab_==2?lyrics_.size():
-                    (libraryMode_==1?playlistNames_.size():results_.size());
+                    (libraryMode_==1?visibleLibrary(playlistNames_,localFolder_).size():results_.size());
                 const int visible=settingsOpen_?7:int(l.rows.size());
                 const int limit=std::max(0,int(count)-visible);
                 const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,34*l.s))),0,limit);
@@ -3864,7 +3901,7 @@ private:
             pl::input::hideKeyboard();
         }else if(l.tabPlaylist.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
-                rightTab_=3;libraryMode_=1;page_=0;selected_=-1;typing_=false;
+                rightTab_=3;libraryMode_=1;page_=0;selected_=-1;typing_=false;localFolder_.clear();query_.clear();librarySearchTyping_=false;
                 contentChanged_=std::chrono::steady_clock::now();
             }
             pl::input::hideKeyboard();
@@ -3892,12 +3929,21 @@ private:
                 {std::lock_guard lock(mu_);q=query_;typing_=false;page_=0;}
                 pl::input::hideKeyboard();
                 addJob(Action::Search,q);
+            }else if(tab==3 && l.searchBox.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);if(!librarySearchTyping_)query_.clear();librarySearchTyping_=true;typing_=true;renameTarget_.clear();}
+                pl::input::showKeyboard();
+            }else if(tab==3 && l.searchGo.contains(e.x,e.y)){
+                std::string q;{std::lock_guard lock(mu_);if(librarySearchTyping_)q=query_;typing_=false;}
+                pl::input::hideKeyboard();if(!q.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+q);
+            }else if(tab==3 && mode==2 && l.savedInput.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);libraryMode_=1;page_=0;selected_=-1;typing_=false;query_.clear();librarySearchTyping_=false;}
+                pl::input::hideKeyboard();
             }else if(tab==3 && mode==1 && l.savedInput.contains(e.x,e.y)){
-                {std::lock_guard lock(mu_);query_.clear();typing_=true;}
+                {std::lock_guard lock(mu_);if(!localFolder_.empty())return true;query_.clear();typing_=true;librarySearchTyping_=false;}
                 pl::input::showKeyboard();
             }else if(tab==3 && mode==1 && l.savedCreate.contains(e.x,e.y)){
                 std::string name;
-                {std::lock_guard lock(mu_);name=query_;typing_=false;}
+                {std::lock_guard lock(mu_);if(!localFolder_.empty()||librarySearchTyping_)return true;name=query_;typing_=false;}
                 pl::input::hideKeyboard();
                 std::string old;
                 {std::lock_guard lock(mu_);old=renameTarget_;renameTarget_.clear();}
@@ -3919,7 +3965,7 @@ private:
                     const size_t count=tab==0?results_.size():
                             tab==1?queueTracks_.size():
                             tab==2?lyrics_.size():
-                            mode==1?playlistNames_.size():results_.size();
+                            mode==1?visibleLibrary(playlistNames_,localFolder_).size():results_.size();
                     if(static_cast<size_t>((page_+1)*5)<count){++page_;
                         if(tab==2)lyricsAutoScroll_=false;
                         contentChanged_=std::chrono::steady_clock::now();}
@@ -3932,12 +3978,13 @@ private:
                 bool renamePlaylist=false,deletePlaylist=false;
                 {
                     std::lock_guard lock(mu_);
+                    auto visible=visibleLibrary(playlistNames_,localFolder_);
                     for(size_t i=0;i<l.rows.size();i++){
                         int index=(compactUi_?page_:page_*5)+static_cast<int>(i);
                         const bool inRange=tab==0?index<static_cast<int>(results_.size()):
                             tab==1?index<static_cast<int>(queueTracks_.size()):
                             tab==2?index<static_cast<int>(lyrics_.size()):
-                            mode==1?index<static_cast<int>(playlistNames_.size()):
+                            mode==1?index<static_cast<int>(visible.size()):
                                     index<static_cast<int>(results_.size());
                         if(!inRange || !l.rows[i].contains(e.x,e.y))continue;
                         if(tab!=2)selected_=index;
@@ -3949,14 +3996,14 @@ private:
                             e.x>l.rows[i].x+l.rows[i].w-124*l.s;
                         minus=tab==1 && index>0
                             && e.x>l.rows[i].x+l.rows[i].w-42*l.s;
-                        playlistRemove=tab==3 && mode==2 && activePlaylist_.rfind("Local Storage",0)!=0 &&
+                        playlistRemove=tab==3 && mode==2 && !libraryReadOnly(activePlaylist_) &&
                             e.x>l.rows[i].x+l.rows[i].w-42*l.s;
                         if(tab==0){id=results_[static_cast<size_t>(index)].id;
                             if(saveOffline)offlineSave=true;}
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
                         else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
-                        else if(mode==1)name=playlistNames_[static_cast<size_t>(index)];
-                        if(tab==3&&mode==1&&name.rfind("Local Storage",0)!=0){
+                        else if(mode==1)name=visible[static_cast<size_t>(index)];
+                        if(tab==3&&mode==1&&!libraryReadOnly(name)&&!name.starts_with(LocalFolderPrefix)&&name!="@back"){
                             deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
                             renamePlaylist=!deletePlaylist&&e.x>l.rows[i].x+l.rows[i].w-70*l.s;
                         }
@@ -3976,8 +4023,16 @@ private:
                         }
                     }
                     else if(mode==1){
-                        if(renamePlaylist){
-                            {std::lock_guard lock(mu_);renameTarget_=name;query_=name;typing_=true;}
+                        if(name=="@back"||name.starts_with(LocalFolderPrefix)){
+                            std::lock_guard lock(mu_);
+                            if(name=="@back"){
+                                auto cut=localFolder_.rfind('/');
+                                localFolder_=cut==std::string::npos?"":localFolder_.substr(0,cut);
+                                while(!localFolder_.empty()&&localFolder_.back()==' ')localFolder_.pop_back();
+                            }else localFolder_=name.substr(LocalFolderPrefix.size());
+                            page_=0;selected_=-1;query_.clear();typing_=false;librarySearchTyping_=false;
+                        }else if(renamePlaylist){
+                            {std::lock_guard lock(mu_);renameTarget_=name;query_=name;typing_=true;librarySearchTyping_=false;}
                             pl::input::showKeyboard();
                         }else if(deletePlaylist){
                             bool confirmed=false;
@@ -4013,10 +4068,10 @@ private:
         }
         if(editing){if(submit){
             pl::input::hideKeyboard();
-            int mode;{std::lock_guard lock(mu_);mode=libraryMode_;}
-            std::string old;
-            {std::lock_guard lock(mu_);old=renameTarget_;renameTarget_.clear();}
-            addJob(mode==1?(old.empty()?Action::PlaylistCreate:Action::PlaylistRename):Action::Search,
+            int mode;bool librarySearch;std::string old;
+            {std::lock_guard lock(mu_);mode=libraryMode_;librarySearch=rightTab_==3&&librarySearchTyping_;old=renameTarget_;renameTarget_.clear();}
+            if(librarySearch){if(!query.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+query);}
+            else addJob(mode==1?(old.empty()?Action::PlaylistCreate:Action::PlaylistRename):Action::Search,
                 old.empty()?query:old+"\n"+query);
         }paint();}
         return editing;
@@ -4056,10 +4111,10 @@ private:
         }
         if(editing&&e.isKeyDown){if(submit){
             pl::input::hideKeyboard();
-            int mode;{std::lock_guard lock(mu_);mode=libraryMode_;}
-            std::string old;
-            {std::lock_guard lock(mu_);old=renameTarget_;renameTarget_.clear();}
-            addJob(mode==1?(old.empty()?Action::PlaylistCreate:Action::PlaylistRename):Action::Search,
+            int mode;bool librarySearch;std::string old;
+            {std::lock_guard lock(mu_);mode=libraryMode_;librarySearch=rightTab_==3&&librarySearchTyping_;old=renameTarget_;renameTarget_.clear();}
+            if(librarySearch){if(!query.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+query);}
+            else addJob(mode==1?(old.empty()?Action::PlaylistCreate:Action::PlaylistRename):Action::Search,
                 old.empty()?query:old+"\n"+query);
         }paint();}
         if(editing)return true;
@@ -4116,6 +4171,7 @@ private:
         std::string title,artist,info,query,lyric,coverImage,coverUrl;
         std::vector<Track> tracks,queueTracks;
         std::vector<std::string> playlistNames;
+        std::string localFolder;bool librarySearchTyping=false;
         std::string activePlaylist;
         std::vector<Lyric> timedLyrics;
         float lyricAge=100.f;
@@ -4129,7 +4185,7 @@ private:
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;
-            if(!modernMenu_&&!webVisible_){tracks=results_;queueTracks=queueTracks_;playlistNames=playlistNames_;}
+            if(!modernMenu_&&!webVisible_){tracks=results_;queueTracks=queueTracks_;playlistNames=visibleLibrary(playlistNames_,localFolder_);localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
             if(worldLyrics3D_||(!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
@@ -4699,11 +4755,11 @@ private:
                 text(labelX,row.y+std::min(row.h-5*u,15*u),
                      prefix+songs[n].title,10.9f*u,withAlpha(C_TEXT,static_cast<uint8_t>(255.f*rowIn)),maxChars);
                 text(labelX,row.y+std::min(row.h-3*u,30*u),
-                     songs[n].artist.empty()?"Unknown artist":songs[n].artist,8.8f*u,
+                     (songs[n].artist.empty()||libraryLower(songs[n].artist)=="unknown artist"||libraryLower(songs[n].artist)=="<unknown>")?(songs[n].id.starts_with("offline:")?"Offline":songs[n].id.starts_with("local_")?"Local Storage":songs[n].id.starts_with("spotify:")?"Spotify":"YouTube"):songs[n].artist,8.8f*u,
                      withAlpha(C_DIM,static_cast<uint8_t>(255.f*rowIn)),maxChars);
                 if(isRadio && n>0){
                     icon("x",row.x+row.w-28*u,row.y+5*u,18*u);
-                }else if(isSaved){
+                }else if(isSaved&&!libraryReadOnly(activePlaylist)){
                     icon("trash-2",row.x+row.w-28*u,row.y+5*u,18*u);
                 }else if(addControl){
                     icon("download",row.x+row.w-119*u,row.y+5*u,18*u);
@@ -4799,13 +4855,19 @@ private:
                 drawPage(timedLyrics.size(),"LYRICS");
             }
         }else if(rightTab==3){
+            box(l.searchBox,withAlpha(ambientCard,210),10.f);
+            text(l.searchBox.x+10*u,l.searchBox.y+22*u,librarySearchTyping&&!query.empty()?query:"Search library...",11.2f*u,C_DIM,55);
+            box(l.searchGo,withAlpha(ambientAccent,220),10.f);
+            icon("search",l.searchGo.x+13*u,l.searchGo.y+7*u,20*u);
             if(libraryMode==1){
+                if(localFolder.empty()){
                 box(l.savedInput,withAlpha(ambientCard,210),10.f);
                 text(l.savedInput.x+9*u,l.savedInput.y+21*u,
-                     typing?("_ "+query):(query.empty()?"Name or YouTube playlist URL...":query),
+                     typing&&!librarySearchTyping?("_ "+query):(query.empty()||librarySearchTyping?"Name or YouTube playlist URL...":query),
                      11.2f*u,typing?C_TEXT:C_DIM,47);
                 box(l.savedCreate,withAlpha(ambientAccent,220),10.f);
                 icon("plus",l.savedCreate.x+14*u,l.savedCreate.y+6*u,18*u);
+                }else text(l.savedInput.x+9*u,l.savedInput.y+21*u,libraryLabel("@folder:"+localFolder,""),12*u,C_TEXT,48);
                 for(size_t i=0;i<l.rows.size();i++){
                     size_t index=static_cast<size_t>(compact?page:page*5)+i;
                     if(index>=playlistNames.size())break;
@@ -4815,15 +4877,17 @@ private:
                     row.y+=(1.f-in)*9*u;
                     box(row,withAlpha(ambientCard,static_cast<uint8_t>(205.f*in)),10.f);
                     text(row.x+11*u,row.y+std::min(19*u,row.h-3*u),
-                         playlistNames[index],11.8f*u,
+                         libraryLabel(playlistNames[index],localFolder),11.8f*u,
                          withAlpha(C_TEXT,static_cast<uint8_t>(255.f*in)),58);
-                    icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);
-                    icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);
+                    if(playlistNames[index].starts_with(LocalFolderPrefix)||playlistNames[index]=="@back")icon("chevron-right",row.x+row.w-29*u,row.y+5*u,17*u);
+                    else if(!libraryReadOnly(playlistNames[index])){icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);}
                 }
                 drawPage(playlistNames.size(),"PLAYLISTS");
             }else if(libraryMode==2){
-                text(l.right.x+16*u,l.right.y+103*u,
-                     activePlaylist.empty()?"SAVED PLAYLIST":activePlaylist,
+                box(l.savedInput,withAlpha(ambientCard,210),10.f);
+                text(l.savedInput.x+9*u,l.savedInput.y+21*u,"Back to folders / playlists",11.2f*u,C_DIM,45);
+                text(l.right.x+16*u,l.right.y+114*u,
+                     activePlaylist.starts_with(LibrarySearchPrefix)?"Search results":activePlaylist.empty()?"SAVED PLAYLIST":libraryLabel(activePlaylist,localFolder),
                      12.6f*u,C_TEXT,56);
                 drawSongs(tracks,false,false,true);
             }
@@ -5970,6 +6034,24 @@ private:
                         update("Playlist deleted",job.query,"Songs were not deleted");break;
                     }
                     case Action::PlaylistOpen:{
+                        if(job.query.starts_with(LibrarySearchPrefix)){
+                            auto q=libraryLower(job.query.substr(LibrarySearchPrefix.size()));
+                            std::vector<Track> matches;std::set<std::string> seen;
+                            auto collect=[&](const std::vector<Track>& list,const std::string& source){
+                                for(auto song:list){
+                                    auto hay=libraryLower(song.title+" "+song.artist+" "+source);
+                                    std::istringstream tokens(q);std::string token;bool ok=!q.empty();
+                                    while(tokens>>token)if(hay.find(token)==std::string::npos){ok=false;break;}
+                                    if(ok&&seen.insert(song.id).second)matches.push_back(std::move(song));
+                                }
+                            };
+                            collect(offlineTracks(self_.getConfigDir()/"music"),"Offline");
+                            for(const auto& item:localPlaylists_)collect(item.second,item.first);
+                            std::sort(matches.begin(),matches.end(),[](const Track& a,const Track& b){return libraryLower(a.title)<libraryLower(b.title);});
+                            if(matches.size()>300)matches.resize(300);
+                            loadTrackCovers(env,matches);
+                            std::lock_guard lock(mu_);results_=std::move(matches);activePlaylist_=job.query;libraryMode_=2;page_=0;selected_=-1;break;
+                        }
                         if(job.query=="Offline"){
                             auto songs=offlineTracks(self_.getConfigDir()/"music");
                             loadTrackCovers(env,songs);
@@ -6025,7 +6107,8 @@ private:
                         int index=-1;try{index=std::stoi(job.query);}catch(...){}
                         std::string name;{std::lock_guard lock(mu_);name=activePlaylist_;}
                         std::vector<Track> songs;
-                        if(name=="Offline")songs=offlineTracks(self_.getConfigDir()/"music");
+                        if(name.starts_with(LibrarySearchPrefix)){std::lock_guard lock(mu_);songs=results_;}
+                        else if(name=="Offline")songs=offlineTracks(self_.getConfigDir()/"music");
                         else if(auto it=localPlaylists_.find(name);it!=localPlaylists_.end())songs=it->second;
                         loadTrackCovers(env,songs);
                         if(index<0||index>=int(songs.size()))break;
