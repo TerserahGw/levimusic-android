@@ -58,7 +58,14 @@ public final class PlayerService extends MediaSessionService {
     private ExoPlayer player;
     private ImmersiveAudioProcessor immersiveProcessor=new ImmersiveAudioProcessor();
     private ExoPlayer incoming,outgoing;
-    private ImmersiveAudioProcessor incomingProcessor;
+    private ImmersiveAudioProcessor incomingProcessor,outgoingProcessor;
+    private boolean normalizeEnabled,ambientEnabled;
+    private volatile float ambientLevel;
+    public static void audioOptions(Context c,boolean normalize,boolean ambient){
+        android.content.SharedPreferences prefs=c.getSharedPreferences("audio_options",Context.MODE_PRIVATE);
+        if(prefs.getBoolean("normalize",false)!=normalize||prefs.getBoolean("ambient",false)!=ambient)prefs.edit().putBoolean("normalize",normalize).putBoolean("ambient",ambient).apply();
+        PlayerService p=active;if(p!=null)p.handler.post(()->{p.normalizeEnabled=normalize;p.ambientEnabled=ambient;p.immersiveProcessor.setOptions(normalize,ambient);if(p.incomingProcessor!=null)p.incomingProcessor.setOptions(normalize,ambient);if(p.outgoingProcessor!=null)p.outgoingProcessor.setOptions(normalize,false);if(!ambient)p.ambientLevel=0;});
+    }
     private MusicCatalog.Song stagedSong;
     private String stagedProvider="";
     private int stageSerial;
@@ -115,12 +122,13 @@ public final class PlayerService extends MediaSessionService {
         requestedImmersiveEnvironment=safe;
         PlayerService current=active;
         if(current==null){Log.i(TAG,"Immersive environment queued: "+safe);return;}
-        current.handler.post(()->{current.immersiveProcessor.setEnvironment(safe);if(current.incomingProcessor!=null)current.incomingProcessor.setEnvironment(safe);});
+        current.handler.post(()->{current.immersiveProcessor.setEnvironment(safe);if(current.incomingProcessor!=null)current.incomingProcessor.setEnvironment(safe);if(current.outgoingProcessor!=null)current.outgoingProcessor.setEnvironment(safe);});
         current.handler.post(()->{
             if(!safe.equals(current.immersiveEnvironment))
                 Log.i(TAG,"Immersive environment applied: "+safe);
             current.immersiveEnvironment=safe;
-            current.applyImmersiveSound();
+            // PCM DSP already applies the environment; avoid duplicate hardware EQ/reverb.
+            current.releaseImmersiveSound();
         });
     }
     private void releaseImmersiveSound(){
@@ -429,6 +437,8 @@ public final class PlayerService extends MediaSessionService {
         app.myspoti.extensions.LeviSources.init(new java.io.File(getFilesDir(),"orpheon-extensions"));
         immersiveEnvironment=requestedImmersiveEnvironment;
         immersiveProcessor.setEnvironment(immersiveEnvironment);
+        android.content.SharedPreferences options=getSharedPreferences("audio_options",MODE_PRIVATE);
+        normalizeEnabled=options.getBoolean("normalize",false);ambientEnabled=options.getBoolean("ambient",false);immersiveProcessor.setOptions(normalizeEnabled,ambientEnabled);
         BridgeApi.ensureStarted(getApplicationContext());
         NotificationManager notifications=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
         if(notifications!=null && Build.VERSION.SDK_INT>=26){
@@ -474,7 +484,7 @@ public final class PlayerService extends MediaSessionService {
     }
     private void bindPlayer(ExoPlayer bound){
         bound.addListener(new Player.Listener(){
-            @Override public void onIsPlayingChanged(boolean value){if(player==bound){playing=value;if(!value&&bound.getPlaybackState()==Player.STATE_READY){finishFade();clearStage();saveRecovery(true);}}}
+            @Override public void onIsPlayingChanged(boolean value){if(player==bound){playing=value;if(!value&&!bound.getPlayWhenReady()){finishFade();clearStage();saveRecovery(true);}}}
             @Override public void onPlaybackStateChanged(int state){
                 if(player!=bound)return;
                 if(state==Player.STATE_READY){loading=false;saveRecovery(true);}
@@ -503,12 +513,12 @@ public final class PlayerService extends MediaSessionService {
         @Override public void run(){
             if(player!=null){
                 try{
-                    if(!recoveryPending){positionMs=Math.max(0,player.getCurrentPosition());durationMs=Math.max(0,player.getDuration());}
+                    if(!recoveryPending&&!loading){positionMs=Math.max(0,player.getCurrentPosition());durationMs=Math.max(0,player.getDuration());}
                     playing=player.isPlaying();
                     if(fadeEnabled)checkCrossfade();
                     if(playing)saveRecovery(false);
                     captureBeat();
-                    applyImmersiveSound();
+                    ambientLevel=ambientEnabled&&playing?immersiveProcessor.intensity():0f;
                     if(minecraftConnected&&SystemClock.uptimeMillis()-minecraftHeartbeat>12000){
                         stopFromGame();return;
                     }
@@ -617,7 +627,7 @@ public final class PlayerService extends MediaSessionService {
     }
     private void finishFade(){
         fadeHandler.removeCallbacks(fadeStep);
-        if(outgoing!=null){outgoing.release();outgoing=null;}
+        if(outgoing!=null){outgoing.release();outgoing=null;}outgoingProcessor=null;
         if(player!=null)player.setVolume(1f);
     }
     private final Runnable fadeStep=new Runnable(){public void run(){
@@ -663,7 +673,7 @@ public final class PlayerService extends MediaSessionService {
                 handler.post(()->{
                     if(player==null||ticket!=stageSerial||!fadeEnabled)return;
                     try{
-                        incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);
+                        incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);incomingProcessor.setOptions(normalizeEnabled,ambientEnabled);
                         incoming=makePlayer(incomingProcessor,false);
                         ExoPlayer prepared=incoming;prepared.setVolume(0f);
                         MediaMetadata.Builder meta=new MediaMetadata.Builder().setTitle(target.title).setArtist(target.artist);
@@ -694,7 +704,7 @@ public final class PlayerService extends MediaSessionService {
         releaseBeat();releaseImmersiveSound();
         incoming=null;stagedSong=null;stageManual=false;stageSerial++;
         navigationGeneration++;pendingNext=false;endQueued=false;
-        player=next;immersiveProcessor=incomingProcessor;incomingProcessor=null;
+        player=next;outgoingProcessor=immersiveProcessor;immersiveProcessor=incomingProcessor;incomingProcessor=null;
         song=selected;extensionProvider=stagedProvider;stagedProvider="";
         positionMs=0;durationMs=selected.durationMs;loading=false;
         recentSongs.addLast(selected.id);while(recentSongs.size()>16)recentSongs.removeFirst();
@@ -704,7 +714,7 @@ public final class PlayerService extends MediaSessionService {
         next.setAudioAttributes(audio,true);next.setHandleAudioBecomingNoisy(true);
         session.setPlayer(next);
         if(length>80){outgoing=old;fadeStart=fadeTickAt=SystemClock.uptimeMillis();fadePlayed=0;fadeLength=length;next.setVolume(0f);next.play();fadeHandler.post(fadeStep);}
-        else{old.release();next.setVolume(1f);next.play();}
+        else{old.release();outgoingProcessor=null;next.setVolume(1f);next.play();}
         statusMessage="Playing";saveRecovery(true);if(!MusicCatalog.isPlaylistQueue())fillRadio();
     }
     private JSONObject makeStatus(){
@@ -723,7 +733,7 @@ public final class PlayerService extends MediaSessionService {
                 .put("repeatMode",repeatMode)
                 .put("shuffle",MusicCatalog.isShuffle())
                 .put("immersiveEnvironment",immersiveEnvironment)
-                .put("crossfade",fadeEnabled).put("crossfadeSeconds",fadeSeconds)
+                .put("ambientLevel",ambientLevel).put("crossfade",fadeEnabled).put("crossfadeSeconds",fadeSeconds)
                 .put("queueMode",MusicCatalog.isPlaylistQueue()?"playlist":"radio")
                 .put("nextCount",MusicCatalog.upcomingCount(current==null?"":current.id))
                 .put("positionMs",positionMs)
