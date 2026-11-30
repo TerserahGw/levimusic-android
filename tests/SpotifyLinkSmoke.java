@@ -15,6 +15,8 @@ public class SpotifyLinkSmoke {
             ok(link.trackKey().equals("spotify_"+ID));
         }
         ok(SpotifyLink.parse("https://open.spotify.com/playlist/"+ID).isPlaylist());
+        SpotifyLink share=SpotifyLink.parse("https://open.spotify.com/playlist/3TnsBSqmQ9dZV83KHwzyse?si=KRXmqk-XQPWQRsOWfL3EGQ&utm_source=copy-link&pi=V-YSIl2DR22az&sci=spotify%3Acard-config%3A6y1ngMeDc8zwQuKnG2Irbe");
+        ok(share!=null&&share.isPlaylist()&&share.url().equals("https://open.spotify.com/playlist/3TnsBSqmQ9dZV83KHwzyse"));
         for(String s:new String[]{
             null,"https://open.spotify.com.evil.test/track/"+ID,
             "https://evil.test@open.spotify.com/track/"+ID,
