@@ -1,0 +1,10 @@
+.section .rodata.lm_embedded,"a",%progbits
+.balign 16
+.global lm_embedded_start
+.hidden lm_embedded_start
+.global lm_embedded_end
+.hidden lm_embedded_end
+lm_embedded_start:
+.incbin "@EMBEDDED_ARCHIVE@"
+lm_embedded_end:
+.section .note.GNU-stack,"",%progbits
