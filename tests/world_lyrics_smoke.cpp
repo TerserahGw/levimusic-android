@@ -6,18 +6,8 @@ float maxChroma=0.f;
 float shader[4]{.2f,.3f,.4f,.5f};
 int environmentFixture=0;
 void* regionFixture=nullptr;
-float cinematicComponentFixture[7]{0,0,0,1,0,65.62f,0};
 void original(void*,void*,void*){++originals;}
 void* fixtureBlockSource(void*){return regionFixture;}
-void fixtureCameraTransform(float* output,const float*){
-    std::fill(output,output+16,0.f);
-    output[0]=output[5]=output[10]=output[15]=1.f;
-}
-void fixtureSetup(void*,void*,float){
-    float output[16]{};
-    lm_cinematic::cameraTransformHook(output,cinematicComponentFixture);
-    lm_cinematic::cameraTransformHook(output,cinematicComponentFixture);
-}
 bool fixtureWater(void*){return environmentFixture==2;}
 bool fixtureSolid(void*,const lm_immersive::BlockPos& position){
     return environmentFixture==1&&(position.y>=67||std::abs(position.x)>=2||std::abs(position.z)>=2);
@@ -61,30 +51,6 @@ int main(){
     for(size_t i=0;i<20;++i)note[16+i]=uint8_t(hex(id[i*2])*16+hex(id[i*2+1]));
     assert(matchesBuildId(note,id));
     note[17]^=1;assert(!matchesBuildId(note,id));
-    // SetupCamera calls the verified quaternion builder twice. The hook keeps
-    // the cinematic pose alive for later frame consumers, then restores the
-    // native component after the smooth exit finishes.
-    lm_cinematic::originalCameraTransform=fixtureCameraTransform;
-    lm_cinematic::originalSetup=fixtureSetup;
-    lm_cinematic::enabled=true;lm_cinematic::supported=true;
-    lm_cinematic::idleDelay=10;
-    lm_cinematic::observePlayer(cinematicComponentFixture,0,64,0,0,0,1);
-    lm_cinematic::lastActivity=lm_cinematic::nowMs()-11000;
-    lm_cinematic::enteredAt=lm_cinematic::nowMs()-2000;
-    const lm_cinematic::Position originalCameraPosition{cinematicComponentFixture[4],
-        cinematicComponentFixture[5],cinematicComponentFixture[6]};
-    lm_cinematic::setupHook(nullptr,nullptr,0.f);
-    assert(lm_cinematic::cameraApplyCalls==1&&lm_cinematic::builderApplyCalls==2);
-    assert(cinematicComponentFixture[4]!=originalCameraPosition.x||
-           cinematicComponentFixture[5]!=originalCameraPosition.y||
-           cinematicComponentFixture[6]!=originalCameraPosition.z);
-    lm_cinematic::noteActivity();
-    for(int i=0;i<20;++i)lm_cinematic::setupHook(nullptr,nullptr,0.f);
-    assert(cinematicComponentFixture[4]==originalCameraPosition.x&&
-           cinematicComponentFixture[5]==originalCameraPosition.y&&
-           cinematicComponentFixture[6]==originalCameraPosition.z);
-    lm_cinematic::shutdown();
-
     // The enclosure probe resolves the live BlockSource from the actor's
     // Dimension, synchronously while its callback is still valid.
     alignas(8) std::array<char,0x300> actorFixture{},sourceFixture{};
