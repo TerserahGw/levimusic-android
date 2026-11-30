@@ -23,7 +23,7 @@
             </intent-filter>
         </activity>
         <provider android:name=".BridgeTokenProvider"
-            android:authorities="com.reaaurelis.levimusic.bridge.token" android:exported="true"/>
+            android:authorities="com.reaaurelis.levimusic.bridge.token" android:exported="true" android:grantUriPermissions="false"/>
         <service android:name=".PlayerService" android:exported="false"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
