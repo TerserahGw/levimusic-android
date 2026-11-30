@@ -1598,6 +1598,7 @@ struct BridgeState {
     bool shuffle=false;
     std::string id,title,artist,provider,message,art,repeatMode,queueMode;
     int elapsed=0,duration=0;
+    float ambient=0.f;
 };
 BridgeState decodeBridge(JNIEnv* env,const std::string& response) {
     BridgeState result;
@@ -1615,6 +1616,7 @@ BridgeState decodeBridge(JNIEnv* env,const std::string& response) {
     result.shuffle=optString(env,root,"shuffle")=="true";
     result.repeatMode=optString(env,root,"repeatMode");
     result.queueMode=optString(env,root,"queueMode");
+    try{result.ambient=std::clamp(std::stof(optString(env,root,"ambientLevel")),0.f,1.f);}catch(...){}
     try{result.elapsed=std::max(0,std::stoi(optString(env,root,"positionMs")));}catch(...){}
     try{result.duration=std::max(0,std::stoi(optString(env,root,"durationMs")));}catch(...){}
     env->DeleteLocalRef(root);
@@ -2202,8 +2204,9 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,33> quickSettings{{
+constexpr std::array<SettingRow,37> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",0,0,1,true},
+    {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricTrailFollow","Follow player and rise",0,0,1,true},
     {"romanizeLyrics","Romanized subtitles",0,0,1,true},
     {"hud","Show compact player HUD",0,0,1,true},
@@ -2222,6 +2225,7 @@ constexpr std::array<SettingRow,33> quickSettings{{
     {"otherFontSize","Text size (%)",2,60,200,false},
     {"otherArcSpread","Line arc (degrees)",2,60,330,false},
     {"otherPlacement","Layout: arc / ring / scatter",2,0,2,false},
+    {"lyricsPreset","3D lyrics preset (0-5)",3,0,5,false},
     {"worldFont","3D font: Minecraft Style / Smooth",3,0,1,false},
     {"lyricPalette","3D color: Auto (0) / curated themes (1-9)",3,0,9,false},
     {"hudSize","Compact HUD size (%)",3,55,125,false},
@@ -2230,6 +2234,8 @@ constexpr std::array<SettingRow,33> quickSettings{{
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",4,0,1,false},
     {"performanceMode","Adaptive performance",4,0,1,true},
+    {"normalization","Loudness normalization [Bridge]",4,0,1,true},
+    {"ambientReactive","Reactive ambient [Bridge]",4,0,1,true},
     {"lyricBeats","3D Lyrics Beats (Bridge audio)",4,0,1,true},
     {"crossfade","Crossfade [Bridge Only]",4,0,1,true},
     {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
@@ -2422,7 +2428,11 @@ class LeviMusic {
     std::string activePlaylist_;
     std::string renameTarget_,pendingDelete_;
     int libraryMode_=0; // 0 Search, 1 saved playlists, 2 saved tracks, 3 Up Next radio/playlist queue
-    std::vector<Lyric> lyrics_, lyricsSource_;
+    std::vector<Lyric> lyrics_, lyricsSource_,lyricsDisplayBase_;
+    std::string lyricTrackKey_;
+    std::atomic<int> songLyricOffset_{0},lyricsPreset_{5};
+    std::atomic<bool> normalization_{false},ambientReactive_{false};
+    std::atomic<float> ambientLevel_{0.f};
     std::string query_="lofi", title_="LeviMusic", artist_="Online Music";
     std::string info_="Tap to open your music library", lyric_, apiKey_, bridgeKey_;
 #if defined(LEVI_STANDALONE)
@@ -2560,7 +2570,7 @@ public:
             ",\"playlistTracks\":"+list(songs)+",\"activePlaylist\":"+jsonQuoted(playlist);
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
-        if(web)out+=",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
+        if(web)out+=",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),300);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
@@ -2765,6 +2775,7 @@ public:
             .config("lyricBelow","Show lyric bubble below HUD",pl::modmenu::ConfigType::Toggle,remembered("lyricBelow","false"))
             .config("floatingLyrics","Legacy 2D lyric scatter",pl::modmenu::ConfigType::Toggle,remembered("floatingLyrics","false"))
             .config("worldLyrics3D","3D Floating Lyrics (client-only)",pl::modmenu::ConfigType::Toggle,remembered("worldLyrics3D","true"))
+            .config("lyricsPreset","3D Lyrics Preset (0 Default / 1 Dreamy / 2 Orbit / 3 Minimal / 4 Dynamic / 5 Custom)",pl::modmenu::ConfigType::SliderInt,remembered("lyricsPreset","5"),"0","5")
             .config("worldFont","3D Font (0 Minecraft Style / 1 Smooth)",pl::modmenu::ConfigType::SliderInt,remembered("worldFont","0"),"0","1")
             .config("lyricPalette","3D Colors (0 Auto / 1 Pearl / 2 Pastel / 3 Rainbow / 4 Neon / 5 Aurora / 6 Sunset / 7 Ocean / 8 Sakura / 9 Gold)",pl::modmenu::ConfigType::SliderInt,remembered("lyricPalette","0"),"0","9")
             .config("lyricDistance","First Person Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricDistance","22"),"12","60")
@@ -2803,6 +2814,8 @@ public:
             .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","5")
             .config("panelTop","Menu Distance from Top (%)",pl::modmenu::ConfigType::SliderInt,remembered("panelTop","15"),"12","32")
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
+            .config("normalization","Loudness normalization (Bridge)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
+            .config("ambientReactive","Reactive ambient (Bridge)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
@@ -3123,7 +3136,7 @@ private:
             {
                 std::lock_guard lock(mu_);
                 if(shutdown_||req.serial!=lyricSerial_)continue;
-                lyricsSource_=std::move(found);lyrics_=std::move(shown);
+                lyricsSource_=std::move(found);lyricsDisplayBase_=std::move(shown);applyLyricOffsetLocked();
                 lyric_.clear();
                 for(const auto& item:lyrics_){
                     if(item.ms>elapsed_)break;
@@ -3133,11 +3146,28 @@ private:
             }
         }
     }
+    std::filesystem::path offsetPathLocked()const{
+        uint64_t hash=14695981039346656037ULL;for(unsigned char c:lyricTrackKey_){hash^=c;hash*=1099511628211ULL;}
+        return self_.getConfigDir()/"lyric-offsets"/std::to_string(hash);
+    }
+    void selectLyricTrackLocked(const Track& track){
+        lyricTrackKey_=track.id.empty()?track.title+"|"+track.artist:track.id;
+        songLyricOffset_=0;lyricsDisplayBase_.clear();
+        try{std::ifstream f(offsetPathLocked());int v=0;if(f>>v)songLyricOffset_=std::clamp(v,-3000,3000);}catch(...){}
+    }
+    void applyLyricOffsetLocked(){
+        lyrics_=lyricsDisplayBase_;const int offset=songLyricOffset_.load();
+        auto shift=[&](int t){return int(std::clamp<int64_t>(int64_t(t)+offset,0,INT32_MAX));};
+        for(auto& line:lyrics_){line.ms=shift(line.ms);if(line.endMs>0)line.endMs=shift(line.endMs);
+            for(auto& w:line.words){w.startMs=shift(w.startMs);w.endMs=shift(w.endMs);}}
+        lyric_.clear();for(const auto& item:lyrics_){if(item.ms>elapsed_)break;lyric_=item.line;}
+        lyricChanged_=std::chrono::steady_clock::now();
+    }
     void queueLyrics(const Track& track,int duration,const std::string& key,bool standalone=false){
         lm_world3d::setPaletteSeed(track.title+"|"+track.artist+"|"+track.id);
         {
             std::lock_guard lock(mu_);
-            playerLyricOffset_=0;
+            playerLyricOffset_=0;selectLyricTrackLocked(track);
             lyricRequest_={track,duration,key,++lyricSerial_};
             lyricRequest_.standalone=standalone;
 #if defined(LEVI_STANDALONE)
@@ -3176,6 +3206,22 @@ private:
             }
             return;
         }
+        if(k=="lyricsOffset"){
+            try{int offset=std::clamp(std::stoi(std::string(v)),-3000,3000);
+                std::lock_guard lock(mu_);if(lyricTrackKey_.empty())return;songLyricOffset_=offset;
+                auto path=offsetPathLocked();std::filesystem::create_directories(path.parent_path());
+                std::ofstream f(path,std::ios::trunc);f<<offset;applyLyricOffsetLocked();
+            }catch(...){}return;
+        }
+        if(k=="lyricsPreset"){
+            int preset=5;try{preset=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){return;}
+            lyricsPreset_=preset;persistSetting(k,std::to_string(preset));
+            if(restoringSettings_||preset==5)return;
+            static constexpr int values[5][8]={{22,2,115,0,18,4,140,2},{28,8,125,1,28,8,145,2},{26,4,115,1,36,4,135,1},{20,0,85,0,20,0,95,0},{32,10,135,2,42,12,160,2}};
+            static constexpr const char* keys[8]={"lyricDistance","lyricVerticalRange","lyricFontSize","firstPlacement","otherDistance","otherVerticalRange","otherFontSize","otherPlacement"};
+            for(int i=0;i<8;++i)setConfig(keys[i],std::to_string(values[preset][i]));
+            setConfig("lyricTrailFollow",preset==3?"false":"true");lyricsPreset_=preset;persistSetting(k,std::to_string(preset));return;
+        }
         if(k=="cinematicAfk"||k=="cinematicDelay")return; // ignore obsolete saved settings
         persistSetting(k,v);
         if(k=="romanizeLyrics"){
@@ -3185,6 +3231,10 @@ private:
         } else if(k=="worldLyrics3D") {
             worldLyrics3D_=v=="true"||v=="1";
             lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        } else if(k=="normalization") {
+            normalization_=v=="true"||v=="1";
+        } else if(k=="ambientReactive") {
+            ambientReactive_=v=="true"||v=="1";if(!ambientReactive_)ambientLevel_=0.f;
         } else if(k=="performanceMode") {
             adaptivePerformance_=v=="true"||v=="1";
         } else if(k=="crossfade") {
@@ -3355,6 +3405,10 @@ private:
         if(k=="lyricTrailFollow")return lm_world3d::lyricTrailFollow;
         if(k=="lyricBeats")return lm_world3d::experimentalBeats;
         if(k=="menuRenderer")return modernMenu_?1:0;
+        if(k=="normalization")return normalization_;
+        if(k=="ambientReactive")return ambientReactive_;
+        if(k=="lyricsPreset")return lyricsPreset_;
+        if(k=="lyricsOffset")return songLyricOffset_;
         if(k=="performanceMode")return adaptivePerformance_;
         if(k=="crossfade")return crossfade_;
         if(k=="crossfadeSeconds")return crossfadeSeconds_;
@@ -4728,7 +4782,7 @@ private:
                 }
                 standaloneQueueSelection_=false;
                 vol=volume_;key=apiKey_;playing_=false;elapsed_=0;total_=0;
-                lyrics_.clear();lyricsSource_.clear();lyric_.clear();++lyricSerial_;
+                lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
             }
             const bool offline=localTrack(tr);
 #if defined(LEVI_STANDALONE)
@@ -4799,7 +4853,7 @@ private:
                     local=parseLrc(raw);
                 }
                 std::lock_guard lock(mu_);
-                lyricsSource_=local;lyrics_=std::move(local);lyric_.clear();
+                selectLyricTrackLocked(tr);lyricsSource_=local;lyricsDisplayBase_=std::move(local);applyLyricOffsetLocked();
                 lyricChanged_=std::chrono::steady_clock::now();
             }else queueLyrics(tr,player.duration(env),key,
 #if defined(LEVI_STANDALONE)
@@ -4840,7 +4894,8 @@ private:
         std::string previousId,previousTitle,previousArtist,previousProvider,previousArt;
         bool lastBridgeConnected=false;
         int bridgeHealthFailures=0;
-        int lastFade=-1,lastFadeSeconds=-1;
+        int lastFade=-1,lastFadeSeconds=-1,lastNormalize=-1,lastAmbient=-1;
+        auto audioSentAt=std::chrono::steady_clock::now()-std::chrono::seconds(30);
         auto fadeSentAt=std::chrono::steady_clock::now()-std::chrono::seconds(30);
         while(true){
             Job job{};bool hasJob=false;
@@ -4917,7 +4972,7 @@ private:
                 }
                 {
                     std::lock_guard lock(mu_);
-                    lyrics_=std::move(raw);
+                    lyricsDisplayBase_=std::move(raw);applyLyricOffsetLocked();
                     lyric_.clear();
                     for(const auto& item:lyrics_){
                         if(item.ms>elapsed_)break;
@@ -4937,7 +4992,7 @@ private:
                 if(alive){
                     bridgeHealthFailures=0;
                     bool switched=!useBridge_.exchange(true);
-                    if(switched){lastFade=-1;lastFadeSeconds=-1;}
+                    if(switched){lastFade=-1;lastFadeSeconds=-1;lastNormalize=-1;lastAmbient=-1;}
                     {std::lock_guard lock(mu_);bridgeKey_=candidate;}
                     try{
                         std::filesystem::create_directories(self_.getConfigDir());
@@ -4959,6 +5014,11 @@ private:
                 {std::lock_guard lock(mu_);key=bridgeKey_;}
 #if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
                 const auto immersiveNow=std::chrono::steady_clock::now();
+                const int norm=normalization_?1:0,reactive=ambientReactive_&&webVisible_?1:0;
+                if(!key.empty()&&(norm!=lastNormalize||reactive!=lastAmbient||immersiveNow-audioSentAt>std::chrono::seconds(10))){
+                    audioSentAt=immersiveNow;lastNormalize=norm;lastAmbient=reactive;
+                    bridgeGet("/v1/audio-options?normalize="+std::to_string(norm)+"&ambient="+std::to_string(reactive),key);
+                }
                 const int fade=crossfade_?1:0,seconds=crossfadeSeconds_.load();
                 if(!key.empty()&&(fade!=lastFade||seconds!=lastFadeSeconds||immersiveNow-fadeSentAt>std::chrono::seconds(10))){
                     fadeSentAt=immersiveNow;
@@ -5317,7 +5377,7 @@ private:
                             artist_="Spotify / YouTube Music";
                             info_=key.empty()?"Paste Bridge Key in LeviMusic settings":
                                   "Start LeviMusic Bridge; grant Notification Access";
-                            playing_=false;elapsed_=0;total_=0;lyric_.clear();lyrics_.clear();lyricsSource_.clear();coverImageId_.clear();coverImageId_.clear();++lyricSerial_;
+                            playing_=false;elapsed_=0;total_=0;lyric_.clear();lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();coverImageId_.clear();coverImageId_.clear();++lyricSerial_;
                         }
                     } else if(!state.available) {
                         lastBridgeConnected=true;
@@ -5327,7 +5387,7 @@ private:
                             title_="Choose a song";
                             artist_="Spotify / YouTube Music";
                             info_="Start music in the official app";
-                            playing_=false;elapsed_=0;total_=0;lyric_.clear();lyrics_.clear();lyricsSource_.clear();++lyricSerial_;
+                            playing_=false;elapsed_=0;total_=0;lyric_.clear();lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();++lyricSerial_;
                         }
                     } else {
                         lastBridgeConnected=true;
@@ -5338,7 +5398,7 @@ private:
                             previousTitle=state.title;previousArtist=state.artist;previousProvider=state.provider;
                             {
                                 std::lock_guard lock(mu_);
-                                lyrics_.clear();lyricsSource_.clear();lyric_.clear();
+                                lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();
                             }
                         }
                         {
@@ -5346,7 +5406,7 @@ private:
                             title_=state.title.empty()?"Unknown track":state.title;
                             artist_=state.artist.empty()?state.provider:state.artist;
                             info_=state.message.empty()?state.provider+" • Music session connected":state.message;
-                            playing_=state.playing;elapsed_=state.elapsed;total_=state.duration;
+                            playing_=state.playing;elapsed_=state.elapsed;total_=state.duration;ambientLevel_=state.playing&&ambientReactive_?state.ambient:0.f;
                             repeatMode_=state.repeatMode=="one"?2:state.repeatMode=="off"?0:1;
                             shuffle_=state.shuffle;bridgePlaylistQueue_=state.queueMode=="playlist";
                             bridgePositionStamp_=std::chrono::steady_clock::now();
@@ -5560,7 +5620,7 @@ private:
                         try{std::filesystem::remove(recoveryPath);}catch(...){}
                         player.release(env);
                         {std::lock_guard lock(mu_);
-                            playing_=false;elapsed_=0;total_=0;lyrics_.clear();lyricsSource_.clear();lyric_.clear();
+                            playing_=false;elapsed_=0;total_=0;lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();
                         }
                         update("LeviMusic","Stopped","Choose a song to play");break;
                     case Action::SetVolume:{
