@@ -103,7 +103,7 @@ public final class LocalEngine {
         return "";
     }
     public static synchronized String search(String input){
-        if(!initialize()||input==null||input.isBlank()||input.length()>2048)return "";
+        if(!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
         try{
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();
             String video=id(input);
@@ -124,7 +124,7 @@ public final class LocalEngine {
                 JSONObject t=track(video,info.getName(),info.getUploaderName());if(t!=null)found.put(t);
             }else{
                 if(input.startsWith("https://")||input.startsWith("http://"))return "";
-                SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(input,List.of("videos"),"");
+                SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(input,Collections.singletonList("videos"),"");
                 extractor.fetchPage();append(extractor.getInitialPage().getItems(),found,seen,25,false);
             }
             return reply(found,"");
