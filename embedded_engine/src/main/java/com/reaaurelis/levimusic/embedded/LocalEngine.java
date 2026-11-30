@@ -32,6 +32,16 @@ public final class LocalEngine {
     private static volatile OkHttpClient http;
     private static volatile boolean cancelled;
     private static long deadline;
+    // Bounded session-only metadata cache. Never cache signed stream URLs here.
+    private static final int CACHE_LIMIT=16;
+    private static final long CACHE_TTL=TimeUnit.MINUTES.toNanos(2);
+    private static final class Entry {final String json;final long at;Entry(String json){this.json=json;at=System.nanoTime();}}
+    private static final LinkedHashMap<String,Entry> catalogCache=new LinkedHashMap<>(16,.75f,true);
+    private static String cached(String key){Entry e=catalogCache.get(key);if(e==null)return null;if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);return null;}return e.json;}
+    private static String remember(String key,String json,int count){if(!cancelled&&count>0&&json.length()<=180000){catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}
+    private static final Set<String> YOUTUBE_HOSTS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("www.youtube.com","youtube.com","m.youtube.com","music.youtube.com","youtu.be")));
+    private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
+    private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
     private static void begin(){deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);}
     public static void cancel(){cancelled=true;OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
     private static boolean ready;
@@ -42,7 +52,8 @@ public final class LocalEngine {
         try{
             cancelled=false;http=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS)
                 .readTimeout(12,TimeUnit.SECONDS).callTimeout(18,TimeUnit.SECONDS)
-                .followRedirects(true).retryOnConnectionFailure(false).build();
+                .followRedirects(true).retryOnConnectionFailure(false)
+                .connectionPool(new okhttp3.ConnectionPool(3,2,TimeUnit.MINUTES)).build();
             NewPipe.init(new Downloader(){
                 @Override public Response execute(Request r)throws IOException{
                     if(cancelled)throw new IOException("Cancelled");
@@ -76,14 +87,14 @@ public final class LocalEngine {
         try{
             Uri u=Uri.parse(value);String host=u.getHost();
             if(!"https".equals(u.getScheme())||host==null)return "";
-            if(!Arrays.asList("www.youtube.com","youtube.com","m.youtube.com","music.youtube.com","youtu.be").contains(host))return "";
+            if(!YOUTUBE_HOSTS.contains(host))return "";
             String v=u.getQueryParameter("v");
             List<String> p=u.getPathSegments();
             if(v==null&&!p.isEmpty()){
                 if(host.equals("youtu.be"))v=p.get(0);
                 else if(p.size()>=2&&Arrays.asList("shorts","live","embed").contains(p.get(0)))v=p.get(1);
             }
-            return v!=null&&v.matches("[A-Za-z0-9_-]{11}")?v:"";
+            return v!=null&&VIDEO_ID.matcher(v).matches()?v:"";
         }catch(Exception e){return "";}
     }
     private static String clean(String s,int limit){return s==null?"":s.substring(0,Math.min(s.length(),limit));}
@@ -99,7 +110,7 @@ public final class LocalEngine {
             if(!(entry instanceof StreamInfoItem))continue;
             StreamInfoItem s=(StreamInfoItem)entry;String id=id(s.getUrl());long duration=s.getDuration();
             if(id.isEmpty()||duration<=0||!seen.add(id))continue;
-            if(musicOnly&&(duration<45||duration>900||clean(s.getName(),400).toLowerCase(Locale.ROOT).matches(".*\\b(podcast|interview|reaction|live stream|full album)\\b.*")))continue;
+            if(musicOnly&&(duration<45||duration>900||NON_MUSIC.matcher(clean(s.getName(),400).toLowerCase(Locale.ROOT)).find()))continue;
             JSONObject t=track(id,s.getName(),s.getUploaderName());if(t!=null)result.put(t);
         }
     }
@@ -113,20 +124,21 @@ public final class LocalEngine {
     }
     public static synchronized String search(String input){
         if(!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
+        if(cancelled)return "";input=input.trim();String cacheKey="search:"+input;String cached=cached(cacheKey);if(cached!=null)return cached;
         begin();try{
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();
             String video=id(input);
             Uri uri=Uri.parse(input);String list=uri.isHierarchical()&&"https".equals(uri.getScheme())?uri.getQueryParameter("list"):null;
             String host=uri.getHost();
-            if("https".equals(uri.getScheme())&&host!=null&&Arrays.asList("www.youtube.com","youtube.com","m.youtube.com","music.youtube.com","youtu.be").contains(host)&&list!=null&&list.matches("[A-Za-z0-9_-]{10,100}")){
+            if("https".equals(uri.getScheme())&&host!=null&&YOUTUBE_HOSTS.contains(host)&&list!=null&&list.matches("[A-Za-z0-9_-]{10,100}")){
                 PlaylistExtractor p=ServiceList.YouTube.getPlaylistExtractor("https://www.youtube.com/playlist?list="+list);
                 p.fetchPage();ListExtractor.InfoItemsPage<StreamInfoItem> page=p.getInitialPage();
                 for(int i=0;i<5&&page!=null&&found.length()<120;i++){
                     append(page.getItems(),found,seen,120,false);
                     if(page.getNextPage()==null||found.length()>=120||i==4)break;
-                    page=p.getPage(page.getNextPage());
+                    try{page=p.getPage(page.getNextPage());}catch(Exception e){if(cancelled||found.length()==0)throw e;return new JSONObject().put("ok",true).put("tracks",found).put("name",clean(p.getName(),120)).put("partial",true).toString();}
                 }
-                return reply(found,p.getName());
+                return remember(cacheKey,reply(found,p.getName()),found.length());
             }
             if(!video.isEmpty()){
                 StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
@@ -136,27 +148,28 @@ public final class LocalEngine {
                 SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(input,Collections.singletonList("videos"),"");
                 extractor.fetchPage();append(extractor.getInitialPage().getItems(),found,seen,25,false);
             }
-            return reply(found,"");
+            return remember(cacheKey,reply(found,""),found.length());
         }catch(Exception|LinkageError e){return failed("Catalog",e);}
     }
     public static synchronized String related(String video){
-        if(!initialize()||video==null||!video.matches("[A-Za-z0-9_-]{11}"))return "";
+        if(!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
+        if(cancelled)return "";String key="related:"+video;String cached=cached(key);if(cached!=null)return cached;
         begin();try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();seen.add(video);
-            append(info.getRelatedItems(),found,seen,12,true);return reply(found,"");
+            append(info.getRelatedItems(),found,seen,12,true);return remember(key,reply(found,""),found.length());
         }catch(Exception|LinkageError e){return failed("Related",e);}
     }
     public static synchronized String resolve(String video){
-        if(!initialize()||video==null||!video.matches("[A-Za-z0-9_-]{11}"))return "";
+        if(!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
         begin();try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
             List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
             List<AudioStream> candidates=new ArrayList<>();
             for(AudioStream s:streams){String url=s.getContent();if(url!=null&&url.startsWith("https://")&&url.length()<=16000)candidates.add(s);}
             candidates.sort((a,b)->Integer.compare(score(b),score(a)));
-            JSONArray urls=new JSONArray();
-            for(AudioStream s:candidates){if(urls.length()>=3)break;urls.put(s.getContent());}
+            JSONArray urls=new JSONArray();Set<String> seen=new HashSet<>();
+            for(AudioStream s:candidates){if(urls.length()>=3)break;if(seen.add(s.getContent()))urls.put(s.getContent());}
             return new JSONObject().put("urls",urls).toString();
         }catch(Exception|LinkageError e){return failed("Audio",e);}
     }
@@ -166,7 +179,7 @@ public final class LocalEngine {
         return (f.contains("m4a")||f.contains("aac")?1000:0)+Math.max(0,s.getAverageBitrate());
     }
     public static synchronized void close(){
-        ready=false;cancel();
+        ready=false;cancel();catalogCache.clear();
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }
