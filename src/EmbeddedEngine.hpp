@@ -6,6 +6,8 @@
 #include <cerrno>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -37,15 +39,15 @@ class Engine {
         std::string out(p);env_->ReleaseStringUTFChars(dir,p);
         // Require Android app-private storage; never execute a shared-storage archive.
         if(out.rfind("/data/user/",0)!=0&&out.rfind("/data/data/",0)!=0&&out.rfind("/data/user_de/",0)!=0)return {};
-        struct stat st{};if(stat(out.c_str(),&st)||!S_ISDIR(st.st_mode)||st.st_uid!=getuid()||(st.st_mode&0022))return {};
+        struct stat st{};if(stat(out.c_str(),&st)||!S_ISDIR(st.st_mode)||st.st_uid!=getuid()||(st.st_mode&0002))return {};
         return out;
     }
     bool writeArchive(const std::string& dir){
-        const size_t size=static_cast<size_t>(lm_embedded_end-lm_embedded_start);
+        const size_t size=static_cast<size_t>(reinterpret_cast<uintptr_t>(lm_embedded_end)-reinterpret_cast<uintptr_t>(lm_embedded_start));
         if(size<100000||size>25000000)return false;
-        std::string name=dir+"/levimusic-engine-XXXXXX";
+        std::string name=dir+"/levimusic-engine-XXXXXX.jar";
         std::vector<char> path(name.begin(),name.end());path.push_back(0);
-        int fd=mkstemp(path.data());if(fd<0)return false;
+        int fd=mkstemps(path.data(),4);if(fd<0)return false;
         // Android 14+ dynamic-code-loading requires a read-only file before loading.
         // Open descriptor remains writable after chmod; no path supplied by the user.
         bool ok=fchmod(fd,0400)==0;
