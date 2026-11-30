@@ -133,11 +133,14 @@ public final class LocalEngine {
             if("https".equals(uri.getScheme())&&host!=null&&YOUTUBE_HOSTS.contains(host)&&list!=null&&list.matches("[A-Za-z0-9_-]{10,100}")){
                 PlaylistExtractor p=ServiceList.YouTube.getPlaylistExtractor("https://www.youtube.com/playlist?list="+list);
                 p.fetchPage();ListExtractor.InfoItemsPage<StreamInfoItem> page=p.getInitialPage();
+                boolean partial=false;
                 for(int i=0;i<5&&page!=null&&found.length()<120;i++){
                     append(page.getItems(),found,seen,120,false);
-                    if(page.getNextPage()==null||found.length()>=120||i==4)break;
+                    if(page.getNextPage()==null)break;
+                    if(found.length()>=120||i==4){partial=true;break;}
                     try{page=p.getPage(page.getNextPage());}catch(Exception e){if(cancelled||found.length()==0)throw e;return new JSONObject().put("ok",true).put("tracks",found).put("name",clean(p.getName(),120)).put("partial",true).toString();}
                 }
+                if(partial)return new JSONObject().put("ok",true).put("tracks",found).put("name",clean(p.getName(),120)).put("partial",true).toString();
                 return remember(cacheKey,reply(found,p.getName()),found.length());
             }
             if(!video.isEmpty()){
