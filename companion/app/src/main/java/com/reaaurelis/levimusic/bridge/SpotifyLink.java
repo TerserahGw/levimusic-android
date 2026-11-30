@@ -19,7 +19,10 @@ public final class SpotifyLink {
             return p.length==3?of(p[1],p[2]):null;
         }
         try{
-            URI u=new URI(s);
+            // Ignore share tracking parameters; validate the canonical resource path.
+            int suffix=s.length();int q=s.indexOf('?'),h=s.indexOf('#');
+            if(q>=0)suffix=Math.min(suffix,q);if(h>=0)suffix=Math.min(suffix,h);
+            URI u=new URI(s.substring(0,suffix));
             if(!"https".equalsIgnoreCase(u.getScheme())||
                 !"open.spotify.com".equalsIgnoreCase(u.getHost())||
                 u.getRawUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return null;
