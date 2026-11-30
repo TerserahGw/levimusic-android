@@ -666,7 +666,8 @@ public final class PlayerService extends MediaSessionService {
         preloadTask=preloadWorker.submit(()->{
             try{
                 java.io.File offline=OfflineLibrary.file(this,target.id);
-                boolean local=offline!=null&&offline.isFile()&&offline.length()>0;
+                boolean device=LocalStorage.isId(target.id);
+                boolean local=device||offline!=null&&offline.isFile()&&offline.length()>0;
                 app.myspoti.extensions.LeviSources.Resolved ext=null;
                 if(!local)try{ext=app.myspoti.extensions.LeviSources.resolve(target.spotifyId,target.title,target.artist,target.album,target.durationMs,target.art,target.isrc);}catch(Exception ignored){}
                 final app.myspoti.extensions.LeviSources.Resolved resolved=ext;
