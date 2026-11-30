@@ -1632,9 +1632,9 @@ BridgeState decodeBridge(JNIEnv* env,const std::string& response) {
 }
 
 
-bool registerCover(JNIEnv* env,const std::string& url,const std::string& id){
-    if(url.rfind("https://",0)!=0 || url.size()>2048)return false;
-    const std::string raw=getHttp(env,url);
+bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,const std::string& localBytes={}){
+    if(localBytes.empty()&&(url.rfind("https://",0)!=0 || url.size()>2048))return false;
+    const std::string raw=localBytes.empty()?getHttp(env,url):localBytes;
     if(raw.empty() || raw.size()>750000)return false;
     const int dimension=96;
     jbyteArray bytes=env->NewByteArray(static_cast<jsize>(raw.size()));
@@ -4937,7 +4937,25 @@ private:
             }
 #if defined(LEVI_STANDALONE)
             update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?("Embedded "+(player.embedded()?player.backend():std::string("MediaPlayer"))+" streaming"):"Aurelis API fallback streaming");
-            if(!tr.art.empty()){
+            if(offline){
+                std::string raw,art,image;
+                try{auto path=self_.getConfigDir()/"music"/tr.id.substr(8);path.replace_extension(".cover");
+                    if(!std::filesystem::is_symlink(path)&&std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)<=750000){
+                        std::ifstream in(path,std::ios::binary);raw.assign(std::istreambuf_iterator<char>(in),{});
+                    }}catch(...){}
+                if(!raw.empty()){
+                    image="levimusic.offline.current";
+                    if(!registerCover(env,tr.art,image,raw))image.clear();
+                    // Use the bounded cached thumbnail for the web UI, not a file URI.
+                    static constexpr char abc[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                    if(raw.size()<=390000){
+                        art="data:image/jpeg;base64,";unsigned int n=0;int bits=0;
+                        for(unsigned char ch:raw){n=(n<<8)|ch;bits+=8;while(bits>=6){bits-=6;art+=abc[(n>>bits)&63];}}
+                        if(bits)art+=abc[(n<<(6-bits))&63];while((art.size()-23)%4)art+='=';
+                    }
+                }
+                std::lock_guard lock(mu_);coverImageId_=image;coverUrl_=art;
+            }else if(!tr.art.empty()){
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
                 std::lock_guard lock(mu_);coverImageId_=one.front().imageId;coverUrl_=tr.art;
             }else{
@@ -5201,6 +5219,7 @@ private:
                     }
                 }else if(useBridge_&&++bridgeHealthFailures>=3){
                     bridgeHealthFailures=0;useBridge_=false;lastBridgeConnected=false;
+                    {std::lock_guard lock(mu_);playlistNames_={"Offline"};for(const auto& item:localPlaylists_)playlistNames_.push_back(item.first);activePlaylist_.clear();results_.clear();searchCache_.clear();selected_=-1;libraryMode_=1;}
                     standaloneSource_=0;update("Standalone active","Bridge unavailable","Embedded engine available without pairing");
                 }
             }
