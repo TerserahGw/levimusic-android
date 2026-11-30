@@ -54,8 +54,8 @@ find_library(ANDROID_LOG_LIB log REQUIRED)
 find_library(ANDROID_DL_LIB dl REQUIRED)
 foreach(target IN ITEMS levimusic)
     target_include_directories(${target} PRIVATE ${preloader_android_SOURCE_DIR}/include "${OREUI_GENERATED_DIR}")
-    target_compile_options(${target} PRIVATE -Wall -Wextra -fvisibility=hidden -fvisibility-inlines-hidden)
-    target_link_options(${target} PRIVATE "-Wl,-z,max-page-size=16384")
+    target_compile_options(${target} PRIVATE -Wall -Wextra -fvisibility=hidden -fvisibility-inlines-hidden -ffunction-sections -fdata-sections)
+    target_link_options(${target} PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--gc-sections" "-Wl,--strip-debug")
     target_link_libraries(${target} PRIVATE preloader fmt::fmt lunasvg::lunasvg ${ANDROID_LOG_LIB} ${ANDROID_DL_LIB})
 endforeach()
 
@@ -73,6 +73,6 @@ add_custom_target(levipack
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_LICENSES.md" "${PACK_DIR}/THIRD_PARTY_LICENSES.md"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${PACK_DIR}/LICENSE"
     COMMAND ${CMAKE_COMMAND} -E copy "${BROWSER_DEX}" "${PACK_DIR}/browser.dex"
-    COMMAND ${CMAKE_COMMAND} -E chdir "${PACK_DIR}" ${CMAKE_COMMAND} -E tar cf "${PACK_FILE}" --format=zip manifest.json liblevimusic.so THIRD_PARTY_LICENSES.md LICENSE browser.dex
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pack_levipack.py" "${PACK_DIR}" "${PACK_FILE}"
     DEPENDS levimusic
     VERBATIM)
