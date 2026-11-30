@@ -1,16 +1,28 @@
-plugins { id 'java-library' }
-java { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
-def sdk=System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
-if(!sdk) throw new GradleException('Android SDK not configured')
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.reaaurelis.levimusic.embedded'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.reaaurelis.levimusic.embedded'
+        minSdk 28
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    sourceSets { main { manifest.srcFile 'AndroidManifest.xml' } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes { release { minifyEnabled false } }
+    packaging {
+        resources { pickFirsts += ['META-INF/CONTRIBUTORS.md','META-INF/LICENSE.md','META-INF/NOTICE.md','META-INF/LICENSE','META-INF/NOTICE','META-INF/DEPENDENCIES','META-INF/LICENSE.txt','META-INF/NOTICE.txt'] }
+    }
+}
 dependencies {
-    compileOnly files("${sdk}/platforms/android-35/android.jar")
     implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.26.5'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
-}
-tasks.register('stageEmbedded', Sync) {
-    dependsOn tasks.jar
-    from(tasks.jar)
-    from(configurations.runtimeClasspath)
-    into(layout.buildDirectory.dir('embedded-input'))
-    duplicatesStrategy=DuplicatesStrategy.FAIL
+    implementation 'androidx.media3:media3-common:1.3.0'
+    implementation 'androidx.media3:media3-exoplayer:1.3.0'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.3.0'
 }
