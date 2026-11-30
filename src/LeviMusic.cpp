@@ -4664,7 +4664,55 @@ private:
         if(!scope){update("LeviMusic","Android","Java VM unavailable");return;}
         JNIEnv* env=scope.env;
         AndroidPlayer player;
-        auto playSelected=[this,&player,env](){
+        struct Recovery {Track song;std::vector<Track> queue,order;std::string playlist;int position=0,duration=0,repeat=1;bool playlistMode=false,shuffle=false;};
+        Recovery saved;Track playingTrack;bool recoveryPending=false,recoveryChecked=false;
+        int resumePosition=0;
+        auto recoveryPath=self_.getConfigDir()/"playback-recovery.dat";
+        auto validTrack=[](const Track& t){
+            return !t.id.empty()&&t.id.size()<=350&&t.title.size()<=400&&t.artist.size()<=350&&t.art.size()<=1000;
+        };
+        auto readTrack=[&](std::istream& f,Track& t){
+            return bool(f>>std::quoted(t.id)>>std::quoted(t.title)>>std::quoted(t.artist)>>std::quoted(t.art))&&validTrack(t);
+        };
+        auto readList=[&](std::istream& f,std::vector<Track>& list){
+            size_t n=0;if(!(f>>n)||n>300)return false;
+            for(size_t i=0;i<n;++i){Track t;if(!readTrack(f,t))return false;list.push_back(std::move(t));}return true;
+        };
+        auto loadRecovery=[&](){
+            try{
+                if(!std::filesystem::is_regular_file(recoveryPath)||std::filesystem::file_size(recoveryPath)>2'000'000)return;
+                std::ifstream f(recoveryPath);std::string magic;Recovery x;
+                if(!(f>>magic>>x.position>>x.duration>>x.repeat>>x.playlistMode>>x.shuffle>>std::quoted(x.playlist))||
+                    magic!="LMREC1"||x.position<0||x.duration<=0||x.position>x.duration||x.repeat<0||x.repeat>2||x.playlist.size()>120||
+                    !readTrack(f,x.song)||!readList(f,x.queue)||!readList(f,x.order))return;
+                saved=std::move(x);saved.position=std::min(saved.position,std::max(0,saved.duration-1000));
+                recoveryPending=true;
+                std::lock_guard lock(mu_);
+                title_=saved.song.title;artist_=saved.song.artist;coverUrl_=saved.song.art;coverImageId_.clear();
+                elapsed_=saved.position;total_=saved.duration;repeatMode_=saved.repeat;
+                standalonePlaylistQueue_=saved.playlistMode;shuffle_=saved.shuffle;
+                queueTracks_=saved.queue;playlistOrder_=saved.order;activePlaylist_=saved.playlist;
+                info_="Ready to resume - press Play";playing_=false;
+            }catch(...){}
+        };
+        auto saveRecovery=[&](int pos,int dur){
+            if(!validTrack(playingTrack)||pos<0||dur<=0)return;
+            try{
+                Recovery x;x.song=playingTrack;x.position=std::min(pos,dur);x.duration=dur;
+                {std::lock_guard lock(mu_);x.repeat=repeatMode_;x.playlistMode=standalonePlaylistQueue_;
+                    x.shuffle=shuffle_;x.playlist=activePlaylist_;x.queue=queueTracks_;x.order=playlistOrder_;}
+                std::filesystem::create_directories(recoveryPath.parent_path());
+                auto tmp=recoveryPath;tmp+=".tmp";std::ofstream f(tmp,std::ios::trunc);
+                f<<"LMREC1 "<<x.position<<' '<<x.duration<<' '<<x.repeat<<' '<<x.playlistMode<<' '<<x.shuffle<<' '<<std::quoted(x.playlist)<<'\n';
+                auto writeTrack=[&](const Track& t){f<<std::quoted(t.id)<<' '<<std::quoted(t.title)<<' '<<std::quoted(t.artist)<<' '<<std::quoted(t.art)<<'\n';};
+                auto writeList=[&](const std::vector<Track>& items){size_t n=std::min<size_t>(items.size(),300);f<<n<<'\n';for(size_t i=0;i<n;++i)writeTrack(items[i]);};
+                writeTrack(x.song);writeList(x.queue);writeList(x.order);f.flush();if(!f)return;f.close();if(f)std::filesystem::rename(tmp,recoveryPath);
+            }catch(...){}
+        };
+        auto lastRecoverySave=std::chrono::steady_clock::now();
+        auto playSelected=[this,&player,env,&playingTrack,&recoveryPending,&resumePosition,&saveRecovery](){
+            const int resume=std::exchange(resumePosition,0);
+            recoveryPending=false;
             Track tr;int vol;std::string key;
             {
                 std::lock_guard lock(mu_);
@@ -4724,9 +4772,11 @@ private:
             }
             if(!ok){update(tr.title,tr.artist,"Stream error - try another song or API key");return;}
 #endif
+            playingTrack=tr;
+            if(resume>0)player.seek(env,std::min(resume,std::max(0,player.duration(env)-1000)));
             {
                 std::lock_guard lock(mu_);
-                playing_=true;total_=player.duration(env);
+                playing_=true;total_=player.duration(env);elapsed_=player.position(env);
                 playerPositionStamp_=std::chrono::steady_clock::now();
             }
 #if defined(LEVI_STANDALONE)
@@ -4774,6 +4824,7 @@ private:
                 }
             }
 #endif
+            saveRecovery(player.position(env),player.duration(env));
         };
         bool standaloneWasPlaying=false;
         auto lastBridge=std::chrono::steady_clock::now()-std::chrono::seconds(2);
@@ -5333,6 +5384,7 @@ private:
                     }
                 }
             } else {
+            if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
             if(hasJob){
                 switch(job.action){
                     case Action::Search:{
@@ -5433,7 +5485,15 @@ private:
                     }
 #endif
                     case Action::PlayPause:
-                        if(player.isPlaying(env)){
+                        if(recoveryPending){
+                            {std::lock_guard lock(mu_);results_=saved.playlistMode?saved.order:saved.queue;
+                                if(saved.playlistMode&&saved.shuffle){results_=saved.queue;for(const auto& t:saved.order)if(std::none_of(results_.begin(),results_.end(),[&](const Track& item){return item.id==t.id;}))results_.push_back(t);}
+                                auto it=std::find_if(results_.begin(),results_.end(),[&](const Track& t){return t.id==saved.song.id;});
+                                if(it==results_.end()){results_.insert(results_.begin(),saved.song);selected_=0;}else selected_=int(it-results_.begin());
+                                standalonePlaylistQueue_=saved.playlistMode;standaloneQueueSelection_=!saved.playlistMode;
+                                shuffle_=saved.shuffle;playlistOrder_=saved.order;queueTracks_=saved.queue;activePlaylist_=saved.playlist;}
+                            resumePosition=saved.position;playSelected();
+                        }else if(player.isPlaying(env)){
                             player.toggle(env);{std::lock_guard lock(mu_);playing_=false;}
                         }else if(player.position(env)>0){
                             player.toggle(env);{std::lock_guard lock(mu_);playing_=true;}
@@ -5496,6 +5556,8 @@ private:
                         playSelected();break;
                     }
                     case Action::Stop:
+                        recoveryPending=false;playingTrack={};
+                        try{std::filesystem::remove(recoveryPath);}catch(...){}
                         player.release(env);
                         {std::lock_guard lock(mu_);
                             playing_=false;elapsed_=0;total_=0;lyrics_.clear();lyricsSource_.clear();lyric_.clear();
@@ -5738,6 +5800,11 @@ private:
             }
             bool playing=player.isPlaying(env);
             int pos=player.position(env),dur=player.duration(env);
+            if(recoveryPending){pos=saved.position;dur=saved.duration;}
+            const auto recoveryNow=std::chrono::steady_clock::now();
+            if(!recoveryPending&&dur>0&&(recoveryNow-lastRecoverySave>std::chrono::seconds(5)||playing!=standaloneWasPlaying)){
+                lastRecoverySave=recoveryNow;saveRecovery(pos,dur);
+            }
 #if defined(LEVI_STANDALONE)
             if(!playing&&standaloneWasPlaying&&dur>0&&pos>=dur-1500){
                 bool hasNext,repeatOne;
@@ -5770,6 +5837,7 @@ private:
             std::string key;{std::lock_guard lock(mu_);key=bridgeKey_;}
             if(!key.empty())bridgeGet("/v1/game-exit",key);
         }
+        if(!useBridge_&&!recoveryPending)saveRecovery(player.position(env),player.duration(env));
         player.release(env);
     }
 };
