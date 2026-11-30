@@ -180,7 +180,7 @@ public final class LocalEngine {
                     .put("partial",list.partial||list.skipped>0).put("scanned",list.scanned).put("skipped",list.skipped).toString();
             }
             tracks.put(SpotifyConverter.track(link).json());return reply(tracks,"");
-        }catch(Exception|LinkageError e){return failed("Spotify conversion",e);}
+        }catch(Exception|LinkageError e){failed("Spotify conversion",e);try{return new JSONObject().put("ok",false).put("tracks",new JSONArray()).put("error","Spotify public metadata or reliable YouTube match unavailable").toString();}catch(Exception ignored){return "";}}
     }
     private static synchronized String youtubeSearch(String input){
         if(cancelled||!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
