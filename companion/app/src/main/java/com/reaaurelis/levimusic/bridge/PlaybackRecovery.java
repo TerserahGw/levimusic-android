@@ -24,8 +24,8 @@ final class PlaybackRecovery {
     private static MusicCatalog.Song unpack(JSONObject j){
         if(j==null)return null;
         String id=j.optString("id"),spotify=j.optString("spotify");
-        if(!id.matches("[A-Za-z0-9_-]{11}")&&!id.matches("spotify:[A-Za-z0-9]{22}"))return null;
-        String url=id.startsWith("spotify:")?"https://open.spotify.com/track/"+id.substring(8):"https://www.youtube.com/watch?v="+id;
+        if(!id.matches("[A-Za-z0-9_-]{11}")&&!id.matches("spotify_[A-Za-z0-9]{22}"))return null;
+        String url=id.startsWith("spotify_")?"https://open.spotify.com/track/"+id.substring(8):"https://www.youtube.com/watch?v="+id;
         return new MusicCatalog.Song(id,j.optString("title"),j.optString("artist"),url,j.optString("art"),Math.max(0,j.optLong("duration")),j.optString("album"),j.optString("isrc"),spotify);
     }
     private static JSONArray packList(List<MusicCatalog.Song> items)throws Exception{
