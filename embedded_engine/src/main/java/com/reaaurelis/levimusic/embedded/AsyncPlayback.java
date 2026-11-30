@@ -108,8 +108,15 @@ final class AsyncPlayback {
         });
         pending=resolver.submit(()->{
             String reply="";
-            if(next.equals(prefetchId)&&SystemClock.elapsedRealtime()-prefetchAt<45000)reply=prefetched;
-            if(reply.isEmpty()&&!closed&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
+            String local=j.optString("localPath");
+            if(!local.isEmpty()){
+                try{java.io.File file=new java.io.File(local);
+                    if(file.isAbsolute()&&file.isFile()&&file.getParentFile().getName().equals("music"))
+                        reply=new JSONObject().put("urls",new JSONArray().put(file.getAbsolutePath())).toString();
+                }catch(Exception ignored){}
+            }
+            if(local.isEmpty()&&next.equals(prefetchId)&&SystemClock.elapsedRealtime()-prefetchAt<45000)reply=prefetched;
+            if(local.isEmpty()&&reply.isEmpty()&&!closed&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
             if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
             final String result=reply;
             handler.post(()->{
