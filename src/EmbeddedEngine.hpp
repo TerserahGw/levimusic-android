@@ -121,6 +121,12 @@ public:
         if(!archive_.empty()){unlink(archive_.c_str());archive_.clear();}
         retry_={};
     }
+    bool warm(){return init();}
+    void setContext(jobject context){
+        if(!context||!init())return;
+        auto fn=env_->GetStaticMethodID(klass_,"setContext","(Landroid/content/Context;)V");
+        if(!clear("setContext method")&&fn){env_->CallStaticVoidMethod(klass_,fn,context);clear("setContext");}
+    }
     std::string call(const char* method,const std::string& input){
         if(!init()||!enabled_.load()||input.size()>2048)return {};
         if(env_->PushLocalFrame(16)<0){clear("call frame");return {};}
