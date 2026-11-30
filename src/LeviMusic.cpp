@@ -5844,6 +5844,7 @@ private:
                         if(name.rfind("https://",0)==0||name.rfind("spotify:playlist:",0)==0){
                             const bool playlistLink=(youtubeUrl(name)&&name.find("list=")!=std::string::npos)||name.rfind("spotify:playlist:",0)==0||(name.rfind("https://open.spotify.com/",0)==0&&name.find("/playlist/")!=std::string::npos);
                             if(!playlistLink){update("Playlist URL required","Library","Use a public YouTube or Spotify playlist");break;}
+                            update("Importing playlist","Online playlist","Reading public metadata and matching tracks...");
                             auto imported=localPlaylist(name);
                             if(imported.tracks.empty()){
                                 update("Playlist import failed","Online playlist","Public playlist unavailable, empty or no reliable matches");break;
