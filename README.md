@@ -168,3 +168,9 @@ Please report reproducible issues through [GitHub Issues](https://github.com/Ter
 ## License and acknowledgments
 
 Licensed under **[GNU GPL v3](LICENSE)**. See [third-party licenses and acknowledgments](THIRD_PARTY_LICENSES.md) for external components and credited references. Respect applicable platform terms for any online media sources.
+
+## Beta3 renderer and audio notes
+
+- Modern UI uses Android WebView and a local JNI bridge. The Activity locator no longer embeds the MultiplayerServerListing reference byte signature; it uses the existing Java lookup and an independently written resolver based on standard JNI operations and the pinned preloader. The reference project inspired the architecture, not the music UI. Compatibility and third-party licensing have not been independently audited.
+- Classic is the default menu. Experimental crossfade is Bridge-only, disabled by default, with a 1–10 second duration (5 seconds initially). It prepares a second player only near the end of a track or on a manual transition. If a stream is not ready, a normal transition may occur.
+- Cinematic AFK View is removed from the Beta3 runtime; old configuration entries are ignored.
