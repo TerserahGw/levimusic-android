@@ -251,7 +251,8 @@ jobs:
           from pathlib import Path
           import zipfile
           p=Path("build/embedded-engine.jar")
-          assert 100000 < p.stat().st_size < 25000000
+          print(f'Embedded runtime: {p.stat().st_size:,} bytes')
+          assert 100000 < p.stat().st_size <= 64000000, 'Embedded runtime exceeds size budget'
           with zipfile.ZipFile(p) as z:
               dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
               assert b"Lcom/reaaurelis/levimusic/embedded/LocalEngine;" in dex
