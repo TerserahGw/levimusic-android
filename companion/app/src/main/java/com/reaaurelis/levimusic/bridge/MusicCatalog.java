@@ -423,17 +423,51 @@ public final class MusicCatalog {
         List<Song> found=new ArrayList<>();
         try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,previous.url);
-            appendRelated(info.getRelatedItems(),seen,found,target);
+            appendRelated(info.getRelatedItems(),seen,found,18);
         }catch(Exception error){Log.i(TAG,"YouTube related items unavailable",error);}
         if(found.size()<target){
             String query=((previous.artist==null?"":previous.artist)+" "+(previous.title==null?"":previous.title)+" music").trim();
             try{
                 SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(query,List.of("videos"),"");
                 extractor.fetchPage();
-                appendRelated(extractor.getInitialPage().getItems(),seen,found,target);
+                appendRelated(extractor.getInitialPage().getItems(),seen,found,18);
             }catch(Exception error){Log.w(TAG,"Fallback recommendations unavailable",error);}
         }
-        return found;
+        final Song seed=previous;
+        found.sort((a,b)->Double.compare(relevance(seed,b),relevance(seed,a)));
+        return new ArrayList<>(found.subList(0,Math.min(target,found.size())));
+    }
+    private static String folded(String v){
+        return java.text.Normalizer.normalize(v==null?"":v,java.text.Normalizer.Form.NFKC)
+            .toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+"," ").trim();
+    }
+    private static int script(String v){
+        int[] counts=new int[5];
+        for(int cp:v.codePoints().toArray()){
+            Character.UnicodeScript sc=Character.UnicodeScript.of(cp);
+            if(sc==Character.UnicodeScript.HIRAGANA||sc==Character.UnicodeScript.KATAKANA)counts[1]+=3;
+            else if(sc==Character.UnicodeScript.HAN)counts[1]++;
+            else if(sc==Character.UnicodeScript.HANGUL)counts[2]+=3;
+            else if(sc==Character.UnicodeScript.DEVANAGARI||sc==Character.UnicodeScript.BENGALI)counts[3]+=3;
+            else if(sc==Character.UnicodeScript.CYRILLIC||sc==Character.UnicodeScript.ARABIC)counts[4]+=3;
+            else if(sc==Character.UnicodeScript.LATIN)counts[0]++;
+        }
+        int best=0;for(int i=1;i<counts.length;i++)if(counts[i]>counts[best])best=i;return counts[best]==0?-1:best;
+    }
+    private static double relevance(Song seed,Song candidate){
+        String a=folded(seed.artist),b=folded(candidate.artist),t=folded(candidate.title),st=folded(seed.title);
+        double score=0;
+        if(!a.isEmpty()&&a.equals(b))score+=8;
+        else if(a.length()>3&&(b.contains(a)||a.contains(b)&&!b.isEmpty()))score+=4;
+        int lang=script(st+" "+a),other=script(t+" "+b);
+        if(lang>=0&&other>=0)score+=lang==other?2:-4;
+        for(String genre:new String[]{"rock","metal","jazz","lofi","acoustic","classical","remix","live","instrumental","nightcore","rap","pop"}){
+            boolean left=st.contains(genre),right=t.contains(genre);
+            if(left&&right)score+=2;else if(right&&!left)score-=.8;
+        }
+        if(seed.durationMs>0&&candidate.durationMs>0)score-=Math.min(2,Math.abs(Math.log((double)candidate.durationMs/seed.durationMs)));
+        if(t.equals(st))score-=6;
+        return score;
     }
     private static void appendRelated(List<? extends InfoItem> items,java.util.Set<String> seen,
                                       List<Song> found,int limit){
@@ -444,6 +478,7 @@ public final class MusicCatalog {
             StreamInfoItem stream=(StreamInfoItem)item;
             String id=idFromUrl(stream.getUrl());
             if(id.isEmpty() || !seen.add(id))continue;
+            String name=folded(stream.getName());if(name.matches(".*\\b(podcast|interview|reaction|full album|radio station|live stream)\\b.*"))continue;
             long duration=stream.getDuration();
             if(duration<45 || duration>900)continue;
             String art="";
