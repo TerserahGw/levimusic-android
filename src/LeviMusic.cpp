@@ -2871,6 +2871,7 @@ public:
     }
     bool disable(){
         enabled_=false;
+        {EnvScope cancelScope(vm_);if(cancelScope)lm_embedded::cancelActive(cancelScope.env);}
         lm_oreui::probe::stop();
         lm_oreui::resetSession();
         lm_immersive::request(false);
@@ -4731,7 +4732,7 @@ private:
         if(!scope){update("LeviMusic","Android","Java VM unavailable");return;}
         JNIEnv* env=scope.env;
         AndroidPlayer player;
-        lm_embedded::Engine embedded(env);
+        lm_embedded::Engine embedded(env,enabled_);
         auto localCatalog=[&](const char* operation,const std::string& input,int limit=25){
             if(!embeddedEnabled_)return std::vector<Track>{};
             return parseBridgeSearch(env,embedded.call(operation,input),limit);
@@ -4741,7 +4742,7 @@ private:
             if(embeddedEnabled_){auto json=embedded.call("search",url);result.tracks=parseBridgeSearch(env,json,120);
                 if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");env->DeleteLocalRef(root);}
                     if(result.name.empty())result.name="YouTube Playlist";return result;}}
-            if(aurelisFallback_)return importYoutubePlaylist(env,url);return result;
+            if(enabled_&&aurelisFallback_)return importYoutubePlaylist(env,url);return result;
         };
         auto localUrls=[&](const std::string& id){
             std::vector<std::string> urls;if(!embeddedEnabled_)return urls;
@@ -4842,9 +4843,10 @@ private:
             }else{
                 if(embeddedEnabled_){update(tr.title,tr.artist,"Embedded engine: resolving audio locally...");
                     for(const auto& url:localUrls(tr.id)){
+                        if(!enabled_)break;
                         if(player.startUrl(env,url,vol,true)){ok=true;standaloneSource_=1;break;}
                     }}
-                if(!ok&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");
+                if(!ok&&enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");
                     mediaUrl=aurelisStream(env,server,tr.id);
                     if(!mediaUrl.empty()&&player.startUrl(env,mediaUrl,vol,true)){ok=true;standaloneSource_=2;}
                 }
@@ -4907,7 +4909,7 @@ private:
             if(needSuggestions&&!offline){
                 std::string server;{std::lock_guard lock(mu_);server=chruBase_;}
                 auto suggestions=localCatalog("related",tr.id,12);
-                if(suggestions.empty()&&aurelisFallback_)suggestions=searchAurelis(env,server,tr.title,tr.artist);
+                if(suggestions.empty()&&enabled_&&aurelisFallback_)suggestions=searchAurelis(env,server,tr.title,tr.artist);
                 std::lock_guard lock(mu_);
                 for(auto& item:suggestions){
                     if(queueTracks_.size()>=4)break;
@@ -5497,13 +5499,13 @@ private:
                             found=localPlaylist(job.query).tracks;
                         }else if(youtubeUrl(job.query)){
                             found=localCatalog("search",job.query);
-                            if(found.empty()&&aurelisFallback_){auto direct=resolveYoutubeTrack(env,job.query);
+                            if(found.empty()&&enabled_&&aurelisFallback_){auto direct=resolveYoutubeTrack(env,job.query);
                                 if(!direct.id.empty())found.push_back(std::move(direct));}
                         }else{
                             found=offlineTracks(self_.getConfigDir()/"music",job.query);
                             if(job.query!="offline"){
                                 auto online=localCatalog("search",job.query);
-                                if(online.empty()&&aurelisFallback_)online=searchAurelis(env,server,job.query);
+                                if(online.empty()&&enabled_&&aurelisFallback_)online=searchAurelis(env,server,job.query);
                                 found.insert(found.end(),online.begin(),online.end());
                             }
                         }
@@ -5878,10 +5880,11 @@ private:
                         if(!validToken(candidate))candidate=automaticBridgeToken(env);
                         if(validToken(candidate)&&!bridgeGet("/v1/health",candidate).empty()){
                             {std::lock_guard lock(mu_);bridgeKey_=candidate;}
+                            player.release(env);embedded.reset();standaloneSource_=0;
                             useBridge_=true;bridgeHealthFailures=0;webPairStatus_=2;
                             try{std::filesystem::create_directories(self_.getConfigDir());std::ofstream file(self_.getConfigDir()/"bridge.token",std::ios::trunc);if(file)file<<candidate;}catch(...){}
                             update("Bridge connected","Aurelis Symphony","Engine switched automatically");
-                        }else {webPairStatus_=3;update("Aurelis fallback active","Bridge not detected",
+                        }else {webPairStatus_=3;update("Standalone active","Bridge not detected",
                                     "Open LeviMusic - Aurelis Symphony, then retry");}
                         break;
                     }
