@@ -2009,9 +2009,9 @@ public:
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
         e->DeleteLocalRef(j);
     }
-    bool startEmbedded(JNIEnv* e,const std::string& id,int vol,int resume,bool media3,bool fade,int sec,bool norm,bool meter){
-        if(id.size()!=11||id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)return false;
-        std::string body="{\"cmd\":\"start\",\"id\":"+jsonQuoted(id)+",\"volume\":"+std::to_string(vol)+",\"seek\":"+std::to_string(resume)+
+    bool startEmbedded(JNIEnv* e,const std::string& id,int vol,int resume,bool media3,bool fade,int sec,bool norm,bool meter,const std::string& localPath={}){
+        if(localPath.empty()&&(id.size()!=11||id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos))return false;
+        std::string body="{\"cmd\":\"start\",\"id\":"+jsonQuoted(id)+",\"localPath\":"+jsonQuoted(localPath)+",\"volume\":"+std::to_string(vol)+",\"seek\":"+std::to_string(resume)+
             ",\"media3\":"+yes(media3)+",\"fade\":"+yes(fade)+",\"seconds\":"+std::to_string(sec)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+",\"environment\":"+std::to_string(env_)+"}";
         if(cmd(body)!="ok")return false;
         legacy_.release(e);embedded_=true;state_="loading";playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
@@ -2709,8 +2709,8 @@ public:
         auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
         auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
         if(action=="pair"){if(!value.empty()&&!validToken(value))return false;webPairStatus_=1;return enqueue(Action::Pair,value);}
-        if(web&&action=="playlistDelete"&&value!="Offline"&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
-        if(web&&action=="playlistRename"&&setting!="Offline"&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
+        if(web&&action=="playlistDelete"&&value!="Offline"&&value.rfind("Local Storage",0)!=0&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
+        if(web&&action=="playlistRename"&&setting!="Offline"&&setting.rfind("Local Storage",0)!=0&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
         if(action=="offlineCancel"&&!useBridge_&&offlineBusy_)return enqueue(Action::OfflineCancel);
         if(action=="offlineSave"&&(member(searchCache_)!=searchCache_.end()||member(results_)!=results_.end()||member(queueTracks_)!=queueTracks_.end()))return enqueue(Action::OfflineSave,value);
         if(action=="toggle")return enqueue(Action::PlayPause);
@@ -3949,14 +3949,14 @@ private:
                             e.x>l.rows[i].x+l.rows[i].w-124*l.s;
                         minus=tab==1 && index>0
                             && e.x>l.rows[i].x+l.rows[i].w-42*l.s;
-                        playlistRemove=tab==3 && mode==2 &&
+                        playlistRemove=tab==3 && mode==2 && activePlaylist_.rfind("Local Storage",0)!=0 &&
                             e.x>l.rows[i].x+l.rows[i].w-42*l.s;
                         if(tab==0){id=results_[static_cast<size_t>(index)].id;
                             if(saveOffline)offlineSave=true;}
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
                         else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
                         else if(mode==1)name=playlistNames_[static_cast<size_t>(index)];
-                        if(tab==3&&mode==1){
+                        if(tab==3&&mode==1&&name.rfind("Local Storage",0)!=0){
                             deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
                             renamePlaylist=!deletePlaylist&&e.x>l.rows[i].x+l.rows[i].w-70*l.s;
                         }
@@ -4127,7 +4127,7 @@ private:
         float panelAge=1.f,contentAge=1.f;
         {
             std::lock_guard lock(mu_);
-            title=title_;artist=artist_;info=info_;query=query_;lyric=lyricsOn_?lyric_:"";
+            title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;
             if(!modernMenu_&&!webVisible_){tracks=results_;queueTracks=queueTracks_;playlistNames=playlistNames_;}
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);
@@ -5016,7 +5016,14 @@ private:
                    std::filesystem::is_symlink(path)||!std::filesystem::is_regular_file(path)){
                     update(tr.title,tr.artist,"Local music file unavailable");return;
                 }
-                mediaUrl=path.string();ok=player.startUrl(env,mediaUrl,vol,true);if(ok)standaloneSource_=3;
+                mediaUrl=path.string();
+                if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
+                    try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
+                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_,mediaUrl)){
+                        pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
+                    }
+                }
+                ok=player.startUrl(env,mediaUrl,vol,true);if(ok)standaloneSource_=3;
             }else{
                 if(embeddedEnabled_&&enabled_){
                     if(asyncPreparation_&&embeddedMedia3_){
@@ -5641,11 +5648,12 @@ private:
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
             if(!pendingTrack.id.empty()&&(player.ready()||player.failed())){
                 Track tr=std::move(pendingTrack);pendingTrack={};embeddedLoading_=false;
-                if(player.ready()){finalizeTrack(tr,pendingResume,pendingKey,false);}
+                if(player.ready()){finalizeTrack(tr,pendingResume,pendingKey,localTrack(tr));}
                 else{
                     player.release(env);std::string server;int v;{std::lock_guard lock(mu_);server=chruBase_;v=volume_;}
-                    bool ok=false;if(enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");auto url=aurelisStream(env,server,tr.id);ok=!url.empty()&&player.startUrl(env,url,v,true);}
-                    if(ok){standaloneSource_=2;finalizeTrack(tr,pendingResume,pendingKey,false);}else{standaloneSource_=0;update(tr.title,tr.artist,"Embedded playback failed - retry");}
+                    bool ok=false;if(localTrack(tr)){auto file=self_.getConfigDir()/"music"/tr.id.substr(8);if(!std::filesystem::is_symlink(file)&&std::filesystem::is_regular_file(file)&&allowedAudio(file))ok=player.startUrl(env,file.string(),v,true);}
+                    else if(enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");auto url=aurelisStream(env,server,tr.id);ok=!url.empty()&&player.startUrl(env,url,v,true);}
+                    if(ok){standaloneSource_=localTrack(tr)?3:2;finalizeTrack(tr,pendingResume,pendingKey,localTrack(tr));}else{standaloneSource_=0;update(tr.title,tr.artist,"Embedded playback failed - retry");}
                 }
                 pendingResume=0;pendingKey.clear();
             }
