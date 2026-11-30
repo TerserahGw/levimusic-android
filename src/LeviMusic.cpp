@@ -12,6 +12,7 @@
 #include "LyricText.hpp"
 #include "MusicPanelDex.hpp"
 #include "WebActivity.hpp"
+#include "EmbeddedEngine.hpp"
 #include <cmath>
 #include <jni.h>
 #include <iterator>
@@ -1535,7 +1536,7 @@ std::string bridgeGet(const std::string& path,const std::string& token) {
     return pos!=std::string::npos?body.substr(pos+4):std::string{};
 }
 
-std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source) {
+std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source,int limit=25) {
     std::vector<Track> tracks;
     jobject root=makeJson(env,source);
     if(!root)return tracks;
@@ -1546,7 +1547,7 @@ std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source) {
         jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
         jint count=size?env->CallIntMethod(array,size):0;
         if(clearException(env,"Bridge results count"))count=0;
-        for(jint i=0;item && i<std::min(count,25);i++) {
+        for(jint i=0;item && i<std::min(count,limit);i++) {
             jobject object=env->CallObjectMethod(array,item,i);
             if(clearException(env,"Bridge result")||!object)continue;
             Track song;
@@ -2204,7 +2205,7 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,37> quickSettings{{
+constexpr std::array<SettingRow,39> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",0,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricTrailFollow","Follow player and rise",0,0,1,true},
@@ -2234,6 +2235,8 @@ constexpr std::array<SettingRow,37> quickSettings{{
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",4,0,1,false},
     {"performanceMode","Adaptive performance",4,0,1,true},
+    {"embeddedEngine","Embedded engine (unpaired)",4,0,1,true},
+    {"aurelisFallback","Aurelis API fallback",4,0,1,true},
     {"normalization","Loudness normalization [Bridge]",4,0,1,true},
     {"ambientReactive","Reactive ambient [Bridge]",4,0,1,true},
     {"lyricBeats","3D Lyrics Beats (Bridge audio)",4,0,1,true},
@@ -2455,6 +2458,8 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
+    std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true};
+    std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
     std::atomic<bool> adaptivePerformance_{true},crossfade_{false},immersiveSound_{false},compactUi_{true};
     std::atomic<int> crossfadeSeconds_{5},immersiveMode_{0},hudTheme_{0};
     // Open, Search, Next, Previous, Play/Pause, Stop, Repeat, Shuffle,
@@ -2570,7 +2575,7 @@ public:
             ",\"playlistTracks\":"+list(songs)+",\"activePlaylist\":"+jsonQuoted(playlist);
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
-        if(web)out+=",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
+        if(web)out+=",\"engine\":"+jsonQuoted(useBridge_?"Bridge":standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),300);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
@@ -2816,6 +2821,8 @@ public:
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
             .config("normalization","Loudness normalization (Bridge)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
             .config("ambientReactive","Reactive ambient (Bridge)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
+            .config("embeddedEngine","Embedded engine (unpaired)",pl::modmenu::ConfigType::Toggle,remembered("embeddedEngine","true"))
+            .config("aurelisFallback","Aurelis API fallback",pl::modmenu::ConfigType::Toggle,remembered("aurelisFallback","true"))
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
@@ -3235,6 +3242,10 @@ private:
             normalization_=v=="true"||v=="1";
         } else if(k=="ambientReactive") {
             ambientReactive_=v=="true"||v=="1";if(!ambientReactive_)ambientLevel_=0.f;
+        } else if(k=="embeddedEngine") {
+            embeddedEnabled_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="aurelisFallback") {
+            aurelisFallback_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="performanceMode") {
             adaptivePerformance_=v=="true"||v=="1";
         } else if(k=="crossfade") {
@@ -3409,6 +3420,8 @@ private:
         if(k=="ambientReactive")return ambientReactive_;
         if(k=="lyricsPreset")return lyricsPreset_;
         if(k=="lyricsOffset")return songLyricOffset_;
+        if(k=="embeddedEngine")return embeddedEnabled_;
+        if(k=="aurelisFallback")return aurelisFallback_;
         if(k=="performanceMode")return adaptivePerformance_;
         if(k=="crossfade")return crossfade_;
         if(k=="crossfadeSeconds")return crossfadeSeconds_;
@@ -4718,6 +4731,32 @@ private:
         if(!scope){update("LeviMusic","Android","Java VM unavailable");return;}
         JNIEnv* env=scope.env;
         AndroidPlayer player;
+        lm_embedded::Engine embedded(env);
+        auto localCatalog=[&](const char* operation,const std::string& input,int limit=25){
+            if(!embeddedEnabled_)return std::vector<Track>{};
+            return parseBridgeSearch(env,embedded.call(operation,input),limit);
+        };
+        auto localPlaylist=[&](const std::string& url){
+            ImportedPlaylist result;
+            if(embeddedEnabled_){auto json=embedded.call("search",url);result.tracks=parseBridgeSearch(env,json,120);
+                if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");env->DeleteLocalRef(root);}
+                    if(result.name.empty())result.name="YouTube Playlist";return result;}}
+            if(aurelisFallback_)return importYoutubePlaylist(env,url);return result;
+        };
+        auto localUrls=[&](const std::string& id){
+            std::vector<std::string> urls;if(!embeddedEnabled_)return urls;
+            auto body=embedded.call("resolve",id);if(body.empty())return urls;
+            if(env->PushLocalFrame(16)<0){clearException(env,"stream frame");return urls;}
+            auto root=makeJson(env,body);auto array=root?optArray(env,root,"urls"):nullptr;
+            if(array){auto cls=env->GetObjectClass(array);auto get=cls?env->GetMethodID(cls,"optString","(I)Ljava/lang/String;"):nullptr;
+                auto len=cls?env->GetMethodID(cls,"length","()I"):nullptr;
+                int count=len?env->CallIntMethod(array,len):0;
+                if(!clearException(env,"stream count")&&get)for(int i=0;i<std::min(count,3);++i){
+                    auto j=static_cast<jstring>(env->CallObjectMethod(array,get,i));
+                    if(clearException(env,"stream item")||!j)continue;auto url=fromJava(env,j);env->DeleteLocalRef(j);
+                    if(url.rfind("https://",0)==0&&url.size()<=16000)urls.push_back(std::move(url));}}
+            env->PopLocalFrame(nullptr);return urls;
+        };
         struct Recovery {Track song;std::vector<Track> queue,order;std::string playlist;int position=0,duration=0,repeat=1;bool playlistMode=false,shuffle=false;};
         Recovery saved;Track playingTrack;bool recoveryPending=false,recoveryChecked=false;
         int resumePosition=0;
@@ -4764,7 +4803,7 @@ private:
             }catch(...){}
         };
         auto lastRecoverySave=std::chrono::steady_clock::now();
-        auto playSelected=[this,&player,env,&playingTrack,&recoveryPending,&resumePosition,&saveRecovery](){
+        auto playSelected=[this,&player,env,&playingTrack,&recoveryPending,&resumePosition,&saveRecovery,&localUrls,&localCatalog](){
             const int resume=std::exchange(resumePosition,0);
             recoveryPending=false;
             Track tr;int vol;std::string key;
@@ -4789,6 +4828,7 @@ private:
             std::string server;
             {std::lock_guard lock(mu_);server=chruBase_;}
             std::string mediaUrl;
+            bool ok=false;standaloneSource_=0;
             if(offline){
                 const auto name=tr.id.substr(8);
                 const auto folder=self_.getConfigDir()/"music";
@@ -4798,20 +4838,18 @@ private:
                    std::filesystem::is_symlink(path)||!std::filesystem::is_regular_file(path)){
                     update(tr.title,tr.artist,"Local music file unavailable");return;
                 }
-                mediaUrl=path.string();
+                mediaUrl=path.string();ok=player.startUrl(env,mediaUrl,vol,true);if(ok)standaloneSource_=3;
             }else{
-                update(tr.title,tr.artist,"Checking Aurelis audio stream...");
-                mediaUrl=aurelisStream(env,server,tr.id);
+                if(embeddedEnabled_){update(tr.title,tr.artist,"Embedded engine: resolving audio locally...");
+                    for(const auto& url:localUrls(tr.id)){
+                        if(player.startUrl(env,url,vol,true)){ok=true;standaloneSource_=1;break;}
+                    }}
+                if(!ok&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");
+                    mediaUrl=aurelisStream(env,server,tr.id);
+                    if(!mediaUrl.empty()&&player.startUrl(env,mediaUrl,vol,true)){ok=true;standaloneSource_=2;}
+                }
             }
-            if(mediaUrl.empty()) {
-                update(tr.title,tr.artist,"Aurelis stream unavailable for this song");
-                return;
-            }
-            bool ok=player.startUrl(env,mediaUrl,vol,true);
-            if(!ok){
-                update(tr.title,tr.artist,"Android could not play this Aurelis stream");
-                return;
-            }
+            if(!ok){player.release(env);update(tr.title,tr.artist,offline?"Local audio unavailable":"Audio unavailable - check engine/network and retry");return;}
 #else
             update(tr.title,tr.artist,"Opening Audius stream...");
             std::string base=std::string(API)+"/tracks/"+encode(env,tr.id)+"/stream?app_name="+APP_NAME;
@@ -4834,7 +4872,7 @@ private:
                 playerPositionStamp_=std::chrono::steady_clock::now();
             }
 #if defined(LEVI_STANDALONE)
-            update(tr.title,tr.artist,offline?"Playing local file":"Aurelis Symphony streaming");
+            update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?"Embedded engine streaming":"Aurelis API fallback streaming");
             if(!tr.art.empty()){
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
                 std::lock_guard lock(mu_);coverImageId_=one.front().imageId;coverUrl_=tr.art;
@@ -4868,7 +4906,8 @@ private:
                 needSuggestions=!standalonePlaylistQueue_&&queueTracks_.size()<4;}
             if(needSuggestions&&!offline){
                 std::string server;{std::lock_guard lock(mu_);server=chruBase_;}
-                auto suggestions=searchAurelis(env,server,tr.title,tr.artist);
+                auto suggestions=localCatalog("related",tr.id,12);
+                if(suggestions.empty()&&aurelisFallback_)suggestions=searchAurelis(env,server,tr.title,tr.artist);
                 std::lock_guard lock(mu_);
                 for(auto& item:suggestions){
                     if(queueTracks_.size()>=4)break;
@@ -5000,12 +5039,12 @@ private:
                         if(file)file<<candidate;
                     }catch(...){}
                     if(switched){
-                        player.release(env);
+                        player.release(env);embedded.reset();standaloneSource_=0;
                         update("Bridge connected","Aurelis Symphony","Engine switched automatically");
                     }
                 }else if(useBridge_&&++bridgeHealthFailures>=3){
                     bridgeHealthFailures=0;useBridge_=false;lastBridgeConnected=false;
-                    update("Aurelis fallback active","Bridge unavailable","Search and playback continue without pairing");
+                    standaloneSource_=0;update("Standalone active","Bridge unavailable","Embedded engine available without pairing");
                 }
             }
 #endif
@@ -5450,19 +5489,21 @@ private:
                     case Action::Search:{
                         if(job.query.empty()){update("Search","Empty query","Tap search and enter a title");break;}
 #if defined(LEVI_STANDALONE)
-                        update("Searching",job.query,"Checking local music and Aurelis Symphony...");
+                        update("Searching",job.query,"Checking local music and embedded engine...");
                         std::string server;
                         {std::lock_guard lock(mu_);server=chruBase_;}
                         std::vector<Track> found;
                         if(youtubeUrl(job.query)&&job.query.find("list=")!=std::string::npos){
-                            found=importYoutubePlaylist(env,job.query).tracks;
+                            found=localPlaylist(job.query).tracks;
                         }else if(youtubeUrl(job.query)){
-                            auto direct=resolveYoutubeTrack(env,job.query);
-                            if(!direct.id.empty())found.push_back(std::move(direct));
+                            found=localCatalog("search",job.query);
+                            if(found.empty()&&aurelisFallback_){auto direct=resolveYoutubeTrack(env,job.query);
+                                if(!direct.id.empty())found.push_back(std::move(direct));}
                         }else{
                             found=offlineTracks(self_.getConfigDir()/"music",job.query);
                             if(job.query!="offline"){
-                                auto online=searchAurelis(env,server,job.query);
+                                auto online=localCatalog("search",job.query);
+                                if(online.empty()&&aurelisFallback_)online=searchAurelis(env,server,job.query);
                                 found.insert(found.end(),online.begin(),online.end());
                             }
                         }
@@ -5647,7 +5688,7 @@ private:
                     case Action::PlaylistCreate:{
                         std::string name=job.query;
                         if(name.rfind("https://",0)==0){
-                            auto imported=importYoutubePlaylist(env,name);
+                            auto imported=localPlaylist(name);
                             if(imported.tracks.empty()){
                                 update("Playlist import failed","YouTube","Public playlist unavailable or empty");break;
                             }
@@ -5898,7 +5939,7 @@ private:
             if(!key.empty())bridgeGet("/v1/game-exit",key);
         }
         if(!useBridge_&&!recoveryPending)saveRecovery(player.position(env),player.duration(env));
-        player.release(env);
+        player.release(env);embedded.reset();
     }
 };
 } // namespace
