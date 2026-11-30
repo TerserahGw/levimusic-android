@@ -580,14 +580,15 @@ public final class PlayerService extends MediaSessionService {
             try{
                 if(generation!=navigationGeneration)return;
                 java.io.File offline=OfflineLibrary.file(this,selected.id);
-                boolean local=offline!=null&&offline.isFile()&&offline.length()>0;
+                boolean device=LocalStorage.isId(selected.id);
+                boolean local=device||offline!=null&&offline.isFile()&&offline.length()>0;
                 app.myspoti.extensions.LeviSources.Resolved extension=null;
                 if(!local){
                     try{extension=app.myspoti.extensions.LeviSources.resolve(selected.spotifyId,selected.title,selected.artist,selected.album,selected.durationMs,selected.art,selected.isrc);}
                     catch(Exception unavailable){/* No eligible extension: use the normal YouTube route. */}
                 }
                 final app.myspoti.extensions.LeviSources.Resolved resolved=extension;
-                String source=local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(selected);
+                String source=device?LocalStorage.address(this,selected):local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(selected);
                 handler.post(()->{
                     if(player==null||song!=selected||generation!=navigationGeneration)return;
                     MediaMetadata.Builder meta=new MediaMetadata.Builder()
@@ -606,7 +607,7 @@ public final class PlayerService extends MediaSessionService {
                         }else player.setMediaItem(item);
                         if(resumeAt>0)player.seekTo(resumeAt);
                         player.prepare();player.play();
-                        statusMessage=local?"Playing offline":resolved!=null?"Streaming via "+resolved.getProvider():"Streaming";
+                        statusMessage=device?"Playing from Local Storage":local?"Playing offline":resolved!=null?"Streaming via "+resolved.getProvider():"Streaming";
                     }catch(Exception e){loading=false;playing=false;statusMessage="Source unavailable: "+e.getMessage();}
                 });
             }catch(Exception error){
@@ -669,7 +670,7 @@ public final class PlayerService extends MediaSessionService {
                 app.myspoti.extensions.LeviSources.Resolved ext=null;
                 if(!local)try{ext=app.myspoti.extensions.LeviSources.resolve(target.spotifyId,target.title,target.artist,target.album,target.durationMs,target.art,target.isrc);}catch(Exception ignored){}
                 final app.myspoti.extensions.LeviSources.Resolved resolved=ext;
-                String address=local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(target);
+                String address=device?LocalStorage.address(this,target):local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(target);
                 handler.post(()->{
                     if(player==null||ticket!=stageSerial||!fadeEnabled)return;
                     try{
