@@ -1,0 +1,16 @@
+plugins { id 'java-library' }
+java { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
+def sdk=System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+if(!sdk) throw new GradleException('Android SDK not configured')
+dependencies {
+    compileOnly files("${sdk}/platforms/android-35/android.jar")
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.26.5'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
+tasks.register('stageEmbedded', Sync) {
+    dependsOn tasks.jar
+    from(tasks.jar)
+    from(configurations.runtimeClasspath)
+    into(layout.buildDirectory.dir('embedded-input'))
+    duplicatesStrategy=DuplicatesStrategy.FAIL
+}
