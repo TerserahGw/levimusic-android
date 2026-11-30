@@ -63,7 +63,7 @@ final class LocalStorage {
     }
     private static void pages(Map<String,List<MusicCatalog.Song>> dest,String name,List<MusicCatalog.Song> songs){
         for(int i=0;i<songs.size();i+=PAGE){
-            String label=name+(i==0?"":" ("+(i/PAGE+1)+")");
+            String label=i==0?name:(name.equals(ROOT)?PREFIX+"All songs":name)+" ("+(i/PAGE+1)+")";
             while(dest.containsKey(label))label+=" ";
             dest.put(label,Collections.unmodifiableList(new ArrayList<>(songs.subList(i,Math.min(i+PAGE,songs.size())))));
         }
