@@ -18,30 +18,81 @@ final class SpotifyConverter {
         @Override protected boolean removeEldestEntry(Map.Entry<String,MusicCatalog.Song> e){return size()>600;}
     });
     private SpotifyConverter(){}
-    private static JSONObject entity(SpotifyLink l) throws Exception {
-        String url="https://open.spotify.com/embed/"+l.type+"/"+l.id;
+    private static JSONObject object(JSONObject parent,String key){return parent==null?null:parent.optJSONObject(key);}
+    private static JSONArray rows(JSONObject e){
+        if(e==null)return null;
+        JSONArray a=e.optJSONArray("trackList");if(a!=null&&a.length()>0)return a;
+        a=e.optJSONArray("tracks");if(a!=null&&a.length()>0)return a;
+        for(String k:new String[]{"trackList","tracks","content"}){
+            JSONObject o=e.optJSONObject(k);if(o==null)continue;
+            a=o.optJSONArray("items");if(a!=null&&a.length()>0)return a;
+            a=o.optJSONArray("trackList");if(a!=null&&a.length()>0)return a;
+        }
+        a=e.optJSONArray("items");return a!=null&&a.length()>0?a:null;
+    }
+    private static boolean sameEntity(JSONObject e,SpotifyLink l){
+        if(e==null)return false;
+        String uri=e.optString("uri"),id=e.optString("id");
+        if(!uri.isEmpty()&&!l.uri().equals(uri))return false;
+        if(!id.isEmpty()&&!l.id.equals(id)&&!l.uri().equals(id))return false;
+        return l.uri().equals(uri)||l.id.equals(id)||l.uri().equals(id);
+    }
+    static JSONObject findEntity(JSONObject page,SpotifyLink l)throws IOException{
+        JSONObject props=object(object(page,"props"),"pageProps");
+        JSONObject usual=object(object(object(props,"state"),"data"),"entity");
+        // Only the canonical embed entity may omit its identity; all alternative
+        // shapes must explicitly identify the exact requested Spotify resource.
+        if(usual!=null&&(sameEntity(usual,l)||(usual.optString("uri").isEmpty()&&usual.optString("id").isEmpty()))
+            &&(!l.isPlaylist()||rows(usual)!=null))return usual;
+        ArrayDeque<Object> queue=new ArrayDeque<>();queue.add(page);
+        int visited=0;
+        while(!queue.isEmpty()&&visited++<20000){
+            Object node=queue.removeFirst();
+            if(node instanceof JSONObject){
+                JSONObject o=(JSONObject)node;
+                if(sameEntity(o,l)&&(l.isPlaylist()?rows(o)!=null:!o.optString("title",o.optString("name")).isEmpty()))return o;
+                Iterator<String> keys=o.keys();
+                while(keys.hasNext()){Object v=o.opt(keys.next());if(v instanceof JSONObject||v instanceof JSONArray)queue.addLast(v);}
+            }else if(node instanceof JSONArray){
+                JSONArray a=(JSONArray)node;
+                for(int i=0;i<a.length()&&i<1000;i++){Object v=a.opt(i);if(v instanceof JSONObject||v instanceof JSONArray)queue.addLast(v);}
+            }
+        }
+        throw new IOException("Public Spotify metadata unavailable for requested resource");
+    }
+    private static JSONObject readPage(String url,SpotifyLink l)throws Exception{
         try(Response r=HTTP.newCall(new Request.Builder().url(url).header("Accept","text/html").header("Accept-Language","en-US,en;q=0.8").build()).execute()){
             if(!r.isSuccessful()||r.body()==null)throw new IOException("Spotify public metadata HTTP "+r.code());
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             try(InputStream in=r.body().byteStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>4*1024*1024)throw new IOException("Spotify page too large");out.write(b,0,n);}}
             Matcher m=NEXT.matcher(out.toString(StandardCharsets.UTF_8.name()));
             if(!m.find())throw new IOException("Spotify public metadata unavailable");
-            JSONObject e=new JSONObject(m.group(1)).getJSONObject("props").getJSONObject("pageProps").getJSONObject("state").getJSONObject("data").getJSONObject("entity");
-            String uri=e.optString("uri");
-            if(!uri.isEmpty()&&!l.uri().equals(uri))throw new IOException("Unexpected Spotify entity");
-            if(!e.optString("id",l.id).equals(l.id))throw new IOException("Unexpected Spotify ID");
-            return e;
+            return findEntity(new JSONObject(m.group(1)),l);
+        }
+    }
+    private static JSONObject entity(SpotifyLink l)throws Exception{
+        try{return readPage("https://open.spotify.com/embed/"+l.type+"/"+l.id,l);}
+        catch(Exception first){
+            // A public canonical page may expose a different metadata layout.
+            // No account login, access token, private endpoint or restriction bypass.
+            return readPage(l.url(),l);
         }
     }
     private static MusicCatalog.Song metadata(JSONObject o,SpotifyLink fallback){
         if(o==null)return null;
-        SpotifyLink l=SpotifyLink.parse(o.optString("uri"));if(l==null)l=fallback;
+        JSONObject nested=o.optJSONObject("track");
+        if(nested==null)nested=object(object(o,"item"),"data");
+        if(nested==null)nested=o.optJSONObject("data");
+        if(nested!=null)o=nested;
+        SpotifyLink l=SpotifyLink.parse(o.optString("uri"));
+        if(l==null)l=SpotifyLink.parse(o.optString("id").matches("[A-Za-z0-9]{22}")?"spotify:track:"+o.optString("id"):"");
+        if(l==null)l=fallback;
         if(l==null||l.isPlaylist())return null;
         String title=o.optString("title",o.optString("name")).trim(),artist="";
         JSONArray artists=o.optJSONArray("artists");
-        if(artists!=null){ArrayList<String> names=new ArrayList<>();for(int i=0;i<artists.length();i++){JSONObject a=artists.optJSONObject(i);if(a!=null&&!a.optString("name").isEmpty())names.add(a.optString("name"));}artist=String.join(", ",names);}
+        if(artists!=null){ArrayList<String> names=new ArrayList<>();for(int i=0;i<artists.length();i++){JSONObject a=artists.optJSONObject(i);if(a!=null){String n=a.optString("name");JSONObject profile=a.optJSONObject("profile");if(n.isEmpty()&&profile!=null)n=profile.optString("name");if(!n.isEmpty())names.add(n);}}artist=String.join(", ",names);}
         if(artist.isEmpty())artist=o.optString("subtitle").replace('\u00a0',' ').trim();
-        long duration=o.optLong("duration",o.optLong("durationMs",o.optLong("duration_ms",0)));
+        long duration=o.optLong("duration",o.optLong("durationMs",o.optLong("duration_ms",0)));JSONObject d=o.optJSONObject("duration");if(duration<=0&&d!=null)duration=d.optLong("totalMilliseconds",d.optLong("milliseconds",0));
         if(title.isEmpty()||artist.isEmpty()||duration<=0||duration>86400000)return null;
         JSONObject album=o.optJSONObject("album");JSONObject ids=o.optJSONObject("external_ids");
         String isrc=o.optString("isrc",ids==null?"":ids.optString("isrc"));if(!isrc.matches("[A-Za-z0-9]{12}"))isrc=null;
@@ -50,7 +101,7 @@ final class SpotifyConverter {
     static MusicCatalog.Song track(SpotifyLink l) throws Exception{
         MusicCatalog.Song cached=CACHE.get(l.id);if(cached!=null)return cached;
         JSONObject e=entity(l);MusicCatalog.Song t=metadata(e,l);
-        if(t==null){JSONArray rows=e.optJSONArray("trackList");if(rows!=null&&rows.length()>0)t=metadata(rows.optJSONObject(0),l);}
+        if(t==null){JSONArray rows=rows(e);if(rows!=null&&rows.length()>0)t=metadata(rows.optJSONObject(0),l);}
         if(t==null)throw new IOException("Spotify song metadata incomplete");
         return match(t);
     }
@@ -58,16 +109,16 @@ final class SpotifyConverter {
         String key=t.spotifyId;
         MusicCatalog.Song cached=CACHE.get(key);if(cached!=null)return cached;
         String first=t.artist.split(",\\s*",2)[0];
-        List<MusicCatalog.Song> candidates=MusicCatalog.searchCandidates(t.title+" "+first);
+        List<MusicCatalog.Song> candidates=new ArrayList<>(MusicCatalog.searchCandidates(t.title+" "+first));
         MusicCatalog.Song best=null;int score=-1;
         for(MusicCatalog.Song y:candidates){int s=RecordingMatcher.score(t.title,t.artist,t.durationMs,y.title,y.artist,y.durationMs);if(s>score){best=y;score=s;}}
-        if(best==null)throw new IOException("No reliable YouTube match for "+t.title);
+        if(best==null||score<0)throw new IOException("No reliable YouTube match for "+t.title);
         MusicCatalog.Song result=new MusicCatalog.Song(best.id,t.title,t.artist,"https://www.youtube.com/watch?v="+best.id,best.art,best.durationMs,t.album,t.isrc,key);
         if(!key.isEmpty())CACHE.put(key,result);
         return result;
     }
     static MusicCatalog.ImportedPlaylist playlist(SpotifyLink l) throws Exception {
-        JSONObject e=entity(l);JSONArray rows=e.optJSONArray("trackList");
+        JSONObject e=entity(l);JSONArray rows=rows(e);
         if(rows==null||rows.length()==0)throw new IOException("No public Spotify playlist tracks");
         int n=Math.min(MAX,rows.length());
         List<MusicCatalog.Song> input=new ArrayList<>();
@@ -85,6 +136,6 @@ final class SpotifyConverter {
             }
         }finally{pool.shutdownNow();}
         if(result.isEmpty())throw new IOException("No reliable YouTube matches in this playlist");
-        return new MusicCatalog.ImportedPlaylist(e.optString("name",e.optString("title","Spotify playlist")),result,n,n-result.size(),timedOut||rows.length()>=MAX||e.optInt("totalCount",n)>n);
+        return new MusicCatalog.ImportedPlaylist(e.optString("name",e.optString("title","Spotify playlist")),result,n,n-result.size(),timedOut||rows.length()>MAX||e.optInt("totalCount",n)>n||result.size()<n);
     }
 }
