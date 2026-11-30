@@ -761,7 +761,7 @@ std::string chruRequest(JNIEnv* env,const std::string& server,const std::string&
     env->DeleteLocalRef(root);
     return selected;
 }
-struct ImportedPlaylist {std::string name;std::vector<Track> tracks;};
+struct ImportedPlaylist {std::string name;std::vector<Track> tracks;bool partial=false;};
 bool youtubeUrl(const std::string& url){
     return url.rfind("https://www.youtube.com/",0)==0||url.rfind("https://youtube.com/",0)==0||
            url.rfind("https://m.youtube.com/",0)==0||url.rfind("https://music.youtube.com/",0)==0||
@@ -2762,7 +2762,7 @@ public:
                 readLocalPlaylists(self_.getConfigDir()/"playlists.dat.bak");
             std::filesystem::create_directories(self_.getConfigDir()/"music");
         }catch(...){}
-        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.2 Beta1 unified loaded, vm=%p",(void*)vm_);
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.3 unified loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
     }
     bool enable(){
@@ -2774,7 +2774,7 @@ public:
         restoringSettings_=true;
         bool ok=pl::modmenu::ModuleBuilder(MODULE,"LeviMusic - Aurelis Online")
             .modId(self_.getId()).defaultEnabled(true).hideInHudEditor(false)
-            .description("Native music HUD. Bridge mode controls Spotify or YouTube Music via companion Android app.")
+            .description("Native music HUD with local Embedded Engine and optional Bridge.")
             .config("volume","Volume",pl::modmenu::ConfigType::SliderInt,remembered("volume","75"),"0","100")
             .config("bridgeKey","Bridge Key (copy from companion app)",pl::modmenu::ConfigType::Text,"")
             .config("lyricBelow","Show lyric bubble below HUD",pl::modmenu::ConfigType::Toggle,remembered("lyricBelow","false"))
@@ -3397,16 +3397,18 @@ private:
         paint();
     }
     void loadTrackCovers(JNIEnv* env,std::vector<Track>& songs){
-        size_t loaded=0;
+        size_t loaded=0,attempted=0;
         for(auto& song:songs){
             if(song.art.rfind("https://",0)!=0||song.art.size()>2048)continue;
             if(auto it=coverImages_.find(song.art);it!=coverImages_.end()){
                 song.imageId=it->second;continue;
             }
-            if(coverCount_>=120||loaded>=12)break;
-            const std::string id="levimusic.row."+std::to_string(++coverCount_);
+            // Reuse all available artwork even after the per-call download budget is exhausted.
+            if(coverCount_>=120||loaded>=12||attempted>=12)continue;
+            ++attempted;
+            const std::string id="levimusic.row."+std::to_string(coverCount_+1);
             if(registerCover(env,song.art,id)){
-                coverImages_[song.art]=id;song.imageId=id;++loaded;
+                ++coverCount_;coverImages_[song.art]=id;song.imageId=id;++loaded;
             }
         }
     }
@@ -4735,12 +4737,13 @@ private:
         lm_embedded::Engine embedded(env,enabled_);
         auto localCatalog=[&](const char* operation,const std::string& input,int limit=25){
             if(!embeddedEnabled_)return std::vector<Track>{};
-            return parseBridgeSearch(env,embedded.call(operation,input),limit);
+            auto reply=embedded.call(operation,input);if(reply.empty())return std::vector<Track>{};
+            return parseBridgeSearch(env,reply,limit);
         };
         auto localPlaylist=[&](const std::string& url){
             ImportedPlaylist result;
             if(embeddedEnabled_){auto json=embedded.call("search",url);result.tracks=parseBridgeSearch(env,json,120);
-                if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");env->DeleteLocalRef(root);}
+                if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");result.partial=optString(env,root,"partial")=="true";env->DeleteLocalRef(root);}
                     if(result.name.empty())result.name="YouTube Playlist";return result;}}
             if(enabled_&&aurelisFallback_)return importYoutubePlaylist(env,url);return result;
         };
@@ -5708,7 +5711,7 @@ private:
                             {std::lock_guard lock(mu_);playlistNames_=std::move(names);
                                 activePlaylist_=name;libraryMode_=1;page_=0;query_.clear();}
                             update("Playlist imported",name,"Saved locally with "+
-                                std::to_string(localPlaylists_[name].size())+" tracks");break;
+                                std::to_string(localPlaylists_[name].size())+" tracks"+(imported.partial?" (partial import)":""));break;
                         }
                         name.erase(0,name.find_first_not_of(" \t\r\n"));
                         auto end=name.find_last_not_of(" \t\r\n");
