@@ -579,6 +579,21 @@ public final class MainActivity extends Activity {
                     .setNegativeButton("Cancel",null).show();
             }).show();
     }
+    private void requestMusicAccess(){
+        if(!LocalStorage.allowed(this)){
+            requestPermissions(new String[]{LocalStorage.permission()},29);
+        }else{
+            LocalStorage.invalidate();showPlaylists();
+        }
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==29){
+            LocalStorage.invalidate();
+            if(showingPlaylists)showPlaylists();
+            if(!LocalStorage.allowed(this))android.widget.Toast.makeText(this,"Music access is optional; enable it in Android app settings if desired.",android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
     private void showPlaylists(){
         showingPlaylists=true;libraryTitle.setText("My Playlists");
         trackCount.setText("");
@@ -618,6 +633,9 @@ public final class MainActivity extends Activity {
         importLocal.setOnClickListener(v->importLocalMusic());
         LinearLayout.LayoutParams localMargin=new LinearLayout.LayoutParams(-1,-2);
         localMargin.bottomMargin=dp(12);list.addView(importLocal,localMargin);
+        TextView scanLocal=text(LocalStorage.allowed(this)?"Refresh Local Storage":"Allow access to device music",13,PRIMARY,true);
+        scanLocal.setPadding(dp(15),dp(15),dp(15),dp(15));scanLocal.setBackground(bg(SURFACE,12));
+        scanLocal.setOnClickListener(v->requestMusicAccess());add(list,scanLocal,-1,dp(52));
         org.json.JSONArray items=PlaylistStore.list(this,"").optJSONArray("playlists");
         if(items==null||items.length()==0){
             TextView empty=text("No playlists yet. Tap + New to create one.",14,SECONDARY,false);
@@ -632,7 +650,7 @@ public final class MainActivity extends Activity {
             item.setBackground(bg(SURFACE,14));
             item.setPadding(dp(18),dp(16),dp(12),dp(16));
             item.setOnClickListener(v->showPlaylistSongs(name));
-            item.setOnLongClickListener(v->{editPlaylist(name);return true;});
+            if(!LocalStorage.reserved(name))item.setOnLongClickListener(v->{editPlaylist(name);return true;});
             LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);
             row.bottomMargin=dp(8);list.addView(item,row);
         }
@@ -660,7 +678,7 @@ public final class MainActivity extends Activity {
             TextView remove=text(" × ",18,SECONDARY,true);
             remove.setPadding(dp(10),dp(8),dp(10),dp(8));
             remove.setOnClickListener(v->{PlaylistStore.remove(this,playlist,song.id);showPlaylistSongs(playlist);});
-            add(row,remove,48,54);
+            if(!LocalStorage.reserved(playlist))add(row,remove,48,54);
             row.setOnClickListener(v->{
                 JSONObject response=PlaylistStore.play(this,playlist,index);
                 headerStatus.setText(response.optString("message"));
@@ -752,6 +770,8 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("OK",null).show();
         });
         add(list,beats,-1,72);
+        TextView access=text("Local Storage · "+(LocalStorage.allowed(this)?"Music access granted":"Allow music access")+"  ›",15,PRIMARY,true);
+        access.setPadding(dp(14),dp(18),dp(14),dp(18));access.setOnClickListener(v->requestMusicAccess());add(list,access,-1,72);
         TextView sources=text("Extensions & audio sources  ›",16,PRIMARY,true);
         sources.setPadding(dp(14),dp(18),dp(14),dp(18));sources.setOnClickListener(v->OrpheonSettings.open(this));add(list,sources,-1,62);
         TextView spotifyNote=text("Paste a public Spotify track or playlist URL to match songs on YouTube. No Spotify login needed.",12,SECONDARY,false);
