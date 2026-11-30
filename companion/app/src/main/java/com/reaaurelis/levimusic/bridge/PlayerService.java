@@ -65,7 +65,11 @@ public final class PlayerService extends MediaSessionService {
     private boolean stageManual;
     private volatile boolean fadeEnabled;
     private volatile int fadeSeconds=5;
-    private long fadeStart,fadeLength,stageRetryAt,stageStartedAt;
+    private long fadeStart,fadeLength,stageRetryAt,stageStartedAt,lastRecoverySave,fadeTickAt,fadePlayed;
+    private boolean recoveryPending;
+    private long recoveryPosition;
+    private final ExecutorService preloadWorker=Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> preloadTask;
     private final Handler fadeHandler=new Handler(Looper.getMainLooper());
     private Visualizer beatVisualizer;
     private int beatSession=-1;
@@ -321,9 +325,9 @@ public final class PlayerService extends MediaSessionService {
         instance.handler.post(()->{
             try{
                 switch(action){
-                    case "play": instance.player.play();break;
-                    case "pause": instance.finishFade();instance.clearStage();instance.player.pause();break;
-                    case "seek": instance.finishFade();instance.clearStage();instance.player.seekTo(Math.max(0,seek));break;
+                    case "play": if(instance.recoveryPending)instance.resumeRecovered();else instance.player.play();break;
+                    case "pause": instance.finishFade();instance.clearStage();instance.player.pause();instance.saveRecovery(true);break;
+                    case "seek": instance.finishFade();instance.clearStage();if(instance.recoveryPending){instance.recoveryPosition=Math.max(0,seek);instance.positionMs=instance.recoveryPosition;}else instance.player.seekTo(Math.max(0,seek));instance.saveRecovery(true);break;
                     case "next": instance.advance(1,false);break;
                     case "autoplay_on": instance.autoplay=true;break;
                     case "autoplay_off": instance.autoplay=false;break;
@@ -347,7 +351,7 @@ public final class PlayerService extends MediaSessionService {
         instance.stoppingFromGame=true;
         instance.handler.postDelayed(()->{
             try{
-                instance.clearStage();instance.finishFade();if(instance.player!=null){instance.player.pause();instance.player.stop();}
+                instance.saveRecovery(true);instance.clearStage();instance.finishFade();if(instance.player!=null){instance.player.pause();instance.player.stop();}
                 instance.playing=false;instance.loading=false;
                 instance.statusMessage="Minecraft closed";
                 instance.stopForeground(STOP_FOREGROUND_REMOVE);
@@ -437,7 +441,20 @@ public final class PlayerService extends MediaSessionService {
         player=makePlayer(immersiveProcessor,true);
         bindPlayer(player);
         session=new MediaSession.Builder(this,player).setId("levimusic").build();
-        handler.post(snapshot);
+        restoreRecovery();handler.post(snapshot);
+    }
+    private void restoreRecovery(){
+        PlaybackRecovery.State saved=PlaybackRecovery.load(this);if(saved==null)return;
+        song=saved.song;positionMs=recoveryPosition=saved.position;durationMs=song.durationMs;
+        repeatMode=saved.repeat;autoplay=saved.autoplay;recoveryPending=true;statusMessage="Ready to resume";
+        MusicCatalog.restoreQueue(saved.queue,saved.original,saved.playlist,saved.shuffle);
+    }
+    private void resumeRecovered(){if(!recoveryPending||song==null)return;long at=recoveryPosition;startTrackAt(song,at);}
+    private void saveRecovery(boolean force){
+        if(song==null||loading||player==null)return;
+        long now=SystemClock.uptimeMillis();if(!force&&now-lastRecoverySave<5000)return;
+        lastRecoverySave=now;long pos=recoveryPending?recoveryPosition:Math.max(0,player.getCurrentPosition());
+        PlaybackRecovery.save(this,song,pos,repeatMode,autoplay);
     }
     private ExoPlayer makePlayer(ImmersiveAudioProcessor processor,boolean focus){
         AudioAttributes audio=new AudioAttributes.Builder()
@@ -457,13 +474,13 @@ public final class PlayerService extends MediaSessionService {
     }
     private void bindPlayer(ExoPlayer bound){
         bound.addListener(new Player.Listener(){
-            @Override public void onIsPlayingChanged(boolean value){if(player==bound){playing=value;if(!value&&bound.getPlaybackState()==Player.STATE_READY)finishFade();}}
+            @Override public void onIsPlayingChanged(boolean value){if(player==bound){playing=value;if(!value&&bound.getPlaybackState()==Player.STATE_READY){finishFade();clearStage();saveRecovery(true);}}}
             @Override public void onPlaybackStateChanged(int state){
                 if(player!=bound)return;
-                if(state==Player.STATE_READY)loading=false;
+                if(state==Player.STATE_READY){loading=false;saveRecovery(true);}
                 if(state==Player.STATE_ENDED){
                     playing=false;loading=false;
-                    if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY){promoteStage();return;}
+                    if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY&&(stageManual||autoplay)){promoteStage();return;}
                     if(autoplay && !endQueued){
                         endQueued=true;
                         handler.post(()->{
@@ -486,10 +503,10 @@ public final class PlayerService extends MediaSessionService {
         @Override public void run(){
             if(player!=null){
                 try{
-                    positionMs=Math.max(0,player.getCurrentPosition());
-                    durationMs=Math.max(0,player.getDuration());
+                    if(!recoveryPending){positionMs=Math.max(0,player.getCurrentPosition());durationMs=Math.max(0,player.getDuration());}
                     playing=player.isPlaying();
                     if(fadeEnabled)checkCrossfade();
+                    if(playing)saveRecovery(false);
                     captureBeat();
                     applyImmersiveSound();
                     if(minecraftConnected&&SystemClock.uptimeMillis()-minecraftHeartbeat>12000){
@@ -531,7 +548,11 @@ public final class PlayerService extends MediaSessionService {
     private void startTrack(MusicCatalog.Song selected){
         if(selected==null||player==null)return;
         if(fadeEnabled&&player.isPlaying()&&song!=null){finishFade();stageTrack(selected,true);return;}
-        clearStage();finishFade();
+        startTrackAt(selected,0);
+    }
+    private void startTrackAt(MusicCatalog.Song selected,long resumeAt){
+        if(selected==null||player==null)return;
+        recoveryPending=false;clearStage();finishFade();
         navigationGeneration++;
         final int generation=navigationGeneration;
         extensionProvider="";
@@ -541,7 +562,7 @@ public final class PlayerService extends MediaSessionService {
         }
         song=selected;
         pendingNext=false;
-        loading=true;playing=false;positionMs=0L;durationMs=selected.durationMs;
+        loading=true;playing=false;positionMs=Math.max(0,resumeAt);durationMs=selected.durationMs;
         if(!MusicCatalog.isPlaylistQueue())fillRadio();
         statusMessage="Resolving stream...";
         player.stop();
@@ -573,6 +594,7 @@ public final class PlayerService extends MediaSessionService {
                             extensionProvider=resolved.getProvider();
                             player.setMediaSource(OrpheonMediaSource.create(item,resolved.getAudio()));
                         }else player.setMediaItem(item);
+                        if(resumeAt>0)player.seekTo(resumeAt);
                         player.prepare();player.play();
                         statusMessage=local?"Playing offline":resolved!=null?"Streaming via "+resolved.getProvider():"Streaming";
                     }catch(Exception e){loading=false;playing=false;statusMessage="Source unavailable: "+e.getMessage();}
@@ -590,6 +612,7 @@ public final class PlayerService extends MediaSessionService {
     }
     private void clearStage(){
         stageSerial++;stagedSong=null;stageManual=false;stagedProvider="";
+        if(preloadTask!=null){preloadTask.cancel(true);preloadTask=null;}
         if(incoming!=null){incoming.release();incoming=null;}incomingProcessor=null;
     }
     private void finishFade(){
@@ -599,7 +622,11 @@ public final class PlayerService extends MediaSessionService {
     }
     private final Runnable fadeStep=new Runnable(){public void run(){
         if(outgoing==null||player==null)return;
-        float t=Math.min(1f,(SystemClock.uptimeMillis()-fadeStart)/(float)Math.max(1,fadeLength));
+        long now=SystemClock.uptimeMillis();
+        if(player.isPlaying())fadePlayed+=Math.max(0,now-fadeTickAt);
+        fadeTickAt=now;
+        if(now-fadeStart>fadeLength+3500||outgoing.getPlaybackState()==Player.STATE_ENDED){finishFade();return;}
+        float t=Math.min(1f,fadePlayed/(float)Math.max(1,fadeLength));
         // Equal-power envelopes avoid a pronounced dip at the midpoint.
         outgoing.setVolume((float)Math.cos(t*Math.PI*.5));player.setVolume((float)Math.sin(t*Math.PI*.5));
         if(t>=1f)finishFade();else fadeHandler.postDelayed(this,25);
@@ -625,7 +652,7 @@ public final class PlayerService extends MediaSessionService {
         if(target==null||player==null)return;
         if(stagedSong!=null&&target.id.equals(stagedSong.id)){stageManual|=manual;if(stageManual&&incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY)promoteStage();return;}
         clearStage();stagedSong=target;stageManual=manual;stageStartedAt=SystemClock.uptimeMillis();final int ticket=stageSerial;
-        resolver.execute(()->{
+        preloadTask=preloadWorker.submit(()->{
             try{
                 java.io.File offline=OfflineLibrary.file(this,target.id);
                 boolean local=offline!=null&&offline.isFile()&&offline.length()>0;
@@ -676,9 +703,9 @@ public final class PlayerService extends MediaSessionService {
         old.setAudioAttributes(audio,false);old.setHandleAudioBecomingNoisy(false);
         next.setAudioAttributes(audio,true);next.setHandleAudioBecomingNoisy(true);
         session.setPlayer(next);
-        if(length>80){outgoing=old;fadeStart=SystemClock.uptimeMillis();fadeLength=length;next.setVolume(0f);next.play();fadeHandler.post(fadeStep);}
+        if(length>80){outgoing=old;fadeStart=fadeTickAt=SystemClock.uptimeMillis();fadePlayed=0;fadeLength=length;next.setVolume(0f);next.play();fadeHandler.post(fadeStep);}
         else{old.release();next.setVolume(1f);next.play();}
-        statusMessage="Playing";if(!MusicCatalog.isPlaylistQueue())fillRadio();
+        statusMessage="Playing";saveRecovery(true);if(!MusicCatalog.isPlaylistQueue())fillRadio();
     }
     private JSONObject makeStatus(){
         JSONObject json=new JSONObject();
@@ -691,7 +718,7 @@ public final class PlayerService extends MediaSessionService {
                 .put("title",current==null?"":current.title)
                 .put("artist",current==null?"":current.artist)
                 .put("playing",playing)
-                .put("loading",loading)
+                .put("loading",loading).put("recoverable",recoveryPending)
                 .put("autoplay",autoplay)
                 .put("repeatMode",repeatMode)
                 .put("shuffle",MusicCatalog.isShuffle())
@@ -707,12 +734,12 @@ public final class PlayerService extends MediaSessionService {
     }
     @Override public MediaSession onGetSession(MediaSession.ControllerInfo info){return session;}
     @Override public void onDestroy(){
-        active=null;
+        saveRecovery(true);active=null;
         clearStage();finishFade();
         releaseBeat();
         releaseImmersiveSound();
         handler.removeCallbacks(snapshot);
-        resolver.shutdownNow();
+        resolver.shutdownNow();preloadWorker.shutdownNow();
         radioWorker.shutdownNow();
         if(session!=null){session.release();session=null;}
         if(player!=null){player.release();player=null;}
