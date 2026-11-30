@@ -2261,7 +2261,7 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,42> quickSettings{{
+constexpr std::array<SettingRow,43> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",0,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricTrailFollow","Follow player and rise",0,0,1,true},
@@ -2294,6 +2294,7 @@ constexpr std::array<SettingRow,42> quickSettings{{
     {"embeddedEngine","Embedded engine (unpaired)",4,0,1,true},
     {"engineWarmup","Engine warm-up",4,0,1,true},
     {"smartPrefetch","Smart prefetch",4,0,1,true},
+    {"asyncPreparation","Async audio preparation",4,0,1,true},
     {"embeddedMedia3","Embedded Media3 (experimental)",4,0,1,true},
     {"aurelisFallback","Aurelis API fallback",4,0,1,true},
     {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
@@ -2517,7 +2518,7 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
-    std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},embeddedMedia3_{false};
+    std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{false};
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false};
     std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
     std::atomic<bool> adaptivePerformance_{true},crossfade_{false},immersiveSound_{false},compactUi_{true};
@@ -2882,6 +2883,7 @@ public:
             .config("normalization","Loudness normalization (Bridge / Media3)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
             .config("ambientReactive","Reactive ambient (Bridge / Media3)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
             .config("engineWarmup","Embedded engine warm-up",pl::modmenu::ConfigType::Toggle,remembered("engineWarmup","true"))
+            .config("asyncPreparation","Async audio preparation",pl::modmenu::ConfigType::Toggle,remembered("asyncPreparation","true"))
             .config("smartPrefetch","Smart prefetch",pl::modmenu::ConfigType::Toggle,remembered("smartPrefetch","true"))
             .config("embeddedMedia3","Experimental embedded Media3",pl::modmenu::ConfigType::Toggle,remembered("embeddedMedia3","false"))
             .config("embeddedEngine","Embedded engine (unpaired)",pl::modmenu::ConfigType::Toggle,remembered("embeddedEngine","true"))
@@ -3308,6 +3310,8 @@ private:
             ambientReactive_=v=="true"||v=="1";if(!ambientReactive_)ambientLevel_=0.f;
         } else if(k=="engineWarmup") {
             engineWarmup_=v=="true"||v=="1";
+        } else if(k=="asyncPreparation") {
+            asyncPreparation_=v=="true"||v=="1";
         } else if(k=="smartPrefetch") {
             smartPrefetch_=v=="true"||v=="1";
         } else if(k=="embeddedMedia3") {
@@ -3493,6 +3497,7 @@ private:
         if(k=="lyricsPreset")return lyricsPreset_;
         if(k=="lyricsOffset")return songLyricOffset_;
         if(k=="engineWarmup")return engineWarmup_;
+        if(k=="asyncPreparation")return asyncPreparation_;
         if(k=="smartPrefetch")return smartPrefetch_;
         if(k=="embeddedMedia3")return embeddedMedia3_;
         if(k=="embeddedEngine")return embeddedEnabled_;
@@ -4819,6 +4824,20 @@ private:
                     if(result.name.empty())result.name="YouTube Playlist";return result;}}
             if(enabled_&&aurelisFallback_)return importYoutubePlaylist(env,url);return result;
         };
+        auto localUrls=[&](const std::string& id){
+            std::vector<std::string> urls;if(!embeddedEnabled_)return urls;
+            auto body=embedded.call("resolve",id);if(body.empty())return urls;
+            if(env->PushLocalFrame(16)<0){clearException(env,"stream frame");return urls;}
+            auto root=makeJson(env,body);auto array=root?optArray(env,root,"urls"):nullptr;
+            if(array){auto cls=env->GetObjectClass(array);auto get=cls?env->GetMethodID(cls,"optString","(I)Ljava/lang/String;"):nullptr;
+                auto len=cls?env->GetMethodID(cls,"length","()I"):nullptr;
+                int count=len?env->CallIntMethod(array,len):0;
+                if(!clearException(env,"stream count")&&get)for(int i=0;i<std::min(count,3);++i){
+                    auto j=static_cast<jstring>(env->CallObjectMethod(array,get,i));
+                    if(clearException(env,"stream item")||!j)continue;auto url=fromJava(env,j);env->DeleteLocalRef(j);
+                    if(url.rfind("https://",0)==0&&url.size()<=16000)urls.push_back(std::move(url));}}
+            env->PopLocalFrame(nullptr);return urls;
+        };
         struct Recovery {Track song;std::vector<Track> queue,order;std::string playlist;int position=0,duration=0,repeat=1;bool playlistMode=false,shuffle=false;};
         Recovery saved;Track playingTrack,pendingTrack;bool recoveryPending=false,recoveryChecked=false;
         int pendingResume=0;std::string pendingKey,relatedTrack,prefetchedTrack;
@@ -4876,7 +4895,7 @@ private:
                 playerPositionStamp_=std::chrono::steady_clock::now();
             }
 #if defined(LEVI_STANDALONE)
-            update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?("Embedded "+player.backend()+" streaming"):"Aurelis API fallback streaming");
+            update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?("Embedded "+(player.embedded()?player.backend():std::string("MediaPlayer"))+" streaming"):"Aurelis API fallback streaming");
             if(!tr.art.empty()){
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
                 std::lock_guard lock(mu_);coverImageId_=one.front().imageId;coverUrl_=tr.art;
@@ -4954,16 +4973,18 @@ private:
                 mediaUrl=path.string();ok=player.startUrl(env,mediaUrl,vol,true);if(ok)standaloneSource_=3;
             }else{
                 if(embeddedEnabled_&&enabled_){
-                    if(embeddedMedia3_){
+                    if(asyncPreparation_&&embeddedMedia3_){
                         // The existing Activity resolver is used only for the optional Media3 path.
                         try{auto activity=lm_web_activity::resolve(env);
                             if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}
                         catch(...){}clearException(env,"embedded host context");
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
-                    if(player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_)){
+                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
+                    // Compatibility fallback: same resolver and blocking platform player as 1.7.3.
+                    for(const auto& url:localUrls(tr.id)){if(!enabled_)break;if(player.startUrl(env,url,vol,true)){ok=true;standaloneSource_=1;break;}}
                 }
                 if(!ok&&enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");
                     mediaUrl=aurelisStream(env,server,tr.id);
@@ -5727,6 +5748,7 @@ private:
                     }
                     case Action::Previous:
                     case Action::Next:{
+                        if(job.query=="auto-fade"&&!player.isPlaying(env)&&!player.ended()){autoNextQueued=false;break;}
                         {
                             std::lock_guard lock(mu_);
 #if defined(LEVI_STANDALONE)
@@ -5999,8 +6021,8 @@ private:
             int pos=player.position(env),dur=player.duration(env);
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1)next=queueTracks_[1].id;}
-                if(smartPrefetch_&&!repeatOne&&!next.empty()&&next!=prefetchedTrack&&dur-pos<=25000){prefetchedTrack=next;player.prefetch(next);}
-                if(crossfade_&&!autoNextQueued&&!repeatOne&&!next.empty()&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next);}
+                if(smartPrefetch_&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=25000){prefetchedTrack=next;player.prefetch(next);}
+                if(crossfade_&&!autoNextQueued&&!repeatOne&&next.size()==11&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next,"auto-fade");}
             }
             if(player.embedded()&&pendingTrack.id.empty()&&player.failed()){player.release(env);playing=false;pos=dur=0;standaloneSource_=0;update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to retry");}
             if(player.embedded())player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);
@@ -6024,8 +6046,8 @@ private:
                 std::lock_guard lock(mu_);
                 playing_=pendingTrack.id.empty()&&playing;elapsed_=pendingTrack.id.empty()?pos:0;
                 playerPositionStamp_=std::chrono::steady_clock::now();
-                if(dur>0)total_=dur;
-                if(playing&&!lyrics_.empty()){
+                if(dur>0&&pendingTrack.id.empty())total_=dur;
+                if(playing&&pendingTrack.id.empty()&&!lyrics_.empty()){
                     for(const auto& line:lyrics_){
                         if(line.ms>pos)break;
                         if(lyric_!=line.line) {
