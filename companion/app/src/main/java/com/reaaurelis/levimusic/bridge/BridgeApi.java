@@ -209,6 +209,12 @@ public final class BridgeApi {
                     PlayerService.setBeatEnabled("1".equals(setting));
                 json=PlayerService.getBeatStatus(context);
             }
+            else if(path.startsWith("/v1/audio-options?")){
+                String n=getParam(path,"normalize"),a=getParam(path,"ambient");
+                boolean valid=("0".equals(n)||"1".equals(n))&&("0".equals(a)||"1".equals(a));
+                if(valid)PlayerService.audioOptions(context,"1".equals(n),"1".equals(a));
+                json=new JSONObject().put("accepted",valid);
+            }
             else if(path.startsWith("/v1/crossfade?")){
                 String enabled=getParam(path,"enabled"), seconds=getParam(path,"seconds");
                 int duration=0;try{duration=Integer.parseInt(seconds);}catch(NumberFormatException ignored){}
@@ -228,7 +234,7 @@ public final class BridgeApi {
             }
             else if(path.equals("/v1/health")){
                 PlayerService.minecraftHeartbeat();
-                json=new JSONObject().put("ok",true).put("version","1.7.3-Beta3").put("api",5)
+                json=new JSONObject().put("ok",true).put("version","1.7.3-Beta5").put("api",5)
                     .put("engine","unified-auto");
             }
             else if(path.equals("/v1/queue")){
@@ -274,7 +280,7 @@ public final class BridgeApi {
                 json=new JSONObject().put("api",4).put("playlist",true).put("search",true)
                     .put("player",true).put("radio3",true)
                     .put("queueEditing",true).put("audioBeats",true)
-                    .put("repeat",true).put("shufflePlaylist",true).put("immersiveSound",true).put("crossfade",true)
+                    .put("repeat",true).put("shufflePlaylist",true).put("immersiveSound",true).put("crossfade",true).put("normalization",true).put("ambientMeter",true)
                     .put("pairing","local-clipboard").put("spotify",true).put("spotifyConversion",true).put("orpheonExtensions",true);
             else if(path.equals("/v1/playlists")||path.startsWith("/v1/playlists?")){
                 OfflineLibrary.reconcilePlaylist(context);
