@@ -45,6 +45,19 @@ public final class LocalEngine {
     private static void begin(){deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(20);}
     public static void cancel(){cancelled=true;OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
     private static boolean ready;
+    private static volatile AsyncPlayback audio;
+    private static volatile android.content.Context hostContext;
+    public static void setContext(android.content.Context c){if(c!=null){hostContext=c.getApplicationContext();AsyncPlayback a=audio;if(a!=null)a.context(hostContext);}}
+    public static String playback(String input){
+        try{
+            JSONObject j=new JSONObject(input);String cmd=j.optString("cmd");AsyncPlayback a=audio;
+            if(cmd.equals("status"))return a==null?"{\"state\":\"idle\"}":a.status();
+            if(cmd.equals("relatedResult"))return a==null?"":a.related(j.optString("id"));
+            if(a==null){if(!cmd.equals("start")&&!cmd.equals("warm")&&!cmd.equals("related"))return "";
+                synchronized(LocalEngine.class){if(audio==null){audio=new AsyncPlayback();audio.context(hostContext);}a=audio;}}
+            if(!cmd.equals("warm"))a.command(j);return "ok";
+        }catch(Exception|LinkageError e){return failed("Playback",e);}
+    }
     private static final String HOST="https://www.youtube.com/watch?v=";
     private LocalEngine(){}
     public static synchronized boolean initialize(){
@@ -56,7 +69,7 @@ public final class LocalEngine {
                 .connectionPool(new okhttp3.ConnectionPool(3,2,TimeUnit.MINUTES)).build();
             NewPipe.init(new Downloader(){
                 @Override public Response execute(Request r)throws IOException{
-                    if(cancelled)throw new IOException("Cancelled");
+                    if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
                     long remaining=deadline-System.nanoTime();if(remaining<=0)throw new IOException("Operation timeout");
                     okhttp3.Request.Builder b=new okhttp3.Request.Builder().url(r.url());
                     for(Map.Entry<String,List<String>> h:r.headers().entrySet())
@@ -182,7 +195,7 @@ public final class LocalEngine {
         return (f.contains("m4a")||f.contains("aac")?1000:0)+Math.max(0,s.getAverageBitrate());
     }
     public static synchronized void close(){
-        ready=false;cancel();catalogCache.clear();
+        ready=false;cancel();catalogCache.clear();AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }
