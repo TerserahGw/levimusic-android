@@ -55,7 +55,7 @@ class Engine {
     }
     bool writeArchive(const std::string& dir){
         const size_t size=static_cast<size_t>(reinterpret_cast<uintptr_t>(lm_embedded_end)-reinterpret_cast<uintptr_t>(lm_embedded_start));
-        if(size<100000||size>25000000)return false;
+        if(size<100000||size>64000000)return false;
         std::string name=dir+"/levimusic-engine-XXXXXX.jar";
         std::vector<char> path(name.begin(),name.end());path.push_back(0);
         int fd=mkstemps(path.data(),4);if(fd<0)return false;
