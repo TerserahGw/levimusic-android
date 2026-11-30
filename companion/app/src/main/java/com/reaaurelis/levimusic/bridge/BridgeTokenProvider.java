@@ -10,7 +10,6 @@ import android.os.Bundle;
 /** One-device credential handoff, restricted to the Minecraft game process. */
 public final class BridgeTokenProvider extends ContentProvider {
     @Override public boolean onCreate(){
-        BridgeApi.ensureStarted(getContext());
         return true;
     }
     @Override public Bundle call(String method,String arg,Bundle extras){
@@ -20,6 +19,7 @@ public final class BridgeTokenProvider extends ContentProvider {
         if(packages!=null)for(String name:packages)
             if("com.mojang.minecraftpe".equals(name)){minecraft=true;break;}
         if(!minecraft)return null;
+        BridgeApi.ensureStarted(getContext());
         Bundle result=new Bundle();
         result.putString("token",BridgeApi.getOrCreateToken(getContext()));
         return result;
