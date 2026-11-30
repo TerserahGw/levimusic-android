@@ -8,6 +8,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -73,6 +74,7 @@ public final class PlaylistStore {
         return -1;
     }
     public static synchronized JSONObject create(Context context,String name) {
+        if(LocalStorage.reserved(name))return result(false,"Local Storage is managed automatically");
         name=cleanName(name);
         if(name.isEmpty())return result(false,"Enter a playlist name");
         JSONArray data=read(context);
@@ -85,6 +87,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Playlist created":"Could not save playlist");
     }
     public static synchronized JSONObject add(Context context,String name,MusicCatalog.Song song) {
+        if(LocalStorage.reserved(name)||song!=null&&LocalStorage.isId(song.id))return result(false,"Device tracks stay in Local Storage");
         if(song==null)return result(false,"Select a song first");
         JSONArray data=read(context);
         int index=find(data,cleanName(name));
@@ -104,6 +107,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Added to playlist":"Could not save playlist");
     }
     public static synchronized JSONObject remove(Context context,String name,String id) {
+        if(LocalStorage.reserved(name))return result(false,"Local Storage is read-only");
         JSONArray data=read(context);
         int index=find(data,cleanName(name));
         if(index<0)return result(false,"Playlist not found");
@@ -118,6 +122,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Song removed":"Could not save playlist");
     }
     public static synchronized JSONObject delete(Context context,String name) {
+        if(LocalStorage.reserved(name))return result(false,"Local Storage is read-only");
         JSONArray data=read(context), updated=new JSONArray();
         if(find(data,cleanName(name))<0)return result(false,"Playlist not found");
         for(int i=0;i<data.length();i++){
@@ -128,6 +133,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Playlist deleted":"Could not save playlist");
     }
     public static synchronized JSONObject rename(Context context,String oldName,String newName) {
+        if(LocalStorage.reserved(oldName)||LocalStorage.reserved(newName))return result(false,"Local Storage is managed automatically");
         newName=cleanName(newName);
         if(newName.isEmpty())return result(false,"Enter a playlist name");
         JSONArray data=read(context);
@@ -141,6 +147,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Playlist renamed":"Could not save playlist");
     }
     public static synchronized JSONObject importSongs(Context context,String requestedName,List<MusicCatalog.Song> songs) {
+        if(LocalStorage.reserved(requestedName))return result(false,"Local Storage is managed automatically");
         String name=cleanName(requestedName);
         if(name.isEmpty())name="Imported playlist";
         JSONArray data=read(context);
@@ -164,9 +171,13 @@ public final class PlaylistStore {
     public static synchronized JSONObject list(Context context,String filter) {
         JSONArray data=read(context), items=new JSONArray();
         String q=filter==null?"":filter.toLowerCase(Locale.ROOT).trim();
+        for(Map.Entry<String,List<MusicCatalog.Song>> entry:LocalStorage.playlists(context).entrySet()){
+            if(!entry.getKey().toLowerCase(Locale.ROOT).contains(q))continue;
+            try{items.put(new JSONObject().put("name",entry.getKey()).put("count",entry.getValue().size()).put("local",true));}catch(Exception ignored){}
+        }
         for(int i=0;i<data.length();i++){
             JSONObject p=data.optJSONObject(i);
-            if(p==null||!p.optString("name").toLowerCase(Locale.ROOT).contains(q))continue;
+            if(p==null||LocalStorage.reserved(p.optString("name"))||!p.optString("name").toLowerCase(Locale.ROOT).contains(q))continue;
             JSONObject entry=new JSONObject();
             JSONArray songs=p.optJSONArray("tracks");
             try{entry.put("name",p.optString("name")).put("count",songs==null?0:songs.length());}
@@ -178,6 +189,7 @@ public final class PlaylistStore {
         return result;
     }
     public static synchronized List<MusicCatalog.Song> songs(Context context,String name) {
+        if(LocalStorage.reserved(name))return LocalStorage.songs(context,name);
         List<MusicCatalog.Song> out=new ArrayList<>();
         JSONArray all=read(context);
         int index=find(all,cleanName(name));
@@ -201,7 +213,7 @@ public final class PlaylistStore {
         JSONArray items=new JSONArray();
         for(MusicCatalog.Song song:tracks)items.put(song.json());
         JSONObject result=result(true,"OK");
-        try{result.put("name",cleanName(name)).put("tracks",items).put("count",items.length());}
+        try{result.put("name",LocalStorage.reserved(name)?name:cleanName(name)).put("tracks",items).put("count",items.length());}
         catch(Exception ignored){}
         return result;
     }
