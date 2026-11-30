@@ -82,6 +82,7 @@ final class SpotifyConverter {
         if(o==null)return null;
         JSONObject nested=o.optJSONObject("track");
         if(nested==null)nested=object(object(o,"item"),"data");
+        if(nested==null)nested=o.optJSONObject("item");
         if(nested==null)nested=o.optJSONObject("data");
         if(nested!=null)o=nested;
         SpotifyLink l=SpotifyLink.parse(o.optString("uri"));
@@ -89,8 +90,8 @@ final class SpotifyConverter {
         if(l==null)l=fallback;
         if(l==null||l.isPlaylist())return null;
         String title=o.optString("title",o.optString("name")).trim(),artist="";
-        JSONArray artists=o.optJSONArray("artists");
-        if(artists!=null){ArrayList<String> names=new ArrayList<>();for(int i=0;i<artists.length();i++){JSONObject a=artists.optJSONObject(i);if(a!=null){String n=a.optString("name");JSONObject profile=a.optJSONObject("profile");if(n.isEmpty()&&profile!=null)n=profile.optString("name");if(!n.isEmpty())names.add(n);}}artist=String.join(", ",names);}
+        JSONArray artists=o.optJSONArray("artists");if(artists==null){JSONObject group=o.optJSONObject("artists");if(group!=null)artists=group.optJSONArray("items");}
+        if(artists!=null){ArrayList<String> names=new ArrayList<>();for(int i=0;i<artists.length();i++){JSONObject a=artists.optJSONObject(i);if(a!=null){JSONObject data=a.optJSONObject("data");if(data!=null)a=data;String n=a.optString("name");JSONObject profile=a.optJSONObject("profile");if(n.isEmpty()&&profile!=null)n=profile.optString("name");if(!n.isEmpty())names.add(n);}}artist=String.join(", ",names);}
         if(artist.isEmpty())artist=o.optString("subtitle").replace('\u00a0',' ').trim();
         long duration=o.optLong("duration",o.optLong("durationMs",o.optLong("duration_ms",0)));JSONObject d=o.optJSONObject("duration");if(duration<=0&&d!=null)duration=d.optLong("totalMilliseconds",d.optLong("milliseconds",0));
         if(title.isEmpty()||artist.isEmpty()||duration<=0||duration>86400000)return null;
