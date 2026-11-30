@@ -34,7 +34,17 @@ add_custom_command(
     DEPENDS "${BROWSER_DEX}" webui/embed_dex.py
     VERBATIM)
 add_custom_target(webui_dex DEPENDS "${WEBUI_DEX_HEADER}")
-add_library(levimusic SHARED src/LeviMusic.cpp "${OREUI_BUNDLE_HEADER}" "${WEBUI_DEX_HEADER}")
+# Link the compressed DEX/resource archive directly into a read-only ELF segment.
+enable_language(ASM)
+set(EMBEDDED_ARCHIVE "${CMAKE_CURRENT_BINARY_DIR}/embedded-engine.jar")
+if(NOT EXISTS "${EMBEDDED_ARCHIVE}")
+    message(FATAL_ERROR "Embedded engine archive missing; run embedded_engine Gradle and pack.py before CMake")
+endif()
+set(EMBEDDED_ASM "${OREUI_GENERATED_DIR}/EmbeddedEngine.S")
+file(MAKE_DIRECTORY "${OREUI_GENERATED_DIR}")
+configure_file(embedded_engine/EmbeddedEngine.S.in "${EMBEDDED_ASM}" @ONLY)
+set_source_files_properties("${EMBEDDED_ASM}" PROPERTIES OBJECT_DEPENDS "${EMBEDDED_ARCHIVE}")
+add_library(levimusic SHARED src/LeviMusic.cpp "${OREUI_BUNDLE_HEADER}" "${WEBUI_DEX_HEADER}" "${EMBEDDED_ASM}")
 add_dependencies(levimusic oreui_bundle webui_dex)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/DIAGNOSTIC_PROBE")
     target_compile_definitions(levimusic PRIVATE LEVI_DIAGNOSTIC_PROBE=1)
