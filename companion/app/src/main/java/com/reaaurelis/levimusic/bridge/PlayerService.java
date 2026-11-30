@@ -56,7 +56,16 @@ public final class PlayerService extends MediaSessionService {
     private final ExecutorService resolver=Executors.newSingleThreadExecutor();
     private final ExecutorService radioWorker=Executors.newSingleThreadExecutor();
     private ExoPlayer player;
-    private final ImmersiveAudioProcessor immersiveProcessor=new ImmersiveAudioProcessor();
+    private ImmersiveAudioProcessor immersiveProcessor=new ImmersiveAudioProcessor();
+    private ExoPlayer incoming,outgoing;
+    private ImmersiveAudioProcessor incomingProcessor;
+    private MusicCatalog.Song stagedSong;
+    private String stagedProvider="";
+    private int stageSerial;
+    private boolean stageManual,fadeEnabled;
+    private int fadeSeconds=5;
+    private long fadeStart,fadeLength;
+    private final Handler fadeHandler=new Handler(Looper.getMainLooper());
     private Visualizer beatVisualizer;
     private int beatSession=-1;
     private volatile float beatValue=0f;
@@ -88,13 +97,18 @@ public final class PlayerService extends MediaSessionService {
     private boolean endQueued=false;
     private boolean radioFilling=false, pendingNext=false;
 
+    public static void configureCrossfade(Context context,boolean enabled,int seconds){
+        int clamped=Math.max(1,Math.min(10,seconds));
+        context.getSharedPreferences("crossfade",Context.MODE_PRIVATE).edit().putBoolean("enabled",enabled).putInt("seconds",clamped).apply();
+        PlayerService s=active;if(s!=null)s.handler.post(()->{s.fadeEnabled=enabled;s.fadeSeconds=clamped;if(!enabled){s.clearStage();s.finishFade();}});
+    }
     public static boolean isActive(){return active!=null;}
     public static void setEnvironment(String value){
         String safe="underwater".equals(value)?"underwater":"cave".equals(value)?"cave":"open";
         requestedImmersiveEnvironment=safe;
         PlayerService current=active;
         if(current==null){Log.i(TAG,"Immersive environment queued: "+safe);return;}
-        current.immersiveProcessor.setEnvironment(safe);
+        current.handler.post(()->{current.immersiveProcessor.setEnvironment(safe);if(current.incomingProcessor!=null)current.incomingProcessor.setEnvironment(safe);});
         current.handler.post(()->{
             if(!safe.equals(current.immersiveEnvironment))
                 Log.i(TAG,"Immersive environment applied: "+safe);
@@ -305,18 +319,18 @@ public final class PlayerService extends MediaSessionService {
             try{
                 switch(action){
                     case "play": instance.player.play();break;
-                    case "pause": instance.player.pause();break;
-                    case "seek": instance.player.seekTo(Math.max(0,seek));break;
+                    case "pause": instance.finishFade();instance.clearStage();instance.player.pause();break;
+                    case "seek": instance.finishFade();instance.clearStage();instance.player.seekTo(Math.max(0,seek));break;
                     case "next": instance.advance(1,false);break;
                     case "autoplay_on": instance.autoplay=true;break;
                     case "autoplay_off": instance.autoplay=false;break;
                     case "previous": instance.advance(-1,false);break;
                     case "repeat_cycle":
-                        instance.repeatMode="all".equals(instance.repeatMode)?"one":
+                        instance.clearStage();instance.repeatMode="all".equals(instance.repeatMode)?"one":
                                 "one".equals(instance.repeatMode)?"off":"all";break;
                     case "shuffle_toggle": {
                         String id=instance.song==null?"":instance.song.id;
-                        MusicCatalog.setShuffle(!MusicCatalog.isShuffle(),id);break;
+                        instance.clearStage();MusicCatalog.setShuffle(!MusicCatalog.isShuffle(),id);break;
                     }
                     default:break;
                 }
@@ -330,7 +344,7 @@ public final class PlayerService extends MediaSessionService {
         instance.stoppingFromGame=true;
         instance.handler.postDelayed(()->{
             try{
-                if(instance.player!=null){instance.player.pause();instance.player.stop();}
+                instance.clearStage();instance.finishFade();if(instance.player!=null){instance.player.pause();instance.player.stop();}
                 instance.playing=false;instance.loading=false;
                 instance.statusMessage="Minecraft closed";
                 instance.stopForeground(STOP_FOREGROUND_REMOVE);
@@ -415,6 +429,14 @@ public final class PlayerService extends MediaSessionService {
             chan.setDescription("Playback controller while playing music");
             notifications.createNotificationChannel(chan);
         }
+        android.content.SharedPreferences prefs=getSharedPreferences("crossfade",MODE_PRIVATE);
+        fadeEnabled=prefs.getBoolean("enabled",false);fadeSeconds=Math.max(1,Math.min(10,prefs.getInt("seconds",5)));
+        player=makePlayer(immersiveProcessor,true);
+        bindPlayer(player);
+        session=new MediaSession.Builder(this,player).setId("levimusic").build();
+        handler.post(snapshot);
+    }
+    private ExoPlayer makePlayer(ImmersiveAudioProcessor processor,boolean focus){
         AudioAttributes audio=new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build();
         DefaultRenderersFactory renderers=new DefaultRenderersFactory(this){
@@ -423,19 +445,22 @@ public final class PlayerService extends MediaSessionService {
                 return new DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(false)
                         .setEnableAudioTrackPlaybackParams(playbackParams)
-                        .setAudioProcessors(new AudioProcessor[]{immersiveProcessor})
+                        .setAudioProcessors(new AudioProcessor[]{processor})
                         .build();
             }
         };
-        player=new ExoPlayer.Builder(this,renderers).build();
-        player.setAudioAttributes(audio,true);
-        player.setHandleAudioBecomingNoisy(true);
-        player.addListener(new Player.Listener(){
-            @Override public void onIsPlayingChanged(boolean value){playing=value;}
+        ExoPlayer p=new ExoPlayer.Builder(this,renderers).build();
+        p.setAudioAttributes(audio,focus);p.setHandleAudioBecomingNoisy(focus);return p;
+    }
+    private void bindPlayer(ExoPlayer bound){
+        bound.addListener(new Player.Listener(){
+            @Override public void onIsPlayingChanged(boolean value){if(player==bound){playing=value;if(!value&&bound.getPlaybackState()==Player.STATE_READY)finishFade();}}
             @Override public void onPlaybackStateChanged(int state){
+                if(player!=bound)return;
                 if(state==Player.STATE_READY)loading=false;
                 if(state==Player.STATE_ENDED){
                     playing=false;loading=false;
+                    if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY){promoteStage();return;}
                     if(autoplay && !endQueued){
                         endQueued=true;
                         handler.post(()->{
@@ -447,13 +472,12 @@ public final class PlayerService extends MediaSessionService {
                 }
             }
             @Override public void onPlayerError(PlaybackException error){
+                if(player!=bound)return;finishFade();
                 loading=false;playing=false;
                 statusMessage="Playback failed; try another track";
                 Log.e(TAG,"ExoPlayer failed",error);
             }
         });
-        session=new MediaSession.Builder(this,player).setId("levimusic").build();
-        handler.post(snapshot);
     }
     private final Runnable snapshot=new Runnable(){
         @Override public void run(){
@@ -462,13 +486,14 @@ public final class PlayerService extends MediaSessionService {
                     positionMs=Math.max(0,player.getCurrentPosition());
                     durationMs=Math.max(0,player.getDuration());
                     playing=player.isPlaying();
+                    if(fadeEnabled)checkCrossfade();
                     captureBeat();
                     applyImmersiveSound();
                     if(minecraftConnected&&SystemClock.uptimeMillis()-minecraftHeartbeat>12000){
                         stopFromGame();return;
                     }
                 }catch(RuntimeException ignored){}
-                handler.postDelayed(this,beatEnabled?90:400);
+                handler.postDelayed(this,beatEnabled?90:fadeEnabled?180:400);
             }
         }
     };
@@ -502,6 +527,8 @@ public final class PlayerService extends MediaSessionService {
     }
     private void startTrack(MusicCatalog.Song selected){
         if(selected==null||player==null)return;
+        if(fadeEnabled&&player.isPlaying()&&song!=null){finishFade();stageTrack(selected,true);return;}
+        clearStage();finishFade();
         navigationGeneration++;
         final int generation=navigationGeneration;
         extensionProvider="";
@@ -558,6 +585,93 @@ public final class PlayerService extends MediaSessionService {
             }
         });
     }
+    private void clearStage(){
+        stageSerial++;stagedSong=null;stageManual=false;stagedProvider="";
+        if(incoming!=null){incoming.release();incoming=null;}incomingProcessor=null;
+    }
+    private void finishFade(){
+        fadeHandler.removeCallbacks(fadeStep);
+        if(outgoing!=null){outgoing.release();outgoing=null;}
+        if(player!=null)player.setVolume(1f);
+    }
+    private final Runnable fadeStep=new Runnable(){public void run(){
+        if(outgoing==null||player==null)return;
+        float t=Math.min(1f,(SystemClock.uptimeMillis()-fadeStart)/(float)Math.max(1,fadeLength));
+        // Equal-power envelopes avoid a pronounced dip at the midpoint.
+        outgoing.setVolume((float)Math.cos(t*Math.PI*.5));player.setVolume((float)Math.sin(t*Math.PI*.5));
+        if(t>=1f)finishFade();else fadeHandler.postDelayed(this,25);
+    }};
+    private MusicCatalog.Song crossfadeNext(){
+        if(song==null||!autoplay)return null;
+        if("one".equals(repeatMode))return song;
+        return MusicCatalog.neighbor(song.id,1,MusicCatalog.isPlaylistQueue()||"all".equals(repeatMode));
+    }
+    private void checkCrossfade(){
+        if(player==null||outgoing!=null||song==null||!player.isPlaying())return;
+        long remaining=player.getDuration()-player.getCurrentPosition();
+        if(remaining<=0)return;
+        MusicCatalog.Song next=crossfadeNext();
+        if(stageManual){if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY)promoteStage();return;}
+        if(stagedSong!=null&&(next==null||!stagedSong.id.equals(next.id)))clearStage();
+        if(next==null)return;
+        if(stagedSong==null&&remaining<=fadeSeconds*1000L+12000L)stageTrack(next,false);
+        if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY&&remaining<=fadeSeconds*1000L)promoteStage();
+    }
+    private void stageTrack(MusicCatalog.Song target,boolean manual){
+        if(target==null||player==null)return;
+        if(stagedSong!=null&&target.id.equals(stagedSong.id)){stageManual|=manual;if(stageManual&&incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY)promoteStage();return;}
+        clearStage();stagedSong=target;stageManual=manual;final int ticket=stageSerial;
+        resolver.execute(()->{
+            try{
+                java.io.File offline=OfflineLibrary.file(this,target.id);
+                boolean local=offline!=null&&offline.isFile()&&offline.length()>0;
+                app.myspoti.extensions.LeviSources.Resolved ext=null;
+                if(!local)try{ext=app.myspoti.extensions.LeviSources.resolve(target.spotifyId,target.title,target.artist,target.album,target.durationMs,target.art,target.isrc);}catch(Exception ignored){}
+                final app.myspoti.extensions.LeviSources.Resolved resolved=ext;
+                String address=local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(target);
+                handler.post(()->{
+                    if(player==null||ticket!=stageSerial||!fadeEnabled)return;
+                    try{
+                        incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);
+                        incoming=makePlayer(incomingProcessor,false);
+                        ExoPlayer prepared=incoming;prepared.setVolume(0f);
+                        MediaMetadata.Builder meta=new MediaMetadata.Builder().setTitle(target.title).setArtist(target.artist);
+                        if(target.art!=null&&target.art.startsWith("https://"))meta.setArtworkUri(Uri.parse(target.art));
+                        MediaItem item=new MediaItem.Builder().setMediaId(target.id).setUri(Uri.parse(address)).setMediaMetadata(meta.build()).build();
+                        if(resolved!=null)prepared.setMediaSource(OrpheonMediaSource.create(item,resolved.getAudio()));else prepared.setMediaItem(item);
+                        stagedProvider=resolved==null?"":resolved.getProvider();
+                        prepared.addListener(new Player.Listener(){
+                            @Override public void onPlaybackStateChanged(int state){if(incoming==prepared&&state==Player.STATE_READY&&(stageManual||player.getPlaybackState()==Player.STATE_ENDED))promoteStage();}
+                            @Override public void onPlayerError(PlaybackException e){if(incoming==prepared){Log.w(TAG,"Crossfade preload failed",e);clearStage();}}
+                        });
+                        prepared.prepare();
+                    }catch(Exception e){Log.w(TAG,"Crossfade prepare failed",e);clearStage();}
+                });
+            }catch(Exception e){handler.post(()->{if(ticket==stageSerial){clearStage();Log.w(TAG,"Crossfade source unavailable",e);}});}
+        });
+    }
+    private void promoteStage(){
+        if(incoming==null||stagedSong==null||player==null||incoming.getPlaybackState()!=Player.STATE_READY)return;
+        finishFade();
+        ExoPlayer old=player,next=incoming;MusicCatalog.Song selected=stagedSong;
+        long remaining=Math.max(0,old.getDuration()-old.getCurrentPosition());
+        long length=old.isPlaying()?Math.min(fadeSeconds*1000L,remaining):0;
+        releaseBeat();releaseImmersiveSound();
+        incoming=null;stagedSong=null;stageManual=false;stageSerial++;
+        navigationGeneration++;pendingNext=false;endQueued=false;
+        player=next;immersiveProcessor=incomingProcessor;incomingProcessor=null;
+        song=selected;extensionProvider=stagedProvider;stagedProvider="";
+        positionMs=0;durationMs=selected.durationMs;loading=false;
+        recentSongs.addLast(selected.id);while(recentSongs.size()>16)recentSongs.removeFirst();
+        bindPlayer(next);
+        AudioAttributes audio=new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build();
+        old.setAudioAttributes(audio,false);old.setHandleAudioBecomingNoisy(false);
+        next.setAudioAttributes(audio,true);next.setHandleAudioBecomingNoisy(true);
+        session.setPlayer(next);
+        if(length>80){outgoing=old;fadeStart=SystemClock.uptimeMillis();fadeLength=length;next.setVolume(0f);next.play();fadeHandler.post(fadeStep);}
+        else{old.release();next.setVolume(1f);next.play();}
+        statusMessage="Playing";if(!MusicCatalog.isPlaylistQueue())fillRadio();
+    }
     private JSONObject makeStatus(){
         JSONObject json=new JSONObject();
         MusicCatalog.Song current=song;
@@ -585,6 +699,7 @@ public final class PlayerService extends MediaSessionService {
     @Override public MediaSession onGetSession(MediaSession.ControllerInfo info){return session;}
     @Override public void onDestroy(){
         active=null;
+        clearStage();finishFade();
         releaseBeat();
         releaseImmersiveSound();
         handler.removeCallbacks(snapshot);
