@@ -106,7 +106,7 @@ struct Lyric {
     std::vector<lm_timing::WordCue> words;
 };
 
-enum class Action { Search, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, RepeatCycle, ShuffleToggle };
+enum class Action { Search, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OfflineCancel, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, RepeatCycle, ShuffleToggle };
 struct Job {
     Action action;
     std::string query;
@@ -1585,7 +1585,7 @@ std::vector<std::string> parsePlaylistNames(JNIEnv* env,const std::string& body)
         jmethodID count=cls?env->GetMethodID(cls,"length","()I"):nullptr;
         jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
         int size=count?env->CallIntMethod(array,count):0;
-        for(int i=0;i<std::min(40,size);i++){
+        for(int i=0;i<std::min(300,size);i++){
             jobject obj=item?env->CallObjectMethod(array,item,i):nullptr;
             if(obj){std::string name=optString(env,obj,"name");
                 if(!name.empty()&&std::none_of(names.begin(),names.end(),
@@ -2509,7 +2509,8 @@ class LeviMusic {
     std::string chruBase_="https://aurelis-symphony.go.altare.global";
     std::string romanizationLanguage_="auto";
 #endif
-    std::string coverUrl_,coverImageId_;
+    std::string coverUrl_,coverImageId_,offlineStatus_;
+    std::atomic<bool> offlineBusy_{false};
     int coverCount_=0;
     std::map<std::string,std::string> coverImages_;
     int selected_=-1,page_=0,volume_=75,elapsed_=0,total_=0;
@@ -2624,6 +2625,7 @@ public:
                     std::clamp<int64_t>(age,0,useBridge_?1300:30000)));
             }
         }
+        std::string offlineStatus;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;}
         auto boolean=[](bool v){return v?"true":"false";};
         auto list=[](const std::vector<Track>& tracks){
             std::string out="[";
@@ -2644,6 +2646,7 @@ public:
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(useBridge_?"Bridge":standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
+        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus);
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),300);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
@@ -2708,7 +2711,8 @@ public:
         if(action=="pair"){if(!value.empty()&&!validToken(value))return false;webPairStatus_=1;return enqueue(Action::Pair,value);}
         if(web&&action=="playlistDelete"&&value!="Offline"&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
         if(web&&action=="playlistRename"&&setting!="Offline"&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
-        if(action=="offlineSave"&&member(searchCache_)!=searchCache_.end())return enqueue(Action::OfflineSave,value);
+        if(action=="offlineCancel"&&!useBridge_&&offlineBusy_)return enqueue(Action::OfflineCancel);
+        if(action=="offlineSave"&&(member(searchCache_)!=searchCache_.end()||member(results_)!=results_.end()||member(queueTracks_)!=queueTracks_.end()))return enqueue(Action::OfflineSave,value);
         if(action=="toggle")return enqueue(Action::PlayPause);
         if(action=="next")return enqueue(Action::Next);
         if(action=="previous")return enqueue(Action::Previous);
@@ -2830,7 +2834,7 @@ public:
                 readLocalPlaylists(self_.getConfigDir()/"playlists.dat.bak");
             std::filesystem::create_directories(self_.getConfigDir()/"music");
         }catch(...){}
-        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.4 Beta4 unified loaded, vm=%p",(void*)vm_);
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.4 Beta5 unified loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
     }
     bool enable(){
@@ -4950,6 +4954,11 @@ private:
                     std::ifstream file(path);std::string raw((std::istreambuf_iterator<char>(file)),{});
                     local=parseLrc(raw);
                 }
+                auto romanPath=path;romanPath.replace_extension(".roman.lrc");
+                if(std::filesystem::is_regular_file(romanPath)&&std::filesystem::file_size(romanPath)<500000){
+                    std::ifstream rf(romanPath);std::string raw((std::istreambuf_iterator<char>(rf)),{});auto readings=parseLrc(raw);
+                    size_t i=0,j=0;while(i<local.size()&&j<readings.size()){if(std::abs(local[i].ms-readings[j].ms)<=15){local[i].romanized=readings[j].line;++i;++j;}else if(local[i].ms<readings[j].ms)++i;else ++j;}
+                }
                 std::lock_guard lock(mu_);
                 selectLyricTrackLocked(tr);lyricsSource_=local;lyricsDisplayBase_=std::move(local);applyLyricOffsetLocked();
                 lyricChanged_=std::chrono::steady_clock::now();
@@ -5074,6 +5083,20 @@ private:
                     jobs_.pop_front();hasJob=true;
                 }
             }
+            if(offlineBusy_&&!useBridge_){
+                static thread_local auto lastOfflinePoll=std::chrono::steady_clock::time_point{};
+                auto now=std::chrono::steady_clock::now();
+                if(now-lastOfflinePoll>=std::chrono::milliseconds(600)){
+                    lastOfflinePoll=now;auto reply=embedded.call("offline","{\"cmd\":\"status\"}");
+                    auto root=makeJson(env,reply);if(root){
+                        auto status=optString(env,root,"state");auto msg=optString(env,root,"message");
+                        auto progress=optString(env,root,"progress");auto song=optString(env,root,"title");
+                        {std::lock_guard lock(mu_);offlineStatus_=song+": "+msg+(status=="running"?" ("+progress+"%)":"");}
+                        if(status=="done"||status=="error"||status=="cancelled")offlineBusy_=false;
+                        env->DeleteLocalRef(root);
+                    }else{offlineBusy_=false;std::lock_guard lock(mu_);offlineStatus_="Download worker unavailable";}
+                }
+            }
             // Hook preparation is separate from playback and never scans the
             // entire game library during a music command.
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
@@ -5166,7 +5189,7 @@ private:
                         if(file)file<<candidate;
                     }catch(...){}
                     if(switched){
-                        player.release(env);embedded.reset();standaloneSource_=0;pendingTrack={};relatedTrack.clear();embeddedLoading_=false;embeddedDsp_=false;
+                        player.release(env);embedded.reset();offlineBusy_=false;standaloneSource_=0;pendingTrack={};relatedTrack.clear();embeddedLoading_=false;embeddedDsp_=false;
                         update("Bridge connected","Aurelis Symphony","Engine switched automatically");
                     }
                 }else if(useBridge_&&++bridgeHealthFailures>=3){
@@ -5291,7 +5314,7 @@ private:
                         case Action::PlaylistOpen: {
                             if(key.empty())break;
                             auto reply=bridgeGet("/v1/playlist/tracks?name="+encode(env,job.query),key);
-                            auto songs=parseBridgeSearch(env,reply);
+                            auto songs=parseBridgeSearch(env,reply,300);
                             loadTrackCovers(env,songs);
                             {std::lock_guard lock(mu_);results_=std::move(songs);
                                 libraryMode_=2;activePlaylist_=job.query;
@@ -5374,6 +5397,7 @@ private:
                                    accepted?"Song saved":"Check the playlist and Bridge");
                             break;
                         }
+                        case Action::OfflineCancel:break;
                         case Action::OfflineSave:{
                             if(key.empty()){update("Bridge unavailable","Offline","Open the Bridge app");break;}
                             update("Saving offline",job.query,"Downloading audio and available lyrics...");
@@ -5689,48 +5713,41 @@ private:
                         playSelected();break;
                     }
 #if defined(LEVI_STANDALONE)
+                    case Action::OfflineCancel:
+                        embedded.call("offline","{\"cmd\":\"cancel\"}");break;
                     case Action::OfflineSave:{
-                        Track track;std::string server;
+                        Track track;std::string server,language;int duration=0;
                         {std::lock_guard lock(mu_);
-                            auto found=std::find_if(results_.begin(),results_.end(),
-                                [&](const Track& item){return item.id==job.query;});
-                            if(found!=results_.end())track=*found;
-                            server=chruBase_;
+                            for(const auto* list:{&results_,&searchCache_,&queueTracks_}){
+                                auto found=std::find_if(list->begin(),list->end(),[&](const Track& item){return item.id==job.query;});
+                                if(found!=list->end()){track=*found;break;}
+                            }
+                            server=chruBase_;language=romanizationLanguage_;if(track.id==playingTrack.id)duration=total_;
                         }
                         if(track.id.empty()||localTrack(track)||track.id.size()>80){
-                            update("Offline save unavailable",track.title,"Choose an online search result");break;
+                            std::lock_guard lock(mu_);offlineStatus_="Choose an online track";break;
                         }
                         auto folder=self_.getConfigDir()/"music";
-                        auto existing=offlineTracks(folder);
-                        if(std::any_of(existing.begin(),existing.end(),[&](const Track& t){
-                            return t.id.rfind("offline:"+track.id+".",0)==0;})){
-                            update("Already saved offline",track.title,"Open Playlists > Offline");break;
-                        }
-                        update("Saving offline",track.title,"Downloading audio...");
-                        auto source=aurelisStream(env,server,track.id,true);
-                        auto saved=downloadAudio(env,source,folder,track.id);
-                        if(saved.empty()){
-                            update("Offline save failed",track.title,"Audio unavailable or unsupported format");break;
-                        }
-                        try{
-                            std::ofstream meta(folder/(track.id+".meta"),std::ios::trunc);
-                            meta<<std::quoted(track.title)<<' '
-                                <<std::quoted(track.artist)<<' '<<std::quoted(track.art)<<'\n';
-                        }catch(...){}
-                        update("Saving lyrics",track.title,"Checking synchronized LRC...");
-                        auto lyrics=aurelisLyrics(env,server,track,0);
-                        if(lyrics.empty())lyrics=searchLyrics(env,track);
-                        if(!lyrics.empty()){
-                            auto target=folder/(track.id+".lrc");
-                            std::ofstream lrc(target,std::ios::trunc);
-                            for(const auto& line:lyrics){
-                                lrc<<lm_timing::enhancedLrcLine(line.ms,
-                                    lm_lyric::normalize(line.line),line.words)<<'\n';
+                        if(embeddedEnabled_){
+                            auto request="{\"cmd\":\"start\",\"id\":"+jsonQuoted(track.id)+",\"title\":"+jsonQuoted(track.title)+
+                                ",\"artist\":"+jsonQuoted(track.artist)+",\"art\":"+jsonQuoted(track.art)+
+                                ",\"folder\":"+jsonQuoted(folder.string())+",\"duration\":"+std::to_string(duration)+",\"language\":"+jsonQuoted(language)+"}";
+                            auto answer=embedded.call("offline",request);
+                            if(answer=="ok"||answer=="busy"){
+                                offlineBusy_=true;std::lock_guard lock(mu_);offlineStatus_=answer=="ok"?"Starting offline download":"Another offline download is running";break;
                             }
                         }
-                        update("Saved to Offline",track.title,
-                            lyrics.empty()?"Audio saved; no synchronized lyrics found":
-                                           "Audio and synchronized lyrics saved");
+                        if(!aurelisFallback_){std::lock_guard lock(mu_);offlineStatus_="Embedded download unavailable";break;}
+                        // Retain legacy Aurelis route for users who disable Embedded.
+                        auto source=aurelisStream(env,server,track.id,true);
+                        auto saved=downloadAudio(env,source,folder,track.id);
+                        if(saved.empty()){std::lock_guard lock(mu_);offlineStatus_="Offline save failed";break;}
+                        try{std::ofstream meta(folder/(track.id+".meta"),std::ios::trunc);
+                            meta<<std::quoted(track.title)<<' '<<std::quoted(track.artist)<<' '<<std::quoted(track.art)<<'\n';}catch(...){}
+                        auto lyrics=aurelisLyrics(env,server,track,duration);if(lyrics.empty())lyrics=searchLyrics(env,track);
+                        if(!lyrics.empty()){std::ofstream lrc(folder/(track.id+".lrc"),std::ios::trunc);
+                            for(const auto& line:lyrics)lrc<<lm_timing::enhancedLrcLine(line.ms,lm_lyric::normalize(line.line),line.words)<<'\n';}
+                        {std::lock_guard lock(mu_);offlineStatus_="Saved to Offline: "+track.title;}
                         break;
                     }
 #endif
@@ -6035,7 +6052,7 @@ private:
                         if(!validToken(candidate))candidate=automaticBridgeToken(env);
                         if(validToken(candidate)&&!bridgeGet("/v1/health",candidate).empty()){
                             {std::lock_guard lock(mu_);bridgeKey_=candidate;}
-                            player.release(env);embedded.reset();standaloneSource_=0;pendingTrack={};relatedTrack.clear();embeddedLoading_=false;embeddedDsp_=false;
+                            player.release(env);embedded.reset();offlineBusy_=false;standaloneSource_=0;pendingTrack={};relatedTrack.clear();embeddedLoading_=false;embeddedDsp_=false;
                             useBridge_=true;bridgeHealthFailures=0;webPairStatus_=2;
                             try{std::filesystem::create_directories(self_.getConfigDir());std::ofstream file(self_.getConfigDir()/"bridge.token",std::ios::trunc);if(file)file<<candidate;}catch(...){}
                             update("Bridge connected","Aurelis Symphony","Engine switched automatically");
