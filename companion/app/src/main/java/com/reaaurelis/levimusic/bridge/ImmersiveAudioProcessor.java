@@ -1,112 +1,69 @@
 package com.reaaurelis.levimusic.bridge;
-
 import androidx.media3.common.C;
 import androidx.media3.common.audio.AudioProcessor.AudioFormat;
 import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException;
 import androidx.media3.common.audio.BaseAudioProcessor;
 import androidx.media3.common.util.UnstableApi;
-
 import java.nio.ByteBuffer;
 
-/**
- * PCM environment DSP. Unlike Android auxiliary effects, this processing is
- * part of the samples sent to AudioTrack, so internal screen recording keeps
- * the cave reflections and underwater filtering.
- */
+/** Single PCM pass: adaptive RMS gain, smoothed environmental mix and optional meter. */
 @UnstableApi
 final class ImmersiveAudioProcessor extends BaseAudioProcessor {
-    private volatile int environment; // 0 open, 1 cave, 2 underwater
-    private float[] delay=new float[0];
-    private float[] lowPass=new float[0];
-    private int channels=2,sampleRate=48000,writeFrame;
-    private float wet;
-
-    void setEnvironment(String value){
-        environment="underwater".equals(value)?2:"cave".equals(value)?1:0;
-    }
-
-    @Override protected AudioFormat onConfigure(AudioFormat input)
-            throws UnhandledAudioFormatException {
-        if(input.encoding!=C.ENCODING_PCM_16BIT||input.channelCount<1||input.channelCount>8)
-            throw new UnhandledAudioFormatException(input);
+    private volatile int environment;
+    private volatile boolean normalize,meter;
+    private volatile float intensity;
+    private float[] delay=new float[0],low=new float[0],roomLow=new float[0];
+    private int channels=2,rate=48000,frame,ring,d1,d2,d3,d4,d5,ch;
+    private float cave,water,gain=1f,energy;
+    private double sum;
+    private int count;
+    void setEnvironment(String value){environment="underwater".equals(value)?2:"cave".equals(value)?1:0;}
+    void setOptions(boolean normalization,boolean ambient){normalize=normalization;meter=ambient;if(!ambient)intensity=0f;}
+    float intensity(){return intensity;}
+    @Override protected AudioFormat onConfigure(AudioFormat input)throws UnhandledAudioFormatException{
+        if(input.encoding!=C.ENCODING_PCM_16BIT||input.channelCount<1||input.channelCount>8)throw new UnhandledAudioFormatException(input);
         return input;
     }
-
     @Override protected void onFlush(){
-        sampleRate=Math.max(8000,inputAudioFormat.sampleRate);
-        channels=Math.max(1,inputAudioFormat.channelCount);
-        int frames=Math.max(4096,(int)(sampleRate*.58f));
-        delay=new float[frames*channels];
-        lowPass=new float[channels];
-        writeFrame=0;wet=0f;
+        rate=Math.max(8000,inputAudioFormat.sampleRate);channels=Math.max(1,inputAudioFormat.channelCount);
+        ring=Math.max(4096,(int)(rate*.58f));delay=new float[ring*channels];low=new float[channels];roomLow=new float[channels];
+        d1=(int)(rate*.037f);d2=(int)(rate*.083f);d3=(int)(rate*.157f);d4=(int)(rate*.281f);d5=(int)(rate*.443f);
+        frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=1;
     }
-
-    @Override protected void onReset(){
-        delay=new float[0];lowPass=new float[0];writeFrame=0;wet=0f;
-    }
-
-    private float delayed(int frames,int channel){
-        int ringFrames=delay.length/channels;
-        int frame=writeFrame-frames;
-        while(frame<0)frame+=ringFrames;
-        return delay[frame*channels+channel];
-    }
-    private static short pcm(float value){
-        value=Math.max(-.999f,Math.min(.999f,value));
-        return (short)Math.round(value*32767f);
-    }
-
+    @Override protected void onReset(){delay=low=roomLow=new float[0];frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=1;}
+    private float tap(int n,int c){int at=frame-n;if(at<0)at+=ring;return delay[at*channels+c];}
+    private static float clamp(float v,float lo,float hi){return Math.max(lo,Math.min(hi,v));}
     @Override public void queueInput(ByteBuffer input){
-        int bytes=input.remaining()&~1;
-        ByteBuffer output=replaceOutputBuffer(bytes);
-        if(delay.length==0){while(input.remaining()>=2)output.putShort(input.getShort());output.flip();return;}
-        int mode=environment;
-        // Cave must be unmistakably different from the dry mix. Keep the
-        // underwater amount lower because its low-pass is already prominent.
-        float target=mode==1?.94f:mode==2?.36f:0f;
-        int ringFrames=delay.length/channels;
-        int samples=bytes/2;
-        for(int i=0;i<samples;i++){
-            int ch=i%channels;
-            float dry=input.getShort()/32768f;
-            wet+= (target-wet)*.00045f;
-            float out;
-            if(mode==2||wet>.001f){
-                int d1=Math.max(1,(int)(sampleRate*.037f));
-                int d2=Math.max(1,(int)(sampleRate*.083f));
-                int d3=Math.max(1,(int)(sampleRate*.157f));
-                int d4=Math.max(1,(int)(sampleRate*.281f));
-                int d5=Math.max(1,(int)(sampleRate*.443f));
-                float early=delayed(d1,ch),middle=delayed(d2,ch);
-                float late=delayed(d3,ch),tail=delayed(d4,ch);
-                if(mode==2){
-                    lowPass[ch]+=(dry-lowPass[ch])*.115f;
-                    float muffled=lowPass[ch];
-                    out=muffled*.78f+(early*.13f+middle*.07f)*wet;
-                    delay[writeFrame*channels+ch]=muffled+tail*.20f;
-                }else{
-                    int opposite=channels>1?(ch^1):ch;
-                    if(opposite>=channels)opposite=ch;
-                    float cross=delayed(d2,opposite);
-                    float far=delayed(d5,opposite);
-                    float reflections=early*.22f+middle*.34f+late*.29f+
-                                      tail*.22f+cross*.17f+far*.15f;
-                    // Damping the reflected signal before mixing creates a
-                    // broad room tail instead of the dry/raspy comb sound.
-                    lowPass[ch]+=(reflections-lowPass[ch])*.31f;
-                    float room=reflections*.62f+lowPass[ch]*.38f;
-                    out=dry*(1f-.34f*wet)+room*1.08f*wet;
-                    float feedback=dry*.70f+(middle*.18f+late*.22f+
-                                             tail*.17f+far*.11f)*wet;
-                    delay[writeFrame*channels+ch]=Math.max(-.98f,Math.min(.98f,feedback));
-                }
-            }else{
-                out=dry;
-                delay[writeFrame*channels+ch]=dry;
-            }
-            output.putShort(pcm(out));
-            if(ch==channels-1){writeFrame++;if(writeFrame>=ringFrames)writeFrame=0;}
+        int bytes=input.remaining()&~1;ByteBuffer out=replaceOutputBuffer(bytes);
+        if(ring==0||delay.length==0){while(input.remaining()>=2)out.putShort(input.getShort());out.flip();return;}
+        int mode=environment;boolean norm=normalize,measure=norm||meter;
+        // Time constants are independent of sample rate and channel count.
+        float smooth=1f/(rate*.38f),gainStep=1f/(rate*.65f),targetCave=mode==1?1:0,targetWater=mode==2?1:0;
+        for(int i=0;i<bytes/2;i++){
+            short raw=input.getShort();float dry=raw/32768f;
+            if(measure){sum+=dry*dry;if(++count>=rate*channels/10){
+                float rms=(float)Math.sqrt(sum/count);energy=energy*.88f+rms*rms*.12f;
+                if(meter)intensity=clamp(rms*2.8f,0,1);sum=0;count=0;
+            }}
+            if(ch==0){cave+=(targetCave-cave)*smooth;water+=(targetWater-water)*smooth;
+                float wanted=norm&&energy>.00004f?clamp(.125f/(float)Math.sqrt(energy),.45f,2f):1f;
+                gain+=(wanted-gain)*gainStep;}
+            float v=dry;
+            if(cave>.001f||water>.001f||mode!=0){
+                float early=tap(d1,ch),mid=tap(d2,ch),late=tap(d3,ch),tail=tap(d4,ch);
+                int opposite=(ch^1)<channels?ch^1:ch;
+                float reflection=early*.22f+mid*.34f+late*.29f+tail*.22f+tap(d2,opposite)*.17f+tap(d5,opposite)*.15f;
+                roomLow[ch]+=(reflection-roomLow[ch])*.31f;
+                low[ch]+=(dry-low[ch])*.115f;
+                float room=dry*.66f+(reflection*.62f+roomLow[ch]*.38f)*1.08f;
+                float submerged=low[ch]*.78f+(early*.13f+mid*.07f)*.36f;
+                v=dry+(room-dry)*cave+(submerged-dry)*water;
+                delay[frame*channels+ch]=clamp(dry*.70f+(mid*.18f+late*.22f+tail*.17f)*cave+tail*.2f*water,-.98f,.98f);
+            }else delay[frame*channels+ch]=dry;
+            if(norm||Math.abs(gain-1f)>.001f){v*=gain;float abs=Math.abs(v);if(abs>.9f)v=Math.copySign(.9f+.099f*(1f-(float)Math.exp(-(abs-.9f)/.099f)),v);}
+            out.putShort((short)Math.round(clamp(v,-.999f,.999f)*32767f));
+            if(++ch==channels){ch=0;if(++frame==ring)frame=0;}
         }
-        output.flip();
+        out.flip();
     }
 }
