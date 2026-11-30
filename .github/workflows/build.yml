@@ -2,7 +2,7 @@ name: Build & Release LeviMusic Android ARM64
 
 on:
   push:
-    branches: [main, 'work/levimusic-1.6.6', 'beta/1.7.2-spotify', 'beta/1.7.2-oreui', 'beta/1.7.3-webview-v2']
+    branches: [main, 'work/levimusic-1.6.6', 'beta/1.7.2-spotify', 'beta/1.7.2-oreui', 'beta/1.7.3-webview-v3']
   workflow_dispatch:
 
 permissions:
@@ -61,8 +61,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v2 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.3 && "$(cat BETA_ITERATION)" == 2 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v3 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.3 && "$(cat BETA_ITERATION)" == 3 ]] || exit 1
             version=1.7.3
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]]; then
@@ -138,7 +138,7 @@ jobs:
           # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
           if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
           # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
-          if [[ "$DISPLAY_VERSION" == 1.7.3-Beta2 ]]; then code=10702; fi
+          if [[ "$DISPLAY_VERSION" == 1.7.3-Beta3 ]]; then code=10702; fi
           if [[ "$major" == 1 && "$minor" == 6 && "$patch" -ge 1 ]]; then code=$((code+1)); fi
           [[ "$code" -gt 112 ]] || { echo 'Android versionCode must increase'; exit 1; }
           echo "LEVIMUSIC_ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
@@ -214,10 +214,12 @@ jobs:
           html = Path("webui/index.html").read_text(encoding="utf-8")
           js = html.split("<script>", 1)[1].split("</script>", 1)[0]
           Path("build/webui-generated/panel.js").write_text(js, encoding="utf-8")
-          assert len(html.encode("utf-8")) < 60000
-          Path("build/webui-generated/MusicPanelHtml.java").write_text(
-              "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = "
-              + json.dumps(html, ensure_ascii=True) + "; }", encoding="utf-8")
+          assert len(html.encode("utf-8")) < 120000
+          chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
+          java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
+          java += "".join(".append(" + json.dumps(chunk,ensure_ascii=True) + ")" for chunk in chunks)
+          java += ".toString(); }"
+          Path("build/webui-generated/MusicPanelHtml.java").write_text(java,encoding="utf-8")
           PY
           node --check build/webui-generated/panel.js
           javac -encoding UTF-8 --release 8 \
@@ -346,7 +348,7 @@ jobs:
           if-no-files-found: error
 
       - name: Require permanent APK signing before publishing
-        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v2' && steps.version.outputs.tag == 'v1.7.3-Beta2') && steps.signing.outputs.enabled != 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v3' && steps.version.outputs.tag == 'v1.7.3-Beta3') && steps.signing.outputs.enabled != 'true'
         run: |
           echo '::error::Release blocked. Configure permanent APK signing with scripts/setup_apk_signing_termux.sh in Termux.'
           exit 1
@@ -364,7 +366,7 @@ jobs:
           fi
 
       - name: Prepare version notes
-        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v2' && steps.version.outputs.tag == 'v1.7.3-Beta2') && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v3' && steps.version.outputs.tag == 'v1.7.3-Beta3') && steps.signing.outputs.enabled == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
@@ -380,7 +382,7 @@ jobs:
           previous = os.environ.get("PREVIOUS_TAG", "")
           label = "beta" if channel == "beta" else "stable"
           if version == "1.7.3" and channel == "beta":
-              notes = "\n".join(["Redesigned Aurelis-inspired WebView UI.", "- Home, Search, Library and Settings with animated capsule navigation.", "- Mini player expands to split Now Playing and Lyrics / Up Next.", "- Word-timed lyric fill, tap-to-seek and automatic scrolling controls.", "- Grouped settings with choice sheets, toggles and sliders.", "- Beta1 WebView host and native engine retained."])
+              notes = "\n".join(["- Independent Activity resolver using JNI semantics instead of a borrowed byte pattern.", "- Removed Cinematic AFK View.", "- Experimental Bridge-only crossfade, off by default; 1–10 seconds (default 5).", "- Improved Modern UI navigation highlight, settings icon and settings organization."])
           elif version == "1.7.2" and channel == "stable":
               notes = Path("release-notes/v1.7.2.md").read_text(encoding="utf-8")
           elif version == "1.7.2" and channel == "beta":
@@ -543,7 +545,7 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v2' && steps.version.outputs.tag == 'v1.7.3-Beta2') && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.3-webview-v3' && steps.version.outputs.tag == 'v1.7.3-Beta3') && steps.signing.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -557,8 +559,8 @@ jobs:
           set -euo pipefail
           release_flags=()
           if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease --latest=false); fi
-          [[ "$TAG" == v1.7.3-Beta2 && "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v2 ]] || exit 1
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.3-webview-v2" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Newer beta revision exists; skip stale publication'; exit 0; }
+          [[ "$TAG" == v1.7.3-Beta3 && "$GITHUB_REF" == refs/heads/beta/1.7.3-webview-v3 ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.3-webview-v3" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Newer beta revision exists; skip stale publication'; exit 0; }
           if [[ "$TAG" == v1.7.2-Beta3 ]]; then
             [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]] || exit 1
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.2-oreui" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'A newer beta revision exists; skip stale publication'; exit 0; }
