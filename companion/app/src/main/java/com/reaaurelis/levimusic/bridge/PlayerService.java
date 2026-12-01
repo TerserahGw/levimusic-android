@@ -416,7 +416,7 @@ public final class PlayerService extends MediaSessionService {
     private void fillRadio(){
         MusicCatalog.Song current=song;
         if(current==null || MusicCatalog.isPlaylistQueue() || radioFilling)return;
-        int required=3-MusicCatalog.upcomingCount(current.id);
+        int required=6-MusicCatalog.upcomingCount(current.id);
         if(required<=0){
             if(pendingNext){pendingNext=false;advance(1,false);}
             return;
@@ -424,6 +424,7 @@ public final class PlayerService extends MediaSessionService {
         radioFilling=true;
         final int generation=navigationGeneration;
         final List<String> excluded=MusicCatalog.excludedIds(new ArrayList<>(recentSongs));
+        List<MusicCatalog.Song> recent=PlaylistStore.songs(this,"Recently Played");for(int i=0;i<Math.min(35,recent.size());i++)excluded.add(recent.get(i).id);
         radioWorker.execute(()->{
             List<MusicCatalog.Song> suggestions=List.of();
             try{suggestions=MusicCatalog.recommendMany(current,excluded,required);}
@@ -436,6 +437,7 @@ public final class PlayerService extends MediaSessionService {
                     if(song!=null && !MusicCatalog.isPlaylistQueue())fillRadio();
                     return;
                 }
+                PlaylistStore.rememberDiscovery(batch);
                 for(MusicCatalog.Song suggestion:batch)MusicCatalog.appendRecommendation(suggestion);
                 if(pendingNext){
                     pendingNext=false;
@@ -531,7 +533,7 @@ public final class PlayerService extends MediaSessionService {
             if(player!=null){
                 try{
                     if(!recoveryPending&&!loading){positionMs=Math.max(0,player.getCurrentPosition());durationMs=Math.max(0,player.getDuration());}
-                    playing=player.isPlaying();
+                    playing=player.isPlaying();ListeningStats.tick(PlayerService.this,playing&&!loading&&!recoveryPending);
                     if(fadeEnabled||MusicCatalog.isPlaylistQueue())checkCrossfade();
                     if(playing&&streamRetries>0&&SystemClock.uptimeMillis()-lastRetryAt>30000)streamRetries=0;
                     if(playing)saveRecovery(false);
@@ -759,13 +761,13 @@ public final class PlayerService extends MediaSessionService {
                 .put("nextCount",MusicCatalog.upcomingCount(current==null?"":current.id))
                 .put("positionMs",positionMs)
                 .put("durationMs",durationMs)
-                .put("message",statusMessage);
+                .put("message",statusMessage).put("listeningStats",ListeningStats.summary(this));
         }catch(Exception ignored){}
         return json;
     }
     @Override public MediaSession onGetSession(MediaSession.ControllerInfo info){return session;}
     @Override public void onDestroy(){
-        saveRecovery(true);active=null;
+        ListeningStats.flush(this);saveRecovery(true);active=null;
         clearStage();finishFade();
         releaseBeat();
         releaseImmersiveSound();

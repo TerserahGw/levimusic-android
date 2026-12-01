@@ -465,7 +465,7 @@ public final class MusicCatalog {
      */
     public static List<Song> recommendMany(Song previous,List<String> recentlyPlayed,int requested) throws Exception {
         if(previous==null || requested<1)return List.of();
-        int target=Math.min(requested,3);
+        int target=Math.min(requested,8);
         if(SpotifyLink.isTrackKey(previous.id)){
             previous=SpotifyConverter.match(previous);
         }
@@ -476,19 +476,26 @@ public final class MusicCatalog {
         List<Song> found=new ArrayList<>();
         try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,previous.url);
-            appendRelated(info.getRelatedItems(),seen,found,18);
+            appendRelated(info.getRelatedItems(),seen,found,36);
         }catch(Exception error){Log.i(TAG,"YouTube related items unavailable",error);}
         if(found.size()<target){
             String query=((previous.artist==null?"":previous.artist)+" "+(previous.title==null?"":previous.title)+" music").trim();
             try{
                 SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(query,List.of("videos"),"");
                 extractor.fetchPage();
-                appendRelated(extractor.getInitialPage().getItems(),seen,found,18);
+                appendRelated(extractor.getInitialPage().getItems(),seen,found,36);
             }catch(Exception error){Log.w(TAG,"Fallback recommendations unavailable",error);}
         }
         final Song seed=previous;
+        // Keep related-source ranking as a signal, then avoid obvious recording repeats and abrupt script/genre shifts.
         found.sort((a,b)->Double.compare(relevance(seed,b),relevance(seed,a)));
-        return new ArrayList<>(found.subList(0,Math.min(target,found.size())));
+        List<Song> ranked=new ArrayList<>();java.util.Map<String,Integer> artists=new java.util.HashMap<>();TrackIdentity.Index identities=new TrackIdentity.Index();identities.add(seed.json());
+        while(ranked.size()<target&&!found.isEmpty()){
+            int best=-1;double score=-Double.MAX_VALUE;
+            for(int i=0;i<found.size();i++){Song s=found.get(i);if(identities.contains(s.json()))continue;double value=relevance(seed,s)-artists.getOrDefault(folded(s.artist),0)*2.0;
+                if(value>score){score=value;best=i;}}
+            if(best<0)break;Song next=found.remove(best);identities.add(next.json());ranked.add(next);artists.merge(folded(next.artist),1,Integer::sum);
+        }return ranked;
     }
     private static String folded(String v){
         return java.text.Normalizer.normalize(v==null?"":v,java.text.Normalizer.Form.NFKC)
@@ -507,7 +514,7 @@ public final class MusicCatalog {
         }
         int best=0;for(int i=1;i<counts.length;i++)if(counts[i]>counts[best])best=i;return counts[best]==0?-1:best;
     }
-    private static double relevance(Song seed,Song candidate){
+    static double relevance(Song seed,Song candidate){
         String a=folded(seed.artist),b=folded(candidate.artist),t=folded(candidate.title),st=folded(seed.title);
         double score=0;
         if(!a.isEmpty()&&a.equals(b))score+=8;
@@ -520,7 +527,10 @@ public final class MusicCatalog {
             if(left&&right)score+=3;else if(right&&!left)score-=1.5;
         }
         if(seed.durationMs>0&&candidate.durationMs>0)score-=Math.min(2,Math.abs(Math.log((double)candidate.durationMs/seed.durationMs)));
-        if(t.equals(st))score-=6;
+        if(t.equals(st))score-=12;
+        if(a.equals(b)&&t.equals(st))score-=20;
+        String[] hard={"metal","deathcore","hardstyle","dubstep","hardcore","drill"};
+        for(String g:hard)if(t.contains(g)&&!st.contains(g))score-=5;
         return score;
     }
     private static void appendRelated(List<? extends InfoItem> items,java.util.Set<String> seen,

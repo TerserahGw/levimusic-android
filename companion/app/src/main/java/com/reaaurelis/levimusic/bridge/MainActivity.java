@@ -632,6 +632,7 @@ public final class MainActivity extends Activity {
         resetCatalog();
         librarySearchControl();
         PlaylistStore.create(this,"Favorites");
+        localRow("Listening statistics",()->{io.execute(()->{String report=ListeningStats.summary(this)+"\n\n"+PlaylistStore.topSummary(this);handler.post(()->new AlertDialog.Builder(this).setTitle("Listening statistics").setMessage(report).setPositiveButton("Close",null).show());});});
         localRow("Download manager",this::showDownloads);
         localRow("Offline storage · "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this)),()->new AlertDialog.Builder(this).setTitle("Offline storage").setMessage("Saved music and lyrics: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))+"\nOffline files are kept when clearing lyrics cache.").setPositiveButton("OK",null).show());
         LinearLayout backupControls=new LinearLayout(this);
@@ -693,7 +694,7 @@ public final class MainActivity extends Activity {
             item.setBackground(bg(SURFACE,14));
             item.setPadding(dp(18),dp(16),dp(12),dp(16));
             item.setOnClickListener(v->{if(name.equals(LocalStorage.ROOT))showLocalFolder(name);else showPlaylistSongs(name);});
-            if(!LocalStorage.reserved(name)&&!name.equals("Recently Added")&&!name.equals("Most Played")&&!name.equals("Recently Played"))item.setOnLongClickListener(v->{editPlaylist(name);return true;});
+            if(!LocalStorage.reserved(name)&&!PlaylistStore.smart(name)&&!name.equals("Recently Added")&&!name.equals("Most Played")&&!name.equals("Recently Played"))item.setOnLongClickListener(v->{editPlaylist(name);return true;});
             LinearLayout.LayoutParams row=new LinearLayout.LayoutParams(-1,-2);
             row.bottomMargin=dp(8);list.addView(item,row);
         }
@@ -767,7 +768,7 @@ public final class MainActivity extends Activity {
             TextView remove=text(" × ",18,SECONDARY,true);
             remove.setPadding(dp(10),dp(8),dp(10),dp(8));
             remove.setOnClickListener(v->{PlaylistStore.remove(this,playlist,song.id);showPlaylistSongs(playlist);});
-            if(!LocalStorage.reserved(playlist)&&!playlist.equals("Recently Added")&&!playlist.equals("Most Played")&&!playlist.equals("Recently Played"))add(row,remove,48,54);
+            if(!LocalStorage.reserved(playlist)&&!PlaylistStore.smart(playlist)&&!playlist.equals("Recently Added")&&!playlist.equals("Most Played")&&!playlist.equals("Recently Played"))add(row,remove,48,54);
             row.setOnLongClickListener(v->{selectSongs(songs,playlist,index);return true;});
             row.setOnClickListener(v->{
                 if(search){MusicCatalog.activatePlaylistQueue(songs);headerStatus.setText(PlayerService.play(this,song)?"Playback requested":"Could not start player");}
@@ -816,13 +817,13 @@ public final class MainActivity extends Activity {
                 if(i==0){DownloadQueue.add(this,chosen);showDownloads();}
                 else if(i==1){JSONArray entries=PlaylistStore.list(this,"").optJSONArray("playlists");java.util.ArrayList<String> names=new java.util.ArrayList<>();if(entries!=null)for(int k=0;k<entries.length();k++){JSONObject e=entries.optJSONObject(k);if(e!=null&&!LocalStorage.reserved(e.optString("name"))&&!e.optString("name").equals("Recently Added"))names.add(e.optString("name"));}
                     new AlertDialog.Builder(this).setTitle("Choose playlist").setItems(names.toArray(new String[0]),(x,y)->{String dest=names.get(y);io.execute(()->{JSONObject r=PlaylistStore.batch(this,dest,chosen,java.util.Collections.emptySet());handler.post(()->headerStatus.setText(r.optString("message")));});}).show();}
-                else if(source!=null&&!source.startsWith(PlaylistStore.SEARCH_PREFIX)&&!LocalStorage.reserved(source)&&!source.equals("Recently Added")&&!source.equals("Most Played")&&!source.equals("Recently Played"))new AlertDialog.Builder(this).setTitle("Remove "+chosen.size()+" entries?").setPositiveButton("Remove",(x,y)->{io.execute(()->{java.util.HashSet<String> ids=new java.util.HashSet<>();for(MusicCatalog.Song item:chosen)ids.add(item.id);PlaylistStore.batch(this,source,java.util.Collections.emptyList(),ids);handler.post(()->showPlaylistSongs(source));});}).setNegativeButton("Cancel",null).show();
+                else if(source!=null&&!source.startsWith(PlaylistStore.SEARCH_PREFIX)&&!LocalStorage.reserved(source)&&!PlaylistStore.smart(source)&&!source.equals("Recently Added")&&!source.equals("Most Played")&&!source.equals("Recently Played"))new AlertDialog.Builder(this).setTitle("Remove "+chosen.size()+" entries?").setPositiveButton("Remove",(x,y)->{io.execute(()->{java.util.HashSet<String> ids=new java.util.HashSet<>();for(MusicCatalog.Song item:chosen)ids.add(item.id);PlaylistStore.batch(this,source,java.util.Collections.emptyList(),ids);handler.post(()->showPlaylistSongs(source));});}).setNegativeButton("Cancel",null).show();
             }).setNegativeButton("Cancel",null).show();
         }).setNegativeButton("Cancel",null).create();
         dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(x->{boolean all=true;for(boolean b:checked)all&=b;for(int i=0;i<checked.length;i++){checked[i]=!all;dialog.getListView().setItemChecked(i,!all);}dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setText(all?"Select all":"Deselect all");}));dialog.show();
     }
     private void songMenu(MusicCatalog.Song song){
-        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline","Add to Favorites","Play Next"};
+        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline","Add to Favorites","Play Next","Explore artist","Explore album"};
         new AlertDialog.Builder(this).setTitle(song.title)
             .setItems(actions,(dialog,index)->{
                 if(index==0){MusicCatalog.activateSearchQueue(song);PlayerService.play(this,song);}
@@ -832,6 +833,8 @@ public final class MainActivity extends Activity {
                 }else if(index==2)addToPlaylist(song);
                 else if(index==4){PlaylistStore.create(this,"Favorites");headerStatus.setText(PlaylistStore.add(this,"Favorites",song).optString("message"));}
                 else if(index==5){JSONObject s=PlayerService.getStatus();headerStatus.setText(MusicCatalog.editQueue("next",song.id,s==null?"":s.optString("id"),"")?"Playing next":"Start a song first");}
+                else if(index==6){selectTab(0);searchInput.setText(song.artist);search();}
+                else if(index==7){if(!song.album.isEmpty()){selectTab(0);searchInput.setText(song.artist+" "+song.album);search();}else new AlertDialog.Builder(this).setTitle("Explore album").setMessage("Album metadata is unavailable for this recording. Paste a public Spotify album or YouTube playlist link into Search or Import.").setPositiveButton("OK",null).show();}
                 else {DownloadQueue.add(this,java.util.Collections.singletonList(song));showDownloads();}
             }).show();
     }
@@ -850,11 +853,13 @@ public final class MainActivity extends Activity {
     private void showSettingsTab(){
         libraryTitle.setText("Settings");
         resetCatalog();
+        add(list,text("PLAYBACK & PERFORMANCE",12,SECONDARY,true),-1,30);
         localRow("Playback diagnostics",()->new AlertDialog.Builder(this).setTitle("Playback diagnostics").setMessage("Engine: Bridge / Media3\n"+headerStatus.getText()+"\nOffline: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))).setPositiveButton("Copy",(d,w)->{ClipboardManager c=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(c!=null)c.setPrimaryClip(ClipData.newPlainText("LeviMusic diagnostics","Bridge / Media3\n"+headerStatus.getText()));}).setNegativeButton("Close",null).show());
         localRow("Audio tuning · Equalizer / Quality",this::audioTuningDialog);
+        add(list,text("LYRICS & ROMANIZATION",12,SECONDARY,true),-1,30);
         localRow("Lyrics Studio · choose source",this::lyricStudioDialog);
         localRow("Clear automatic lyrics cache",()->{LyricsFinder.clearAutomaticCache(this);headerStatus.setText("Lyrics cache cleared · offline music retained");});
-        localRow("Favorites",()->{PlaylistStore.create(this,"Favorites");showPlaylistSongs("Favorites");});
+        localRow("Import synchronized lyrics",this::importLyrics);
         android.widget.Switch roman=new android.widget.Switch(this);
         roman.setText("Romanize lyrics");
         roman.setTextColor(PRIMARY);
@@ -874,6 +879,7 @@ public final class MainActivity extends Activity {
         TextView note=text("Original lyrics stay visible. Japanese kanji readings use a Japanese dictionary; choose Japanese for titles written only in kanji.",12,SECONDARY,false);
         note.setPadding(dp(14),0,dp(14),dp(20));
         add(list,note,-1,-2);
+        add(list,text("AUDIO EFFECTS",12,SECONDARY,true),-1,30);
         TextView beats=text("Allow audio analysis for experimental 3D beats  ›",15,PRIMARY,true);
         beats.setPadding(dp(14),dp(18),dp(14),dp(18));
         beats.setOnClickListener(v->{
@@ -883,21 +889,20 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("OK",null).show();
         });
         add(list,beats,-1,72);
+        add(list,text("STORAGE & SOURCES",12,SECONDARY,true),-1,30);
         TextView access=text("Local Storage · "+(LocalStorage.allowed(this)?"Music access granted":"Allow music access")+"  ›",15,PRIMARY,true);
         access.setPadding(dp(14),dp(18),dp(14),dp(18));access.setOnClickListener(v->requestMusicAccess());add(list,access,-1,72);
         TextView sources=text("Extensions & audio sources  ›",16,PRIMARY,true);
         sources.setPadding(dp(14),dp(18),dp(14),dp(18));sources.setOnClickListener(v->OrpheonSettings.open(this));add(list,sources,-1,62);
         TextView spotifyNote=text("Paste a public Spotify track or playlist URL to match songs on YouTube. No Spotify login needed.",12,SECONDARY,false);
         spotifyNote.setPadding(dp(14),0,dp(14),dp(12));add(list,spotifyNote,-1,-2);
+        add(list,text("CONNECTION",12,SECONDARY,true),-1,30);
         TextView connection=text("Minecraft connection  ›",16,PRIMARY,true);
         connection.setPadding(dp(14),dp(18),dp(14),dp(18));
         connection.setBackground(bg(SURFACE,14));
         connection.setOnClickListener(v->showBridgeSettings());
         add(list,connection,-1,62);
-        TextView importLrc=text("Import synchronized lyrics  ›",16,PRIMARY,true);
-        importLrc.setPadding(dp(14),dp(18),dp(14),dp(18));
-        importLrc.setOnClickListener(v->importLyrics());
-        add(list,importLrc,-1,62);
+        add(list,text("LEViMusic · v1.7.5 Beta4",12,SECONDARY,false),-1,36);
     }
     private void expandPlayer(boolean expanded){
         mainArea.setVisibility(expanded?View.GONE:View.VISIBLE);
