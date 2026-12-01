@@ -131,6 +131,22 @@ std::vector<Track> offlineTracks(const std::filesystem::path& folder,const std::
     std::sort(found.begin(),found.end(),[](const Track& a,const Track& b){return a.title<b.title;});
     return found;
 }
+std::filesystem::path cachedAudioPath(const std::filesystem::path& folder,const Track& track){
+    try{
+        if(localTrack(track)){
+            auto name=track.id.substr(8);
+            if(name.empty()||name=="."||name==".."||name.find('/')!=std::string::npos||name.find('\\')!=std::string::npos)return {};
+            auto path=folder/name;
+            if(!std::filesystem::is_symlink(path)&&std::filesystem::is_regular_file(path)&&allowedAudio(path)&&std::filesystem::file_size(path)>0)return path;
+        }else if(track.id.size()==11&&std::all_of(track.id.begin(),track.id.end(),[](unsigned char c){return std::isalnum(c)||c=='_'||c=='-';})){
+            for(const char* ext:{".m4a",".mp3",".webm",".ogg",".aac",".opus",".flac",".wav",".mp4"}){
+                auto path=folder/(track.id+ext);
+                if(!std::filesystem::is_symlink(path)&&std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)>0)return path;
+            }
+        }
+    }catch(...){}
+    return {};
+}
 struct Lyric {
     int ms = 0;
     std::string line;
@@ -2302,7 +2318,7 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,43> quickSettings{{
+constexpr std::array<SettingRow,44> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",0,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricTrailFollow","Follow player and rise",0,0,1,true},
@@ -2332,6 +2348,7 @@ constexpr std::array<SettingRow,43> quickSettings{{
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",4,0,1,false},
     {"performanceMode","Adaptive performance",4,0,1,true},
+    {"engineProfile","Engine: Efficiency / Balanced / Performance",4,0,2,false},
     {"embeddedEngine","Embedded engine (unpaired)",4,0,1,true},
     {"engineWarmup","Engine warm-up",4,0,1,true},
     {"smartPrefetch","Smart prefetch",4,0,1,true},
@@ -2566,7 +2583,7 @@ class LeviMusic {
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false};
     std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
     std::atomic<bool> adaptivePerformance_{true},crossfade_{false},immersiveSound_{false},compactUi_{true};
-    std::atomic<int> crossfadeSeconds_{5},immersiveMode_{0},hudTheme_{0};
+    std::atomic<int> crossfadeSeconds_{5},immersiveMode_{0},hudTheme_{0},engineProfile_{1};
     // Open, Search, Next, Previous, Play/Pause, Stop, Repeat, Shuffle,
     // Volume+, Volume-, Lyrics and HUD.
     std::array<int,12> keybinds_{{139,136,140,138,137,141,135,134,133,132,131,142}};
@@ -2937,6 +2954,7 @@ public:
             .config("embeddedEngine","Embedded engine (unpaired)",pl::modmenu::ConfigType::Toggle,remembered("embeddedEngine","true"))
             .config("aurelisFallback","Aurelis API fallback",pl::modmenu::ConfigType::Toggle,remembered("aurelisFallback","true"))
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
+            .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
             .config("crossfade","Experimental Crossfade [Bridge / Embedded]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
@@ -3398,6 +3416,8 @@ private:
             embeddedEnabled_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="aurelisFallback") {
             aurelisFallback_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="engineProfile") {
+            try{engineProfile_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
         } else if(k=="performanceMode") {
             adaptivePerformance_=v=="true"||v=="1";
         } else if(k=="crossfade") {
@@ -3580,6 +3600,7 @@ private:
         if(k=="embeddedMedia3")return embeddedMedia3_;
         if(k=="embeddedEngine")return embeddedEnabled_;
         if(k=="aurelisFallback")return aurelisFallback_;
+        if(k=="engineProfile")return engineProfile_;
         if(k=="performanceMode")return adaptivePerformance_;
         if(k=="crossfade")return crossfade_;
         if(k=="crossfadeSeconds")return crossfadeSeconds_;
@@ -5010,7 +5031,7 @@ private:
             update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?("Embedded "+(player.embedded()?player.backend():std::string("MediaPlayer"))+" streaming"):"Aurelis API fallback streaming");
             if(offline){
                 std::string raw,art,image;
-                try{auto path=self_.getConfigDir()/"music"/tr.id.substr(8);path.replace_extension(".cover");
+                try{auto path=cachedAudioPath(self_.getConfigDir()/"music",tr);path.replace_extension(".cover");
                     if(!std::filesystem::is_symlink(path)&&std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)<=750000){
                         std::ifstream in(path,std::ios::binary);raw.assign(std::istreambuf_iterator<char>(in),{});
                     }}catch(...){}
@@ -5036,7 +5057,7 @@ private:
             update(tr.title,tr.artist,"Streaming online (Audius)");
 #endif
             if(offline){
-                auto path=self_.getConfigDir()/"music"/tr.id.substr(8);
+                auto path=cachedAudioPath(self_.getConfigDir()/"music",tr);
                 path.replace_extension(".lrc");
                 std::vector<Lyric> local;
                 if(std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)<500'000){
@@ -5091,22 +5112,16 @@ private:
                 vol=volume_;key=apiKey_;playing_=false;elapsed_=0;total_=0;
                 lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
             }
-            bool offline=localTrack(tr);
-            if(!offline&&tr.id.size()==11){auto cached=offlineTracks(self_.getConfigDir()/"music");for(const auto& t:cached){if(t.id.starts_with("offline:"+tr.id+".")){tr=t;offline=true;break;}}}
+            const auto offlinePath=cachedAudioPath(self_.getConfigDir()/"music",tr);
+            const bool offline=localTrack(tr)||!offlinePath.empty();
 #if defined(LEVI_STANDALONE)
             std::string server;
             {std::lock_guard lock(mu_);server=chruBase_;}
             std::string mediaUrl;
             bool ok=false;standaloneSource_=0;
             if(offline){
-                const auto name=tr.id.substr(8);
-                const auto folder=self_.getConfigDir()/"music";
-                auto path=folder/name;
-                if(name.empty()||name=="."||name==".."||name.find('/')!=std::string::npos||
-                   name.find('\\')!=std::string::npos||!allowedAudio(path)||
-                   std::filesystem::is_symlink(path)||!std::filesystem::is_regular_file(path)){
-                    update(tr.title,tr.artist,"Local music file unavailable");return;
-                }
+                auto path=offlinePath;
+                if(path.empty()){update(tr.title,tr.artist,"Local music file unavailable");return;}
                 mediaUrl=path.string();
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
@@ -5733,19 +5748,20 @@ private:
                     }
                 }
             } else {
-            if(!warmingAttempted&&engineWarmup_&&embeddedEnabled_&&!hasJob&&std::chrono::steady_clock::now()>=warmAt){
+            if(!warmingAttempted&&engineProfile_!=0&&engineWarmup_&&embeddedEnabled_&&!hasJob&&std::chrono::steady_clock::now()>=warmAt){
                 warmingAttempted=true;if(embedded.warm())embedded.call("playback","{\"cmd\":\"warm\"}");
             }
             player.poll(env);embeddedDsp_=player.dsp();ambientLevel_=ambientReactive_?player.intensity():0.f;
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
             if(!pendingTrack.id.empty()&&(player.ready()||player.failed())){
                 Track tr=std::move(pendingTrack);pendingTrack={};embeddedLoading_=false;
-                if(player.ready()){finalizeTrack(tr,pendingResume,pendingKey,localTrack(tr));}
+                const auto file=cachedAudioPath(self_.getConfigDir()/"music",tr);const bool offline=localTrack(tr)||!file.empty();
+                if(player.ready()){finalizeTrack(tr,pendingResume,pendingKey,offline);}
                 else{
                     player.release(env);std::string server;int v;{std::lock_guard lock(mu_);server=chruBase_;v=volume_;}
-                    bool ok=false;if(localTrack(tr)){auto file=self_.getConfigDir()/"music"/tr.id.substr(8);if(!std::filesystem::is_symlink(file)&&std::filesystem::is_regular_file(file)&&allowedAudio(file))ok=player.startUrl(env,file.string(),v,true);}
+                    bool ok=false;if(offline){if(!file.empty())ok=player.startUrl(env,file.string(),v,true);}
                     else if(enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");auto url=aurelisStream(env,server,tr.id);ok=!url.empty()&&player.startUrl(env,url,v,true);}
-                    if(ok){standaloneSource_=localTrack(tr)?3:2;finalizeTrack(tr,pendingResume,pendingKey,localTrack(tr));}else{standaloneSource_=0;update(tr.title,tr.artist,"Embedded playback failed - retry");}
+                    if(ok){standaloneSource_=offline?3:2;finalizeTrack(tr,pendingResume,pendingKey,offline);}else{standaloneSource_=0;update(tr.title,tr.artist,"Embedded playback failed - retry");}
                 }
                 pendingResume=0;pendingKey.clear();
             }
@@ -6197,7 +6213,7 @@ private:
             int pos=player.position(env),dur=player.duration(env);
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1)next=queueTracks_[1].id;}
-                if(smartPrefetch_&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=(adaptivePerformance_?18000:30000)){prefetchedTrack=next;player.prefetch(next);}
+                if(smartPrefetch_&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=(engineProfile_==2?35000:20000)){prefetchedTrack=next;player.prefetch(next);}
                 if(crossfade_&&!autoNextQueued&&!repeatOne&&next.size()==11&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next,"auto-fade");}
             }
             if(playing&&dur>0){lastGoodPosition=pos;lastGoodDuration=dur;}
@@ -6219,7 +6235,7 @@ private:
                 lastRecoverySave=recoveryNow;saveRecovery(pos,dur);
             }
 #if defined(LEVI_STANDALONE)
-            if(pendingTrack.id.empty()&&!playing&&!autoNextQueued&&dur>0&&(player.embedded()?player.ended():(standaloneWasPlaying&&pos>=dur-1500))){
+            if(!recoveryPending&&pendingTrack.id.empty()&&!playing&&!autoNextQueued&&dur>0&&(player.embedded()?player.ended():(standaloneWasPlaying&&pos>=dur-1500))){
                 bool hasNext,repeatOne;
                 {std::lock_guard lock(mu_);
                     hasNext=standalonePlaylistQueue_||queueTracks_.size()>1;

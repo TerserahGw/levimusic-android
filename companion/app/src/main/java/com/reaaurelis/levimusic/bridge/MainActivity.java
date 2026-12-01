@@ -601,6 +601,7 @@ public final class MainActivity extends Activity {
         trackCount.setText("");
         list.removeAllViews();
         librarySearchControl();
+        PlaylistStore.create(this,"Favorites");
         localRow("Offline storage · "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this)),()->new AlertDialog.Builder(this).setTitle("Offline storage").setMessage("Saved music and lyrics: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))+"\nOffline files are kept when clearing lyrics cache.").setPositiveButton("OK",null).show());
         LinearLayout backupControls=new LinearLayout(this);
         backupControls.setOrientation(LinearLayout.HORIZONTAL);
@@ -728,7 +729,8 @@ public final class MainActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout details=column();details.setGravity(Gravity.CENTER_VERTICAL);details.setPadding(dp(12),0,dp(6),0);
             TextView item=text(song.title,14,PRIMARY,true);
-            TextView sub=text(LocalStorage.subtitle(song),11,SECONDARY,false);
+            java.io.File savedAudio=OfflineLibrary.file(this,song.id);
+            TextView sub=text(LocalStorage.subtitle(song)+(savedAudio!=null&&savedAudio.isFile()?" · Offline":""),11,SECONDARY,false);
             item.setSingleLine(true);sub.setSingleLine(true);
             item.setEllipsize(android.text.TextUtils.TruncateAt.END);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             details.addView(item);details.addView(sub);
@@ -773,7 +775,7 @@ public final class MainActivity extends Activity {
             }).setNegativeButton("Cancel",null).show();
     }
     private void songMenu(MusicCatalog.Song song){
-        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline"};
+        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline","Add to Favorites"};
         new AlertDialog.Builder(this).setTitle(song.title)
             .setItems(actions,(dialog,index)->{
                 if(index==0){MusicCatalog.activateSearchQueue(song);PlayerService.play(this,song);}
@@ -781,6 +783,7 @@ public final class MainActivity extends Activity {
                     boolean added=MusicCatalog.enqueue(song);
                     headerStatus.setText(added?"Added to Up Next":"Already in Up Next");
                 }else if(index==2)addToPlaylist(song);
+                else if(index==4){PlaylistStore.create(this,"Favorites");headerStatus.setText(PlaylistStore.add(this,"Favorites",song).optString("message"));}
                 else {
                     headerStatus.setText("Saving audio and lyrics...");
                     io.execute(()->{

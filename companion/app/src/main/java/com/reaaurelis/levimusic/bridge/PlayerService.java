@@ -368,7 +368,7 @@ public final class PlayerService extends MediaSessionService {
         instance.stoppingFromGame=true;
         instance.handler.postDelayed(()->{
             try{
-                instance.saveRecovery(true);instance.clearStage();instance.finishFade();if(instance.player!=null){instance.player.pause();instance.player.stop();}
+                instance.navigationGeneration++;instance.loading=false;instance.saveRecovery(true);instance.clearStage();instance.finishFade();if(instance.player!=null){instance.player.pause();instance.player.stop();}
                 instance.playing=false;instance.loading=false;
                 instance.statusMessage="Minecraft closed";
                 instance.stopForeground(STOP_FOREGROUND_REMOVE);
@@ -524,7 +524,7 @@ public final class PlayerService extends MediaSessionService {
                 try{
                     if(!recoveryPending&&!loading){positionMs=Math.max(0,player.getCurrentPosition());durationMs=Math.max(0,player.getDuration());}
                     playing=player.isPlaying();
-                    if(fadeEnabled)checkCrossfade();
+                    if(fadeEnabled||MusicCatalog.isPlaylistQueue())checkCrossfade();
                     if(playing&&streamRetries>0&&SystemClock.uptimeMillis()-lastRetryAt>30000)streamRetries=0;
                     if(playing)saveRecovery(false);
                     captureBeat();
@@ -533,7 +533,7 @@ public final class PlayerService extends MediaSessionService {
                         stopFromGame();return;
                     }
                 }catch(RuntimeException ignored){}
-                handler.postDelayed(this,beatEnabled?90:fadeEnabled?180:400);
+                handler.postDelayed(this,beatEnabled?90:fadeEnabled||MusicCatalog.isPlaylistQueue()?180:400);
             }
         }
     };
@@ -667,8 +667,8 @@ public final class PlayerService extends MediaSessionService {
         if(stageManual){if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY)promoteStage();return;}
         if(stagedSong!=null&&(next==null||!stagedSong.id.equals(next.id)))clearStage();
         if(next==null)return;
-        if(stagedSong==null&&SystemClock.uptimeMillis()>=stageRetryAt&&remaining<=fadeSeconds*1000L+12000L)stageTrack(next,false);
-        if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY&&remaining<=fadeSeconds*1000L)promoteStage();
+        if(stagedSong==null&&SystemClock.uptimeMillis()>=stageRetryAt&&remaining<=(fadeEnabled?fadeSeconds*1000L:0)+12000L)stageTrack(next,false);
+        if(fadeEnabled&&incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY&&remaining<=fadeSeconds*1000L)promoteStage();
     }
     private void stageTrack(MusicCatalog.Song target,boolean manual){
         if(target==null||player==null)return;
@@ -684,7 +684,7 @@ public final class PlayerService extends MediaSessionService {
                 final app.myspoti.extensions.LeviSources.Resolved resolved=ext;
                 String address=device?LocalStorage.address(this,target):local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(target);
                 handler.post(()->{
-                    if(player==null||ticket!=stageSerial||!fadeEnabled)return;
+                    if(player==null||ticket!=stageSerial||(!fadeEnabled&&!MusicCatalog.isPlaylistQueue()))return;
                     try{
                         incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);incomingProcessor.setOptions(normalizeEnabled,ambientEnabled);
                         incoming=makePlayer(incomingProcessor,false);
@@ -713,7 +713,7 @@ public final class PlayerService extends MediaSessionService {
         finishFade();
         ExoPlayer old=player,next=incoming;MusicCatalog.Song selected=stagedSong;
         long remaining=Math.max(0,old.getDuration()-old.getCurrentPosition());
-        long length=old.isPlaying()?Math.min(fadeSeconds*1000L,remaining):0;
+        long length=fadeEnabled&&old.isPlaying()?Math.min(fadeSeconds*1000L,remaining):0;
         releaseBeat();releaseImmersiveSound();
         incoming=null;stagedSong=null;stageManual=false;stageSerial++;
         navigationGeneration++;pendingNext=false;endQueued=false;
