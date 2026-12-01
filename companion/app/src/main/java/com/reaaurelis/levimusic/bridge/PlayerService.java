@@ -63,8 +63,8 @@ public final class PlayerService extends MediaSessionService {
     private String equalizerBands=AudioTuning.preset(0);
     public static void tuning(Context c,String bands,int quality){
         String clean=AudioTuning.sanitize(bands);int q=Math.max(0,Math.min(3,quality));MusicCatalog.playbackQuality=q;
-        c.getSharedPreferences("audio_options",Context.MODE_PRIVATE).edit().putString("eqBands",clean).putInt("quality",q).apply();
-        PlayerService p=active;if(p!=null)p.handler.post(()->{p.equalizerBands=clean;p.immersiveProcessor.setEqualizer(clean);if(p.incomingProcessor!=null)p.incomingProcessor.setEqualizer(clean);if(p.outgoingProcessor!=null)p.outgoingProcessor.setEqualizer(clean);});
+        android.content.SharedPreferences prefs=c.getSharedPreferences("audio_options",Context.MODE_PRIVATE);if(!clean.equals(prefs.getString("eqBands",""))||prefs.getInt("quality",-1)!=q)prefs.edit().putString("eqBands",clean).putInt("quality",q).apply();
+        PlayerService p=active;if(p!=null)p.handler.post(()->{if(p.equalizerBands.equals(clean))return;p.equalizerBands=clean;p.immersiveProcessor.setEqualizer(clean);if(p.incomingProcessor!=null)p.incomingProcessor.setEqualizer(clean);if(p.outgoingProcessor!=null)p.outgoingProcessor.setEqualizer(clean);});
     }
     private volatile float ambientLevel;
     public static void audioOptions(Context c,boolean normalize,boolean ambient){

@@ -65,7 +65,7 @@ public final class LocalEngine {
             JSONObject j=new JSONObject(input);String cmd=j.optString("cmd");AsyncPlayback a=audio;
             if(cmd.equals("status"))return a==null?"{\"state\":\"idle\"}":a.status();
             if(cmd.equals("relatedResult"))return a==null?"":a.related(j.optString("id"));
-            if(a==null){if(!cmd.equals("start")&&!cmd.equals("warm")&&!cmd.equals("related"))return "";
+            if(a==null){if(!cmd.equals("start")&&!cmd.equals("warm")&&!cmd.equals("related")&&!cmd.equals("tuning"))return "";
                 synchronized(LocalEngine.class){if(audio==null){audio=new AsyncPlayback();audio.context(hostContext);}a=audio;}}
             if(cmd.equals("start")&&j.optBoolean("media3")&&hostContext==null){try{Object app=Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);if(app instanceof android.content.Context)setContext((android.content.Context)app);}catch(Exception|LinkageError ignored){}}
             if(!cmd.equals("warm"))a.command(j);return "ok";

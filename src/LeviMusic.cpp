@@ -2071,7 +2071,7 @@ public:
         legacy_.release(e);embedded_=true;state_="loading";playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
     }
     bool startUrl(JNIEnv* e,const std::string& url,int vol,bool trusted=false){release(e);return legacy_.startUrl(e,url,vol,trusted);}
-    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
+    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");quality_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
     bool isPlaying(JNIEnv* e){return embedded_?playing_:legacy_.isPlaying(e);}
     int position(JNIEnv* e){return embedded_?pos_:legacy_.position(e);}
     int duration(JNIEnv* e){return embedded_?dur_:legacy_.duration(e);}
@@ -2084,7 +2084,7 @@ public:
         env_=env;norm_=norm;meter_=meter;if(!embedded_)return;
         cmd("{\"cmd\":\"effects\",\"env\":"+std::to_string(env)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+"}");
     }
-    void tuning(int quality,const std::string& bands){if(quality==quality_&&bands==bands_)return;quality_=quality;bands_=bands;cmd("{\"cmd\":\"tuning\",\"quality\":"+std::to_string(quality)+",\"bands\":"+jsonQuoted(bands)+"}");}
+    void tuning(int quality,const std::string& bands){if(quality==quality_&&bands==bands_)return;if(cmd("{\"cmd\":\"tuning\",\"quality\":"+std::to_string(quality)+",\"bands\":"+jsonQuoted(bands)+"}")=="ok"){quality_=quality;bands_=bands;}}
     void prefetch(const std::string& id){if(embedded_)cmd("{\"cmd\":\"prefetch\",\"id\":"+jsonQuoted(id)+"}");}
 };
 
@@ -5389,7 +5389,7 @@ private:
                 if(alive){
                     bridgeHealthFailures=0;
                     bool switched=!useBridge_.exchange(true);
-                    if(switched){lastFade=-1;lastFadeSeconds=-1;lastNormalize=-1;lastAmbient=-1;}
+                    if(switched){lastFade=-1;lastFadeSeconds=-1;lastNormalize=-1;lastAmbient=-1;lastQuality=-1;}
                     {std::lock_guard lock(mu_);bridgeKey_=candidate;}
                     try{
                         std::filesystem::create_directories(self_.getConfigDir());
@@ -6402,7 +6402,7 @@ private:
             int pos=player.position(env),dur=player.duration(env);
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1)next=queueTracks_[1].id;}
-                if(smartPrefetch_&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=(engineProfile_==2?35000:20000)){prefetchedTrack=next;player.prefetch(next);}
+                if(smartPrefetch_&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=std::max(engineProfile_==2?35000:24000,crossfade_?crossfadeSeconds_.load()*1000+15000:0)){prefetchedTrack=next;player.prefetch(next);}
                 if(crossfade_&&!autoNextQueued&&!repeatOne&&next.size()==11&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next,"auto-fade");}
             }
             if(playing&&dur>0){lastGoodPosition=pos;lastGoodDuration=dur;}

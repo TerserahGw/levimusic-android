@@ -300,14 +300,14 @@ public final class BridgeApi {
             else if(path.startsWith("/v1/lyrics?")){
                 String title=URLDecoder.decode(getParam(path,"title"),"UTF-8");
                 String artist=URLDecoder.decode(getParam(path,"artist"),"UTF-8");
-                String id=getParam(path,"id");
+                String id=URLDecoder.decode(getParam(path,"id"),"UTF-8");
                 MusicCatalog.Song song=MusicCatalog.find(id);
                 int duration=0;
                 try{duration=Math.max(0,Integer.parseInt(getParam(path,"duration")));}
                 catch(NumberFormatException ignored){}
                 if(song!=null&&duration==0)duration=(int)Math.min(Integer.MAX_VALUE,song.durationMs);
                 json=LyricsFinder.find(context,title,artist,duration,
-                    song==null?"":song.url,LyricsStore.romanizationLanguage(context),parseSource(getParam(path,"source")));
+                    song==null?(id.matches("[A-Za-z0-9_-]{11}")?"https://www.youtube.com/watch?v="+id:""):song.url,LyricsStore.romanizationLanguage(context),parseSource(getParam(path,"source")));
             }
             else if(path.startsWith("/v1/batch?")){
                 String op=getParam(path,"op"),name=URLDecoder.decode(getParam(path,"name"),"UTF-8"),source=URLDecoder.decode(getParam(path,"source"),"UTF-8");

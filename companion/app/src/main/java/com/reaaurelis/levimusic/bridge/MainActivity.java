@@ -1004,6 +1004,7 @@ public final class MainActivity extends Activity {
         preset.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Equalizer presets").setItems(new String[]{"Flat","Bass Boost","Vocal","Rock","Pop"},(d,i)->{for(int n=0;n<10;n++)bars[n].setProgress(AudioTuning.PRESETS[i][n]+12);}).show());
         new AlertDialog.Builder(this).setTitle("10-band equalizer").setView(scroll).setPositiveButton("Apply",(d,w)->PlayerService.tuning(this,AudioTuning.join(gains),q[0])).setNegativeButton("Cancel",null).show();
     }
+    private int lyricRequestGeneration;
     private void lyricStudioDialog(){JSONObject s=PlayerService.getStatus();if(s==null||!s.optBoolean("available")){headerStatus.setText("Play a song first");return;}String id=s.optString("id");
         int selected=getSharedPreferences("lyric_sources",MODE_PRIVATE).getInt(id,0);
         new AlertDialog.Builder(this).setTitle("Lyrics Studio").setSingleChoiceItems(LYRIC_SOURCES,selected,(d,i)->{getSharedPreferences("lyric_sources",MODE_PRIVATE).edit().putInt(id,i).apply();loadedLyricId="";requestedLyricId="";showPlayerLyrics();d.dismiss();}).setNegativeButton("Cancel",null).show();}
@@ -1019,16 +1020,16 @@ public final class MainActivity extends Activity {
         String title=state.optString("title"),artist=state.optString("artist");
         int duration=state.optInt("durationMs");
         MusicCatalog.Song song=MusicCatalog.find(id);
-        requestedLyricId=id;
+        requestedLyricId=id;final int ticket=++lyricRequestGeneration;
         lyricPanel.showMessage("Finding synchronized lyrics…");
         io.execute(()->{
             JSONObject result=LyricsFinder.find(this,title,artist,duration,
-                song==null?"":song.url,LyricsStore.romanizationLanguage(this),getSharedPreferences("lyric_sources",MODE_PRIVATE).getInt(id,0));
+                song==null?(id.matches("[A-Za-z0-9_-]{11}")?"https://www.youtube.com/watch?v="+id:""):song.url,LyricsStore.romanizationLanguage(this),getSharedPreferences("lyric_sources",MODE_PRIVATE).getInt(id,0));
             String raw=result.optString("syncedLyrics");
             String reading=raw.isEmpty()||!LyricsStore.romanizeEnabled(this)?"":
                 LyricsRomanizer.lrc(raw,title,LyricsStore.romanizationLanguage(this));
             runOnUiThread(()->{
-                if(!id.equals(requestedLyricId))return;
+                if(ticket!=lyricRequestGeneration||!id.equals(requestedLyricId))return;
                 loadedLyricId=id;requestedLyricId="";
                 lyricPanel.setLyrics(raw,reading,result.optString("source"));
                 lyricPanel.update(PlayerService.getAccuratePosition());

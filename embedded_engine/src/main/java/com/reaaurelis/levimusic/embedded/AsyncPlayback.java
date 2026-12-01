@@ -84,14 +84,14 @@ final class AsyncPlayback {
         if(closed)return;
         try{
             if(outgoing!=null&&current!=null){
-                long now=SystemClock.uptimeMillis();if(current.playing())fadePlayed+=Math.max(0,now-fadeTick);fadeTick=now;
+                long now=SystemClock.uptimeMillis();if(current.playing()&&outgoing.playing())fadePlayed+=Math.min(120,Math.max(0,now-fadeTick));fadeTick=now;
                 float t=Math.min(1f,fadePlayed/(float)Math.max(1,fadeDuration));
                 outgoing.volume(volume/100f*(float)Math.cos(t*Math.PI*.5));current.volume(volume/100f*(float)Math.sin(t*Math.PI*.5));
                 if(t>=1||!outgoing.playing()||now-fadeStart>fadeDuration+3000)finishFade();
             }
             publish();
         }catch(Exception|LinkageError e){finishFade();}
-        handler.postDelayed(this,outgoing==null?120:40);
+        handler.postDelayed(this,outgoing==null?100:25);
     }};
     private static void release(Backend p){if(p!=null)try{p.close();}catch(Exception|LinkageError ignored){}}
     private void finishFade(){release(outgoing);outgoing=null;if(current!=null)try{current.volume(volume/100f);}catch(Exception|LinkageError ignored){}}
@@ -151,7 +151,7 @@ final class AsyncPlayback {
                         Backend old=current;current=p;incoming=null;backend=p.name();state="ready";if(seekAt>0)p.seek(seekAt);
                         if(wanted){
                             int remaining=old==null?0:old.duration()-old.position();
-                            long duration=Math.min(fadeSeconds*1000L,Math.max(0,remaining));
+                            long duration=Math.min(fadeSeconds*1000L,Math.max(0,remaining-60));
                             if(fadeEnabled&&old!=null&&old.playing()&&duration>150){outgoing=old;fadeStart=fadeTick=SystemClock.uptimeMillis();fadePlayed=0;fadeDuration=duration;p.volume(0);}
                             else{release(old);p.volume(volume/100f);}
                             p.play();

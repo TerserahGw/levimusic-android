@@ -96,7 +96,7 @@ final class OfflineLibrary {
             }catch(Exception error){temporary.delete();extension=null;downloadFailure=error;}
         }
         if(extension==null)try{
-            String source=MusicCatalog.resolveAudio(song);
+            String source=MusicCatalog.resolveAudio(song,3);
             if(!source.startsWith("https://"))throw new java.io.IOException("No secure audio source");
             extension=downloadSource(source,temporary);
         }catch(Exception error){temporary.delete();downloadFailure=error;}
