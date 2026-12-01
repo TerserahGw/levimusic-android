@@ -4947,7 +4947,8 @@ private:
         Recovery saved;Track playingTrack,pendingTrack;bool recoveryPending=false,recoveryChecked=false;
         int pendingResume=0;std::string pendingKey,relatedTrack,prefetchedTrack;
         bool warmingAttempted=false,autoNextQueued=false;const auto warmAt=std::chrono::steady_clock::now()+std::chrono::seconds(2);
-        int resumePosition=0;
+        int resumePosition=0,reconnectAttempts=0,lastGoodPosition=0,lastGoodDuration=0;
+        std::string reconnectId;
         auto recoveryPath=self_.getConfigDir()/"playback-recovery.dat";
         auto validTrack=[](const Track& t){
             return !t.id.empty()&&t.id.size()<=350&&t.title.size()<=400&&t.artist.size()<=350&&t.art.size()<=1000;
@@ -4993,6 +4994,12 @@ private:
         auto lastRecoverySave=std::chrono::steady_clock::now();
         auto finalizeTrack=[&](const Track& tr,int resume,const std::string& key,bool offline){
             playingTrack=tr;
+#if defined(LEVI_STANDALONE)
+            if(!localPlaylists_.contains("Recently Played")&&localPlaylists_.size()<40)localPlaylists_["Recently Played"]={};
+            if(auto it=localPlaylists_.find("Recently Played");it!=localPlaylists_.end()){
+                auto& recent=it->second;if(recent.empty()||recent.front().id!=tr.id){std::erase_if(recent,[&](const Track& t){return t.id==tr.id;});recent.insert(recent.begin(),tr);if(recent.size()>100)recent.resize(100);saveLocalPlaylists();}
+            }
+#endif
             if(resume>0&&!player.embedded())player.seek(env,std::min(resume,std::max(0,player.duration(env)-1000)));
             {
                 std::lock_guard lock(mu_);
@@ -5071,6 +5078,7 @@ private:
                 std::lock_guard lock(mu_);
                 if(selected_<0||selected_>=static_cast<int>(results_.size()))return;
                 tr=results_[static_cast<size_t>(selected_)];
+                if(tr.id!=reconnectId||resume==0){reconnectId=tr.id;reconnectAttempts=0;lastGoodPosition=0;lastGoodDuration=0;}
                 if(!standalonePlaylistQueue_&&!standaloneQueueSelection_){
                     queueTracks_.clear();queueTracks_.push_back(tr);
                 }
@@ -5083,7 +5091,8 @@ private:
                 vol=volume_;key=apiKey_;playing_=false;elapsed_=0;total_=0;
                 lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
             }
-            const bool offline=localTrack(tr);
+            bool offline=localTrack(tr);
+            if(!offline&&tr.id.size()==11){auto cached=offlineTracks(self_.getConfigDir()/"music");for(const auto& t:cached){if(t.id.starts_with("offline:"+tr.id+".")){tr=t;offline=true;break;}}}
 #if defined(LEVI_STANDALONE)
             std::string server;
             {std::lock_guard lock(mu_);server=chruBase_;}
@@ -5101,7 +5110,7 @@ private:
                 mediaUrl=path.string();
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
-                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_,mediaUrl)){
+                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_,mediaUrl)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
                     }
                 }
@@ -5115,7 +5124,7 @@ private:
                         catch(...){}clearException(env,"embedded host context");
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
-                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_)){
+                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
                     // Compatibility fallback: same resolver and blocking platform player as 1.7.3.
@@ -6188,10 +6197,21 @@ private:
             int pos=player.position(env),dur=player.duration(env);
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1)next=queueTracks_[1].id;}
-                if(smartPrefetch_&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=25000){prefetchedTrack=next;player.prefetch(next);}
+                if(smartPrefetch_&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=(adaptivePerformance_?18000:30000)){prefetchedTrack=next;player.prefetch(next);}
                 if(crossfade_&&!autoNextQueued&&!repeatOne&&next.size()==11&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next,"auto-fade");}
             }
-            if(player.embedded()&&pendingTrack.id.empty()&&player.failed()){player.release(env);playing=false;pos=dur=0;standaloneSource_=0;update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to retry");}
+            if(playing&&dur>0){lastGoodPosition=pos;lastGoodDuration=dur;}
+            if(player.embedded()&&pendingTrack.id.empty()&&player.failed()){
+                player.release(env);playing=false;pos=lastGoodPosition;dur=lastGoodDuration;standaloneSource_=0;
+                if(!playingTrack.id.empty()&&dur>0){
+                    saveRecovery(pos,dur);
+                    if(reconnectAttempts<2&&enabled_&&lastInWorld){
+                        ++reconnectAttempts;
+                        {std::lock_guard lock(mu_);auto it=std::find_if(results_.begin(),results_.end(),[&](const Track& t){return t.id==playingTrack.id;});if(it==results_.end()){results_.push_back(playingTrack);selected_=int(results_.size()-1);}else selected_=int(it-results_.begin());standaloneQueueSelection_=true;}
+                        resumePosition=std::max(1,pos);reconnectId=playingTrack.id;update(playingTrack.title,playingTrack.artist,"Reconnecting playback…");playSelected();
+                    }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
+                }
+            }
             if(player.embedded())player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();

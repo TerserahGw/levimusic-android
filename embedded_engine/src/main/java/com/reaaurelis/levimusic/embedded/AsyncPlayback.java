@@ -61,6 +61,7 @@ final class AsyncPlayback {
     private long fadeStart,fadeDuration,prepareDeadline,requestedAt;
     private JSONArray candidates;
     private int candidateIndex;
+    private int lastPosition,lastDuration;
     AsyncPlayback(){thread.start();handler=new Handler(thread.getLooper());handler.post(tick);}
     void context(Context c){if(c!=null){Context app=c.getApplicationContext();context=app!=null?app:c;}}
     String status(){return snapshot;}
@@ -68,8 +69,9 @@ final class AsyncPlayback {
         if(activeGeneration!=generation)return;
         try{
             Backend p=current;
+            if(p!=null&&state.equals("ready")){lastPosition=p.position();lastDuration=p.duration();}
             snapshot=new JSONObject().put("state",state).put("id",id)
-                .put("position",p==null?0:p.position()).put("duration",p==null?0:p.duration())
+                .put("position",p==null?lastPosition:p.position()).put("duration",p==null?lastDuration:p.duration())
                 .put("playing",p!=null&&p.playing()&&state.equals("ready"))
                 .put("backend",backend).put("intensity",p==null?0:p.intensity())
                 .put("dsp",p!=null&&"Media3".equals(p.name())).toString();
@@ -100,7 +102,7 @@ final class AsyncPlayback {
             if(closed||ticket!=generation)return;
             activeGeneration=ticket;requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
             oldWasPlaying=current!=null&&current.playing();
-            id=next;state="loading";wanted=true;seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
+            id=next;state="loading";wanted=true;lastDuration=0;lastPosition=seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
             wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
             normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");environment=j.optInt("environment");
             if(!fadeEnabled||!oldWasPlaying){release(current);current=null;backend="";}
@@ -156,7 +158,7 @@ final class AsyncPlayback {
                 }
                 public void error(){
                     if(incoming==p){fail.run();return;}
-                    if(current==p&&ticket==generation){finishFade();release(current);current=null;state="error";publish();}
+                    if(current==p&&ticket==generation){try{lastPosition=Math.max(lastPosition,p.position());lastDuration=Math.max(lastDuration,p.duration());}catch(Exception ignored){}finishFade();release(current);current=null;state="error";publish();}
                 }
                 public void ended(){if(current==p&&ticket==generation){finishFade();state="ended";publish();}}
             });

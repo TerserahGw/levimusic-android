@@ -461,10 +461,11 @@ public final class MusicCatalog {
         if(!a.isEmpty()&&a.equals(b))score+=8;
         else if(a.length()>3&&(b.contains(a)||a.contains(b)&&!b.isEmpty()))score+=4;
         int lang=script(st+" "+a),other=script(t+" "+b);
-        if(lang>=0&&other>=0)score+=lang==other?2:-4;
+        if(lang>=0&&other>=0)score+=lang==other?3:-6;
+        if(!seed.album.isEmpty()&&folded(seed.album).equals(folded(candidate.album)))score+=3;
         for(String genre:new String[]{"rock","metal","jazz","lofi","acoustic","classical","remix","live","instrumental","nightcore","rap","pop"}){
             boolean left=st.contains(genre),right=t.contains(genre);
-            if(left&&right)score+=2;else if(right&&!left)score-=.8;
+            if(left&&right)score+=3;else if(right&&!left)score-=1.5;
         }
         if(seed.durationMs>0&&candidate.durationMs>0)score-=Math.min(2,Math.abs(Math.log((double)candidate.durationMs/seed.durationMs)));
         if(t.equals(st))score-=6;

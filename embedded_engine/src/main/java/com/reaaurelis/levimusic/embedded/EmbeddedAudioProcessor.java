@@ -38,7 +38,7 @@ final class EmbeddedAudioProcessor extends BaseAudioProcessor {
         if(ring==0||delay.length==0){while(input.remaining()>=2)out.putShort(input.getShort());out.flip();return;}
         int mode=environment;boolean norm=normalize,measure=norm||meter;
         // Time constants are independent of sample rate and channel count.
-        float smooth=1f/(rate*.38f),gainStep=1f/(rate*.65f),targetCave=mode==1?1:0,targetWater=mode==2?1:0;
+        float smooth=1f/(rate*.50f),gainStep=1f/(rate*.65f),targetCave=mode==1?1:0,targetWater=mode==2?1:0;
         for(int i=0;i<bytes/2;i++){
             short raw=input.getShort();float dry=raw/32768f;
             if(measure){sum+=dry*dry;if(++count>=rate*channels/10){
@@ -55,13 +55,13 @@ final class EmbeddedAudioProcessor extends BaseAudioProcessor {
                 int opposite=(ch^1)<channels?ch^1:ch;
                 float reflection=early*.22f+mid*.34f+late*.29f+tail*.22f+tap(d2,opposite)*.17f+tap(d5,opposite)*.15f;
                 roomLow[ch]+=(reflection-roomLow[ch])*.31f;
-                low[ch]+=(dry-low[ch])*.115f;
+                low[ch]+=(dry-low[ch])*(1f-(float)Math.exp(-2*Math.PI*850/rate));
                 float room=dry*.66f+(reflection*.62f+roomLow[ch]*.38f)*1.08f;
                 float submerged=low[ch]*.78f+(early*.13f+mid*.07f)*.36f;
                 v=dry+(room-dry)*cave+(submerged-dry)*water;
                 delay[frame*channels+ch]=clamp(dry*.70f+(mid*.18f+late*.22f+tail*.17f)*cave+tail*.2f*water,-.98f,.98f);
             }else delay[frame*channels+ch]=dry;
-            if(norm||Math.abs(gain-1f)>.001f){v*=gain;float abs=Math.abs(v);if(abs>.9f)v=Math.copySign(.9f+.099f*((abs-.9f)/(.099f+abs-.9f)),v);}
+            if(norm||Math.abs(gain-1f)>.001f||cave>.001f||water>.001f){v*=gain;float abs=Math.abs(v);if(abs>.9f)v=Math.copySign(.9f+.099f*((abs-.9f)/(.099f+abs-.9f)),v);}
             out.putShort((short)Math.round(clamp(v,-.999f,.999f)*32767f));
             if(++ch==channels){ch=0;if(++frame==ring)frame=0;}
         }

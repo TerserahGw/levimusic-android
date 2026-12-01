@@ -106,6 +106,15 @@ public final class PlayerService extends MediaSessionService {
     private int immersiveSession=-1;
     private String appliedImmersiveEnvironment="open";
     private volatile int navigationGeneration=0;
+    private int streamRetries=0;
+    private long lastRetryAt=0;
+    private void retryStream(MusicCatalog.Song target,long position,int generation){
+        if(target==null||generation!=navigationGeneration||song!=target)return;
+        if(streamRetries>=2){loading=false;playing=false;recoveryPending=true;recoveryPosition=Math.max(0,position);statusMessage="Playback interrupted · press Play to resume";saveRecovery(true);return;}
+        int attempt=++streamRetries;lastRetryAt=SystemClock.uptimeMillis();
+        loading=true;playing=false;statusMessage="Reconnecting ("+attempt+"/2)…";
+        handler.postDelayed(()->{if(player!=null&&generation==navigationGeneration&&song==target&&loading)startTrackAt(target,position);},attempt*1500L);
+    }
     private boolean endQueued=false;
     private boolean radioFilling=false, pendingNext=false;
 
@@ -334,7 +343,7 @@ public final class PlayerService extends MediaSessionService {
             try{
                 switch(action){
                     case "play": if(instance.recoveryPending)instance.resumeRecovered();else instance.player.play();break;
-                    case "pause": instance.finishFade();instance.clearStage();instance.player.pause();instance.saveRecovery(true);break;
+                    case "pause": if(instance.loading){instance.navigationGeneration++;instance.loading=false;instance.recoveryPending=true;instance.recoveryPosition=instance.positionMs;} instance.finishFade();instance.clearStage();instance.player.pause();instance.saveRecovery(true);break;
                     case "seek": instance.finishFade();instance.clearStage();if(instance.recoveryPending){instance.recoveryPosition=Math.max(0,seek);instance.positionMs=instance.recoveryPosition;}else instance.player.seekTo(Math.max(0,seek));instance.saveRecovery(true);break;
                     case "next": instance.advance(1,false);break;
                     case "autoplay_on": instance.autoplay=true;break;
@@ -459,7 +468,7 @@ public final class PlayerService extends MediaSessionService {
         repeatMode=saved.repeat;autoplay=saved.autoplay;recoveryPending=true;statusMessage="Ready to resume";
         MusicCatalog.restoreQueue(saved.queue,saved.original,saved.playlist,saved.shuffle);
     }
-    private void resumeRecovered(){if(!recoveryPending||song==null)return;long at=recoveryPosition;startTrackAt(song,at);}
+    private void resumeRecovered(){if(!recoveryPending||song==null)return;streamRetries=0;long at=recoveryPosition;startTrackAt(song,at);}
     private void saveRecovery(boolean force){
         if(song==null||loading||player==null)return;
         long now=SystemClock.uptimeMillis();if(!force&&now-lastRecoverySave<5000)return;
@@ -487,7 +496,7 @@ public final class PlayerService extends MediaSessionService {
             @Override public void onIsPlayingChanged(boolean value){if(player==bound){playing=value;if(!value&&!bound.getPlayWhenReady()){finishFade();clearStage();saveRecovery(true);}}}
             @Override public void onPlaybackStateChanged(int state){
                 if(player!=bound)return;
-                if(state==Player.STATE_READY){loading=false;saveRecovery(true);}
+                if(state==Player.STATE_READY){loading=false;saveRecovery(true);PlaylistStore.recordRecent(PlayerService.this,song);}
                 if(state==Player.STATE_ENDED){
                     playing=false;loading=false;
                     if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY&&(stageManual||autoplay)){promoteStage();return;}
@@ -504,7 +513,7 @@ public final class PlayerService extends MediaSessionService {
             @Override public void onPlayerError(PlaybackException error){
                 if(player!=bound)return;finishFade();
                 loading=false;playing=false;
-                statusMessage="Playback failed; try another track";
+                retryStream(song,Math.max(positionMs,bound.getCurrentPosition()),navigationGeneration);
                 Log.e(TAG,"ExoPlayer failed",error);
             }
         });
@@ -516,6 +525,7 @@ public final class PlayerService extends MediaSessionService {
                     if(!recoveryPending&&!loading){positionMs=Math.max(0,player.getCurrentPosition());durationMs=Math.max(0,player.getDuration());}
                     playing=player.isPlaying();
                     if(fadeEnabled)checkCrossfade();
+                    if(playing&&streamRetries>0&&SystemClock.uptimeMillis()-lastRetryAt>30000)streamRetries=0;
                     if(playing)saveRecovery(false);
                     captureBeat();
                     ambientLevel=ambientEnabled&&playing?immersiveProcessor.intensity():0f;
@@ -557,6 +567,7 @@ public final class PlayerService extends MediaSessionService {
     }
     private void startTrack(MusicCatalog.Song selected){
         if(selected==null||player==null)return;
+        streamRetries=0;
         if(fadeEnabled&&player.isPlaying()&&song!=null){finishFade();stageTrack(selected,true);return;}
         startTrackAt(selected,0);
     }
@@ -608,14 +619,14 @@ public final class PlayerService extends MediaSessionService {
                         if(resumeAt>0)player.seekTo(resumeAt);
                         player.prepare();player.play();
                         statusMessage=device?"Playing from Local Storage":local?"Playing offline":resolved!=null?"Streaming via "+resolved.getProvider():"Streaming";
-                    }catch(Exception e){loading=false;playing=false;statusMessage="Source unavailable: "+e.getMessage();}
+                    }catch(Exception e){retryStream(selected,resumeAt,generation);}
                 });
             }catch(Exception error){
                 Log.w(TAG,"Stream unavailable",error);
                 handler.post(()->{
                     if(song==selected&&generation==navigationGeneration){
                         loading=false;playing=false;
-                        statusMessage="Stream unavailable: "+(error.getMessage()==null?"try another song":error.getMessage());
+                        retryStream(selected,resumeAt,generation);
                     }
                 });
             }
@@ -707,7 +718,7 @@ public final class PlayerService extends MediaSessionService {
         incoming=null;stagedSong=null;stageManual=false;stageSerial++;
         navigationGeneration++;pendingNext=false;endQueued=false;
         player=next;outgoingProcessor=immersiveProcessor;immersiveProcessor=incomingProcessor;incomingProcessor=null;
-        song=selected;extensionProvider=stagedProvider;stagedProvider="";
+        song=selected;streamRetries=0;PlaylistStore.recordRecent(this,selected);extensionProvider=stagedProvider;stagedProvider="";
         positionMs=0;durationMs=selected.durationMs;loading=false;
         recentSongs.addLast(selected.id);while(recentSongs.size()>16)recentSongs.removeFirst();
         bindPlayer(next);

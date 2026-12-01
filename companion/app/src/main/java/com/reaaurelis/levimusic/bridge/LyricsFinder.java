@@ -284,8 +284,25 @@ public final class LyricsFinder {
         }catch(Exception e){Log.d(TAG,"Video captions unavailable");}
         return "";
     }
+    private static final java.util.LinkedHashMap<String,String> automaticCache=new java.util.LinkedHashMap<>(16,.75f,true);
+    static synchronized void clearAutomaticCache(Context context){automaticCache.clear();if(context!=null)context.getSharedPreferences("levimusic_auto_lyrics_v1",Context.MODE_PRIVATE).edit().clear().apply();}
+    private static String cacheKey(String title,String artist,int duration,String videoUrl,String language){
+        try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest((title+"|"+artist+"|"+duration+"|"+videoUrl+"|"+language).getBytes(java.nio.charset.StandardCharsets.UTF_8));return android.util.Base64.encodeToString(hash,android.util.Base64.NO_WRAP|android.util.Base64.URL_SAFE);}catch(Exception e){return "";}
+    }
+    private static synchronized JSONObject cachedLyrics(Context context,String key){
+        if(key.isEmpty())return null;
+        String raw=automaticCache.get(key);if(raw==null&&context!=null)raw=context.getSharedPreferences("levimusic_auto_lyrics_v1",Context.MODE_PRIVATE).getString(key,"");
+        try{JSONObject entry=new JSONObject(raw==null?"":raw);if(System.currentTimeMillis()-entry.optLong("cachedAt")>7L*24*3600*1000)return null;return entry;}catch(Exception ignored){return null;}
+    }
+    private static synchronized void cacheLyrics(Context context,String key,JSONObject result){
+        if(key.isEmpty()||!result.optBoolean("success")||result.toString().length()>250000)return;
+        try{result.put("cachedAt",System.currentTimeMillis());String value=result.toString();automaticCache.put(key,value);while(automaticCache.size()>32)automaticCache.remove(automaticCache.keySet().iterator().next());
+            if(context!=null){android.content.SharedPreferences prefs=context.getSharedPreferences("levimusic_auto_lyrics_v1",Context.MODE_PRIVATE);android.content.SharedPreferences.Editor edit=prefs.edit();if(prefs.getAll().size()>=48&&!prefs.contains(key)){String oldest=null;long time=Long.MAX_VALUE;for(java.util.Map.Entry<String,?> e:prefs.getAll().entrySet()){long at=0;try{at=new JSONObject(String.valueOf(e.getValue())).optLong("cachedAt");}catch(Exception ignored){}if(at<time){oldest=e.getKey();time=at;}}if(oldest!=null)edit.remove(oldest);}edit.putString(key,value).apply();}
+        }catch(Exception ignored){}
+    }
     public static JSONObject find(Context context,String title,String artist,int duration,String videoUrl,String language){
         String raw=LyricsStore.get(context,title,artist),source="local LRC";
+        String key=cacheKey(title,artist,duration,videoUrl,language);if(raw.isEmpty()){JSONObject cached=cachedLyrics(context,key);if(cached!=null)return cached;}
         // A line-only local import remains a reliable fallback, but must not
         // hide a real per-word source for the same recording.
         if(!hasWordTiming(raw)){
@@ -330,6 +347,7 @@ public final class LyricsFinder {
         try{result.put("success",!raw.isEmpty()).put("source",raw.isEmpty()?"none":source)
             .put("syncedLyrics",raw).put("romanizedLyrics",LyricsRomanizer.lrc(raw,title,language));}
         catch(Exception ignored){}
+        if(!source.equals("local LRC"))cacheLyrics(context,key,result);
         return result;
     }
 }

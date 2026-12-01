@@ -601,6 +601,7 @@ public final class MainActivity extends Activity {
         trackCount.setText("");
         list.removeAllViews();
         librarySearchControl();
+        localRow("Offline storage · "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this)),()->new AlertDialog.Builder(this).setTitle("Offline storage").setMessage("Saved music and lyrics: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))+"\nOffline files are kept when clearing lyrics cache.").setPositiveButton("OK",null).show());
         LinearLayout backupControls=new LinearLayout(this);
         backupControls.setOrientation(LinearLayout.HORIZONTAL);
         backupControls.setGravity(Gravity.CENTER_VERTICAL);
@@ -715,6 +716,10 @@ public final class MainActivity extends Activity {
         back.setPadding(dp(12),dp(10),0,dp(16));
         back.setOnClickListener(v->{if(localBrowseFolder.isEmpty())showPlaylists();else showLocalFolder(localBrowseFolder);});add(list,back,-1,-2);
         librarySearchControl();
+        if(!LocalStorage.reserved(playlist)&&!playlist.equals("Offline")&&!songs.isEmpty())localRow("Download playlist",()->new AlertDialog.Builder(this).setTitle("Download playlist?").setMessage("Save "+songs.size()+" songs and available lyrics. Use Wi-Fi if possible.").setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->{
+            io.execute(()->{int done=0,failed=0;for(MusicCatalog.Song item:songs){if(Thread.currentThread().isInterrupted())break;final int current=done+failed+1;handler.post(()->headerStatus.setText("Downloading "+current+"/"+songs.size()));try{OfflineLibrary.save(this,item);done++;}catch(Exception ignored){failed++;}}final String status="Saved "+done+" · failed "+failed;handler.post(()->headerStatus.setText(status));});
+        }).show());
+        if(!LocalStorage.reserved(playlist)&&!playlist.equals("Offline"))localRow("Sort by title / artist",()->new AlertDialog.Builder(this).setTitle("Sort playlist view").setItems(new String[]{"Title","Artist"},(d,w)->showSortedPlaylist(playlist,w)).show());
         for(int i=0;i<songs.size();i++){
             final int index=i;
             MusicCatalog.Song song=songs.get(i);
@@ -739,6 +744,12 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(54));
             params.bottomMargin=dp(7);list.addView(row,params);
         }
+    }
+    private void showSortedPlaylist(String playlist,int sort){
+        List<MusicCatalog.Song> songs=new java.util.ArrayList<>(PlaylistStore.songs(this,playlist));
+        songs.sort(java.util.Comparator.comparing((MusicCatalog.Song s)->sort==0?s.title:s.artist,String.CASE_INSENSITIVE_ORDER).thenComparing(s->s.title,String.CASE_INSENSITIVE_ORDER));
+        list.removeAllViews();localRow("‹ Back to playlist",()->showPlaylistSongs(playlist));
+        for(MusicCatalog.Song song:songs)localRow(song.title+"\n"+LocalStorage.subtitle(song),()->{MusicCatalog.activatePlaylistQueue(songs);PlayerService.play(this,song);});
     }
     private void addToPlaylist(MusicCatalog.Song song){
         org.json.JSONArray items=PlaylistStore.list(this,"").optJSONArray("playlists");
@@ -796,6 +807,9 @@ public final class MainActivity extends Activity {
     private void showSettingsTab(){
         libraryTitle.setText("Settings");
         list.removeAllViews();
+        localRow("Playback diagnostics",()->new AlertDialog.Builder(this).setTitle("Playback diagnostics").setMessage("Engine: Bridge / Media3\n"+headerStatus.getText()+"\nOffline: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))).setPositiveButton("Copy",(d,w)->{ClipboardManager c=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(c!=null)c.setPrimaryClip(ClipData.newPlainText("LeviMusic diagnostics","Bridge / Media3\n"+headerStatus.getText()));}).setNegativeButton("Close",null).show());
+        localRow("Clear automatic lyrics cache",()->{LyricsFinder.clearAutomaticCache(this);headerStatus.setText("Lyrics cache cleared · offline music retained");});
+        localRow("Favorites",()->{PlaylistStore.create(this,"Favorites");showPlaylistSongs("Favorites");});
         android.widget.Switch roman=new android.widget.Switch(this);
         roman.setText("Romanize lyrics");
         roman.setTextColor(PRIMARY);

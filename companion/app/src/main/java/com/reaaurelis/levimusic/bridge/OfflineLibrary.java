@@ -66,7 +66,10 @@ final class OfflineLibrary {
         }
         return known.size();
     }
-    static String save(Context ctx,MusicCatalog.Song song) throws Exception {
+    static long storageBytes(Context ctx){
+        long bytes=0;File[] files=dir(ctx).listFiles();if(files!=null)for(File f:files)if(f.isFile()&&!f.getName().endsWith(".part"))bytes+=f.length();return bytes;
+    }
+    static synchronized String save(Context ctx,MusicCatalog.Song song) throws Exception {
         if(song==null||file(ctx,song.id)==null)throw new IllegalArgumentException("Invalid song");
         File existing=file(ctx,song.id);
         if(existing.isFile()&&existing.length()>0){

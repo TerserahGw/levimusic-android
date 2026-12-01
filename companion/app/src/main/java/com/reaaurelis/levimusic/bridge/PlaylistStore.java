@@ -87,6 +87,16 @@ public final class PlaylistStore {
         boolean saved=write(context,data);
         return result(saved,saved?"Playlist created":"Could not save playlist");
     }
+    static synchronized void recordRecent(Context context,MusicCatalog.Song song){
+        if(song==null||LocalStorage.isId(song.id))return;
+        JSONArray data=read(context);int index=find(data,"Recently Played");
+        if(index<0){if(data.length()>=MAX_PLAYLISTS)return;try{data.put(new JSONObject().put("name","Recently Played").put("tracks",new JSONArray()));index=data.length()-1;}catch(Exception e){return;}}
+        JSONObject item=data.optJSONObject(index);JSONArray old=item.optJSONArray("tracks"),next=new JSONArray();
+        next.put(song.json());
+        if(old!=null)for(int i=0;i<old.length()&&next.length()<100;i++){JSONObject entry=old.optJSONObject(i);if(entry!=null&&!song.id.equals(entry.optString("id")))next.put(entry);}
+        if(old!=null&&old.length()>0&&song.id.equals(old.optJSONObject(0)!=null?old.optJSONObject(0).optString("id"):""))return;
+        try{item.put("tracks",next);write(context,data);}catch(Exception ignored){}
+    }
     public static synchronized JSONObject add(Context context,String name,MusicCatalog.Song song) {
         if(LocalStorage.reserved(name)||song!=null&&LocalStorage.isId(song.id))return result(false,"Device tracks stay in Local Storage");
         if(song==null)return result(false,"Select a song first");
