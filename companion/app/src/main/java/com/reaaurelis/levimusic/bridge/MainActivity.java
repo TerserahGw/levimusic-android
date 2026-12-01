@@ -34,6 +34,7 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -411,6 +412,7 @@ public final class MainActivity extends Activity {
             add(list,text("No matching songs",14,SECONDARY,false),-1,-2);return;
         }
         if(MusicCatalog.hasMore(catalogQuery))moreCatalog=this::fetchMoreCatalog;
+        localRow("Select songs",()->selectSongs(songs,null,-1));
         batchCatalog(songs.size(),index->{
             MusicCatalog.Song song=songs.get(index);
             LinearLayout row=new LinearLayout(this);
@@ -440,6 +442,7 @@ public final class MainActivity extends Activity {
             TextView addSong=text("  ⋮  ",20,PRIMARY,true);
             addSong.setOnClickListener(v->songMenu(song));
             add(row,addSong,42,46);
+            row.setOnLongClickListener(v->{selectSongs(songs,null,index);return true;});
             row.setOnClickListener(v->{
                 MusicCatalog.activateSearchQueue(song);
                 if(!PlayerService.play(this,song))headerStatus.setText("Start playback from the app first.");
@@ -629,6 +632,7 @@ public final class MainActivity extends Activity {
         resetCatalog();
         librarySearchControl();
         PlaylistStore.create(this,"Favorites");
+        localRow("Download manager",this::showDownloads);
         localRow("Offline storage · "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this)),()->new AlertDialog.Builder(this).setTitle("Offline storage").setMessage("Saved music and lyrics: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))+"\nOffline files are kept when clearing lyrics cache.").setPositiveButton("OK",null).show());
         LinearLayout backupControls=new LinearLayout(this);
         backupControls.setOrientation(LinearLayout.HORIZONTAL);
@@ -744,9 +748,8 @@ public final class MainActivity extends Activity {
         back.setPadding(dp(12),dp(10),0,dp(16));
         back.setOnClickListener(v->{if(localBrowseFolder.isEmpty())showPlaylists();else showLocalFolder(localBrowseFolder);});add(list,back,-1,-2);
         librarySearchControl();
-        if(!LocalStorage.reserved(playlist)&&!playlist.equals("Offline")&&!songs.isEmpty())localRow("Download playlist",()->new AlertDialog.Builder(this).setTitle("Download playlist?").setMessage("Save "+songs.size()+" songs and available lyrics. Use Wi-Fi if possible.").setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->{
-            io.execute(()->{int done=0,failed=0;for(MusicCatalog.Song item:songs){if(Thread.currentThread().isInterrupted())break;final int current=done+failed+1;handler.post(()->headerStatus.setText("Downloading "+current+"/"+songs.size()));try{OfflineLibrary.save(this,item);done++;}catch(Exception ignored){failed++;}}final String status="Saved "+done+" · failed "+failed;handler.post(()->headerStatus.setText(status));});
-        }).show());
+        if(!songs.isEmpty()){localRow("Select songs",()->selectSongs(songs,playlist,-1));
+            if(!LocalStorage.reserved(playlist)&&!playlist.equals("Offline"))localRow("Download playlist",()->new AlertDialog.Builder(this).setTitle("Download playlist?").setMessage("Queue "+songs.size()+" songs and available lyrics.").setNegativeButton("Cancel",null).setPositiveButton("Download",(d,w)->{DownloadQueue.add(this,songs);showDownloads();}).show());}
         if(!LocalStorage.reserved(playlist)&&!playlist.equals("Offline"))localRow("Sort by title / artist",()->new AlertDialog.Builder(this).setTitle("Sort playlist view").setItems(new String[]{"Title","Artist"},(d,w)->showSortedPlaylist(playlist,w)).show());
         batchCatalog(songs.size(),index->{
             MusicCatalog.Song song=songs.get(index);
@@ -764,7 +767,8 @@ public final class MainActivity extends Activity {
             TextView remove=text(" × ",18,SECONDARY,true);
             remove.setPadding(dp(10),dp(8),dp(10),dp(8));
             remove.setOnClickListener(v->{PlaylistStore.remove(this,playlist,song.id);showPlaylistSongs(playlist);});
-            if(!LocalStorage.reserved(playlist))add(row,remove,48,54);
+            if(!LocalStorage.reserved(playlist)&&!playlist.equals("Recently Added"))add(row,remove,48,54);
+            row.setOnLongClickListener(v->{selectSongs(songs,playlist,index);return true;});
             row.setOnClickListener(v->{
                 if(search){MusicCatalog.activatePlaylistQueue(songs);headerStatus.setText(PlayerService.play(this,song)?"Playback requested":"Could not start player");}
                 else {JSONObject response=PlaylistStore.play(this,playlist,index);headerStatus.setText(response.optString("message"));}
@@ -800,8 +804,25 @@ public final class MainActivity extends Activity {
                 headerStatus.setText(result.optString("message"));
             }).setNegativeButton("Cancel",null).show();
     }
+    private void showDownloads(){
+        JSONObject s=DownloadQueue.status();String message=s.optString("title")+"\n"+s.optString("message");
+        new AlertDialog.Builder(this).setTitle("Download manager").setMessage(message).setItems(new String[]{"Refresh","Pause after current","Resume","Cancel pending"},(d,i)->{if(i==1)DownloadQueue.pause();else if(i==2)DownloadQueue.resume(this);else if(i==3)DownloadQueue.cancelPending();showDownloads();}).setNegativeButton("Close",null).show();
+    }
+    private void selectSongs(List<MusicCatalog.Song> songs,String source,int initial){
+        String[] titles=new String[songs.size()];boolean[] checked=new boolean[songs.size()];
+        for(int i=0;i<songs.size();i++){titles[i]=songs.get(i).title+" — "+songs.get(i).artist;checked[i]=i==initial;}
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Select songs").setMultiChoiceItems(titles,checked,(d,i,v)->{checked[i]=v;}).setNeutralButton("Select all",null).setPositiveButton("Actions",(d,w)->{List<MusicCatalog.Song> chosen=new java.util.ArrayList<>();for(int i=0;i<checked.length;i++)if(checked[i])chosen.add(songs.get(i));if(chosen.isEmpty())return;
+            new AlertDialog.Builder(this).setTitle(chosen.size()+" selected").setItems(new String[]{"Download","Add to playlist","Remove from playlist"},(a,i)->{
+                if(i==0){DownloadQueue.add(this,chosen);showDownloads();}
+                else if(i==1){JSONArray entries=PlaylistStore.list(this,"").optJSONArray("playlists");java.util.ArrayList<String> names=new java.util.ArrayList<>();if(entries!=null)for(int k=0;k<entries.length();k++){JSONObject e=entries.optJSONObject(k);if(e!=null&&!LocalStorage.reserved(e.optString("name"))&&!e.optString("name").equals("Recently Added"))names.add(e.optString("name"));}
+                    new AlertDialog.Builder(this).setTitle("Choose playlist").setItems(names.toArray(new String[0]),(x,y)->{String dest=names.get(y);io.execute(()->{for(MusicCatalog.Song item:chosen)PlaylistStore.add(this,dest,item);handler.post(()->headerStatus.setText("Playlist updated"));});}).show();}
+                else if(source!=null&&!source.startsWith(PlaylistStore.SEARCH_PREFIX)&&!LocalStorage.reserved(source)&&!source.equals("Recently Added"))new AlertDialog.Builder(this).setTitle("Remove "+chosen.size()+" entries?").setPositiveButton("Remove",(x,y)->{io.execute(()->{for(MusicCatalog.Song item:chosen)PlaylistStore.remove(this,source,item.id);handler.post(()->showPlaylistSongs(source));});}).setNegativeButton("Cancel",null).show();
+            }).setNegativeButton("Cancel",null).show();
+        }).setNegativeButton("Cancel",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(x->{boolean all=true;for(boolean b:checked)all&=b;for(int i=0;i<checked.length;i++){checked[i]=!all;dialog.getListView().setItemChecked(i,!all);}dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setText(all?"Select all":"Deselect all");}));dialog.show();
+    }
     private void songMenu(MusicCatalog.Song song){
-        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline","Add to Favorites"};
+        String[] actions=new String[]{"Play now","Add to Up Next","Add to playlist","Save to Offline","Add to Favorites","Play Next"};
         new AlertDialog.Builder(this).setTitle(song.title)
             .setItems(actions,(dialog,index)->{
                 if(index==0){MusicCatalog.activateSearchQueue(song);PlayerService.play(this,song);}
@@ -810,15 +831,8 @@ public final class MainActivity extends Activity {
                     headerStatus.setText(added?"Added to Up Next":"Already in Up Next");
                 }else if(index==2)addToPlaylist(song);
                 else if(index==4){PlaylistStore.create(this,"Favorites");headerStatus.setText(PlaylistStore.add(this,"Favorites",song).optString("message"));}
-                else {
-                    headerStatus.setText("Saving audio and lyrics...");
-                    io.execute(()->{
-                        try{String message=OfflineLibrary.save(this,song);
-                            handler.post(()->headerStatus.setText(message));}
-                        catch(Exception error){handler.post(()->headerStatus.setText(
-                            "Offline save failed: "+error.getMessage()));}
-                    });
-                }
+                else if(index==5){JSONObject s=PlayerService.getStatus();headerStatus.setText(MusicCatalog.editQueue("next",song.id,s==null?"":s.optString("id"),"")?"Playing next":"Start a song first");}
+                else {DownloadQueue.add(this,java.util.Collections.singletonList(song));showDownloads();}
             }).show();
     }
     private void selectTab(int tab){
@@ -938,6 +952,8 @@ public final class MainActivity extends Activity {
         TextView eyebrow=text("ANTREAN PUTAR",11,ACCENT,true);
         eyebrow.setLetterSpacing(.12f);eyebrow.setPadding(dp(12),dp(8),0,dp(16));
         add(queueList,eyebrow,-1,-2);
+        TextView manage=text("Clear queue  ·  Save queue",13,ACCENT,true);manage.setPadding(dp(12),dp(12),dp(12),dp(12));add(queueList,manage,-1,-2);
+        manage.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Queue options").setItems(new String[]{"Clear upcoming","Save as playlist"},(d,i)->{if(i==0){MusicCatalog.editQueue("clear","",id,"");showUpNext();}else{EditText input=new EditText(this);input.setSingleLine(true);new AlertDialog.Builder(this).setTitle("Playlist name").setView(input).setPositiveButton("Save",(a,b)->headerStatus.setText(PlaylistStore.importSongs(this,input.getText().toString(),MusicCatalog.queueSnapshot()).optString("message"))).setNegativeButton("Cancel",null).show();}}).show());
         appendQueue=null;++queueGeneration;
         if(tracks!=null)batchQueue(tracks.length(),i->{
             JSONObject item=tracks.optJSONObject(i);
@@ -963,7 +979,8 @@ public final class MainActivity extends Activity {
                     PlayerService.requestRadioRefill();showUpNext();});
                 add(row,remove,38,42);
             }
-            if(song!=null)row.setOnClickListener(v->{PlayerService.play(this,song);showUpNext();});
+            if(song!=null){row.setOnClickListener(v->{PlayerService.play(this,song);showUpNext();});
+                if(i>0)row.setOnLongClickListener(v->{new AlertDialog.Builder(this).setTitle(song.title).setItems(new String[]{"Play next","Move up","Move down"},(d,j)->{MusicCatalog.editQueue(j==0?"next":j==1?"up":"down",trackId,id,"");showUpNext();}).show();return true;});}
             LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(-1,-2);
             slot.bottomMargin=dp(8);queueList.addView(row,slot);
         });

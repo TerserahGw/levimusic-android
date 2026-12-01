@@ -76,6 +76,10 @@ final class OfflineLibrary {
             PlaylistStore.create(ctx,"Offline");PlaylistStore.add(ctx,"Offline",song);
             return "Already saved offline: "+song.title;
         }
+        for(MusicCatalog.Song known:PlaylistStore.songs(ctx,"Offline")){
+            if(known.id.equals(song.id))continue;File saved=file(ctx,known.id);
+            if(saved!=null&&saved.isFile()&&saved.length()>0&&TrackIdentity.same(known.json(),song.json()))return "Matching recording already offline: "+known.title;
+        }
         File temporary=new File(dir(ctx),song.id+".part");
         if(!dir(ctx).isDirectory()&&!dir(ctx).mkdirs())throw new java.io.IOException("Storage unavailable");
         String extension=null;Exception downloadFailure=null;

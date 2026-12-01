@@ -287,14 +287,39 @@ public final class MusicCatalog {
         if(song==null)return false;
         for(Song x:PLAY_QUEUE)if(x.id.equals(song.id))return false;
         if(PLAY_QUEUE.size()>=5000)return false;
-        PLAY_QUEUE.add(song);
+        PLAY_QUEUE.add(song);if(playlistQueueMode)PLAYLIST_SOURCE.add(song);
         REJECTED.remove(song.id);
         return true;
+    }
+    // Edit the active order relative to the currently playing song; do not mutate a saved playlist.
+    public static synchronized boolean editQueue(String operation,String id,String currentId,String before){
+        Song current=find(currentId), selected=find(id);
+        if(current==null)return false;
+        int at=-1;for(int i=0;i<PLAY_QUEUE.size();i++)if(PLAY_QUEUE.get(i).id.equals(currentId)){at=i;break;}
+        ArrayList<Song> next=new ArrayList<>();next.add(current);
+        if(at>=0)for(int i=1;i<(playlistQueueMode?PLAY_QUEUE.size():PLAY_QUEUE.size()-at);i++)next.add(PLAY_QUEUE.get((at+i)%PLAY_QUEUE.size()));
+        if(operation.equals("clear")){next.subList(1,next.size()).clear();}
+        else {
+            if(selected==null||id.equals(currentId))return false;
+            if(operation.equals("next")&&next.size()>=5000&&next.stream().noneMatch(s->s.id.equals(id)))return false;
+            int old=-1;for(int i=1;i<next.size();i++)if(next.get(i).id.equals(id)){old=i;break;}
+            if(!operation.equals("next")&&old<0)return false;
+            if(operation.equals("up")&&old<=1||operation.equals("down")&&old>=next.size()-1)return false;
+            if(operation.equals("move")&&(before.equals(currentId)||before.equals(id)||next.stream().noneMatch(s->s.id.equals(before))))return false;
+            if(old>=0)next.remove(old);
+            int dest=operation.equals("next")?1:operation.equals("up")?old-1:operation.equals("down")?old+1:-1;
+            if(operation.equals("move"))for(int i=1;i<next.size();i++)if(next.get(i).id.equals(before)){dest=i;break;}
+            if(dest<1||dest>next.size())return false;next.add(dest,selected);
+        }
+        PLAY_QUEUE.clear();PLAY_QUEUE.addAll(next);
+        PLAYLIST_SOURCE.clear();PLAYLIST_SOURCE.addAll(next);
+        // A user-edited queue is explicit, not a generated radio.
+        playlistQueueMode=true;shuffle=false;REJECTED.remove(id);return true;
     }
     public static synchronized boolean removeUpcoming(String id,String currentId){
         if(id==null||id.equals(currentId))return false;
         for(int i=0;i<PLAY_QUEUE.size();i++)if(id.equals(PLAY_QUEUE.get(i).id)){
-            PLAY_QUEUE.remove(i);
+            PLAY_QUEUE.remove(i);PLAYLIST_SOURCE.removeIf(s->s.id.equals(id));
             REJECTED.add(id);
             return true;
         }

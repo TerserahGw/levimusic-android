@@ -244,7 +244,7 @@ public final class BridgeApi {
             }
             else if(path.startsWith("/v1/queue/")){
                 String op=path.substring("/v1/queue/".length()).split("[?]")[0];
-                String id=getParam(path,"id");
+                String id=URLDecoder.decode(getParam(path,"id"),"UTF-8");
                 JSONObject player=PlayerService.getStatus();
                 String now=player==null?"":player.optString("id");
                 boolean accepted=false;
@@ -254,6 +254,12 @@ public final class BridgeApi {
                         accepted=MusicCatalog.enqueue(MusicCatalog.find(id));
                         message=accepted?"Added to Up Next":"Song already queued or unavailable";
                         break;
+                    case "next":case "up":case "down":case "move":case "clear":
+                        accepted=MusicCatalog.editQueue(op,id,now,URLDecoder.decode(getParam(path,"before"),"UTF-8"));message=accepted?"Queue updated":"Queue change unavailable";break;
+                    case "save": {
+                        JSONObject saved=PlaylistStore.importSongs(context,URLDecoder.decode(getParam(path,"name"),"UTF-8"),MusicCatalog.queueSnapshot());
+                        accepted=saved.optBoolean("accepted");message=saved.optString("message");break;
+                    }
                     case "remove":
                         accepted=MusicCatalog.removeUpcoming(id,now);
                         if(accepted)PlayerService.requestRadioRefill();
@@ -299,6 +305,14 @@ public final class BridgeApi {
                 json=LyricsFinder.find(context,title,artist,duration,
                     song==null?"":song.url,LyricsStore.romanizationLanguage(context));
             }
+            else if(path.startsWith("/v1/download/")){
+                String op=path.substring("/v1/download/".length()).split("[?]")[0];
+                if(op.equals("add")){String id=URLDecoder.decode(getParam(path,"id"),"UTF-8");MusicCatalog.Song s=MusicCatalog.find(id);
+                    if(s==null)for(MusicCatalog.Song t:PlaylistStore.songs(context,URLDecoder.decode(getParam(path,"name"),"UTF-8")))if(t.id.equals(id)){s=t;break;}
+                    int n=DownloadQueue.add(context,java.util.Collections.singletonList(s));json=DownloadQueue.status().put("accepted",n>0);}
+                else if(op.equals("playlist")){int n=DownloadQueue.add(context,PlaylistStore.songs(context,URLDecoder.decode(getParam(path,"name"),"UTF-8")));json=DownloadQueue.status().put("accepted",n>0);}
+                else{if(op.equals("pause"))DownloadQueue.pause();else if(op.equals("resume"))DownloadQueue.resume(context);else if(op.equals("cancel"))DownloadQueue.cancelPending();json=DownloadQueue.status().put("accepted",true);}
+            }
             else if(path.startsWith("/v1/offline/save?")){
                 MusicCatalog.Song song=MusicCatalog.find(getParam(path,"id"));
                 try{json=new JSONObject().put("accepted",true)
@@ -309,11 +323,11 @@ public final class BridgeApi {
             else if(path.startsWith("/v1/playlist/")){
                 String op=path.substring("/v1/playlist/".length()).split("[?]")[0];
                 String name=URLDecoder.decode(getParam(path,"name"),"UTF-8");
-                String id=getParam(path,"id");
+                String id=URLDecoder.decode(getParam(path,"id"),"UTF-8");
                 if("Offline".equalsIgnoreCase(name))OfflineLibrary.reconcilePlaylist(context);
                 switch(op){
                     case "create": json=PlaylistStore.create(context,name);break;
-                    case "add": json=PlaylistStore.add(context,name,MusicCatalog.find(id));break;
+                    case "add": {MusicCatalog.Song s=MusicCatalog.find(id);if(s==null)for(MusicCatalog.Song t:PlaylistStore.songs(context,URLDecoder.decode(getParam(path,"source"),"UTF-8")))if(t.id.equals(id)){s=t;break;}json=PlaylistStore.add(context,name,s);break;}
                     case "tracks": json=PlaylistStore.tracks(context,name);break;
                     case "remove": json=PlaylistStore.remove(context,name,id);break;
                     case "delete": json=PlaylistStore.delete(context,name);break;

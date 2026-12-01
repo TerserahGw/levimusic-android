@@ -106,6 +106,7 @@ public final class PlayerService extends MediaSessionService {
     private int immersiveSession=-1;
     private String appliedImmersiveEnvironment="open";
     private volatile int navigationGeneration=0;
+    private int countedGeneration=-1;
     private int streamRetries=0;
     private long lastRetryAt=0;
     private void retryStream(MusicCatalog.Song target,long position,int generation){
@@ -496,7 +497,7 @@ public final class PlayerService extends MediaSessionService {
             @Override public void onIsPlayingChanged(boolean value){if(player==bound){playing=value;if(!value&&!bound.getPlayWhenReady()){finishFade();clearStage();saveRecovery(true);}}}
             @Override public void onPlaybackStateChanged(int state){
                 if(player!=bound)return;
-                if(state==Player.STATE_READY){loading=false;saveRecovery(true);PlaylistStore.recordRecent(PlayerService.this,song);}
+                if(state==Player.STATE_READY){loading=false;saveRecovery(true);if(countedGeneration!=navigationGeneration&&song!=null){countedGeneration=navigationGeneration;PlaylistStore.recordRecent(PlayerService.this,song);}}
                 if(state==Player.STATE_ENDED){
                     playing=false;loading=false;
                     if(incoming!=null&&incoming.getPlaybackState()==Player.STATE_READY&&(stageManual||autoplay)){promoteStage();return;}
@@ -718,7 +719,7 @@ public final class PlayerService extends MediaSessionService {
         incoming=null;stagedSong=null;stageManual=false;stageSerial++;
         navigationGeneration++;pendingNext=false;endQueued=false;
         player=next;outgoingProcessor=immersiveProcessor;immersiveProcessor=incomingProcessor;incomingProcessor=null;
-        song=selected;streamRetries=0;PlaylistStore.recordRecent(this,selected);extensionProvider=stagedProvider;stagedProvider="";
+        song=selected;streamRetries=0;countedGeneration=navigationGeneration;PlaylistStore.recordRecent(this,selected);extensionProvider=stagedProvider;stagedProvider="";
         positionMs=0;durationMs=selected.durationMs;loading=false;
         recentSongs.addLast(selected.id);while(recentSongs.size()>16)recentSongs.removeFirst();
         bindPlayer(next);

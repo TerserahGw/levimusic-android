@@ -75,6 +75,7 @@ public final class PlaylistStore {
         return -1;
     }
     public static synchronized JSONObject create(Context context,String name) {
+        if("Recently Added".equalsIgnoreCase(name))return result(false,"Automatic collection");
         if(LocalStorage.reserved(name))return result(false,"Local Storage is managed automatically");
         name=cleanName(name);
         if(name.isEmpty())return result(false,"Enter a playlist name");
@@ -93,9 +94,15 @@ public final class PlaylistStore {
         if(index<0){if(data.length()>=MAX_PLAYLISTS)return;try{data.put(new JSONObject().put("name","Recently Played").put("tracks",new JSONArray()));index=data.length()-1;}catch(Exception e){return;}}
         JSONObject item=data.optJSONObject(index);JSONArray old=item.optJSONArray("tracks"),next=new JSONArray();
         next.put(song.json());
-        if(old!=null)for(int i=0;i<old.length()&&next.length()<100;i++){JSONObject entry=old.optJSONObject(i);if(entry!=null&&!song.id.equals(entry.optString("id")))next.put(entry);}
-        if(old!=null&&old.length()>0&&song.id.equals(old.optJSONObject(0)!=null?old.optJSONObject(0).optString("id"):""))return;
-        try{item.put("tracks",next);write(context,data);}catch(Exception ignored){}
+        if(old!=null)for(int i=0;i<old.length()&&next.length()<500;i++){JSONObject entry=old.optJSONObject(i);if(entry!=null&&!song.id.equals(entry.optString("id")))next.put(entry);}
+        try{item.put("tracks",next);
+            int most=find(data,"Most Played");
+            if(most<0&&data.length()<MAX_PLAYLISTS){data.put(new JSONObject().put("name","Most Played").put("tracks",new JSONArray()));most=data.length()-1;}
+            if(most>=0){JSONObject m=data.optJSONObject(most);JSONArray previous=m.optJSONArray("tracks");ArrayList<JSONObject> ranked=new ArrayList<>();JSONObject entry=song.json();int count=1;
+                if(previous!=null)for(int i=0;i<previous.length();i++){JSONObject v=previous.optJSONObject(i);if(v==null)continue;if(song.id.equals(v.optString("id")))count=Math.min(1000000,v.optInt("playCount",0)+1);else ranked.add(v);}
+                entry.put("playCount",count);ranked.add(entry);ranked.sort((a,b)->Integer.compare(b.optInt("playCount"),a.optInt("playCount")));JSONArray sorted=new JSONArray();for(int i=0;i<Math.min(ranked.size(),MAX_TRACKS);i++)sorted.put(ranked.get(i));m.put("tracks",sorted);}
+            write(context,data);
+        }catch(Exception ignored){}
     }
     public static synchronized JSONObject add(Context context,String name,MusicCatalog.Song song) {
         if(LocalStorage.reserved(name)||song!=null&&LocalStorage.isId(song.id))return result(false,"Device tracks stay in Local Storage");
@@ -109,10 +116,10 @@ public final class PlaylistStore {
         if(tracks.length()>=MAX_TRACKS)return result(false,"Playlist is full");
         for(int i=0;i<tracks.length();i++){
             JSONObject existing=tracks.optJSONObject(i);
-            if(existing!=null&&song.id.equals(existing.optString("id")))
+            if(existing!=null&&TrackIdentity.same(existing,song.json()))
                 return result(true,"Already in playlist");
         }
-        tracks.put(song.json());
+        JSONObject added=song.json();try{added.put("addedAt",System.currentTimeMillis());}catch(Exception ignored){}tracks.put(added);
         try{entry.put("tracks",tracks);}catch(Exception ignored){}
         boolean saved=write(context,data);
         return result(saved,saved?"Added to playlist":"Could not save playlist");
@@ -133,6 +140,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Song removed":"Could not save playlist");
     }
     public static synchronized JSONObject delete(Context context,String name) {
+        if("Recently Added".equalsIgnoreCase(name))return result(false,"Automatic collection");
         if(LocalStorage.reserved(name))return result(false,"Local Storage is read-only");
         JSONArray data=read(context), updated=new JSONArray();
         if(find(data,cleanName(name))<0)return result(false,"Playlist not found");
@@ -168,7 +176,11 @@ public final class PlaylistStore {
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(MusicCatalog.Song song:songs){
             if(tracks.length()>=MAX_TRACKS)break;
-            if(song!=null&&(song.id.matches("[A-Za-z0-9_-]{11}")||SpotifyLink.isTrackKey(song.id))&&seen.add(song.id))tracks.put(song.json());
+            if(song!=null&&(song.id.matches("[A-Za-z0-9_-]{11}")||SpotifyLink.isTrackKey(song.id))&&seen.add(song.id)){
+                JSONObject candidate=song.json();boolean duplicate=false;
+                for(int i=0;i<tracks.length();i++)if(TrackIdentity.same(tracks.optJSONObject(i),candidate)){duplicate=true;break;}
+                if(!duplicate){try{candidate.put("addedAt",System.currentTimeMillis());}catch(Exception ignored){}tracks.put(candidate);}
+            }
         }
         if(tracks.length()==0)return result(false,"No playable music entries found");
         JSONObject entry=new JSONObject();
@@ -178,6 +190,13 @@ public final class PlaylistStore {
         JSONObject response=result(saved,saved?"Imported "+tracks.length()+" tracks as "+name:"Could not save playlist");
         try{response.put("name",name);}catch(Exception ignored){}
         return response;
+    }
+    static synchronized List<MusicCatalog.Song> recentAdded(Context context){
+        JSONArray all=read(context);java.util.LinkedHashMap<String,JSONObject> entries=new java.util.LinkedHashMap<>();
+        for(int i=0;i<all.length();i++){JSONObject p=all.optJSONObject(i);if(p==null||p.optString("name").equals("Most Played")||p.optString("name").equals("Recently Played"))continue;
+            JSONArray tracks=p.optJSONArray("tracks");if(tracks==null)continue;for(int j=0;j<tracks.length();j++){JSONObject t=tracks.optJSONObject(j);if(t==null)continue;JSONObject old=entries.get(t.optString("id"));if(old==null||old.optLong("addedAt")<t.optLong("addedAt"))entries.put(t.optString("id"),t);}}
+        ArrayList<JSONObject> sorted=new ArrayList<>(entries.values());sorted.sort((a,b)->Long.compare(b.optLong("addedAt"),a.optLong("addedAt")));
+        JSONArray tracks=new JSONArray();for(int i=0;i<Math.min(sorted.size(),MAX_TRACKS);i++)tracks.put(sorted.get(i));JSONArray tmp=new JSONArray();try{tmp.put(new JSONObject().put("name","Recently Added").put("tracks",tracks));}catch(Exception ignored){}return storedSongs(tmp,"Recently Added");
     }
     public static synchronized JSONObject list(Context context,String filter) {
         JSONArray data=read(context), items=new JSONArray();
@@ -195,11 +214,13 @@ public final class PlaylistStore {
             catch(Exception ignored){}
             items.put(entry);
         }
+        if("recently added".contains(q)&&find(data,"Recently Added")<0)try{items.put(new JSONObject().put("name","Recently Added").put("count",recentAdded(context).size()));}catch(Exception ignored){}
         JSONObject result=result(true,"OK");
         try{result.put("playlists",items).put("count",items.length());}catch(Exception ignored){}
         return result;
     }
     public static synchronized List<MusicCatalog.Song> songs(Context context,String name) {
+        if("Recently Added".equals(name))return recentAdded(context);
         if(name!=null&&name.startsWith(SEARCH_PREFIX))return search(context,name.substring(SEARCH_PREFIX.length()));
         if(LocalStorage.reserved(name))return LocalStorage.songs(context,name);
         return storedSongs(read(context),name);
@@ -314,7 +335,7 @@ public final class PlaylistStore {
                     cleanSong.put("spotifyId",song.optString("spotifyId").matches("[A-Za-z0-9]{22}")?song.optString("spotifyId"):SpotifyLink.isTrackKey(id)?id.substring(8):"");
                     cleanSong.put("isrc",song.optString("isrc").matches("[A-Za-z0-9]{12}")?song.optString("isrc"):"");
                     cleanSong.put("durationMs",Math.min(Math.max(0,song.optLong("durationMs")),86400000L));
-                    valid.put(cleanSong);
+                    cleanSong.put("addedAt",Math.max(0,song.optLong("addedAt")));cleanSong.put("playCount",Math.max(0,song.optInt("playCount")));valid.put(cleanSong);
                     totalSongs++;
                 }
                 JSONObject p=new JSONObject();
