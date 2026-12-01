@@ -304,8 +304,10 @@ public final class PlaylistStore {
     // Keep the exact read-only search snapshot used by the UI, so row indices do not drift.
     private static String lastSearchName="";
     private static List<MusicCatalog.Song> lastSearchSongs=new ArrayList<>();
+    private static final java.util.Map<String,List<MusicCatalog.Song>> shownMixes=new java.util.HashMap<>();
     public static synchronized JSONObject tracks(Context context,String name) {
         List<MusicCatalog.Song> tracks=songs(context,name);
+        if(smart(name))shownMixes.put(name,new ArrayList<>(tracks));
         JSONArray items=new JSONArray();
         if(name!=null&&name.startsWith(SEARCH_PREFIX)){lastSearchName=name;lastSearchSongs=new ArrayList<>(tracks);}
         for(MusicCatalog.Song song:tracks){
@@ -386,7 +388,7 @@ public final class PlaylistStore {
     }
 
     public static synchronized JSONObject play(Context context,String name,int index) {
-        List<MusicCatalog.Song> songs=name!=null&&name.startsWith(SEARCH_PREFIX)&&name.equals(lastSearchName)?new ArrayList<>(lastSearchSongs):songs(context,name);
+        List<MusicCatalog.Song> songs=smart(name)&&shownMixes.containsKey(name)?new ArrayList<>(shownMixes.get(name)):name!=null&&name.startsWith(SEARCH_PREFIX)&&name.equals(lastSearchName)?new ArrayList<>(lastSearchSongs):songs(context,name);
         if(!LocalStorage.allowed(context)&&songs.stream().anyMatch(song->LocalStorage.isId(song.id)))return result(false,"Music access changed; refresh Library");
         if(songs.isEmpty())return result(false,"Playlist is empty");
         if(index<0||index>=songs.size())return result(false,"Invalid track index");

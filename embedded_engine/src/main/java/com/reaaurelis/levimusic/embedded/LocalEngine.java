@@ -240,13 +240,19 @@ public final class LocalEngine {
             return remember(cacheKey,reply(found,""),found.length());
         }catch(Exception|LinkageError e){return failed("Catalog",e);}
     }
+    private static String fold(String s){return java.text.Normalizer.normalize(s==null?"":s,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);}
+    private static int script(String s){int[] c=new int[5];for(int cp:s.codePoints().toArray()){Character.UnicodeScript u=Character.UnicodeScript.of(cp);if(u==Character.UnicodeScript.HIRAGANA||u==Character.UnicodeScript.KATAKANA)c[1]+=3;else if(u==Character.UnicodeScript.HAN)c[1]++;else if(u==Character.UnicodeScript.HANGUL)c[2]+=3;else if(u==Character.UnicodeScript.DEVANAGARI||u==Character.UnicodeScript.BENGALI)c[3]+=3;else if(u==Character.UnicodeScript.LATIN)c[0]++;else if(u==Character.UnicodeScript.ARABIC||u==Character.UnicodeScript.CYRILLIC)c[4]+=3;}int best=0;for(int i=1;i<c.length;i++)if(c[i]>c[best])best=i;return c[best]==0?-1:best;}
+    private static JSONArray rankedRelated(StreamInfo info,JSONArray items){String title=fold(info.getName()),artist=fold(info.getUploaderName());List<JSONObject> candidates=new ArrayList<>();for(int i=0;i<items.length();i++){JSONObject s=items.optJSONObject(i);if(s!=null)candidates.add(s);}
+        candidates.sort((a,b)->Double.compare(relevance(title,artist,b),relevance(title,artist,a)));JSONArray sorted=new JSONArray();for(JSONObject s:candidates)sorted.put(s);return sorted;}
+    private static double relevance(String title,String artist,JSONObject song){String t=fold(song.optString("title")),a=fold(song.optString("artist"));double score=artist.equals(a)?8:0;int left=script(title+" "+artist),right=script(t+" "+a);if(left>=0&&right>=0)score+=left==right?3:-7;
+        for(String g:new String[]{"rock","metal","jazz","lofi","acoustic","classical","remix","live","instrumental","nightcore","rap","pop","hardstyle","dubstep"})if(t.contains(g))score+=title.contains(g)?3:-2;if(t.equals(title))score-=12;return score;}
     public static synchronized String related(String video){
         if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
         if(cancelled)return "";String key="related:"+video;String cached=cached(key);if(cached!=null)return cached;
         begin();try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();seen.add(video);
-            append(info.getRelatedItems(),found,seen,12,true);return remember(key,reply(found,""),found.length());
+            append(info.getRelatedItems(),found,seen,24,true);found=rankedRelated(info,found);return remember(key,reply(found,""),found.length());
         }catch(Exception|LinkageError e){return failed("Related",e);}
     }
     private static volatile int playbackQuality;
@@ -257,7 +263,7 @@ public final class LocalEngine {
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
             // StreamInfo already contains related items: reuse metadata instead of a second fetch.
             try{JSONArray related=new JSONArray();Set<String> known=new HashSet<>();known.add(video);
-                append(info.getRelatedItems(),related,known,12,true);remember("related:"+video,reply(related,""),related.length());
+                append(info.getRelatedItems(),related,known,24,true);related=rankedRelated(info,related);remember("related:"+video,reply(related,""),related.length());
             }catch(Exception ignored){}
             List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
             List<AudioStream> candidates=new ArrayList<>();

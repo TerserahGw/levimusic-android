@@ -93,7 +93,7 @@ struct Track {
     std::string artist;
     std::string art;
     std::string imageId;
-    std::string album;
+    std::string album{};
 };
 bool localTrack(const Track& track){return track.id.rfind("offline:",0)==0;}
 bool allowedAudio(const std::filesystem::path& path){

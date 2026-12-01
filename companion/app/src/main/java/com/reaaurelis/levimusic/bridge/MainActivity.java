@@ -771,7 +771,7 @@ public final class MainActivity extends Activity {
             if(!LocalStorage.reserved(playlist)&&!PlaylistStore.smart(playlist)&&!playlist.equals("Recently Added")&&!playlist.equals("Most Played")&&!playlist.equals("Recently Played"))add(row,remove,48,54);
             row.setOnLongClickListener(v->{selectSongs(songs,playlist,index);return true;});
             row.setOnClickListener(v->{
-                if(search){MusicCatalog.activatePlaylistQueue(songs);headerStatus.setText(PlayerService.play(this,song)?"Playback requested":"Could not start player");}
+                if(search||PlaylistStore.smart(playlist)){MusicCatalog.activatePlaylistQueue(songs);headerStatus.setText(PlayerService.play(this,song)?"Playback requested":"Could not start player");}
                 else {JSONObject response=PlaylistStore.play(this,playlist,index);headerStatus.setText(response.optString("message"));}
             });
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(54));
@@ -902,7 +902,7 @@ public final class MainActivity extends Activity {
         connection.setBackground(bg(SURFACE,14));
         connection.setOnClickListener(v->showBridgeSettings());
         add(list,connection,-1,62);
-        add(list,text("LEViMusic · v1.7.5 Beta4",12,SECONDARY,false),-1,36);
+        add(list,text("LeviMusic · v1.7.5 Beta4",12,SECONDARY,false),-1,36);
     }
     private void expandPlayer(boolean expanded){
         mainArea.setVisibility(expanded?View.GONE:View.VISIBLE);
