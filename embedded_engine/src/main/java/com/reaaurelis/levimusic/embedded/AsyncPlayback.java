@@ -20,6 +20,7 @@ final class AsyncPlayback {
         boolean playing();int position();int duration();String name();
         default void effects(int env,boolean norm,boolean meter){}
         default float intensity(){return 0;}
+        default void equalizer(String bands){}
     }
     private static final class Platform implements Backend {
         private final MediaPlayer p=new MediaPlayer();
@@ -62,6 +63,8 @@ final class AsyncPlayback {
     private JSONArray candidates;
     private int candidateIndex;
     private int lastPosition,lastDuration;
+    private volatile int quality;
+    private String bands=AudioTuning.preset(0);
     AsyncPlayback(){thread.start();handler=new Handler(thread.getLooper());handler.post(tick);}
     void context(Context c){if(c!=null){Context app=c.getApplicationContext();context=app!=null?app:c;}}
     String status(){return snapshot;}
@@ -135,7 +138,7 @@ final class AsyncPlayback {
         final String url=candidates.optString(candidateIndex);
         try{
             Backend p=media3?new Media3Backend(context):new Platform();
-            incoming=p;p.volume(0);p.effects(environment,normalize,meter);
+            incoming=p;p.volume(0);p.effects(environment,normalize,meter);p.equalizer(bands);
             final Runnable fail=()->{
                 if(closed||ticket!=generation||incoming!=p)return;
                 release(incoming);incoming=null;
@@ -188,12 +191,15 @@ final class AsyncPlayback {
         if(c.equals("prefetch")){prefetch(j.optString("id"));return;}
         if(c.equals("related")){requestRelated(j.optString("id"));return;}
         if(c.equals("stop")){stop();return;}
+        if(c.equals("tuning")){int q=Math.max(0,Math.min(3,j.optInt("quality")));if(q!=quality){quality=q;LocalEngine.quality(q);synchronized(this){if(prefetchTask!=null)prefetchTask.cancel(true);prefetched="";prefetchId="";}}}
+
         handler.post(()->{if(closed)return;try{
             switch(c){
                 case "toggle":wanted=!wanted;if(!wanted){finishFade();if(current!=null)current.pause();if(!state.equals("loading"))state="paused";}
                     else if(current!=null&&!state.equals("loading")){current.play();state="ready";}break;
                 case "seek":seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading"))current.seek(seekAt);break;
                 case "volume":volume=Math.max(0,Math.min(100,j.optInt("value")));if(current!=null&&outgoing==null)current.volume(volume/100f);break;
+                case "tuning":bands=AudioTuning.sanitize(j.optString("bands"));if(current!=null)current.equalizer(bands);if(incoming!=null)incoming.equalizer(bands);if(outgoing!=null)outgoing.equalizer(bands);break;
                 case "effects":environment=j.optInt("env");normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");
                     if(current!=null)current.effects(environment,normalize,meter);if(incoming!=null)incoming.effects(environment,normalize,meter);if(outgoing!=null)outgoing.effects(environment,normalize,false);break;
             }

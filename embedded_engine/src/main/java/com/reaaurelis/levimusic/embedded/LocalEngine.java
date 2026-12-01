@@ -189,7 +189,7 @@ public final class LocalEngine {
             String title=j.optString("title"),artist=j.optString("artist"),language=j.optString("language","auto");
             if(title.isEmpty()||title.length()>500||artist.length()>500)return "";
             String url=VIDEO_ID.matcher(video).matches()?HOST+video:"";
-            return LyricsFinder.find(hostContext,title,artist,Math.max(0,j.optInt("duration")),url,language).toString();
+            return LyricsFinder.find(hostContext,title,artist,Math.max(0,j.optInt("duration")),url,language,j.optInt("source",0)).toString();
         }catch(Exception|LinkageError e){return failed("Lyrics",e);}
     }
     public static String search(String input){
@@ -249,6 +249,8 @@ public final class LocalEngine {
             append(info.getRelatedItems(),found,seen,12,true);return remember(key,reply(found,""),found.length());
         }catch(Exception|LinkageError e){return failed("Related",e);}
     }
+    private static volatile int playbackQuality;
+    static void quality(int value){playbackQuality=Math.max(0,Math.min(3,value));}
     public static synchronized String resolve(String video){
         if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
         begin();try{
@@ -260,16 +262,16 @@ public final class LocalEngine {
             List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
             List<AudioStream> candidates=new ArrayList<>();
             for(AudioStream s:streams){String url=s.getContent();if(url!=null&&url.startsWith("https://")&&url.length()<=16000)candidates.add(s);}
-            candidates.sort((a,b)->Integer.compare(score(b),score(a)));
+            int mode=playbackQuality;candidates.sort((a,b)->Integer.compare(score(b,mode),score(a,mode)));
             JSONArray urls=new JSONArray();Set<String> seen=new HashSet<>();
             for(AudioStream s:candidates){if(urls.length()>=3)break;if(seen.add(s.getContent()))urls.put(s.getContent());}
             return new JSONObject().put("urls",urls).toString();
         }catch(Exception|LinkageError e){return failed("Audio",e);}
     }
-    private static int score(AudioStream s){
+    private static int score(AudioStream s,int mode){
         String f=s.getFormat()==null?"":s.getFormat().name().toLowerCase(Locale.ROOT);
         // Prefer AAC/MP4 compatibility for Android's built-in MediaPlayer.
-        return (f.contains("m4a")||f.contains("aac")?1000:0)+Math.max(0,s.getAverageBitrate());
+        return AudioTuning.quality(s.getAverageBitrate(),mode,f.contains("m4a")||f.contains("aac"));
     }
     public static synchronized void close(){
         ready=false;cancel();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();catalogCache.clear();AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;

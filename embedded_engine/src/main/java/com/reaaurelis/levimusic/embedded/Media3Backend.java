@@ -51,5 +51,6 @@ final class Media3Backend implements AsyncPlayback.Backend {
     public int duration(){return (int)Math.max(0,Math.min(Integer.MAX_VALUE,p.getDuration()));}
     public String name(){return "Media3";}
     public void effects(int env,boolean norm,boolean meter){dsp.setEnvironment(env==1?"cave":env==2?"underwater":"open");dsp.setOptions(norm,meter);}
+    public void equalizer(String bands){dsp.setEqualizer(bands);}
     public float intensity(){return dsp.intensity();}
 }

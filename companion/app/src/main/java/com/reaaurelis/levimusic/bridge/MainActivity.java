@@ -851,6 +851,8 @@ public final class MainActivity extends Activity {
         libraryTitle.setText("Settings");
         resetCatalog();
         localRow("Playback diagnostics",()->new AlertDialog.Builder(this).setTitle("Playback diagnostics").setMessage("Engine: Bridge / Media3\n"+headerStatus.getText()+"\nOffline: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))).setPositiveButton("Copy",(d,w)->{ClipboardManager c=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(c!=null)c.setPrimaryClip(ClipData.newPlainText("LeviMusic diagnostics","Bridge / Media3\n"+headerStatus.getText()));}).setNegativeButton("Close",null).show());
+        localRow("Audio tuning · Equalizer / Quality",this::audioTuningDialog);
+        localRow("Lyrics Studio · choose source",this::lyricStudioDialog);
         localRow("Clear automatic lyrics cache",()->{LyricsFinder.clearAutomaticCache(this);headerStatus.setText("Lyrics cache cleared · offline music retained");});
         localRow("Favorites",()->{PlaylistStore.create(this,"Favorites");showPlaylistSongs("Favorites");});
         android.widget.Switch roman=new android.widget.Switch(this);
@@ -990,6 +992,21 @@ public final class MainActivity extends Activity {
         }
         loadedQueueId=id;
     }
+    private static final String[] LYRIC_SOURCES={"Auto","Local LRC","lrc.red","BetterLyrics TTML","LRCLIB","NetEase","QQ Music","LiriQo","YouTube captions"};
+    private void audioTuningDialog(){
+        android.content.SharedPreferences prefs=getSharedPreferences("audio_options",MODE_PRIVATE);String[] raw=AudioTuning.sanitize(prefs.getString("eqBands",AudioTuning.preset(0))).split(",");
+        int[] gains=new int[10];for(int i=0;i<10;i++)gains[i]=Integer.parseInt(raw[i]);int[] q={prefs.getInt("quality",0)};
+        LinearLayout body=column();body.setPadding(dp(16),dp(8),dp(16),dp(8));ScrollView scroll=new ScrollView(this);scroll.addView(body);
+        TextView qualityLabel=text("Audio quality: "+new String[]{"Auto","Low","Normal","High"}[Math.max(0,Math.min(3,q[0]))],14,PRIMARY,true);add(body,qualityLabel,-1,44);
+        qualityLabel.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Audio quality (next stream)").setItems(new String[]{"Auto","Low","Normal","High"},(d,i)->{q[0]=i;qualityLabel.setText("Audio quality: "+new String[]{"Auto","Low","Normal","High"}[i]);}).show());
+        TextView preset=text("Choose equalizer preset",14,ACCENT,true);add(body,preset,-1,44);android.widget.SeekBar[] bars=new android.widget.SeekBar[10];
+        for(int i=0;i<10;i++){final int n=i;TextView label=text(AudioTuning.HZ[i]+" Hz  ·  "+gains[i]+" dB",12,PRIMARY,false);add(body,label,-1,-2);android.widget.SeekBar bar=new android.widget.SeekBar(this);bars[i]=bar;bar.setMax(24);bar.setProgress(gains[i]+12);add(body,bar,-1,-2);bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(android.widget.SeekBar s,int v,boolean user){gains[n]=v-12;label.setText(AudioTuning.HZ[n]+" Hz  ·  "+gains[n]+" dB");}public void onStartTrackingTouch(android.widget.SeekBar s){}public void onStopTrackingTouch(android.widget.SeekBar s){}});}
+        preset.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Equalizer presets").setItems(new String[]{"Flat","Bass Boost","Vocal","Rock","Pop"},(d,i)->{for(int n=0;n<10;n++)bars[n].setProgress(AudioTuning.PRESETS[i][n]+12);}).show());
+        new AlertDialog.Builder(this).setTitle("10-band equalizer").setView(scroll).setPositiveButton("Apply",(d,w)->PlayerService.tuning(this,AudioTuning.join(gains),q[0])).setNegativeButton("Cancel",null).show();
+    }
+    private void lyricStudioDialog(){JSONObject s=PlayerService.getStatus();if(s==null||!s.optBoolean("available")){headerStatus.setText("Play a song first");return;}String id=s.optString("id");
+        int selected=getSharedPreferences("lyric_sources",MODE_PRIVATE).getInt(id,0);
+        new AlertDialog.Builder(this).setTitle("Lyrics Studio").setSingleChoiceItems(LYRIC_SOURCES,selected,(d,i)->{getSharedPreferences("lyric_sources",MODE_PRIVATE).edit().putInt(id,i).apply();loadedLyricId="";requestedLyricId="";showPlayerLyrics();d.dismiss();}).setNegativeButton("Cancel",null).show();}
     private void showPlayerLyrics(){
         if(lyricPanel==null)return;
         setDetailTab(1);
@@ -1006,7 +1023,7 @@ public final class MainActivity extends Activity {
         lyricPanel.showMessage("Finding synchronized lyrics…");
         io.execute(()->{
             JSONObject result=LyricsFinder.find(this,title,artist,duration,
-                song==null?"":song.url,LyricsStore.romanizationLanguage(this));
+                song==null?"":song.url,LyricsStore.romanizationLanguage(this),getSharedPreferences("lyric_sources",MODE_PRIVATE).getInt(id,0));
             String raw=result.optString("syncedLyrics");
             String reading=raw.isEmpty()||!LyricsStore.romanizeEnabled(this)?"":
                 LyricsRomanizer.lrc(raw,title,LyricsStore.romanizationLanguage(this));

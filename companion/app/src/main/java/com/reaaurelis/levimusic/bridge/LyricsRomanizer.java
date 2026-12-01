@@ -51,6 +51,7 @@ public final class LyricsRomanizer {
         return at<0?"":latin[at];
     }
     private static String japaneseReading(String source){
+        source=java.text.Normalizer.normalize(source,java.text.Normalizer.Form.NFKC);
         StringBuilder out=new StringBuilder();
         boolean geminate=false;
         for(int i=0;i<source.length();i++){
@@ -104,6 +105,7 @@ public final class LyricsRomanizer {
                 else if(!part.equals("n"))out.append(part.charAt(0));
                 geminate=false;
             }
+            if(part.equals("n")&&i+1<source.length()){String following=mora(source.charAt(i+1));if(!following.isEmpty()&&"aeiouy".indexOf(following.charAt(0))>=0)part="n\u0027";}
             out.append(part);
         }
         return out.toString();

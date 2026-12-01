@@ -169,6 +169,7 @@ public final class BridgeApi {
             catch(org.json.JSONException ignored) { return new JSONObject(); }
         }
     }
+    private static int parseSource(String s){try{return Math.max(0,Math.min(8,Integer.parseInt(s)));}catch(Exception ignored){return 0;}}
     private String getParam(String path,String key){
         String q=path.contains("?")?path.substring(path.indexOf('?')+1):"";
         for(String part:q.split("&")){
@@ -214,6 +215,9 @@ public final class BridgeApi {
                 boolean valid=("0".equals(n)||"1".equals(n))&&("0".equals(a)||"1".equals(a));
                 if(valid)PlayerService.audioOptions(context,"1".equals(n),"1".equals(a));
                 json=new JSONObject().put("accepted",valid);
+            }
+            else if(path.startsWith("/v1/tuning?")){
+                int q=0;try{q=Integer.parseInt(getParam(path,"quality"));}catch(Exception ignored){}PlayerService.tuning(context,URLDecoder.decode(getParam(path,"bands"),"UTF-8"),q);json=new JSONObject().put("accepted",true);
             }
             else if(path.startsWith("/v1/crossfade?")){
                 String enabled=getParam(path,"enabled"), seconds=getParam(path,"seconds");
@@ -303,7 +307,7 @@ public final class BridgeApi {
                 catch(NumberFormatException ignored){}
                 if(song!=null&&duration==0)duration=(int)Math.min(Integer.MAX_VALUE,song.durationMs);
                 json=LyricsFinder.find(context,title,artist,duration,
-                    song==null?"":song.url,LyricsStore.romanizationLanguage(context));
+                    song==null?"":song.url,LyricsStore.romanizationLanguage(context),parseSource(getParam(path,"source")));
             }
             else if(path.startsWith("/v1/batch?")){
                 String op=getParam(path,"op"),name=URLDecoder.decode(getParam(path,"name"),"UTF-8"),source=URLDecoder.decode(getParam(path,"source"),"UTF-8");

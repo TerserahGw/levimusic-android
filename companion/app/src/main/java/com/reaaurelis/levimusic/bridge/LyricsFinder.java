@@ -300,8 +300,16 @@ public final class LyricsFinder {
             if(context!=null){android.content.SharedPreferences prefs=context.getSharedPreferences("levimusic_auto_lyrics_v1",Context.MODE_PRIVATE);android.content.SharedPreferences.Editor edit=prefs.edit();if(prefs.getAll().size()>=48&&!prefs.contains(key)){String oldest=null;long time=Long.MAX_VALUE;for(java.util.Map.Entry<String,?> e:prefs.getAll().entrySet()){long at=0;try{at=new JSONObject(String.valueOf(e.getValue())).optLong("cachedAt");}catch(Exception ignored){}if(at<time){oldest=e.getKey();time=at;}}if(oldest!=null)edit.remove(oldest);}edit.putString(key,value).apply();}
         }catch(Exception ignored){}
     }
-    public static JSONObject find(Context context,String title,String artist,int duration,String videoUrl,String language){
+    public static JSONObject find(Context context,String title,String artist,int duration,String videoUrl,String language){return find(context,title,artist,duration,videoUrl,language,0);}
+    public static JSONObject find(Context context,String title,String artist,int duration,String videoUrl,String language,int preferred){
         String raw=LyricsStore.get(context,title,artist),source="local LRC";
+        preferred=Math.max(0,Math.min(8,preferred));
+        if(preferred!=0){String cleaned=LyricTitle.clean(title,artist);if(cleaned.isEmpty())cleaned=title;String chosen="",label="";switch(preferred){
+            case 1:chosen=raw;label="local LRC";break;case 2:chosen=lrcRed(cleaned,artist,duration);label="lrc.red";break;
+            case 3:chosen=betterLyrics(cleaned,artist,duration);label="BetterLyrics TTML";break;case 4:chosen=lrclib(cleaned,artist,duration);label="LRCLIB";break;
+            case 5:chosen=netease(cleaned,artist,duration);label="NetEase";break;case 6:chosen=qq(cleaned,artist,duration);label="QQ Music / BetterLyrics";break;
+            case 7:String[] alt=liriqo(cleaned,artist,duration);chosen=alt[0];label=alt[1];break;case 8:chosen=captions(videoUrl);label="YouTube captions";break;
+        }JSONObject explicit=new JSONObject();try{boolean ok=usable(chosen,duration);explicit.put("success",ok).put("source",ok?label:"Selected source unavailable").put("syncedLyrics",ok?chosen:"").put("romanizedLyrics",ok?LyricsRomanizer.lrc(chosen,title,language):"");}catch(Exception ignored){}return explicit;}
         String key=cacheKey(title,artist,duration,videoUrl,language);if(raw.isEmpty()){JSONObject cached=cachedLyrics(context,key);if(cached!=null)return cached;}
         // A line-only local import remains a reliable fallback, but must not
         // hide a real per-word source for the same recording.

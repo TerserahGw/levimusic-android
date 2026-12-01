@@ -60,6 +60,12 @@ public final class PlayerService extends MediaSessionService {
     private ExoPlayer incoming,outgoing;
     private ImmersiveAudioProcessor incomingProcessor,outgoingProcessor;
     private boolean normalizeEnabled,ambientEnabled;
+    private String equalizerBands=AudioTuning.preset(0);
+    public static void tuning(Context c,String bands,int quality){
+        String clean=AudioTuning.sanitize(bands);int q=Math.max(0,Math.min(3,quality));MusicCatalog.playbackQuality=q;
+        c.getSharedPreferences("audio_options",Context.MODE_PRIVATE).edit().putString("eqBands",clean).putInt("quality",q).apply();
+        PlayerService p=active;if(p!=null)p.handler.post(()->{p.equalizerBands=clean;p.immersiveProcessor.setEqualizer(clean);if(p.incomingProcessor!=null)p.incomingProcessor.setEqualizer(clean);if(p.outgoingProcessor!=null)p.outgoingProcessor.setEqualizer(clean);});
+    }
     private volatile float ambientLevel;
     public static void audioOptions(Context c,boolean normalize,boolean ambient){
         android.content.SharedPreferences prefs=c.getSharedPreferences("audio_options",Context.MODE_PRIVATE);
@@ -448,6 +454,7 @@ public final class PlayerService extends MediaSessionService {
         immersiveEnvironment=requestedImmersiveEnvironment;
         immersiveProcessor.setEnvironment(immersiveEnvironment);
         android.content.SharedPreferences options=getSharedPreferences("audio_options",MODE_PRIVATE);
+        equalizerBands=AudioTuning.sanitize(options.getString("eqBands",AudioTuning.preset(0)));immersiveProcessor.setEqualizer(equalizerBands);MusicCatalog.playbackQuality=options.getInt("quality",0);
         normalizeEnabled=options.getBoolean("normalize",false);ambientEnabled=options.getBoolean("ambient",false);immersiveProcessor.setOptions(normalizeEnabled,ambientEnabled);
         BridgeApi.ensureStarted(getApplicationContext());
         NotificationManager notifications=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
@@ -685,9 +692,9 @@ public final class PlayerService extends MediaSessionService {
                 final app.myspoti.extensions.LeviSources.Resolved resolved=ext;
                 String address=device?LocalStorage.address(this,target):local?Uri.fromFile(offline).toString():resolved!=null?OrpheonMediaSource.address(resolved.getAudio()):MusicCatalog.resolveAudio(target);
                 handler.post(()->{
-                    if(player==null||ticket!=stageSerial||(!fadeEnabled&&!MusicCatalog.isPlaylistQueue()))return;
+                    if(player==null||ticket!=stageSerial||(!fadeEnabled&&!MusicCatalog.isPlaylistQueue()&&!stageManual))return;
                     try{
-                        incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);incomingProcessor.setOptions(normalizeEnabled,ambientEnabled);
+                        incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);incomingProcessor.setOptions(normalizeEnabled,ambientEnabled);incomingProcessor.setEqualizer(equalizerBands);
                         incoming=makePlayer(incomingProcessor,false);
                         ExoPlayer prepared=incoming;prepared.setVolume(0f);
                         MediaMetadata.Builder meta=new MediaMetadata.Builder().setTitle(target.title).setArtist(target.artist);

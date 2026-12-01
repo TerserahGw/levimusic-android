@@ -549,7 +549,9 @@ public final class MusicCatalog {
         return result.isEmpty()?null:result.get(0);
     }
 
-    public static String resolveAudio(Song song) throws Exception {
+    static volatile int playbackQuality=0;
+    public static String resolveAudio(Song song) throws Exception {return resolveAudio(song,playbackQuality);}
+    static String resolveAudio(Song song,int quality) throws Exception {
         if(song==null)throw new IOException("Song missing");
         if(SpotifyLink.isTrackKey(song.id))song=SpotifyConverter.match(song);
         initialize();
@@ -557,7 +559,7 @@ public final class MusicCatalog {
         List<AudioStream> streams=info.getAudioStreams();
         if(streams==null||streams.isEmpty())throw new IOException("No playable audio stream");
         String best="";
-        int bestRate=-1;
+        int bestRate=Integer.MIN_VALUE;
         for(AudioStream stream:streams){
             String url=stream.getContent();
             if(url==null||!url.startsWith("https://"))continue;
@@ -568,8 +570,9 @@ public final class MusicCatalog {
                 if(type.contains("m4a")||type.contains("aac"))bonus=30;
                 else if(type.contains("opus"))bonus=20;
             }
-            if(bitrate+bonus>bestRate){
-                bestRate=bitrate+bonus;best=url;
+            int score=AudioTuning.quality(bitrate,quality,bonus==30);
+            if(score>bestRate){
+                bestRate=score;best=url;
             }
         }
         if(best.isEmpty())throw new IOException("No supported HTTPS audio stream");
