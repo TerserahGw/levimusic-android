@@ -23,6 +23,6 @@ final class ListeningStats {
         long week=0,month=0;for(int i=0;i<30;i++){long n=p.getLong("day_"+(day-i),0);month+=n;if(i<7)week+=n;}
         summary="Today: "+format(p.getLong(key,0))+"\nLast 7 days: "+format(week)+"\nLast 30 days: "+format(month)+"\nAll time: "+format(p.getLong("total",0));lastFlush=android.os.SystemClock.elapsedRealtime();
     }
-    static String summary(Context ctx){if(summary.isEmpty())flush(ctx);return summary;}
+    static synchronized String summary(Context ctx){if(summary.isEmpty()||android.os.SystemClock.elapsedRealtime()-lastFlush>=30000)flush(ctx);return summary;}
     private static String format(long ms){long minutes=ms/60000;return minutes/60+"h "+minutes%60+"m";}
 }

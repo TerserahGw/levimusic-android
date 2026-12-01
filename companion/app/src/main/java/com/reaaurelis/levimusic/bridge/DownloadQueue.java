@@ -10,8 +10,8 @@ final class DownloadQueue {
     private static boolean running,paused; private static int done,failed,total; private static String title="",message="Idle";
     static synchronized int add(Context ctx,List<MusicCatalog.Song> songs){
         if(!running&&pending.isEmpty()){done=failed=total=0;message="Queued";}
-        int accepted=0;for(MusicCatalog.Song s:songs){if(s!=null&&OfflineLibrary.file(ctx,s.id)!=null&&pending.size()<5000&&ids.add(s.id)){pending.add(s);accepted++;total++;}}
-        if(!running&&!paused&&!pending.isEmpty()){running=true;Context app=ctx.getApplicationContext();IO.execute(()->work(app));}
+        int accepted=0;for(MusicCatalog.Song s:songs){if(s!=null&&!LocalStorage.isId(s.id)&&OfflineLibrary.file(ctx,s.id)!=null&&pending.size()<5000&&ids.add(s.id)){pending.add(s);accepted++;total++;}}
+        if(!running&&!paused&&!pending.isEmpty()){running=true;Context app=ctx.getApplicationContext();IO.execute(()->work(app==null?ctx:app));}
         return accepted;
     }
     private static void work(Context ctx){

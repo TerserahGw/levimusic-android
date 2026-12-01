@@ -75,6 +75,7 @@ public final class PlaylistStore {
         return -1;
     }
     static final String[] MIXES={"Smart / Daily Mix","Smart / Discover Mix","Smart / On Repeat","Smart / Forgotten Favorites"};
+    private static boolean generated(String name){return smart(name)||"Recently Added".equalsIgnoreCase(name)||"Recently Played".equalsIgnoreCase(name)||"Most Played".equalsIgnoreCase(name);}
     static boolean smart(String name){if(name==null)return false;for(String n:MIXES)if(n.equalsIgnoreCase(name))return true;return false;}
     private static final java.util.LinkedHashMap<String,MusicCatalog.Song> discoveries=new java.util.LinkedHashMap<>();
     static synchronized void rememberDiscovery(List<MusicCatalog.Song> songs){for(MusicCatalog.Song s:songs)if(s!=null){discoveries.remove(s.id);discoveries.put(s.id,s);}while(discoveries.size()>100)discoveries.remove(discoveries.keySet().iterator().next());}
@@ -87,11 +88,11 @@ public final class PlaylistStore {
         else if(name.equals(MIXES[3])){java.util.Set<String> last=new java.util.HashSet<>();for(int i=0;i<Math.min(25,recent.size());i++)last.add(recent.get(i).id);for(MusicCatalog.Song s:favorites)if(!last.contains(s.id))out.putIfAbsent(s.id,s);}
         else{for(MusicCatalog.Song s:most)out.putIfAbsent(s.id,s);for(MusicCatalog.Song s:favorites)out.putIfAbsent(s.id,s);for(MusicCatalog.Song s:recent)out.putIfAbsent(s.id,s);}
         ArrayList<MusicCatalog.Song> result=new ArrayList<>(out.values());
-        if(name.equals(MIXES[0]))java.util.Collections.shuffle(result,new java.util.Random(System.currentTimeMillis()/86400000L));
+        if(name.equals(MIXES[0])){if(result.size()>150)result=new ArrayList<>(result.subList(0,150));java.util.Collections.shuffle(result,new java.util.Random(System.currentTimeMillis()/86400000L));}
         return new ArrayList<>(result.subList(0,Math.min(50,result.size())));
     }
     public static synchronized JSONObject create(Context context,String name) {
-        if(smart(name))return result(false,"Automatic collection");
+        if(generated(name))return result(false,"Automatic collection");
         if("Recently Added".equalsIgnoreCase(name))return result(false,"Automatic collection");
         if(LocalStorage.reserved(name))return result(false,"Local Storage is managed automatically");
         name=cleanName(name);
@@ -122,7 +123,7 @@ public final class PlaylistStore {
         }catch(Exception ignored){}
     }
     public static synchronized JSONObject add(Context context,String name,MusicCatalog.Song song) {
-        if(smart(name))return result(false,"Automatic collection");
+        if(generated(name))return result(false,"Automatic collection");
         if(LocalStorage.reserved(name)||song!=null&&LocalStorage.isId(song.id))return result(false,"Device tracks stay in Local Storage");
         if(song==null)return result(false,"Select a song first");
         JSONArray data=read(context);
@@ -132,12 +133,13 @@ public final class PlaylistStore {
         JSONArray tracks=entry.optJSONArray("tracks");
         if(tracks==null)tracks=new JSONArray();
         if(tracks.length()>=MAX_TRACKS)return result(false,"Playlist is full");
+        JSONObject candidate=song.json();
         for(int i=0;i<tracks.length();i++){
             JSONObject existing=tracks.optJSONObject(i);
-            if(existing!=null&&TrackIdentity.same(existing,song.json()))
+            if(existing!=null&&TrackIdentity.same(existing,candidate))
                 return result(true,"Already in playlist");
         }
-        JSONObject added=song.json();try{added.put("addedAt",System.currentTimeMillis());}catch(Exception ignored){}tracks.put(added);
+        JSONObject added=candidate;try{added.put("addedAt",System.currentTimeMillis());}catch(Exception ignored){}tracks.put(added);
         try{entry.put("tracks",tracks);}catch(Exception ignored){}
         boolean saved=write(context,data);
         return result(saved,saved?"Added to playlist":"Could not save playlist");
@@ -152,7 +154,7 @@ public final class PlaylistStore {
         boolean saved=write(context,data);return result(saved,saved?"Playlist updated":"Could not save playlist");
     }
     public static synchronized JSONObject remove(Context context,String name,String id) {
-        if(smart(name))return result(false,"Automatic collection");
+        if(generated(name))return result(false,"Automatic collection");
         if(LocalStorage.reserved(name))return result(false,"Local Storage is read-only");
         JSONArray data=read(context);
         int index=find(data,cleanName(name));
@@ -168,7 +170,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Song removed":"Could not save playlist");
     }
     public static synchronized JSONObject delete(Context context,String name) {
-        if(smart(name))return result(false,"Automatic collection");
+        if(generated(name))return result(false,"Automatic collection");
         if("Recently Added".equalsIgnoreCase(name))return result(false,"Automatic collection");
         if(LocalStorage.reserved(name))return result(false,"Local Storage is read-only");
         JSONArray data=read(context), updated=new JSONArray();
@@ -181,7 +183,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Playlist deleted":"Could not save playlist");
     }
     public static synchronized JSONObject rename(Context context,String oldName,String newName) {
-        if(smart(oldName)||smart(newName))return result(false,"Automatic collection");
+        if(generated(oldName)||generated(newName)||"Offline".equalsIgnoreCase(oldName)||"Offline".equalsIgnoreCase(newName))return result(false,"Automatic collection");
         if(LocalStorage.reserved(oldName)||LocalStorage.reserved(newName))return result(false,"Local Storage is managed automatically");
         newName=cleanName(newName);
         if(newName.isEmpty())return result(false,"Enter a playlist name");
@@ -196,7 +198,7 @@ public final class PlaylistStore {
         return result(saved,saved?"Playlist renamed":"Could not save playlist");
     }
     public static synchronized JSONObject importSongs(Context context,String requestedName,List<MusicCatalog.Song> songs) {
-        if(smart(requestedName))return result(false,"Automatic collection");
+        if(generated(requestedName)||"Offline".equalsIgnoreCase(requestedName))return result(false,"Automatic collection");
         if(LocalStorage.reserved(requestedName))return result(false,"Local Storage is managed automatically");
         String name=cleanName(requestedName);
         if(name.isEmpty())name="Imported playlist";

@@ -423,7 +423,7 @@ public final class PlayerService extends MediaSessionService {
         }
         radioFilling=true;
         final int generation=navigationGeneration;
-        final List<String> excluded=MusicCatalog.excludedIds(new ArrayList<>(recentSongs));
+        final List<String> excluded=new ArrayList<>(MusicCatalog.excludedIds(new ArrayList<>(recentSongs)));
         radioWorker.execute(()->{
             List<MusicCatalog.Song> recent=PlaylistStore.songs(this,"Recently Played");for(int i=0;i<Math.min(35,recent.size());i++)excluded.add(recent.get(i).id);
             List<MusicCatalog.Song> suggestions=List.of();

@@ -902,7 +902,7 @@ public final class MainActivity extends Activity {
         connection.setBackground(bg(SURFACE,14));
         connection.setOnClickListener(v->showBridgeSettings());
         add(list,connection,-1,62);
-        add(list,text("LeviMusic · v1.7.5 Beta4",12,SECONDARY,false),-1,36);
+        add(list,text("LeviMusic · v1.7.5",12,SECONDARY,false),-1,36);
     }
     private void expandPlayer(boolean expanded){
         mainArea.setVisibility(expanded?View.GONE:View.VISIBLE);

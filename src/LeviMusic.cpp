@@ -56,32 +56,56 @@ constexpr std::string_view LocalFolderPrefix="@folder:";
 constexpr std::array<std::string_view,4> SmartMixNames{{"Smart / Daily Mix","Smart / Discover Mix","Smart / On Repeat","Smart / Forgotten Favorites"}};
 bool smartMixName(const std::string& name){return std::find(SmartMixNames.begin(),SmartMixNames.end(),name)!=SmartMixNames.end();}
 bool libraryReadOnly(const std::string& name){return smartMixName(name)||name.starts_with("Local Storage")||name.starts_with(LibrarySearchPrefix)||name=="Recently Added"||name=="Most Played"||name=="Recently Played";}
+int libraryGroup(const std::string& name){
+    if(name=="Offline"||name.starts_with("Local Storage"))return 3;
+    if(smartMixName(name))return 2;
+    if(name=="Favorites"||name=="Recently Added"||name=="Recently Played"||name=="Most Played")return 1;
+    return 4;
+}
+constexpr std::array<std::string_view,4> LibraryGroups{{"@personal","@smart","@device","@playlists"}};
 std::vector<std::string> visibleLibrary(const std::vector<std::string>& names,const std::string& folder){
     std::vector<std::string> out;std::set<std::string> seen;
     const std::string root="Local Storage";
-    if(!folder.empty())out.emplace_back("@back");
+    if(folder.empty()){
+        for(size_t i=0;i<LibraryGroups.size();++i)
+            if(i==3||std::any_of(names.begin(),names.end(),[&](const std::string& n){return libraryGroup(n)==int(i+1);}))
+                out.push_back("@folder:"+std::string(LibraryGroups[i]));
+        return out;
+    }
+    out.emplace_back("@back");
+    auto group=std::find(LibraryGroups.begin(),LibraryGroups.end(),folder);
+    if(group!=LibraryGroups.end()){
+        int kind=int(std::distance(LibraryGroups.begin(),group))+1;
+        std::vector<std::string> items;
+        for(const auto& name:names)if(libraryGroup(name)==kind&&!name.starts_with("Local Storage / "))
+            if(seen.insert(name).second)items.push_back(name==root?"@folder:"+root:name);
+        if(kind==1){for(const auto* preferred:{"Favorites","Recently Played","Recently Added","Most Played"})if(std::find(items.begin(),items.end(),preferred)!=items.end())out.emplace_back(preferred);}
+        else{std::sort(items.begin(),items.end());out.insert(out.end(),items.begin(),items.end());}
+        return out;
+    }
     for(const auto& name:names){
-        if(folder.empty()){
-            if(name==root){out.emplace_back("@folder:"+root);continue;}
-            if(!name.starts_with("Local Storage / "))out.push_back(name);
-        }else{
-            if(name==folder){out.push_back(name);continue;}
-            const std::string prefix=folder==root?root+" / ":folder+"/";
-            if(!name.starts_with(prefix))continue;
-            auto part=name.substr(prefix.size());auto slash=part.find('/');
-            if(folder==root&&part.starts_with("All songs (")&&slash==std::string::npos){out.push_back(name);continue;}
-            auto key="@folder:"+prefix+part.substr(0,slash);
-            if(seen.insert(key).second)out.push_back(key);
-        }
+        if(name==folder){if(seen.insert(name).second)out.push_back(name);continue;}
+        const std::string prefix=folder==root?root+" / ":folder+"/";
+        if(!name.starts_with(prefix))continue;
+        auto part=name.substr(prefix.size());auto slash=part.find('/');
+        if(folder==root&&part.starts_with("All songs (")&&slash==std::string::npos){if(seen.insert(name).second)out.push_back(name);continue;}
+        auto key="@folder:"+prefix+part.substr(0,slash);
+        if(seen.insert(key).second)out.push_back(key);
     }
     return out;
 }
 std::string libraryLabel(const std::string& key,const std::string& folder){
     if(key=="@back")return "Back";
     if(key.starts_with(LocalFolderPrefix)){
-        auto path=key.substr(LocalFolderPrefix.size());auto slash=path.rfind('/');
+        auto path=key.substr(LocalFolderPrefix.size());
+        if(path=="@personal")return "Your music";
+        if(path=="@smart")return "Smart mixes";
+        if(path=="@device")return "Offline & device";
+        if(path=="@playlists")return "Your playlists";
+        auto slash=path.rfind('/');
         return slash==std::string::npos?path:path.substr(slash+1+(slash+1<path.size()&&path[slash+1]==' '?1:0));
     }
+    if(smartMixName(key))return key.substr(8);
     if(key==folder)return key=="Local Storage"?"All songs":"Songs in this folder";
     if(key.starts_with("Local Storage / All songs ("))return key.substr(16);
     return key;
@@ -2805,8 +2829,8 @@ public:
         auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
         auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
         if(action=="pair"){if(!value.empty()&&!validToken(value))return false;webPairStatus_=1;return enqueue(Action::Pair,value);}
-        if(web&&action=="playlistDelete"&&value!="Offline"&&value.rfind("Local Storage",0)!=0&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
-        if(web&&action=="playlistRename"&&setting!="Offline"&&setting.rfind("Local Storage",0)!=0&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
+        if(web&&action=="playlistDelete"&&value!="Offline"&&!libraryReadOnly(value)&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
+        if(web&&action=="playlistRename"&&setting!="Offline"&&!libraryReadOnly(std::string(setting))&&!libraryReadOnly(value)&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
         if(action=="offlineCancel")return enqueue(Action::OfflineCancel);
         if(action=="downloadPause"||action=="downloadResume")return enqueue(Action::DownloadControl,action=="downloadPause"?"pause":"resume");
         if(action=="queueEdit"){
@@ -2951,7 +2975,7 @@ public:
             auto image=lm_world3d::findImage();autoModernDefault_=image.selected&&image.selected->name=="1.26.66.1";
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
         }catch(...){}
-        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.5 Beta4 unified loaded, vm=%p",(void*)vm_);
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.5 stable unified loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
     }
     bool enable(){
@@ -4077,11 +4101,11 @@ private:
                 {std::lock_guard lock(mu_);libraryMode_=1;page_=0;selected_=-1;typing_=false;query_.clear();librarySearchTyping_=false;resetClassicBulkLocked();}
                 pl::input::hideKeyboard();
             }else if(tab==3 && mode==1 && l.savedInput.contains(e.x,e.y)){
-                {std::lock_guard lock(mu_);if(!localFolder_.empty())return true;query_.clear();typing_=true;librarySearchTyping_=false;}
+                {std::lock_guard lock(mu_);if(!localFolder_.empty()&&localFolder_!="@playlists")return true;query_.clear();typing_=true;librarySearchTyping_=false;}
                 pl::input::showKeyboard();
             }else if(tab==3 && mode==1 && l.savedCreate.contains(e.x,e.y)){
                 std::string name;
-                {std::lock_guard lock(mu_);if(!localFolder_.empty()||librarySearchTyping_)return true;name=query_;typing_=false;}
+                {std::lock_guard lock(mu_);if((!localFolder_.empty()&&localFolder_!="@playlists")||librarySearchTyping_)return true;name=query_;typing_=false;}
                 pl::input::hideKeyboard();
                 std::string old;
                 {std::lock_guard lock(mu_);old=renameTarget_;renameTarget_.clear();}
@@ -4153,7 +4177,7 @@ private:
                             std::lock_guard lock(mu_);
                             if(name=="@back"){
                                 auto cut=localFolder_.rfind('/');
-                                localFolder_=cut==std::string::npos?"":localFolder_.substr(0,cut);
+                                localFolder_=localFolder_=="Local Storage"?"@device":cut==std::string::npos?"":localFolder_.substr(0,cut);
                                 while(!localFolder_.empty()&&localFolder_.back()==' ')localFolder_.pop_back();
                             }else localFolder_=name.substr(LocalFolderPrefix.size());
                             page_=0;selected_=-1;query_.clear();typing_=false;librarySearchTyping_=false;
@@ -4311,10 +4335,10 @@ private:
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;
-            if(!modernMenu_&&!webVisible_){tracks=results_;queueTracks=queueTracks_;playlistNames=visibleLibrary(playlistNames_,localFolder_);localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
+            if(open_&&!modernMenu_&&!webVisible_){if(rightTab_==0||(rightTab_==3&&libraryMode_==2))tracks=results_;if(rightTab_==1)queueTracks=queueTracks_;if(rightTab_==3&&libraryMode_==1)playlistNames=visibleLibrary(playlistNames_,localFolder_);localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||(!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
+            if(worldLyrics3D_||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
@@ -4987,10 +5011,10 @@ private:
             box(l.searchGo,withAlpha(ambientAccent,220),10.f);
             icon("search",l.searchGo.x+13*u,l.searchGo.y+7*u,20*u);
             if(libraryMode==1){
-                if(localFolder.empty()){
+                if(localFolder.empty()||localFolder=="@playlists"){
                 box(l.savedInput,withAlpha(ambientCard,210),10.f);
                 text(l.savedInput.x+9*u,l.savedInput.y+21*u,
-                     typing&&!librarySearchTyping?("_ "+query):(query.empty()||librarySearchTyping?"Name or YouTube playlist URL...":query),
+                     typing&&!librarySearchTyping?("_ "+query):(query.empty()||librarySearchTyping?"Create or import playlist / album...":query),
                      11.2f*u,typing?C_TEXT:C_DIM,47);
                 box(l.savedCreate,withAlpha(ambientAccent,220),10.f);
                 icon("plus",l.savedCreate.x+14*u,l.savedCreate.y+6*u,18*u);
@@ -5012,7 +5036,7 @@ private:
                 drawPage(playlistNames.size(),"PLAYLISTS");
             }else if(libraryMode==2){
                 box(l.savedInput,withAlpha(ambientCard,210),10.f);
-                text(l.savedInput.x+9*u,l.savedInput.y+21*u,"Back to folders / playlists",11.2f*u,C_DIM,45);
+                text(l.savedInput.x+9*u,l.savedInput.y+21*u,"Back to library",11.2f*u,C_DIM,45);
                 if(!classicBulk)text(l.right.x+16*u,l.right.y+115*u,
                      activePlaylist.starts_with(LibrarySearchPrefix)?"Search results":activePlaylist.empty()?"SAVED PLAYLIST":libraryLabel(activePlaylist,localFolder),
                      11.5f*u,C_TEXT,24);
@@ -5127,7 +5151,8 @@ private:
             return Track{};
         };
         auto enqueueDownloads=[&](const std::vector<Track>& tracks){
-            for(const auto& t:tracks)if(!t.id.empty()&&!localTrack(t)&&t.id!=downloadActive.id&&downloadPending.size()<5000&&std::none_of(downloadPending.begin(),downloadPending.end(),[&](const Track& v){return v.id==t.id;}))downloadPending.push_back(t);
+            std::set<std::string> queued;for(const auto& t:downloadPending)queued.insert(t.id);
+            for(const auto& t:tracks)if(!t.id.empty()&&!localTrack(t)&&!t.id.starts_with("local_")&&t.id!=downloadActive.id&&downloadPending.size()<5000&&queued.insert(t.id).second)downloadPending.push_back(t);
             std::lock_guard lock(mu_);offlineStatus_=std::to_string(downloadPending.size())+" queued"+(downloadPaused?" (paused)":"");
         };
         auto batchTracks=[&](const std::string& input){
@@ -6058,7 +6083,7 @@ private:
                         for(const auto& t:tracks){if(op=="remove")std::erase_if(it->second,[&](const Track& x){return x.id==t.id;});
                             else if(it->second.size()<5000&&std::none_of(it->second.begin(),it->second.end(),[&](const Track& x){return x.id==t.id;}))it->second.push_back(t);}
                         if(!saveLocalPlaylists())it->second=std::move(old);
-                        {std::lock_guard lock(mu_);if(activePlaylist_==dest&&libraryMode_==2)results_=it->second;playlistNames_.clear();playlistNames_.push_back("Offline");for(const auto& p:localPlaylists_)playlistNames_.push_back(p.first);info_="Collection updated";}
+                        {std::lock_guard lock(mu_);if(activePlaylist_==dest&&libraryMode_==2)results_=it->second;playlistNames_.clear();playlistNames_.push_back("Offline");playlistNames_.push_back("Recently Added");for(auto mix:SmartMixNames)if(!localPlaylists_.contains(std::string(mix)))playlistNames_.emplace_back(mix);for(const auto& p:localPlaylists_)if(p.first!="Recently Added")playlistNames_.push_back(p.first);info_="Collection updated";}
                         break;
                     }
                     case Action::OfflineSave:{
@@ -6209,7 +6234,7 @@ private:
                     }
                     case Action::PlaylistCreate:{
                         std::string name=job.query;
-                        if(smartMixName(name)){update("Automatic collection",name,"Managed by LeviMusic");break;}
+                        if(libraryReadOnly(name)||name=="Offline"){update("Automatic collection",name,"Managed by LeviMusic");break;}
                         if(name.rfind("https://",0)==0||(name.rfind("spotify:playlist:",0)==0||name.rfind("spotify:album:",0)==0)){
                             const bool playlistLink=(youtubeUrl(name)&&name.find("list=")!=std::string::npos)||(name.rfind("spotify:playlist:",0)==0||name.rfind("spotify:album:",0)==0)||(name.rfind("https://open.spotify.com/",0)==0&&(name.find("/playlist/")!=std::string::npos||name.find("/album/")!=std::string::npos));
                             if(!playlistLink){update("Playlist URL required","Library","Use a public YouTube or Spotify playlist");break;}
