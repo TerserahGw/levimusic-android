@@ -73,7 +73,7 @@ public final class MainActivity extends Activity {
         if(catalogLoadingMore||!MusicCatalog.hasMore(catalogQuery))return;
         final String query=catalogQuery;final int ticket=catalogGeneration;catalogLoadingMore=true;
         io.execute(()->{try{List<MusicCatalog.Song> result=MusicCatalog.search("@more:"+query);handler.post(()->{
-            catalogLoadingMore=false;if(ticket!=catalogGeneration||showingPlaylists||!query.equals(catalogQuery)||result.size()<=lastSearch.size()){moreCatalog=null;return;}
+            catalogLoadingMore=false;if(ticket!=catalogGeneration||showingPlaylists||!query.equals(catalogQuery))return;if(result.size()<=lastSearch.size()){moreCatalog=null;return;}
             int y=catalogScroll.getScrollY(),shown=list.getChildCount();render(result);
             while(appendCatalog!=null&&list.getChildCount()<shown+32)appendCatalog.run();
             catalogScroll.post(()->catalogScroll.scrollTo(0,y));
@@ -527,7 +527,7 @@ public final class MainActivity extends Activity {
                 byte[] buffer=new byte[8192];
                 int read;
                 while((read=in.read(buffer))>=0){
-                    if(output.size()+read>4_000_000)throw new java.io.IOException("Backup too large");
+                    if(output.size()+read>64_000_000)throw new java.io.IOException("Backup too large");
                     if(read>0)output.write(buffer,0,read);
                 }
                 String json=output.toString("UTF-8");

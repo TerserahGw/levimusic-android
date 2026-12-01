@@ -2786,12 +2786,12 @@ public:
             jobs_.push_back({Action::Seek,{},n});cv_.notify_one();return true;
         }
         if(action=="searchMore"){
-            if(!catalogMore_||catalogBusy_||catalogQuery_.empty())return false;
+            if(!catalogMore_||catalogBusy_||catalogQuery_.empty()||rightTab_!=0)return false;
             catalogBusy_=true;return enqueue(Action::Search,"@more:"+catalogQuery_);
         }
         if(action=="search"){
             if(value.empty())return false;
-            libraryMode_=0;rightTab_=0;page_=0;selected_=-1;
+            catalogMore_=false;catalogBusy_=false;libraryMode_=0;rightTab_=0;page_=0;selected_=-1;
             return enqueue(Action::Search,value);
         }
         if(action=="play"){
@@ -4924,8 +4924,8 @@ private:
         lm_embedded::Engine embedded(env,enabled_);
         HybridPlayer player(embedded);
         auto localCatalog=[&](const char* operation,const std::string& input,int limit=5000){
-            if(!embeddedEnabled_)return std::vector<Track>{};
-            auto reply=embedded.call(operation,canonicalSpotifyShare(input));if(reply.empty())return std::vector<Track>{};
+            if(!embeddedEnabled_){catalogMore_=false;return std::vector<Track>{};}
+            auto reply=embedded.call(operation,canonicalSpotifyShare(input));if(reply.empty()){catalogMore_=false;return std::vector<Track>{};}
             if(std::string_view(operation)=="search"){auto meta=makeJson(env,reply);catalogMore_=meta&&optString(env,meta,"hasMore")=="true";if(meta)env->DeleteLocalRef(meta);}
             return parseBridgeSearch(env,reply,limit);
         };
@@ -5588,7 +5588,7 @@ private:
                                 std::lock_guard lock(mu_);
                                 results_.clear();selected_=-1;page_=0;
                             } else if(!key.empty()){
-                                std::string query=canonicalSpotifyShare(job.query);query.resize(std::min(query.size(),query.rfind("https://",0)==0?size_t(2048):size_t(160)));
+                                std::string query=canonicalSpotifyShare(job.query);query.resize(std::min(query.size(),query.starts_with("@more:")?size_t(166):(query.starts_with("https://")||query.starts_with("spotify:"))?size_t(2048):size_t(160)));
                                 update("Searching",job.query,"Searching via LeviMusic companion...");
                                 std::string reply=bridgeGet("/v1/search?query="+encode(env,query),key);
                                 auto found=parseBridgeSearch(env,reply);
@@ -5608,6 +5608,7 @@ private:
                                     if(!more){selected_=-1;page_=0;}
                                 }
                             } else {
+                                catalogBusy_=false;catalogMore_=false;
                                 update("Bridge Key missing","Open LeviMusic settings","Paste the pairing key from the APK");
                             }
                             break;
@@ -5783,6 +5784,7 @@ private:
                             found=offlineTracks(self_.getConfigDir()/"music",more?job.query.substr(6):job.query);
                             if(job.query!="offline"){
                                 auto online=localCatalog("search",job.query);
+                                if(more&&online.empty()){catalogMore_=false;catalogBusy_=false;break;}
                                 if(online.empty()&&!more&&enabled_&&aurelisFallback_)online=searchAurelis(env,server,job.query);
                                 found.insert(found.end(),online.begin(),online.end());
                             }
@@ -5796,7 +5798,7 @@ private:
                             found=searchAudiusFrom(env,job.query,"https://discoveryprovider.audius.co/v1",key);
 #endif
                         catalogBusy_=false;
-                        if(more&&!catalogMore_&&found.empty())break;
+                        if(more&&found.empty())break;
                         loadTrackCovers(env,found);
                         {
                             std::lock_guard lock(mu_);

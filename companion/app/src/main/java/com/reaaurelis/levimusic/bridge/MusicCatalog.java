@@ -46,11 +46,11 @@ public final class MusicCatalog {
 
     private static final Object SEARCH_LOCK=new Object();
     private static SearchExtractor searchExtractor;
-    private static org.schabi.newpipe.extractor.Page searchNext;
-    private static String searchQuery="";
+    private static volatile org.schabi.newpipe.extractor.Page searchNext;
+    private static volatile String searchQuery="";
     private static final ArrayList<Song> searchSnapshot=new ArrayList<>();
     private static final java.util.HashSet<String> searchSeen=new java.util.HashSet<>();
-    public static boolean hasMore(String query){synchronized(SEARCH_LOCK){return searchQuery.equals(query)&&searchNext!=null&&searchSnapshot.size()<5000;}}
+    public static boolean hasMore(String query){return searchQuery.equals(query)&&searchNext!=null;}
     private static List<Song> searchBatch(String query,boolean more)throws Exception{
         synchronized(SEARCH_LOCK){
             if(!more){initialize();searchQuery=query;searchSnapshot.clear();searchSeen.clear();searchNext=null;searchExtractor=ServiceList.YouTube.getSearchExtractor(query,List.of("videos"),"");searchExtractor.fetchPage();}
