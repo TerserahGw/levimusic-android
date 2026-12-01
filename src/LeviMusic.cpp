@@ -4735,7 +4735,7 @@ private:
         const auto drawSongs=[&](const std::vector<Track>& songs,bool isRadio,
                                  bool addControl,bool isSaved){
             for(size_t i=0;i<l.rows.size();++i){
-                size_t n=static_cast<size_t>page+i;
+                size_t n=static_cast<size_t>(page)+i;
                 if(n>=songs.size())break;
                 Rect row=l.rows[i];
                 const bool chosen=isRadio?n==0:static_cast<int>(n)==current;
@@ -4830,7 +4830,7 @@ private:
                      l.right.y+l.right.h*.55f,waiting,11.5f*u,C_DIM,58);
             }else{
                 for(size_t i=0;i<l.rows.size();++i){
-                    const size_t n=static_cast<size_t>page+i;
+                    const size_t n=static_cast<size_t>(page)+i;
                     if(n>=timedLyrics.size())break;
                     Rect row=l.rows[i];
                     const float raw=animation_?std::clamp(contentMotion*1.45f-float(i)*.055f,0.f,1.f):1.f;
@@ -4875,7 +4875,7 @@ private:
                 icon("plus",l.savedCreate.x+14*u,l.savedCreate.y+6*u,18*u);
                 }else text(l.savedInput.x+9*u,l.savedInput.y+21*u,libraryLabel("@folder:"+localFolder,""),12*u,C_TEXT,48);
                 for(size_t i=0;i<l.rows.size();i++){
-                    size_t index=static_cast<size_t>page+i;
+                    size_t index=static_cast<size_t>(page)+i;
                     if(index>=playlistNames.size())break;
                     Rect row=l.rows[i];
                     const float raw=animation_?std::clamp(contentMotion*1.42f-float(i)*.055f,0.f,1.f):1.f;
