@@ -125,7 +125,7 @@ std::vector<Track> offlineTracks(const std::filesystem::path& folder,const std::
                track.artist.find(query)==std::string::npos&&
                name.find(query)==std::string::npos)continue;
             found.push_back(std::move(track));
-            if(found.size()>=300)break;
+            if(found.size()>=5000)break;
         }
     }catch(...){}
     std::sort(found.begin(),found.end(),[](const Track& a,const Track& b){return a.title<b.title;});
@@ -875,7 +875,7 @@ ImportedPlaylist importYoutubePlaylist(JNIEnv* env,const std::string& url){
             int count=length?env->CallIntMethod(entries,length):0;
             if(clearException(env,"playlist length"))count=0;
             std::set<std::string> seen;
-            for(int i=0;i<std::min(count,300);++i){
+            for(int i=0;i<std::min(count,5000);++i){
                 auto row=item?env->CallObjectMethod(entries,item,i):nullptr;
                 if(!row||clearException(env,"playlist row"))continue;
                 auto video=optString(env,row,"id");
@@ -910,7 +910,7 @@ ImportedPlaylist importYoutubePlaylist(JNIEnv* env,const std::string& url){
     std::set<std::string> seen;
     const std::string marker="\"playlistVideoRenderer\":{";
     size_t at=0;
-    while((at=page.find(marker,at))!=std::string::npos&&imported.tracks.size()<300){
+    while((at=page.find(marker,at))!=std::string::npos&&imported.tracks.size()<5000){
         auto next=page.find(marker,at+marker.size());
         std::string_view block(page.data()+at,std::min<size_t>(
             std::min(next==std::string::npos?page.size():next,page.size())-at,5000));
@@ -1567,6 +1567,7 @@ std::string bridgeGet(const std::string& path,const std::string& token) {
                        path.rfind("/v1/lyrics?",0)==0?26000:
                        path.rfind("/v1/offline/save?",0)==0?180000:
                        path.rfind("/v1/playlist/import?",0)==0?240000:
+                       path.rfind("/v1/playlist/",0)==0||path.rfind("/v1/queue",0)==0?15000:
                        path.rfind("/v1/play?",0)==0?3500:1500;
     timeval timeout{};timeout.tv_sec=timeoutMs/1000;
     timeout.tv_usec=(timeoutMs%1000)*1000;
@@ -1580,7 +1581,7 @@ std::string bridgeGet(const std::string& path,const std::string& token) {
         std::string request="GET "+path+" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nX-LeviMusic-Token: "+token+"\r\n\r\n";
         if(::send(fd,request.data(),request.size(),MSG_NOSIGNAL)>0) {
             char buf[4096];
-            while(body.size()<262144) {
+            while(body.size()<16*1024*1024) {
                 ssize_t got=::recv(fd,buf,sizeof(buf),0);
                 if(got<=0)break;
                 body.append(buf,static_cast<size_t>(got));
@@ -1593,7 +1594,7 @@ std::string bridgeGet(const std::string& path,const std::string& token) {
     return pos!=std::string::npos?body.substr(pos+4):std::string{};
 }
 
-std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source,int limit=25) {
+std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source,int limit=5000) {
     std::vector<Track> tracks;
     jobject root=makeJson(env,source);
     if(!root)return tracks;
@@ -1635,7 +1636,7 @@ std::vector<std::string> parsePlaylistNames(JNIEnv* env,const std::string& body)
         jmethodID count=cls?env->GetMethodID(cls,"length","()I"):nullptr;
         jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
         int size=count?env->CallIntMethod(array,count):0;
-        for(int i=0;i<std::min(300,size);i++){
+        for(int i=0;i<std::min(5000,size);i++){
             jobject obj=item?env->CallObjectMethod(array,item,i):nullptr;
             if(obj){std::string name=optString(env,obj,"name");
                 if(!name.empty()&&std::none_of(names.begin(),names.end(),
@@ -2567,6 +2568,8 @@ class LeviMusic {
     int coverCount_=0;
     std::map<std::string,std::string> coverImages_;
     int selected_=-1,page_=0,volume_=75,elapsed_=0,total_=0;
+    std::string catalogQuery_;
+    std::atomic<bool> catalogMore_{false},catalogBusy_{false};
     int repeatMode_=1; // 0 off, 1 all, 2 one; playlists loop by default.
     bool shuffle_=false,bridgePlaylistQueue_=false;
     bool open_=false,typing_=false,hud_=true,lyricsOn_=true,playing_=false,shutdown_=false;
@@ -2682,7 +2685,7 @@ public:
         auto boolean=[](bool v){return v?"true":"false";};
         auto list=[](const std::vector<Track>& tracks){
             std::string out="[";
-            for(size_t i=0;i<std::min<size_t>(tracks.size(),300);++i){
+            for(size_t i=0;i<std::min<size_t>(tracks.size(),5000);++i){
                 const auto& t=tracks[i];if(i)out+=',';
                 out+="{\"id\":"+jsonQuoted(t.id)+",\"title\":"+jsonQuoted(t.title)+
                     ",\"artist\":"+jsonQuoted(t.artist)+",\"art\":"+jsonQuoted(t.art)+"}";
@@ -2699,9 +2702,9 @@ public:
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(useBridge_?"Bridge":standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
-        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus);
+        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_);
         out+=",\"playlists\":[";
-        for(size_t i=0;i<std::min<size_t>(names.size(),300);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
+        for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         for(const auto& row:quickSettings){
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
@@ -2781,6 +2784,10 @@ public:
             bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
             if(jobs_.size()>=30)return false;
             jobs_.push_back({Action::Seek,{},n});cv_.notify_one();return true;
+        }
+        if(action=="searchMore"){
+            if(!catalogMore_||catalogBusy_||catalogQuery_.empty())return false;
+            catalogBusy_=true;return enqueue(Action::Search,"@more:"+catalogQuery_);
         }
         if(action=="search"){
             if(value.empty())return false;
@@ -3191,14 +3198,14 @@ private:
     bool readLocalPlaylists(const std::filesystem::path& path){
         try{
             if(!std::filesystem::is_regular_file(path)||
-               std::filesystem::file_size(path)>4'000'000)return false;
+               std::filesystem::file_size(path)>64'000'000)return false;
             std::ifstream file(path,std::ios::binary);
             std::string header;size_t count=0;
-            if(!(file>>header>>count)||header!="LMPL1"||count>40)return false;
+            if(!(file>>header>>count)||header!="LMPL1"||count>500)return false;
             std::map<std::string,std::vector<Track>> loaded;
             for(size_t i=0;i<count;++i){
                 std::string name;size_t size=0;
-                if(!(file>>std::quoted(name)>>size)||name.empty()||name.size()>120||size>300)
+                if(!(file>>std::quoted(name)>>size)||name.empty()||name.size()>120||size>5000)
                     return false;
                 auto& songs=loaded[name];
                 for(size_t j=0;j<size;++j){
@@ -3228,7 +3235,7 @@ private:
                         <<std::quoted(song.artist)<<' '<<std::quoted(song.art)<<'\n';
             }
             file.flush();if(!file)return false;
-            file.close();if(!file||std::filesystem::file_size(tmp)>4'000'000)return false;
+            file.close();if(!file||std::filesystem::file_size(tmp)>64'000'000)return false;
             if(std::filesystem::exists(path)){
                 std::filesystem::remove(backup);std::filesystem::rename(path,backup);
             }
@@ -3771,7 +3778,7 @@ private:
                     std::max(0,int(lyrics_.size())-1-active);
                 const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,30*l.m))),low,high);
                 changed=next!=playerLyricOffset_;playerLyricOffset_=next;
-            }else if(opened&&(settingsOpen_||compactUi_)){
+            }else if(opened){
                 std::lock_guard lock(mu_);
                 const float start=pointerStartY_.contains(e.pointerId)?pointerStartY_[e.pointerId]:e.y;
                 const int origin=pointerStartPage_.contains(e.pointerId)?pointerStartPage_[e.pointerId]:page_;
@@ -3793,7 +3800,8 @@ private:
                 if(settingsOpen_){changed=next!=settingsScroll_;settingsScroll_=next;}
                 else {changed=next!=page_;page_=next;
                     if(changed&&rightTab_==2)lyricsAutoScroll_=false;
-                    if(changed)contentChanged_=std::chrono::steady_clock::now();}
+                    if(changed)contentChanged_=std::chrono::steady_clock::now();
+                    if(rightTab_==0&&catalogMore_&&!catalogBusy_&&!catalogQuery_.empty()&&page_+visible+3>=int(count)&&jobs_.size()<30){catalogBusy_=true;jobs_.push_back({Action::Search,"@more:"+catalogQuery_});cv_.notify_one();}}
             }
             if(changed)paint();return true;
         }
@@ -3917,7 +3925,7 @@ private:
                 int active=0;
                 for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
                 if(compactUi_)page_=std::max(0,active-2);
-                else page_=std::max(0,active/5);
+                else page_=std::max(0,active-2);
             }
             pl::input::hideKeyboard();
         }else if(l.tabPlaylist.contains(e.x,e.y)){
@@ -3975,22 +3983,8 @@ private:
                 lyricsAutoScroll_=true;
                 int active=0;
                 for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
-                page_=compactUi_?std::max(0,active-2):std::max(0,active/5);
+                page_=compactUi_?std::max(0,active-2):std::max(0,active-2);
                 contentChanged_=std::chrono::steady_clock::now();
-            }else if(l.pagePrev.contains(e.x,e.y)){
-                if(!compactUi_){std::lock_guard lock(mu_);page_=std::max(0,page_-1);
-                    if(tab==2)lyricsAutoScroll_=false;
-                    contentChanged_=std::chrono::steady_clock::now();}
-            }else if(l.pageNext.contains(e.x,e.y)){
-                if(!compactUi_){std::lock_guard lock(mu_);
-                    const size_t count=tab==0?results_.size():
-                            tab==1?queueTracks_.size():
-                            tab==2?lyrics_.size():
-                            mode==1?visibleLibrary(playlistNames_,localFolder_).size():results_.size();
-                    if(static_cast<size_t>((page_+1)*5)<count){++page_;
-                        if(tab==2)lyricsAutoScroll_=false;
-                        contentChanged_=std::chrono::steady_clock::now();}
-                }
             }else{
                 int selected=-1;
                 std::string id,name;
@@ -4001,7 +3995,7 @@ private:
                     std::lock_guard lock(mu_);
                     auto visible=visibleLibrary(playlistNames_,localFolder_);
                     for(size_t i=0;i<l.rows.size();i++){
-                        int index=(compactUi_?page_:page_*5)+static_cast<int>(i);
+                        int index=page_+static_cast<int>(i);
                         const bool inRange=tab==0?index<static_cast<int>(results_.size()):
                             tab==1?index<static_cast<int>(queueTracks_.size()):
                             tab==2?index<static_cast<int>(lyrics_.size()):
@@ -4213,7 +4207,7 @@ private:
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
-                const int follow=compactUi_?std::max(0,active-2):std::max(0,active/5);
+                const int follow=compactUi_?std::max(0,active-2):std::max(0,active-2);
                 if(page_!=follow){page_=follow;contentChanged_=std::chrono::steady_clock::now();}
             }
             panelAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-panelToggled_).count();
@@ -4735,22 +4729,13 @@ private:
             if(active)box({r.x+9*u,r.y+r.h-2.5f*u,r.w-18*u,1.5f*u},ambientSoft,2.f);
         }
         const auto drawPage=[&](size_t count,const std::string& prefix){
-            if(!compact&&count>5){
-                box(l.pagePrev,0xFF34373EU,7.f);
-                icon("chevron-left",l.pagePrev.x+9*u,l.pagePrev.y+6*u,18*u);
-                box(l.pageNext,0xFF34373EU,7.f);
-                icon("chevron-right",l.pageNext.x+9*u,l.pageNext.y+6*u,18*u);
-            }
-            const std::string state=compact?
-                ("SCROLL "+std::to_string(std::min<size_t>(count,count?size_t(page+1):0))+" / "+
-                 std::to_string(count)):
-                (std::to_string(page+1)+" / "+std::to_string(std::max<size_t>(1,(count+4)/5)));
+            const std::string state="SCROLL "+std::to_string(std::min<size_t>(count,count?size_t(page+1):0))+" / "+std::to_string(count);
             text(l.right.x+14*u,l.right.y+l.right.h-14*u,prefix+"  "+state,10*u,C_DIM,41);
         };
         const auto drawSongs=[&](const std::vector<Track>& songs,bool isRadio,
                                  bool addControl,bool isSaved){
             for(size_t i=0;i<l.rows.size();++i){
-                size_t n=static_cast<size_t>(compact?page:page*5)+i;
+                size_t n=static_cast<size_t>page+i;
                 if(n>=songs.size())break;
                 Rect row=l.rows[i];
                 const bool chosen=isRadio?n==0:static_cast<int>(n)==current;
@@ -4817,7 +4802,7 @@ private:
             }else{
                 drawSongs(queueTracks,true,false,false);
                 const size_t shown=std::min<size_t>(queueTracks.size(),queueTracks.empty()?0:
-                    size_t(compact?page+1:(page+1)*5));
+                    size_t(page+1));
                 text(l.right.x+15*u,l.right.y+l.right.h-15*u,
                      "UP NEXT "+std::to_string(shown)+" / "+
                      std::to_string(queueTracks.size())+
@@ -4845,7 +4830,7 @@ private:
                      l.right.y+l.right.h*.55f,waiting,11.5f*u,C_DIM,58);
             }else{
                 for(size_t i=0;i<l.rows.size();++i){
-                    const size_t n=static_cast<size_t>(compact?page:page*5)+i;
+                    const size_t n=static_cast<size_t>page+i;
                     if(n>=timedLyrics.size())break;
                     Rect row=l.rows[i];
                     const float raw=animation_?std::clamp(contentMotion*1.45f-float(i)*.055f,0.f,1.f):1.f;
@@ -4890,7 +4875,7 @@ private:
                 icon("plus",l.savedCreate.x+14*u,l.savedCreate.y+6*u,18*u);
                 }else text(l.savedInput.x+9*u,l.savedInput.y+21*u,libraryLabel("@folder:"+localFolder,""),12*u,C_TEXT,48);
                 for(size_t i=0;i<l.rows.size();i++){
-                    size_t index=static_cast<size_t>(compact?page:page*5)+i;
+                    size_t index=static_cast<size_t>page+i;
                     if(index>=playlistNames.size())break;
                     Rect row=l.rows[i];
                     const float raw=animation_?std::clamp(contentMotion*1.42f-float(i)*.055f,0.f,1.f):1.f;
@@ -4938,14 +4923,15 @@ private:
         JNIEnv* env=scope.env;
         lm_embedded::Engine embedded(env,enabled_);
         HybridPlayer player(embedded);
-        auto localCatalog=[&](const char* operation,const std::string& input,int limit=25){
+        auto localCatalog=[&](const char* operation,const std::string& input,int limit=5000){
             if(!embeddedEnabled_)return std::vector<Track>{};
             auto reply=embedded.call(operation,canonicalSpotifyShare(input));if(reply.empty())return std::vector<Track>{};
+            if(std::string_view(operation)=="search"){auto meta=makeJson(env,reply);catalogMore_=meta&&optString(env,meta,"hasMore")=="true";if(meta)env->DeleteLocalRef(meta);}
             return parseBridgeSearch(env,reply,limit);
         };
         auto localPlaylist=[&](const std::string& url){
             ImportedPlaylist result;
-            if(embeddedEnabled_){auto json=embedded.call("search",canonicalSpotifyShare(url));result.tracks=parseBridgeSearch(env,json,300);
+            if(embeddedEnabled_){auto json=embedded.call("search",canonicalSpotifyShare(url));result.tracks=parseBridgeSearch(env,json,5000);
                 if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");result.partial=optString(env,root,"partial")=="true";env->DeleteLocalRef(root);}
                     if(result.name.empty())result.name="Imported Playlist";return result;}}
             if(enabled_&&aurelisFallback_&&youtubeUrl(url))return importYoutubePlaylist(env,url);return result;
@@ -4978,12 +4964,12 @@ private:
             return bool(f>>std::quoted(t.id)>>std::quoted(t.title)>>std::quoted(t.artist)>>std::quoted(t.art))&&validTrack(t);
         };
         auto readList=[&](std::istream& f,std::vector<Track>& list){
-            size_t n=0;if(!(f>>n)||n>300)return false;
+            size_t n=0;if(!(f>>n)||n>5000)return false;
             for(size_t i=0;i<n;++i){Track t;if(!readTrack(f,t))return false;list.push_back(std::move(t));}return true;
         };
         auto loadRecovery=[&](){
             try{
-                if(!std::filesystem::is_regular_file(recoveryPath)||std::filesystem::file_size(recoveryPath)>2'000'000)return;
+                if(!std::filesystem::is_regular_file(recoveryPath)||std::filesystem::file_size(recoveryPath)>32'000'000)return;
                 std::ifstream f(recoveryPath);std::string magic;Recovery x;
                 if(!(f>>magic>>x.position>>x.duration>>x.repeat>>x.playlistMode>>x.shuffle>>std::quoted(x.playlist))||
                     magic!="LMREC1"||x.position<0||x.duration<=0||x.position>x.duration||x.repeat<0||x.repeat>2||x.playlist.size()>120||
@@ -5008,7 +4994,7 @@ private:
                 auto tmp=recoveryPath;tmp+=".tmp";std::ofstream f(tmp,std::ios::trunc);
                 f<<"LMREC1 "<<x.position<<' '<<x.duration<<' '<<x.repeat<<' '<<x.playlistMode<<' '<<x.shuffle<<' '<<std::quoted(x.playlist)<<'\n';
                 auto writeTrack=[&](const Track& t){f<<std::quoted(t.id)<<' '<<std::quoted(t.title)<<' '<<std::quoted(t.artist)<<' '<<std::quoted(t.art)<<'\n';};
-                auto writeList=[&](const std::vector<Track>& items){size_t n=std::min<size_t>(items.size(),300);f<<n<<'\n';for(size_t i=0;i<n;++i)writeTrack(items[i]);};
+                auto writeList=[&](const std::vector<Track>& items){size_t n=std::min<size_t>(items.size(),5000);f<<n<<'\n';for(size_t i=0;i<n;++i)writeTrack(items[i]);};
                 writeTrack(x.song);writeList(x.queue);writeList(x.order);f.flush();if(!f)return;f.close();if(f)std::filesystem::rename(tmp,recoveryPath);
             }catch(...){}
         };
@@ -5016,7 +5002,7 @@ private:
         auto finalizeTrack=[&](const Track& tr,int resume,const std::string& key,bool offline){
             playingTrack=tr;
 #if defined(LEVI_STANDALONE)
-            if(!localPlaylists_.contains("Recently Played")&&localPlaylists_.size()<40)localPlaylists_["Recently Played"]={};
+            if(!localPlaylists_.contains("Recently Played")&&localPlaylists_.size()<500)localPlaylists_["Recently Played"]={};
             if(auto it=localPlaylists_.find("Recently Played");it!=localPlaylists_.end()){
                 auto& recent=it->second;if(recent.empty()||recent.front().id!=tr.id){std::erase_if(recent,[&](const Track& t){return t.id==tr.id;});recent.insert(recent.begin(),tr);if(recent.size()>100)recent.resize(100);saveLocalPlaylists();}
             }
@@ -5428,7 +5414,7 @@ private:
                         case Action::PlaylistOpen: {
                             if(key.empty())break;
                             auto reply=bridgeGet("/v1/playlist/tracks?name="+encode(env,job.query),key);
-                            auto songs=parseBridgeSearch(env,reply,300);
+                            auto songs=parseBridgeSearch(env,reply,5000);
                             loadTrackCovers(env,songs);
                             {std::lock_guard lock(mu_);results_=std::move(songs);
                                 libraryMode_=2;activePlaylist_=job.query;
@@ -5454,7 +5440,7 @@ private:
                         case Action::PlaylistCreate: {
                             if(key.empty())break;
                             if(job.query.empty()){update("Name required","New playlist","Enter a name");break;}
-                            bool importing=job.query.rfind("https://",0)==0||job.query.rfind("spotify:playlist:",0)==0;
+                            bool importing=job.query.rfind("https://",0)==0||(job.query.rfind("spotify:playlist:",0)==0||job.query.rfind("spotify:album:",0)==0);
                             auto reply=importing?bridgeGet("/v1/playlist/import?url="+
                                 encode(env,canonicalSpotifyShare(job.query)),key):bridgeGet("/v1/playlist/create?name="+
                                 encode(env,job.query),key);
@@ -5538,7 +5524,7 @@ private:
                                 loadTrackCovers(env,songs);
                                 std::lock_guard lock(mu_);
                                 results_=std::move(songs);
-                                page_=std::min(page_,std::max(0,int((results_.size()+4)/5)-1));
+                                page_=std::min(page_,std::max(0,int(results_.size())-1));
                                 selected_=-1;
                             }else update("Remove failed",name,"Retry from the playlist");
                             break;
@@ -5596,6 +5582,8 @@ private:
                                 action="seek&position="+std::to_string(job.positionMs);
                             break;
                         case Action::Search: {
+                            const bool more=job.query.starts_with("@more:");
+                            if(!more){std::lock_guard lock(mu_);catalogQuery_=job.query;catalogMore_=false;catalogBusy_=false;}
                             if(job.query.empty()){
                                 std::lock_guard lock(mu_);
                                 results_.clear();selected_=-1;page_=0;
@@ -5604,6 +5592,8 @@ private:
                                 update("Searching",job.query,"Searching via LeviMusic companion...");
                                 std::string reply=bridgeGet("/v1/search?query="+encode(env,query),key);
                                 auto found=parseBridgeSearch(env,reply);
+                                auto meta=makeJson(env,reply);catalogMore_=meta&&optString(env,meta,"hasMore")=="true";if(meta)env->DeleteLocalRef(meta);catalogBusy_=false;
+                                if(more&&found.empty())break;
                                 loadTrackCovers(env,found);
                                 bool foundAny=!found.empty();
                                 if(!foundAny){
@@ -5615,8 +5605,7 @@ private:
                                     results_=std::move(found);
                                     searchCache_=results_;
                                     libraryMode_=0;
-                                    selected_=-1;
-                                    page_=0;
+                                    if(!more){selected_=-1;page_=0;}
                                 }
                             } else {
                                 update("Bridge Key missing","Open LeviMusic settings","Paste the pairing key from the APK");
@@ -5776,23 +5765,25 @@ private:
             if(hasJob){
                 switch(job.action){
                     case Action::Search:{
+                        const bool more=job.query.starts_with("@more:");
+                        if(!more){std::lock_guard lock(mu_);catalogQuery_=job.query;catalogMore_=false;catalogBusy_=false;}
                         if(job.query.empty()){update("Search","Empty query","Tap search and enter a title");break;}
 #if defined(LEVI_STANDALONE)
                         update("Searching",job.query,"Checking local music and embedded engine...");
                         std::string server;
                         {std::lock_guard lock(mu_);server=chruBase_;}
                         std::vector<Track> found;
-                        if((youtubeUrl(job.query)&&job.query.find("list=")!=std::string::npos)||job.query.rfind("spotify:playlist:",0)==0||(job.query.rfind("https://open.spotify.com/",0)==0&&job.query.find("/playlist/")!=std::string::npos)){
+                        if((youtubeUrl(job.query)&&job.query.find("list=")!=std::string::npos)||(job.query.rfind("spotify:playlist:",0)==0||job.query.rfind("spotify:album:",0)==0)||(job.query.rfind("https://open.spotify.com/",0)==0&&(job.query.find("/playlist/")!=std::string::npos||job.query.find("/album/")!=std::string::npos))){
                             found=localPlaylist(job.query).tracks;
                         }else if(youtubeUrl(job.query)||job.query.rfind("https://open.spotify.com/",0)==0||job.query.rfind("spotify:track:",0)==0){
                             found=localCatalog("search",job.query);
                             if(found.empty()&&enabled_&&aurelisFallback_&&youtubeUrl(job.query)){auto direct=resolveYoutubeTrack(env,job.query);
                                 if(!direct.id.empty())found.push_back(std::move(direct));}
                         }else{
-                            found=offlineTracks(self_.getConfigDir()/"music",job.query);
+                            found=offlineTracks(self_.getConfigDir()/"music",more?job.query.substr(6):job.query);
                             if(job.query!="offline"){
                                 auto online=localCatalog("search",job.query);
-                                if(online.empty()&&enabled_&&aurelisFallback_)online=searchAurelis(env,server,job.query);
+                                if(online.empty()&&!more&&enabled_&&aurelisFallback_)online=searchAurelis(env,server,job.query);
                                 found.insert(found.end(),online.begin(),online.end());
                             }
                         }
@@ -5804,13 +5795,14 @@ private:
                         if(found.empty())
                             found=searchAudiusFrom(env,job.query,"https://discoveryprovider.audius.co/v1",key);
 #endif
+                        catalogBusy_=false;
+                        if(more&&!catalogMore_&&found.empty())break;
                         loadTrackCovers(env,found);
                         {
                             std::lock_guard lock(mu_);
                             results_=std::move(found);
                             searchCache_=results_;
-                            selected_=-1;
-                            page_=0;
+                            if(!more){selected_=-1;page_=0;}
                         }
                         if(!searchCache_.empty())update("Search results",job.query,
                             std::to_string(searchCache_.size())+" songs found");
@@ -5907,7 +5899,7 @@ private:
                                 selected_=shuffle_?0:int(std::find_if(results_.begin(),results_.end(),
                                     [&](const Track& item){return item.id==current.id;})-results_.begin());
                                 queueTracks_.clear();const int n=static_cast<int>(results_.size());
-                                for(int i=0;i<n&&i<40;++i)queueTracks_.push_back(
+                                for(int i=0;i<n;++i)queueTracks_.push_back(
                                     results_[static_cast<size_t>((selected_+i)%n)]);
                                 okay=true;
                             }
@@ -5926,19 +5918,19 @@ private:
                                 const int n=static_cast<int>(results_.size());
                                 selected_=(selected_+(job.action==Action::Next?1:n-1))%n;
                                 queueTracks_.clear();
-                                for(int i=0;i<n&&i<40;++i)
+                                for(int i=0;i<n;++i)
                                     queueTracks_.push_back(results_[static_cast<size_t>((selected_+i)%n)]);
-                                standaloneQueueSelection_=false;page_=selected_/5;
+                                standaloneQueueSelection_=false;page_=std::max(0,selected_-2);
                             }else if(job.action==Action::Next&&queueTracks_.size()>1){
                                 Track next=queueTracks_[1];queueTracks_.erase(queueTracks_.begin());
                                 results_.push_back(next);selected_=static_cast<int>(results_.size())-1;
-                                standaloneQueueSelection_=true;page_=selected_/5;
+                                standaloneQueueSelection_=true;page_=std::max(0,selected_-2);
                             }else
 #endif
                             if(!results_.empty()){
                                 int n=static_cast<int>(results_.size());
                                 selected_=(selected_+(job.action==Action::Next?1:n-1))%n;
-                                page_=selected_/6;
+                                page_=std::max(0,selected_-2);
                             }
                         }
                         playSelected();break;
@@ -5974,8 +5966,8 @@ private:
                     }
                     case Action::PlaylistCreate:{
                         std::string name=job.query;
-                        if(name.rfind("https://",0)==0||name.rfind("spotify:playlist:",0)==0){
-                            const bool playlistLink=(youtubeUrl(name)&&name.find("list=")!=std::string::npos)||name.rfind("spotify:playlist:",0)==0||(name.rfind("https://open.spotify.com/",0)==0&&name.find("/playlist/")!=std::string::npos);
+                        if(name.rfind("https://",0)==0||(name.rfind("spotify:playlist:",0)==0||name.rfind("spotify:album:",0)==0)){
+                            const bool playlistLink=(youtubeUrl(name)&&name.find("list=")!=std::string::npos)||(name.rfind("spotify:playlist:",0)==0||name.rfind("spotify:album:",0)==0)||(name.rfind("https://open.spotify.com/",0)==0&&(name.find("/playlist/")!=std::string::npos||name.find("/album/")!=std::string::npos));
                             if(!playlistLink){update("Playlist URL required","Library","Use a public YouTube or Spotify playlist");break;}
                             update("Importing playlist","Online playlist","Reading public metadata and matching tracks...");
                             auto imported=localPlaylist(name);
@@ -6004,8 +5996,8 @@ private:
                         if(name.empty()||name.size()>96||name.find_first_of("\r\n")!=std::string::npos){
                             update("Playlist name invalid","Library","Enter a shorter name");break;
                         }
-                        if(localPlaylists_.size()>=40&&!localPlaylists_.contains(name)){
-                            update("Playlist limit reached",name,"Maximum 40 playlists");break;
+                        if(localPlaylists_.size()>=500&&!localPlaylists_.contains(name)){
+                            update("Playlist limit reached",name,"Maximum 500 playlists");break;
                         }
                         if(localPlaylists_.contains(name)){
                             update("Playlist exists",name,"Open it from the list");break;
@@ -6073,7 +6065,7 @@ private:
                             collect(offlineTracks(self_.getConfigDir()/"music"),"Offline");
                             for(const auto& item:localPlaylists_)collect(item.second,item.first);
                             std::sort(matches.begin(),matches.end(),[](const Track& a,const Track& b){return libraryLower(a.title)<libraryLower(b.title);});
-                            if(matches.size()>300)matches.resize(300);
+                            
                             loadTrackCovers(env,matches);
                             std::lock_guard lock(mu_);results_=std::move(matches);activePlaylist_=job.query;libraryMode_=2;page_=0;selected_=-1;break;
                         }
@@ -6103,7 +6095,7 @@ private:
                             update("Choose a playlist","Library","Create or open a playlist, then tap P+");break;
                         }
                         auto& songs=it->second;
-                        if(songs.size()>=300){update("Playlist full",name,"Maximum 300 songs");break;}
+                        if(songs.size()>=5000){update("Playlist full",name,"Maximum 5000 songs");break;}
                         if(std::none_of(songs.begin(),songs.end(),
                             [&](const Track& song){return song.id==track.id;})){
                             songs.push_back(track);
@@ -6125,7 +6117,7 @@ private:
                             update("Remove failed",name,"Check free storage");break;
                         }
                         {std::lock_guard lock(mu_);results_=it->second;
-                            page_=std::min(page_,std::max(0,int((results_.size()+4)/5)-1));selected_=-1;}
+                            page_=std::min(page_,std::max(0,int(results_.size())-1));selected_=-1;}
                         break;
                     }
                     case Action::PlaylistPlay:{
@@ -6142,7 +6134,7 @@ private:
                             playlistOrder_=results_;shuffle_=false;
                             queueTracks_.clear();
                             const int n=static_cast<int>(results_.size());
-                            for(int i=0;i<n&&i<40;++i)
+                            for(int i=0;i<n;++i)
                                 queueTracks_.push_back(results_[static_cast<size_t>((selected_+i)%n)]);
                         }
                         playSelected();break;
@@ -6151,7 +6143,7 @@ private:
                         std::lock_guard lock(mu_);
                         auto it=std::find_if(searchCache_.begin(),searchCache_.end(),
                             [&](const Track& item){return item.id==job.query;});
-                        if(it!=searchCache_.end()&&queueTracks_.size()<40&&
+                        if(it!=searchCache_.end()&&queueTracks_.size()<5000&&
                            std::none_of(queueTracks_.begin(),queueTracks_.end(),
                            [&](const Track& item){return item.id==job.query;}))
                             queueTracks_.push_back(*it);
@@ -6174,7 +6166,7 @@ private:
                              queueTracks_.erase(queueTracks_.begin(),it);
                              results_.push_back(next);selected_=static_cast<int>(results_.size())-1;
                              standaloneQueueSelection_=true;standalonePlaylistQueue_=false;
-                             page_=selected_/5;found=true;
+                             page_=std::max(0,selected_-2);found=true;
                          }}
                         if(found)playSelected();
                         break;

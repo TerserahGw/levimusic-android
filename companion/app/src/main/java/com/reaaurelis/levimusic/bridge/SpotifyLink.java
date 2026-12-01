@@ -37,13 +37,13 @@ public final class SpotifyLink {
         }catch(Exception e){return null;}
     }
     private static SpotifyLink of(String type,String id){
-        if(!("track".equals(type)||"playlist".equals(type))||!ID.matcher(id).matches())return null;
+        if(!("track".equals(type)||"playlist".equals(type)||"album".equals(type))||!ID.matcher(id).matches())return null;
         return new SpotifyLink(type,id);
     }
     public static boolean isTrackKey(String id){return id!=null&&id.matches("spotify_[A-Za-z0-9]{22}");}
     public String uri(){return "spotify:"+type+":"+id;}
     public String url(){return "https://open.spotify.com/"+type+"/"+id;}
-    public boolean isPlaylist(){return "playlist".equals(type);}
+    public boolean isPlaylist(){return "playlist".equals(type)||"album".equals(type);}
     public String trackKey(){
         if(isPlaylist())throw new IllegalStateException("Playlist is not a track");
         return "spotify_"+id;

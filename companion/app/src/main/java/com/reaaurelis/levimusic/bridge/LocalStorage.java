@@ -15,7 +15,7 @@ import java.util.*;
 final class LocalStorage {
     static final String ROOT="Local Storage";
     static final String PREFIX=ROOT+" / ";
-    private static final int PAGE=300, MAX=12000;
+    // MediaStore supplies the device catalog; one continuous list per real folder.
     private static volatile Map<String,List<MusicCatalog.Song>> playlists=Collections.emptyMap();
     private static volatile Map<String,MusicCatalog.Song> index=Collections.emptyMap();
     private static volatile Map<String,String> sourceFolders=Collections.emptyMap();
@@ -52,7 +52,7 @@ final class LocalStorage {
         String[] fields={MediaStore.Audio.Media._ID,MediaStore.Audio.Media.TITLE,MediaStore.Audio.Media.ARTIST,
             MediaStore.Audio.Media.DURATION,MediaStore.Audio.Media.DISPLAY_NAME,folderColumn,MediaStore.Audio.Media.ALBUM};
         try(Cursor cursor=c.getContentResolver().query(base,fields,MediaStore.Audio.Media.IS_MUSIC+"!=0",null,MediaStore.Audio.Media.TITLE+" ASC")){
-            if(cursor!=null)while(cursor.moveToNext()&&fresh.size()<MAX){
+            if(cursor!=null)while(cursor.moveToNext()){
                 long duration=cursor.getLong(3);if(duration<=0)continue;
                 Uri uri=ContentUris.withAppendedId(base,cursor.getLong(0));String id=key(uri.toString());
                 String title=tidy(value(cursor,1),200);if(title.isEmpty())title=tidy(value(cursor,4),200);if(title.isEmpty())continue;
@@ -73,11 +73,7 @@ final class LocalStorage {
         sourceFolders=Collections.unmodifiableMap(origins);index=Collections.unmodifiableMap(fresh);playlists=Collections.unmodifiableMap(grouped);scanned=now;
     }
     private static void pages(Map<String,List<MusicCatalog.Song>> dest,String name,List<MusicCatalog.Song> songs){
-        for(int i=0;i<songs.size();i+=PAGE){
-            String label=i==0?name:(name.equals(ROOT)?PREFIX+"All songs":name)+" ("+(i/PAGE+1)+")";
-            while(dest.containsKey(label))label+=" ";
-            dest.put(label,Collections.unmodifiableList(new ArrayList<>(songs.subList(i,Math.min(i+PAGE,songs.size())))));
-        }
+        dest.put(name,Collections.unmodifiableList(new ArrayList<>(songs)));
     }
     static Map<String,List<MusicCatalog.Song>> playlists(Context c){refresh(c);return playlists;}
     static List<MusicCatalog.Song> songs(Context c,String name){refresh(c);List<MusicCatalog.Song> s=playlists.get(name);return s==null?Collections.emptyList():new ArrayList<>(s);}

@@ -20,8 +20,8 @@ public final class PlaylistStore {
     static final String SEARCH_PREFIX="@library-search:";
     private static final String PREFS="levimusic_playlists";
     private static final String DATA="playlists_json";
-    private static final int MAX_PLAYLISTS=40;
-    private static final int MAX_TRACKS=300;
+    private static final int MAX_PLAYLISTS=500;
+    private static final int MAX_TRACKS=5000;
     private PlaylistStore(){}
 
     private static AtomicFile file(Context context){
@@ -34,7 +34,7 @@ public final class PlaylistStore {
                 ByteArrayOutputStream buffer=new ByteArrayOutputStream();
                 byte[] chunk=new byte[8192];int n;
                 while((n=input.read(chunk))!=-1){
-                    if(buffer.size()+n>4_000_000)throw new IllegalStateException("Playlist data too large");
+                    if(buffer.size()+n>64_000_000)throw new IllegalStateException("Playlist data too large");
                     buffer.write(chunk,0,n);
                 }
                 return new JSONArray(new String(buffer.toByteArray(),StandardCharsets.UTF_8));
@@ -51,7 +51,7 @@ public final class PlaylistStore {
         FileOutputStream output=null;
         try{
             byte[] bytes=playlists.toString().getBytes(StandardCharsets.UTF_8);
-            if(bytes.length>4_000_000)return false;
+            if(bytes.length>64_000_000)return false;
             output=data.startWrite();output.write(bytes);
             data.finishWrite(output);
             return true;
@@ -80,7 +80,7 @@ public final class PlaylistStore {
         if(name.isEmpty())return result(false,"Enter a playlist name");
         JSONArray data=read(context);
         if(find(data,name)>=0)return result(false,"Playlist already exists");
-        if(data.length()>=MAX_PLAYLISTS)return result(false,"Maximum 40 playlists");
+        if(data.length()>=MAX_PLAYLISTS)return result(false,"Maximum 500 playlists");
         JSONObject item=new JSONObject();
         try{item.put("name",name).put("tracks",new JSONArray());}catch(Exception ignored){}
         data.put(item);
@@ -163,7 +163,7 @@ public final class PlaylistStore {
         if(name.isEmpty())name="Imported playlist";
         JSONArray data=read(context);
         if(find(data,name)>=0)return result(false,"Playlist name already exists; rename it first");
-        if(data.length()>=MAX_PLAYLISTS)return result(false,"Maximum 40 playlists");
+        if(data.length()>=MAX_PLAYLISTS)return result(false,"Maximum 500 playlists");
         JSONArray tracks=new JSONArray();
         java.util.HashSet<String> seen=new java.util.HashSet<>();
         for(MusicCatalog.Song song:songs){
@@ -242,7 +242,7 @@ public final class PlaylistStore {
         }
         List<MusicCatalog.Song> result=new ArrayList<>(found.values());
         result.sort(java.util.Comparator.comparing((MusicCatalog.Song song)->song.title,String.CASE_INSENSITIVE_ORDER).thenComparing(song->song.id));
-        return result.size()>MAX_TRACKS?new ArrayList<>(result.subList(0,MAX_TRACKS)):result;
+        return result;
     }
     // Keep the exact read-only search snapshot used by the UI, so row indices do not drift.
     private static String lastSearchName="";
@@ -272,7 +272,7 @@ public final class PlaylistStore {
         return root.toString();
     }
     public static synchronized JSONObject importBackup(Context context,String json) {
-        if(json==null || json.length()>4_000_000)
+        if(json==null || json.length()>64_000_000)
             return result(false,"Backup exceeds 4 MB limit");
         try {
             JSONObject root=new JSONObject(json);
@@ -292,7 +292,7 @@ public final class PlaylistStore {
                     return result(false,"Duplicate or invalid playlist name");
                 JSONArray songs=item.optJSONArray("tracks");
                 if(songs==null||songs.length()>MAX_TRACKS)
-                    return result(false,"Playlist exceeds 300 songs");
+                    return result(false,"Playlist exceeds 5000 songs");
                 JSONArray valid=new JSONArray();
                 for(int j=0;j<songs.length();j++){
                     JSONObject song=songs.optJSONObject(j);

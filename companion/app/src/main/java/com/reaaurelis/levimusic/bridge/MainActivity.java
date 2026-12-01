@@ -53,7 +53,32 @@ public final class MainActivity extends Activity {
     private boolean showingPlaylists=false;
     private String localBrowseFolder="";
     private LinearLayout mainArea, fullPlayer, miniPlayer, navigation, queueList;
-    private ScrollView queueScroll;
+    private ScrollView queueScroll,catalogScroll;
+    private Runnable appendCatalog,appendQueue,moreCatalog;
+    private int catalogGeneration,queueGeneration;
+    private boolean catalogLoadingMore;
+    private String catalogQuery="";
+    private void resetCatalog(){catalogGeneration++;appendCatalog=null;moreCatalog=null;list.removeAllViews();}
+    private void batchCatalog(int total,java.util.function.IntConsumer row){
+        final int ticket=catalogGeneration;final int[] next={0};
+        appendCatalog=()->{if(ticket!=catalogGeneration)return;int end=Math.min(total,next[0]+32);while(next[0]<end)row.accept(next[0]++);if(next[0]>=total)appendCatalog=null;};
+        appendCatalog.run();
+    }
+    private void batchQueue(int total,java.util.function.IntConsumer row){
+        final int ticket=++queueGeneration;final int[] next={0};
+        appendQueue=()->{if(ticket!=queueGeneration)return;int end=Math.min(total,next[0]+32);while(next[0]<end)row.accept(next[0]++);if(next[0]>=total)appendQueue=null;};
+        appendQueue.run();
+    }
+    private void fetchMoreCatalog(){
+        if(catalogLoadingMore||!MusicCatalog.hasMore(catalogQuery))return;
+        final String query=catalogQuery;final int ticket=catalogGeneration;catalogLoadingMore=true;
+        io.execute(()->{try{List<MusicCatalog.Song> result=MusicCatalog.search("@more:"+query);handler.post(()->{
+            catalogLoadingMore=false;if(ticket!=catalogGeneration||showingPlaylists||!query.equals(catalogQuery)||result.size()<=lastSearch.size()){moreCatalog=null;return;}
+            int y=catalogScroll.getScrollY(),shown=list.getChildCount();render(result);
+            while(appendCatalog!=null&&list.getChildCount()<shown+32)appendCatalog.run();
+            catalogScroll.post(()->catalogScroll.scrollTo(0,y));
+        });}catch(Exception error){handler.post(()->{catalogLoadingMore=false;moreCatalog=null;headerStatus.setText("More results unavailable");});}});
+    }
     private LyricKaraokePanel lyricPanel;
     private TextView miniTitle, miniArtist, queueTab, lyricsTab, playerEyebrow, heroNow;
     private ImageView largeCover,miniCover;
@@ -205,7 +230,8 @@ public final class MainActivity extends Activity {
         listTitleParams.topMargin=dp(5);
         mainArea.addView(listTitle,listTitleParams);
 
-        ScrollView scroller=new ScrollView(this);
+        ScrollView scroller=catalogScroll=new ScrollView(this);
+        scroller.setOnScrollChangeListener((v,x,y,oldX,oldY)->{if(y>oldY&&list!=null&&list.getHeight()-y-scroller.getHeight()<dp(240)){if(appendCatalog!=null)appendCatalog.run();else if(moreCatalog!=null)moreCatalog.run();}});
         scroller.setFillViewport(true);
         scroller.setVerticalScrollBarEnabled(false);
         list=column();
@@ -353,9 +379,9 @@ public final class MainActivity extends Activity {
         showingPlaylists=false;libraryTitle.setText("Discover music");
         String query=searchInput.getText().toString().trim();
         if(query.isEmpty()||searching)return;
-        searching=true;
+        searching=true;catalogQuery=query;catalogLoadingMore=false;
         trackCount.setText("Searching...");
-        list.removeAllViews();
+        resetCatalog();
         TextView msg=text("Finding music...",14,SECONDARY,false);
         msg.setPadding(dp(12),dp(35),0,dp(35));
         add(list,msg,-1,-2);
@@ -367,7 +393,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     searching=false;
                     trackCount.setText("Unavailable");
-                    list.removeAllViews();
+                    resetCatalog();
                     TextView error=text("Search failed: "+(e.getMessage()==null?"check your connection":e.getMessage()),13,SECONDARY,false);
                     error.setPadding(0,dp(24),0,dp(24));
                     add(list,error,-1,-2);
@@ -380,13 +406,13 @@ public final class MainActivity extends Activity {
         lastSearch=new java.util.ArrayList<>(songs);
         showingPlaylists=false;libraryTitle.setText("Discover music");
         trackCount.setText(songs.size()+" results");
-        list.removeAllViews();
+        resetCatalog();
         if(songs.isEmpty()){
             add(list,text("No matching songs",14,SECONDARY,false),-1,-2);return;
         }
-        int i=0;
-        for(MusicCatalog.Song song:songs){
-            final int number=++i;
+        if(MusicCatalog.hasMore(catalogQuery))moreCatalog=this::fetchMoreCatalog;
+        batchCatalog(songs.size(),index->{
+            MusicCatalog.Song song=songs.get(index);
             LinearLayout row=new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(bg(SURFACE,13));
@@ -406,6 +432,7 @@ public final class MainActivity extends Activity {
             TextView artist=text(song.artist==null?"":song.artist,11,SECONDARY,false);
             artist.setSingleLine(true);artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
             artist.setPadding(0,dp(3),0,0);
+            artist.setOnClickListener(v->{if(song.artist!=null&&!song.artist.isEmpty()){searchInput.setText(song.artist);search();}});
             add(details,artist,-1,-2);
             row.addView(details,new LinearLayout.LayoutParams(0,-2,1));
             TextView length=text(format(song.durationMs),11,SOFT,false);
@@ -421,7 +448,7 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(65));
             params.bottomMargin=dp(7);
             list.addView(row,params);
-        }
+        });
     }
 
     private static final int REQUEST_LRC=1201;
@@ -599,7 +626,7 @@ public final class MainActivity extends Activity {
         localBrowseFolder="";
         showingPlaylists=true;libraryTitle.setText("My Playlists");
         trackCount.setText("");
-        list.removeAllViews();
+        resetCatalog();
         librarySearchControl();
         PlaylistStore.create(this,"Favorites");
         localRow("Offline storage · "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this)),()->new AlertDialog.Builder(this).setTitle("Offline storage").setMessage("Saved music and lyrics: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))+"\nOffline files are kept when clearing lyrics cache.").setPositiveButton("OK",null).show());
@@ -689,7 +716,7 @@ public final class MainActivity extends Activity {
     private void showLocalFolder(String folder){
         localBrowseFolder=folder;showingPlaylists=true;
         libraryTitle.setText(folder.equals(LocalStorage.ROOT)?folder:folder.substring(folder.lastIndexOf('/')+1));
-        trackCount.setText(folder);list.removeAllViews();librarySearchControl();
+        trackCount.setText(folder);resetCatalog();librarySearchControl();
         localRow("‹  "+(folder.equals(LocalStorage.ROOT)?"All playlists":"Parent folder"),()->{
             if(folder.equals(LocalStorage.ROOT))showPlaylists();
             else {int cut=folder.lastIndexOf('/');showLocalFolder(folder.substring(0,cut).trim());}
@@ -712,7 +739,7 @@ public final class MainActivity extends Activity {
         libraryTitle.setText(search?"Search results: "+playlist.substring(PlaylistStore.SEARCH_PREFIX.length()):LocalStorage.reserved(playlist)&&playlist.startsWith(LocalStorage.PREFIX)?playlist.substring(playlist.lastIndexOf('/')+1):playlist);
         List<MusicCatalog.Song> songs=PlaylistStore.songs(this,playlist);
         trackCount.setText(songs.size()+" songs");
-        list.removeAllViews();
+        resetCatalog();
         TextView back=text("‹  "+(localBrowseFolder.isEmpty()?"All playlists":"Back to folder"),13,SECONDARY,true);
         back.setPadding(dp(12),dp(10),0,dp(16));
         back.setOnClickListener(v->{if(localBrowseFolder.isEmpty())showPlaylists();else showLocalFolder(localBrowseFolder);});add(list,back,-1,-2);
@@ -721,9 +748,8 @@ public final class MainActivity extends Activity {
             io.execute(()->{int done=0,failed=0;for(MusicCatalog.Song item:songs){if(Thread.currentThread().isInterrupted())break;final int current=done+failed+1;handler.post(()->headerStatus.setText("Downloading "+current+"/"+songs.size()));try{OfflineLibrary.save(this,item);done++;}catch(Exception ignored){failed++;}}final String status="Saved "+done+" · failed "+failed;handler.post(()->headerStatus.setText(status));});
         }).show());
         if(!LocalStorage.reserved(playlist)&&!playlist.equals("Offline"))localRow("Sort by title / artist",()->new AlertDialog.Builder(this).setTitle("Sort playlist view").setItems(new String[]{"Title","Artist"},(d,w)->showSortedPlaylist(playlist,w)).show());
-        for(int i=0;i<songs.size();i++){
-            final int index=i;
-            MusicCatalog.Song song=songs.get(i);
+        batchCatalog(songs.size(),index->{
+            MusicCatalog.Song song=songs.get(index);
             LinearLayout row=new LinearLayout(this);
             row.setBackground(bg(SURFACE,12));
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -745,13 +771,13 @@ public final class MainActivity extends Activity {
             });
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(54));
             params.bottomMargin=dp(7);list.addView(row,params);
-        }
+        });
     }
     private void showSortedPlaylist(String playlist,int sort){
         List<MusicCatalog.Song> songs=new java.util.ArrayList<>(PlaylistStore.songs(this,playlist));
         songs.sort(java.util.Comparator.comparing((MusicCatalog.Song s)->sort==0?s.title:s.artist,String.CASE_INSENSITIVE_ORDER).thenComparing(s->s.title,String.CASE_INSENSITIVE_ORDER));
-        list.removeAllViews();localRow("‹ Back to playlist",()->showPlaylistSongs(playlist));
-        for(MusicCatalog.Song song:songs)localRow(song.title+"\n"+LocalStorage.subtitle(song),()->{MusicCatalog.activatePlaylistQueue(songs);PlayerService.play(this,song);});
+        resetCatalog();localRow("‹ Back to playlist",()->showPlaylistSongs(playlist));
+        batchCatalog(songs.size(),index->{MusicCatalog.Song song=songs.get(index);localRow(song.title+"\n"+LocalStorage.subtitle(song),()->{MusicCatalog.activatePlaylistQueue(songs);PlayerService.play(this,song);});});
     }
     private void addToPlaylist(MusicCatalog.Song song){
         org.json.JSONArray items=PlaylistStore.list(this,"").optJSONArray("playlists");
@@ -809,7 +835,7 @@ public final class MainActivity extends Activity {
     }
     private void showSettingsTab(){
         libraryTitle.setText("Settings");
-        list.removeAllViews();
+        resetCatalog();
         localRow("Playback diagnostics",()->new AlertDialog.Builder(this).setTitle("Playback diagnostics").setMessage("Engine: Bridge / Media3\n"+headerStatus.getText()+"\nOffline: "+android.text.format.Formatter.formatFileSize(this,OfflineLibrary.storageBytes(this))).setPositiveButton("Copy",(d,w)->{ClipboardManager c=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(c!=null)c.setPrimaryClip(ClipData.newPlainText("LeviMusic diagnostics","Bridge / Media3\n"+headerStatus.getText()));}).setNegativeButton("Close",null).show());
         localRow("Clear automatic lyrics cache",()->{LyricsFinder.clearAutomaticCache(this);headerStatus.setText("Lyrics cache cleared · offline music retained");});
         localRow("Favorites",()->{PlaylistStore.create(this,"Favorites");showPlaylistSongs("Favorites");});
@@ -877,6 +903,7 @@ public final class MainActivity extends Activity {
                 tabs.addView(lyricsTab,new LinearLayout.LayoutParams(0,-2,1));
                 add(fullPlayer,tabs,-1,-2);
                 queueScroll=new ScrollView(this);
+                queueScroll.setOnScrollChangeListener((v,x,y,oldX,oldY)->{if(y>oldY&&appendQueue!=null&&queueList.getHeight()-y-queueScroll.getHeight()<dp(240))appendQueue.run();});
                 queueScroll.setFillViewport(true);queueScroll.setVerticalScrollBarEnabled(false);
                 queueList=column();queueList.setPadding(dp(4),dp(8),dp(4),dp(30));
                 queueScroll.addView(queueList);
@@ -911,9 +938,10 @@ public final class MainActivity extends Activity {
         TextView eyebrow=text("ANTREAN PUTAR",11,ACCENT,true);
         eyebrow.setLetterSpacing(.12f);eyebrow.setPadding(dp(12),dp(8),0,dp(16));
         add(queueList,eyebrow,-1,-2);
-        if(tracks!=null)for(int i=0;i<tracks.length();i++){
+        appendQueue=null;++queueGeneration;
+        if(tracks!=null)batchQueue(tracks.length(),i->{
             JSONObject item=tracks.optJSONObject(i);
-            if(item==null)continue;
+            if(item==null)return;
             String trackId=item.optString("id");
             MusicCatalog.Song song=MusicCatalog.find(trackId);
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
@@ -938,7 +966,7 @@ public final class MainActivity extends Activity {
             if(song!=null)row.setOnClickListener(v->{PlayerService.play(this,song);showUpNext();});
             LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(-1,-2);
             slot.bottomMargin=dp(8);queueList.addView(row,slot);
-        }
+        });
         if(tracks==null||tracks.length()==0){
             TextView help=text("Up Next is empty. Search for a song and add it from the ⋮ menu.",14,SECONDARY,false);
             help.setPadding(dp(14),dp(20),dp(14),dp(20));add(queueList,help,-1,-2);

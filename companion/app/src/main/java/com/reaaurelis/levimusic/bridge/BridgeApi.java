@@ -272,7 +272,7 @@ public final class BridgeApi {
             else if(path.startsWith("/v1/control?"))json=control(path);
             else if(path.startsWith("/v1/search?")){
                 String query=URLDecoder.decode(getParam(path,"query"),"UTF-8");
-                int limit=query.startsWith("https://")?2048:160;
+                int limit=query.startsWith("@more:")?166:query.startsWith("https://")||query.startsWith("spotify:")?2048:160;
                 if(query.length()>limit)query=query.substring(0,limit);
                 json=MusicCatalog.searchJson(query);
             }

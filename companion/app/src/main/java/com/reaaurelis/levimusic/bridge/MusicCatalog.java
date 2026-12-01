@@ -44,6 +44,31 @@ public final class MusicCatalog {
             .retryOnConnectionFailure(true)
             .build();
 
+    private static final Object SEARCH_LOCK=new Object();
+    private static SearchExtractor searchExtractor;
+    private static org.schabi.newpipe.extractor.Page searchNext;
+    private static String searchQuery="";
+    private static final ArrayList<Song> searchSnapshot=new ArrayList<>();
+    private static final java.util.HashSet<String> searchSeen=new java.util.HashSet<>();
+    public static boolean hasMore(String query){synchronized(SEARCH_LOCK){return searchQuery.equals(query)&&searchNext!=null&&searchSnapshot.size()<5000;}}
+    private static List<Song> searchBatch(String query,boolean more)throws Exception{
+        synchronized(SEARCH_LOCK){
+            if(!more){initialize();searchQuery=query;searchSnapshot.clear();searchSeen.clear();searchNext=null;searchExtractor=ServiceList.YouTube.getSearchExtractor(query,List.of("videos"),"");searchExtractor.fetchPage();}
+            else if(!searchQuery.equals(query)||searchExtractor==null||searchNext==null)return List.of();
+            ListExtractor.InfoItemsPage<InfoItem> page=more?searchExtractor.getPage(searchNext):searchExtractor.getInitialPage();
+            for(InfoItem item:page.getItems()){
+                if(!(item instanceof StreamInfoItem))continue;
+                StreamInfoItem stream=(StreamInfoItem)item;String url=stream.getUrl(),id=idFromUrl(url==null?"":url);
+                if(id.isEmpty()||!searchSeen.add(id))continue;
+                String art=stream.getThumbnails()!=null&&!stream.getThumbnails().isEmpty()?stream.getThumbnails().get(stream.getThumbnails().size()-1).getUrl():"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg";
+                searchSnapshot.add(new Song(id,stream.getName(),stream.getUploaderName(),url,art,Math.max(0,stream.getDuration())*1000L));
+                if(searchSnapshot.size()>=5000)break;
+            }
+            searchNext=page.getNextPage();
+            if(searchSnapshot.size()>=5000||page.getItems().isEmpty())searchNext=null;
+            return new ArrayList<>(searchSnapshot);
+        }
+    }
     private MusicCatalog(){}
 
     public static final class Song {
@@ -126,7 +151,7 @@ public final class MusicCatalog {
             List<Song> songs=new ArrayList<>();
             java.util.HashSet<String> ids=new java.util.HashSet<>();
             ListExtractor.InfoItemsPage<StreamInfoItem> page=extractor.getInitialPage();
-            for(int pages=0;page!=null&&pages<15&&songs.size()<300;pages++){
+            for(int pages=0;page!=null&&pages<250&&songs.size()<5000;pages++){
                 for(StreamInfoItem stream:page.getItems()){
                     String id=idFromUrl(stream.getUrl());
                     if(id.isEmpty()||!ids.add(id))continue;
@@ -137,7 +162,7 @@ public final class MusicCatalog {
                     songs.add(new Song(id,stream.getName(),stream.getUploaderName(),
                         "https://www.youtube.com/watch?v="+id,art,
                         Math.max(0,stream.getDuration())*1000L));
-                    if(songs.size()>=300)break;
+                    if(songs.size()>=5000)break;
                 }
                 page=page.getNextPage()==null?null:extractor.getPage(page.getNextPage());
             }
@@ -158,7 +183,7 @@ public final class MusicCatalog {
                 if(name.isEmpty())name="YouTube "+list;
                 List<Song> songs=new ArrayList<>();
                 java.util.HashSet<String> ids=new java.util.HashSet<>();
-                for(int i=0;i<Math.min(entries.length(),300);i++){
+                for(int i=0;i<Math.min(entries.length(),5000);i++){
                     JSONObject item=entries.optJSONObject(i);
                     if(item==null)continue;
                     String id=item.optString("id");
@@ -220,7 +245,7 @@ public final class MusicCatalog {
         if(song==null||playlistQueueMode)return;
         if(PLAY_QUEUE.isEmpty())PLAY_QUEUE.addAll(RESULTS);
         for(Song existing:PLAY_QUEUE)if(song.id.equals(existing.id))return;
-        if(PLAY_QUEUE.size()>=120)PLAY_QUEUE.remove(0);
+        if(PLAY_QUEUE.size()>=5000)PLAY_QUEUE.remove(0);
         PLAY_QUEUE.add(song);
     }
     static synchronized void restoreQueue(List<Song> ordered,List<Song> original,boolean playlist,boolean shuffled){
@@ -261,7 +286,7 @@ public final class MusicCatalog {
     public static synchronized boolean enqueue(Song song){
         if(song==null)return false;
         for(Song x:PLAY_QUEUE)if(x.id.equals(song.id))return false;
-        if(PLAY_QUEUE.size()>=120)return false;
+        if(PLAY_QUEUE.size()>=5000)return false;
         PLAY_QUEUE.add(song);
         REJECTED.remove(song.id);
         return true;
@@ -284,7 +309,7 @@ public final class MusicCatalog {
             Song now=find(currentId);
             if(now!=null)items.put(now.json());
         }else if(index>=0){
-            int visible=Math.min(PLAY_QUEUE.size(),4);
+            int visible=playlistQueueMode?PLAY_QUEUE.size():PLAY_QUEUE.size()-index;
             for(int offset=0;offset<visible;offset++){
                 int at=playlistQueueMode?(index+offset)%PLAY_QUEUE.size():index+offset;
                 if(at>=PLAY_QUEUE.size())break;
@@ -305,6 +330,8 @@ public final class MusicCatalog {
     public static List<Song> search(String keyword) throws Exception {
         if(keyword==null||keyword.trim().isEmpty())return List.of();
         String input=keyword.trim();
+        if(input.startsWith("@more:")){String query=input.substring(6);if(!hasMore(query))return List.of();List<Song> next=searchBatch(query,true);if(!next.isEmpty())synchronized(MusicCatalog.class){RESULTS.clear();RESULTS.addAll(next);}return next;}
+        synchronized(SEARCH_LOCK){searchNext=null;searchQuery="";}
         SpotifyLink spotify=SpotifyLink.parse(input);
         if(spotify!=null||input.startsWith("spotify:")||input.startsWith("https://open.spotify.com/")){
             if(spotify==null)throw new IllegalArgumentException("Use a public Spotify track or playlist URL");
@@ -333,7 +360,7 @@ public final class MusicCatalog {
                     "https://www.youtube.com/watch?v="+id,art,
                     Math.max(0,info.getDuration())*1000L));
         }else{
-        found.addAll(searchCandidates(input));
+        found.addAll(searchBatch(input,false));
         }
         synchronized(MusicCatalog.class){
             RESULTS.clear();
@@ -397,7 +424,7 @@ public final class MusicCatalog {
             for(Song s:data)items.put(s.json());
             reply.put("success",true).put("tracks",items)
                  .put("source",SpotifyLink.parse(query)!=null?"Spotify → YouTube":"YouTube via NewPipeExtractor")
-                 .put("count",items.length());
+                 .put("count",items.length()).put("hasMore",hasMore(query.startsWith("@more:")?query.substring(6):query));
         } catch(Exception e){
             Log.w(TAG,"Search failed",e);
             try{reply.put("success",false).put("error",e.getMessage()==null?"Search unavailable":e.getMessage()).put("tracks",new JSONArray());}

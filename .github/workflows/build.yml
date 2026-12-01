@@ -2,7 +2,7 @@ name: Build & Release LeviMusic Android ARM64
 
 on:
   push:
-    branches: [main, 'work/levimusic-1.6.6', 'beta/1.7.2-spotify', 'beta/1.7.2-oreui', 'beta/1.7.4-embedded-v5', 'release/1.7.4-stable']
+    branches: [main, 'work/levimusic-1.6.6', 'beta/1.7.2-spotify', 'beta/1.7.2-oreui', 'beta/1.7.4-embedded-v5', 'release/1.7.4-stable', 'beta/1.7.5-library-v1']
   workflow_dispatch:
 
 permissions:
@@ -61,7 +61,11 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/release/1.7.4-stable ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/beta/1.7.5-library-v1 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.7.5 && "$(cat BETA_ITERATION)" == 1 ]] || exit 1
+            version=1.7.5
+            already_released=false
+          elif [[ "$GITHUB_REF" == refs/heads/release/1.7.4-stable ]]; then
             [[ "$channel" == stable && "$(cat VERSION)" == 1.7.4 ]] || exit 1
             version=1.7.4
             already_released=false
@@ -351,8 +355,8 @@ jobs:
           sdk="$ANDROID_HOME/build-tools/35.0.0"
           "$sdk/zipalign" -c -P 16 4 "$apk"
           mkdir -p "$RUNNER_TEMP/previous-release"
-          gh release download v1.7.4-Beta4 --pattern 'LeviMusic-Bridge-1.7.4-Beta4.apk' --dir "$RUNNER_TEMP/previous-release"
-          old="$RUNNER_TEMP/previous-release/LeviMusic-Bridge-1.7.4-Beta4.apk"
+          gh release download v1.7.4 --pattern 'LeviMusic-Bridge-1.7.4.apk' --dir "$RUNNER_TEMP/previous-release"
+          old="$RUNNER_TEMP/previous-release/LeviMusic-Bridge-1.7.4.apk"
           cert() { "$sdk/apksigner" verify --print-certs "$1" | grep -F 'certificate SHA-256 digest:'; }
           [[ "$(cert "$old")" == "$(cert "$apk")" ]] || { echo 'Release certificate changed'; exit 1; }
           "$sdk/aapt" dump badging "$apk" > build/bridge-badging.txt
@@ -402,7 +406,7 @@ jobs:
           if-no-files-found: error
 
       - name: Require permanent APK signing before publishing
-        if: ((github.ref == 'refs/heads/beta/1.7.4-embedded-v5' && steps.version.outputs.tag == 'v1.7.4-Beta5') || (github.ref == 'refs/heads/release/1.7.4-stable' && steps.version.outputs.tag == 'v1.7.4')) && steps.signing.outputs.enabled != 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.5-library-v1' && steps.version.outputs.tag == 'v1.7.5-Beta1') && steps.signing.outputs.enabled != 'true'
         run: |
           echo '::error::Release blocked. Configure permanent APK signing with scripts/setup_apk_signing_termux.sh in Termux.'
           exit 1
@@ -420,7 +424,7 @@ jobs:
           fi
 
       - name: Prepare version notes
-        if: ((github.ref == 'refs/heads/beta/1.7.4-embedded-v5' && steps.version.outputs.tag == 'v1.7.4-Beta5') || (github.ref == 'refs/heads/release/1.7.4-stable' && steps.version.outputs.tag == 'v1.7.4')) && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.5-library-v1' && steps.version.outputs.tag == 'v1.7.5-Beta1') && steps.signing.outputs.enabled == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
@@ -435,7 +439,9 @@ jobs:
           channel = os.environ["CHANNEL"]
           previous = os.environ.get("PREVIOUS_TAG", "")
           label = "beta" if channel == "beta" else "stable"
-          if version == "1.7.4" and channel == "beta":
+          if version == "1.7.5" and channel == "beta":
+              notes = Path("release-notes/v1.7.5-Beta1.md").read_text(encoding="utf-8")
+          elif version == "1.7.4" and channel == "beta":
               notes = Path("release-notes/v1.7.4-Beta5.md").read_text(encoding="utf-8")
           elif version == "1.7.4" and channel == "stable":
               notes = Path("release-notes/v1.7.4.md").read_text(encoding="utf-8")
@@ -610,7 +616,7 @@ jobs:
           PY
 
       - name: Publish GitHub Release
-        if: ((github.ref == 'refs/heads/beta/1.7.4-embedded-v5' && steps.version.outputs.tag == 'v1.7.4-Beta5') || (github.ref == 'refs/heads/release/1.7.4-stable' && steps.version.outputs.tag == 'v1.7.4')) && steps.signing.outputs.enabled == 'true'
+        if: (github.ref == 'refs/heads/beta/1.7.5-library-v1' && steps.version.outputs.tag == 'v1.7.5-Beta1') && steps.signing.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -624,12 +630,8 @@ jobs:
           set -euo pipefail
           release_flags=()
           if [[ "$CHANNEL" == beta ]]; then release_flags+=(--prerelease --latest=false); else release_flags+=(--latest); fi
-          if [[ "$TAG" == v1.7.4 && "$GITHUB_REF" == refs/heads/release/1.7.4-stable ]]; then
-            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/1.7.4-stable" --jq .object.sha)" == "$GITHUB_SHA" ]] || exit 0
-          else
-            [[ "$TAG" == v1.7.4-Beta5 && "$GITHUB_REF" == refs/heads/beta/1.7.4-embedded-v5 ]] || exit 1
-            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.4-embedded-v5" --jq .object.sha)" == "$GITHUB_SHA" ]] || exit 0
-          fi
+          [[ "$TAG" == v1.7.5-Beta1 && "$GITHUB_REF" == refs/heads/beta/1.7.5-library-v1 ]] || exit 1
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.5-library-v1" --jq .object.sha)" == "$GITHUB_SHA" ]] || exit 0
           if [[ "$TAG" == v1.7.2-Beta3 ]]; then
             [[ "$GITHUB_REF" == refs/heads/beta/1.7.2-oreui ]] || exit 1
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.7.2-oreui" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'A newer beta revision exists; skip stale publication'; exit 0; }

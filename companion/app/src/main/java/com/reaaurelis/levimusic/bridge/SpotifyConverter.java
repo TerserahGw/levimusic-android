@@ -13,7 +13,7 @@ final class SpotifyConverter {
     private static final OkHttpClient HTTP=new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .connectTimeout(10,TimeUnit.SECONDS).readTimeout(15,TimeUnit.SECONDS).callTimeout(20,TimeUnit.SECONDS).build();
     private static final Pattern NEXT=Pattern.compile("<script\\b(?=[^>]*\\bid\\s*=\\s*['\"]__NEXT_DATA__['\"])[^>]*>(.*?)</script\\s*>",Pattern.CASE_INSENSITIVE|Pattern.DOTALL);
-    private static final int MAX=100;
+    private static final int MAX=5000;
     private static final Map<String,MusicCatalog.Song> CACHE=Collections.synchronizedMap(new LinkedHashMap<String,MusicCatalog.Song>(128,0.75f,true){
         @Override protected boolean removeEldestEntry(Map.Entry<String,MusicCatalog.Song> e){return size()>600;}
     });
@@ -55,7 +55,7 @@ final class SpotifyConverter {
                 while(keys.hasNext()){Object v=o.opt(keys.next());if(v instanceof JSONObject||v instanceof JSONArray)queue.addLast(v);}
             }else if(node instanceof JSONArray){
                 JSONArray a=(JSONArray)node;
-                for(int i=0;i<a.length()&&i<1000;i++){Object v=a.opt(i);if(v instanceof JSONObject||v instanceof JSONArray)queue.addLast(v);}
+                for(int i=0;i<a.length()&&i<5000;i++){Object v=a.opt(i);if(v instanceof JSONObject||v instanceof JSONArray)queue.addLast(v);}
             }
         }
         throw new IOException("Public Spotify metadata unavailable for requested resource");
@@ -64,7 +64,7 @@ final class SpotifyConverter {
         try(Response r=HTTP.newCall(new Request.Builder().url(url).header("Accept","text/html").header("Accept-Language","en-US,en;q=0.8").build()).execute()){
             if(!r.isSuccessful()||r.body()==null)throw new IOException("Spotify public metadata HTTP "+r.code());
             ByteArrayOutputStream out=new ByteArrayOutputStream();
-            try(InputStream in=r.body().byteStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>4*1024*1024)throw new IOException("Spotify page too large");out.write(b,0,n);}}
+            try(InputStream in=r.body().byteStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>16*1024*1024)throw new IOException("Spotify page too large");out.write(b,0,n);}}
             Matcher m=NEXT.matcher(out.toString(StandardCharsets.UTF_8.name()));
             if(!m.find())throw new IOException("Spotify public metadata unavailable");
             return findEntity(new JSONObject(m.group(1)),l);

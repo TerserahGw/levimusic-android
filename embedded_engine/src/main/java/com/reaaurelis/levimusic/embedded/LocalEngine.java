@@ -71,6 +71,19 @@ public final class LocalEngine {
             if(!cmd.equals("warm"))a.command(j);return "ok";
         }catch(Exception|LinkageError e){return failed("Playback",e);}
     }
+    private static SearchExtractor scrollExtractor;
+    private static org.schabi.newpipe.extractor.Page scrollNext;
+    private static String scrollQuery="";
+    private static JSONArray scrollTracks=new JSONArray();
+    private static final Set<String> scrollSeen=new HashSet<>();
+    private static String scrollSearch(String query,boolean more)throws Exception{
+        if(!more){scrollQuery=query;scrollTracks=new JSONArray();scrollSeen.clear();scrollNext=null;scrollExtractor=ServiceList.YouTube.getSearchExtractor(query,Collections.singletonList("videos"),"");scrollExtractor.fetchPage();}
+        else if(!scrollQuery.equals(query)||scrollNext==null||scrollExtractor==null)return new JSONObject().put("tracks",new JSONArray()).put("hasMore",false).toString();
+        ListExtractor.InfoItemsPage<InfoItem> page=more?scrollExtractor.getPage(scrollNext):scrollExtractor.getInitialPage();
+        append(page.getItems(),scrollTracks,scrollSeen,5000,false);
+        scrollNext=page.getNextPage();if(scrollTracks.length()>=5000||page.getItems().isEmpty())scrollNext=null;
+        return new JSONObject().put("ok",true).put("tracks",scrollTracks).put("hasMore",scrollNext!=null).toString();
+    }
     private static final String HOST="https://www.youtube.com/watch?v=";
     private LocalEngine(){}
     public static synchronized boolean initialize(){
@@ -198,6 +211,8 @@ public final class LocalEngine {
         if(cancelled||!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
         if(cancelled)return "";input=input.trim();String cacheKey="search:"+input;String cached=cached(cacheKey);if(cached!=null)return cached;
         begin();try{
+            if(input.startsWith("@more:"))return scrollSearch(input.substring(6),true);
+            scrollNext=null;scrollQuery="";
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();
             String video=id(input);
             Uri uri=Uri.parse(input);String list=uri.isHierarchical()&&"https".equals(uri.getScheme())?uri.getQueryParameter("list"):null;
@@ -206,10 +221,10 @@ public final class LocalEngine {
                 PlaylistExtractor p=ServiceList.YouTube.getPlaylistExtractor("https://www.youtube.com/playlist?list="+list);
                 p.fetchPage();ListExtractor.InfoItemsPage<StreamInfoItem> page=p.getInitialPage();
                 boolean partial=false;
-                for(int i=0;i<15&&page!=null&&found.length()<300;i++){
-                    append(page.getItems(),found,seen,300,false);
+                for(int i=0;i<250&&page!=null&&found.length()<5000;i++){
+                    append(page.getItems(),found,seen,5000,false);
                     if(page.getNextPage()==null)break;
-                    if(found.length()>=300||i==14){partial=true;break;}
+                    if(found.length()>=5000||i==249){partial=true;break;}
                     try{page=p.getPage(page.getNextPage());}catch(Exception e){if(cancelled||found.length()==0)throw e;return new JSONObject().put("ok",true).put("tracks",found).put("name",clean(p.getName(),120)).put("partial",true).toString();}
                 }
                 if(partial)return new JSONObject().put("ok",true).put("tracks",found).put("name",clean(p.getName(),120)).put("partial",true).toString();
@@ -220,8 +235,7 @@ public final class LocalEngine {
                 JSONObject t=track(video,info.getName(),info.getUploaderName());if(t!=null)found.put(t);
             }else{
                 if(input.startsWith("https://")||input.startsWith("http://"))return "";
-                SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(input,Collections.singletonList("videos"),"");
-                extractor.fetchPage();append(extractor.getInitialPage().getItems(),found,seen,25,false);
+                return scrollSearch(input,false);
             }
             return remember(cacheKey,reply(found,""),found.length());
         }catch(Exception|LinkageError e){return failed("Catalog",e);}
