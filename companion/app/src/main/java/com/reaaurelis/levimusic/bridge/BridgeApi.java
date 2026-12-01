@@ -305,6 +305,16 @@ public final class BridgeApi {
                 json=LyricsFinder.find(context,title,artist,duration,
                     song==null?"":song.url,LyricsStore.romanizationLanguage(context));
             }
+            else if(path.startsWith("/v1/batch?")){
+                String op=getParam(path,"op"),name=URLDecoder.decode(getParam(path,"name"),"UTF-8"),source=URLDecoder.decode(getParam(path,"source"),"UTF-8");
+                java.util.LinkedHashSet<String> ids=new java.util.LinkedHashSet<>(java.util.Arrays.asList(URLDecoder.decode(getParam(path,"ids"),"UTF-8").split(",")));
+                java.util.HashMap<String,MusicCatalog.Song> from=new java.util.HashMap<>();for(MusicCatalog.Song s:PlaylistStore.songs(context,source))from.put(s.id,s);
+                java.util.ArrayList<MusicCatalog.Song> selected=new java.util.ArrayList<>();for(String id:ids){MusicCatalog.Song s=MusicCatalog.find(id);if(s==null)s=from.get(id);if(s!=null)selected.add(s);}
+                if(op.equals("download")){int n=DownloadQueue.add(context,selected);json=DownloadQueue.status().put("accepted",n>0);}
+                else if(op.equals("remove"))json=PlaylistStore.batch(context,name,java.util.Collections.emptyList(),ids);
+                else if(op.equals("add"))json=PlaylistStore.batch(context,name,selected,java.util.Collections.emptySet());
+                else json=new JSONObject().put("accepted",false);
+            }
             else if(path.startsWith("/v1/download/")){
                 String op=path.substring("/v1/download/".length()).split("[?]")[0];
                 if(op.equals("add")){String id=URLDecoder.decode(getParam(path,"id"),"UTF-8");MusicCatalog.Song s=MusicCatalog.find(id);

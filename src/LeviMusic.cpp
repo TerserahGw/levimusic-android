@@ -5034,7 +5034,8 @@ private:
         };
         auto batchTracks=[&](const std::string& input){
             std::vector<Track> out;std::set<std::string> seen;std::istringstream in(input);std::string id;
-            std::getline(in,id);while(std::getline(in,id)&&out.size()<5000)if(seen.insert(id).second){auto t=findManagedTrack(id);if(!t.id.empty())out.push_back(std::move(t));}return out;
+            std::map<std::string,Track> all;{std::lock_guard lock(mu_);for(const auto* list:{&results_,&searchCache_,&queueTracks_})for(const auto& t:*list)all.try_emplace(t.id,t);}
+            std::getline(in,id);while(std::getline(in,id)&&out.size()<5000)if(seen.insert(id).second){auto it=all.find(id);if(it!=all.end())out.push_back(it->second);}return out;
         };
         auto lastRecoverySave=std::chrono::steady_clock::now();
         auto finalizeTrack=[&](const Track& tr,int resume,const std::string& key,bool offline){
@@ -5244,7 +5245,7 @@ private:
                             else{downloadActive={};downloadRetry=0;}
                         }
                         env->DeleteLocalRef(root);
-                    }else{offlineBusy_=false;std::lock_guard lock(mu_);offlineStatus_="Download worker unavailable";}
+                    }else{offlineBusy_=false;downloadActive={};downloadRetry=0;std::lock_guard lock(mu_);offlineStatus_="Download worker unavailable";}
                 }
             }
             if(!useBridge_&&!offlineBusy_&&!downloadPaused&&!hasJob){
@@ -5564,9 +5565,11 @@ private:
                         case Action::BatchManage:{
                             auto split=job.query.find('\n');if(split==std::string::npos||key.empty())break;auto op=job.query.substr(0,split);auto tracks=batchTracks(job.query);
                             if(op=="favorite")bridgeGet("/v1/playlist/create?name=Favorites",key);
-                            for(const auto& t:tracks){
-                                if(op=="download"){bridgeGet("/v1/download/add?id="+encode(env,t.id)+"&name="+encode(env,job.context),key);offlineBusy_=true;}
-                                else bridgeGet("/v1/playlist/"+std::string(op=="remove"?"remove":"add")+"?name="+encode(env,op=="favorite"?"Favorites":job.context)+"&id="+encode(env,t.id)+"&source="+encode(env,job.context),key);
+                            for(size_t i=0;i<tracks.size();){
+                                std::string ids;while(i<tracks.size()&&ids.size()+tracks[i].id.size()<1800){if(!ids.empty())ids+=',';ids+=tracks[i++].id;}
+                                if(ids.empty()){++i;continue;}
+                                bridgeGet("/v1/batch?op="+std::string(op=="favorite"?"add":op)+"&name="+encode(env,op=="favorite"?"Favorites":job.context)+"&source="+encode(env,job.context)+"&ids="+encode(env,ids),key);
+                                if(op=="download")offlineBusy_=true;
                             }
                             if(op=="remove"){auto updated=parseBridgeSearch(env,bridgeGet("/v1/playlist/tracks?name="+encode(env,job.context),key));std::lock_guard lock(mu_);if(activePlaylist_==job.context)results_=std::move(updated);}
                             break;

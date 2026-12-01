@@ -5,6 +5,17 @@ import org.json.JSONObject;
 final class TrackIdentity {
     private TrackIdentity(){}
     static String normalize(String s){return s==null?"":java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC).trim().toLowerCase(Locale.ROOT).replaceAll("\\s+"," ");}
+    static final class Index {
+        private final java.util.Set<String> ids=new java.util.HashSet<>(),isrcs=new java.util.HashSet<>(),spotify=new java.util.HashSet<>();
+        private final java.util.Map<String,java.util.List<JSONObject>> metadata=new java.util.HashMap<>();
+        private String key(JSONObject t){return normalize(t.optString("title"))+"\n"+normalize(t.optString("artist"));}
+        boolean contains(JSONObject t){
+            if(t==null)return false;String id=t.optString("id"),isrc=t.optString("isrc").toUpperCase(Locale.ROOT),sp=t.optString("spotifyId");
+            if(!id.isEmpty()&&ids.contains(id)||!isrc.isEmpty()&&isrcs.contains(isrc)||!sp.isEmpty()&&spotify.contains(sp))return true;
+            java.util.List<JSONObject> candidates=metadata.get(key(t));if(candidates!=null)for(JSONObject a:candidates)if(same(a,t))return true;return false;
+        }
+        void add(JSONObject t){if(t==null)return;ids.add(t.optString("id"));String isrc=t.optString("isrc"),sp=t.optString("spotifyId");if(!isrc.isEmpty())isrcs.add(isrc.toUpperCase(Locale.ROOT));if(!sp.isEmpty())spotify.add(sp);metadata.computeIfAbsent(key(t),k->new java.util.ArrayList<>()).add(t);}
+    }
     static boolean same(JSONObject a,JSONObject b){
         if(a==null||b==null)return false;
         if(!a.optString("id").isEmpty()&&a.optString("id").equals(b.optString("id")))return true;

@@ -161,7 +161,7 @@ public final class MusicPanel {
         @JavascriptInterface public boolean command(String action,String setting,String value){
             synchronized(GATE){
                 return current()&&ready&&action!=null&&setting!=null&&value!=null
-                    &&action.length()<=32&&setting.length()<=40&&value.length()<=2048
+                    &&action.length()<=32&&setting.length()<=40&&value.length()<= (action.equals("batchManage")?1000000:2048)
                     &&nativeCommand(action,setting,value);
             }
         }

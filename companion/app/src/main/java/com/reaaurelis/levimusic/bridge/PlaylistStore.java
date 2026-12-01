@@ -124,6 +124,15 @@ public final class PlaylistStore {
         boolean saved=write(context,data);
         return result(saved,saved?"Added to playlist":"Could not save playlist");
     }
+    static synchronized JSONObject batch(Context context,String name,List<MusicCatalog.Song> songs,java.util.Set<String> removeIds){
+        if(LocalStorage.reserved(name)||"Recently Added".equals(name)||"Most Played".equals(name)||"Recently Played".equals(name))return result(false,"Read-only collection");
+        JSONArray data=read(context);int at=find(data,cleanName(name));if(at<0)return result(false,"Playlist not found");
+        JSONObject p=data.optJSONObject(at);JSONArray old=p.optJSONArray("tracks"),next=new JSONArray();TrackIdentity.Index index=new TrackIdentity.Index();
+        if(old!=null)for(int i=0;i<old.length();i++){JSONObject t=old.optJSONObject(i);if(t!=null&&!removeIds.contains(t.optString("id"))){next.put(t);index.add(t);}}
+        for(MusicCatalog.Song s:songs){if(s==null||LocalStorage.isId(s.id)||next.length()>=MAX_TRACKS)continue;JSONObject t=s.json();if(!index.contains(t)){index.add(t);try{t.put("addedAt",System.currentTimeMillis());}catch(Exception ignored){}next.put(t);}}
+        try{p.put("tracks",next);}catch(Exception error){return result(false,"Invalid playlist");}
+        boolean saved=write(context,data);return result(saved,saved?"Playlist updated":"Could not save playlist");
+    }
     public static synchronized JSONObject remove(Context context,String name,String id) {
         if(LocalStorage.reserved(name))return result(false,"Local Storage is read-only");
         JSONArray data=read(context);
@@ -173,13 +182,12 @@ public final class PlaylistStore {
         if(find(data,name)>=0)return result(false,"Playlist name already exists; rename it first");
         if(data.length()>=MAX_PLAYLISTS)return result(false,"Maximum 500 playlists");
         JSONArray tracks=new JSONArray();
-        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        java.util.HashSet<String> seen=new java.util.HashSet<>();TrackIdentity.Index identities=new TrackIdentity.Index();
         for(MusicCatalog.Song song:songs){
             if(tracks.length()>=MAX_TRACKS)break;
             if(song!=null&&(song.id.matches("[A-Za-z0-9_-]{11}")||SpotifyLink.isTrackKey(song.id))&&seen.add(song.id)){
-                JSONObject candidate=song.json();boolean duplicate=false;
-                for(int i=0;i<tracks.length();i++)if(TrackIdentity.same(tracks.optJSONObject(i),candidate)){duplicate=true;break;}
-                if(!duplicate){try{candidate.put("addedAt",System.currentTimeMillis());}catch(Exception ignored){}tracks.put(candidate);}
+                JSONObject candidate=song.json();
+                if(!identities.contains(candidate)){identities.add(candidate);try{candidate.put("addedAt",System.currentTimeMillis());}catch(Exception ignored){}tracks.put(candidate);}
             }
         }
         if(tracks.length()==0)return result(false,"No playable music entries found");
