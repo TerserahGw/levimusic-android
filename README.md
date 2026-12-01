@@ -2,169 +2,126 @@
 
 **A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android (ARM64).**
 
-[![Latest release](https://img.shields.io/github/v/release/TerserahGw/levimusic-android?label=Latest%20release)](https://github.com/TerserahGw/levimusic-android/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/TerserahGw/levimusic-android?label=Latest%20stable)](https://github.com/TerserahGw/levimusic-android/releases/latest)
 [![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-**Current stable build:** v1.7.1 (28 November 2026)
-**Author:** Liliyana Rea de Aurelis · **Platform:** Android arm64-v8a · **Loader:** LeviLauncher
+**Current stable:** [v1.7.5](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.7.5) · 1 December 2026  
+**Author:** Liliyana Rea de Aurelis  
+**Platform:** Android ARM64 · **Loader:** LeviLauncher
 
-LeviMusic 1.7 uses one unified LeviPack. Without pairing it uses the hosted Aurelis Symphony fallback; when the companion app is available it detects the Bridge and switches engines automatically.
+LeviMusic brings music playback, synchronized lyrics and customizable 3D floating lyrics into Minecraft. One unified LeviPack includes an Embedded Engine that works without the companion APK, automatic Bridge selection when paired, and an optional Aurelis Symphony API fallback.
 
-**[Download the latest release](https://github.com/TerserahGw/levimusic-android/releases/latest)** · [All releases](https://github.com/TerserahGw/levimusic-android/releases) · [Feature details](FEATURES.md)
+## Downloads
+
+| Package | Description |
+| --- | --- |
+| [LeviMusic 1.7.5 — LeviPack](https://github.com/TerserahGw/levimusic-android/releases/download/v1.7.5/LeviMusic-1.7.5-arm64-v8a.levipack) | Required in-game mod |
+| [LeviMusic Bridge 1.7.5 — APK](https://github.com/TerserahGw/levimusic-android/releases/download/v1.7.5/LeviMusic-Bridge-1.7.5.apk) | Optional companion, additional sources and device music |
+
+[Latest stable release](https://github.com/TerserahGw/levimusic-android/releases/latest) · [All releases](https://github.com/TerserahGw/levimusic-android/releases) · [Latest stable source code](https://github.com/TerserahGw/levimusic-android/tree/release/1.7.5-stable) · [Detailed feature guide](FEATURES.md)
 
 ## Features
 
-- **Unified playback engine:** Aurelis fallback works without pairing, while the Bridge is selected automatically when the companion is available.
-- **Search / Queue / Playlist tabs:** a touch-friendly in-game interface for landscape Android. Create playlists and add or remove their tracks directly in game.
-- **Editable Up Next:** starting a song creates a temporary related-track radio with up to three future suggestions when available. Remove, play, or add songs to the queue. Saved playlists retain their own order.
-- **Synchronized lyrics:** active-line highlights and word-by-word timing when a source provides authentic word timestamps. Smaller romanized readings appear beneath the original text.
-- **Multiple lyric sources:** QQ Music/QRC, LRCLIB, NetEase, KuGou, lrc.red, BetterLyrics, LiriQo, local lyrics, and supported caption fallbacks. Results vary by song and provider availability.
-- **3D floating lyrics:** client-only world-space lyric panels with Unicode font fallback, Minecraft Style and Smooth fonts, nine curated color palettes plus per-song Auto selection, segmented transitions, and configurable placement. No per-world addon is required; other players do not see your lyrics.
-- **2D HUD lyrics:** synchronized words can be placed above or below the compact HUD and aligned left or right while 3D lyrics remain active.
-- **Settings:** a compact category sidebar keeps General, camera, style, experimental, and keybind options organized while the selected category scrolls independently.
-- **Expanded keybinds:** bind open-and-search, search focus, next, previous, play/pause, stop, repeat, shuffle, volume, lyrics, and HUD actions.
+### Playback & music discovery
 
-This project is an unofficial community mod. It is not affiliated with Mojang, Microsoft, or the LeviLauncher maintainers.
+- Search songs, artists and albums, or paste supported public YouTube, YouTube Music and Spotify links. Spotify tracks can be matched to available recordings; Bridge also supports compatible optional source extensions.
+- Infinite scrolling, incremental loading, cover art and artist metadata.
+- Editable Up Next with Play Next, Add to Queue, reordering, Clear Queue and saving queues as playlists where supported.
+- Repeat, shuffle, playback recovery, engine warm-up, smart prefetch and asynchronous preparation.
+- Improved recommendations using related tracks, artist, title, script/language and genre-related metadata, with recent-track avoidance.
+
+### Library & offline music
+
+- Organized collections: **Your Music**, **Smart Mixes**, **Offline & Device**, and **Your Playlists**.
+- Favorites, Recently Played, Recently Added, Most Played, Daily Mix, Discover Mix, On Repeat and Forgotten Favorites.
+- Library search, title/artist sorting where supported, playlist import and Multi-Select.
+- Offline downloads with available synchronized lyrics, romanization and artwork metadata; queued downloads, retries, pause/resume and cancellation controls.
+- Device music organized into real folders through Android MediaStore (**Bridge only**, permission required). Original device files are read-only to LeviMusic.
+- Listening time statistics and most-played collections.
+
+### Lyrics & visuals
+
+- Synchronized line lyrics and word-by-word highlights when authentic word timestamps are available.
+- Lyrics Studio with per-song source selection and timing offset; optional romanized readings.
+- Multiple sources, including lrc.red, BetterLyrics, LRCLIB, NetEase, QQ Music, LiriQo, local LRC and supported captions.
+- Client-only 3D Floating Lyrics with Minecraft Style / Smooth fonts, Unicode fallback, nine curated palettes plus Auto, segmented transitions and adjustable camera-specific placement.
+- Independently configurable 2D HUD lyrics, six HUD themes, movable controls and twelve configurable keyboard actions.
+
+### Audio & interface
+
+- 10-band equalizer with five presets and custom gains from -12 to +12 dB (**Bridge / Embedded Media3**).
+- Auto, Low, Normal and High quality profiles for supported streams.
+- Experimental crossfade, environmental audio effects, loudness normalization and reactive ambient, subject to the active playback engine.
+- **Modern UI:** ambient cover-driven colors, mini/full player, Home, Search, Library and Settings, horizontal category scrolling, transparent edge fades and deliberate-drag sliders.
+- **Classic UI:** lightweight native interface, categorized Library and Settings, with manual renderer selection and fallback.
+- Efficiency, Balanced and Performance engine profiles.
+
+## Playback engines
+
+| Engine | Companion APK | Description |
+| --- | --- | --- |
+| Bridge | Required | Automatically selected when connected. Media3 playback, source extensions, device music and audio processing. |
+| Embedded | Not required | Local JNI integration with NewPipeExtractor and Media3; Android MediaPlayer fallback. |
+| Aurelis fallback | Not required | Optional hosted API fallback when the local path is unavailable. |
+
+Bridge and Embedded maintain separate local libraries and listening histories. Online source availability depends on providers and network access; the Embedded Engine is not an offline-only mode.
+
+See the [feature guide](FEATURES.md) for engine differences and current limitations.
 
 ## Compatibility
 
 | Component | Requirements / limitations |
 | --- | --- |
-| Device | Android **ARM64 (arm64-v8a)** |
-| Game / launcher | Minecraft Bedrock running through LeviLauncher Android with a compatible native mod loader |
-| Core music features | One unified LeviPack; Aurelis fallback is automatic when the Bridge is unavailable |
-| 3D world lyrics | Native profiles for Minecraft **1.26.52**, **1.26.60**, **1.26.62.1**, and **1.26.66.1** (exact ARM64 Build ID only), and only when the ARM64 binary's Build ID/signatures match |
-| Minecraft 1.26.66.1 | Exact binary profile added in v1.5.1; v1.6.5 adds corrected and signature-locked environment queries plus native matrix validation |
+| Device | Android ARM64 (arm64-v8a); Bridge and Embedded Java modules target Android 9 / API 28 or newer as their minimum |
+| Game / launcher | Minecraft Bedrock through LeviLauncher with a compatible native mod loader |
+| 3D world lyrics | Exact ARM64 profiles for **1.26.52**, **1.26.60**, **1.26.62.1** and **1.26.66.1** |
+| Modern UI default | Verified 1.26.66.1 binary profile on fresh/default settings; other builds default to Classic |
+| Audio effects | Depends on engine, decoder, device and verified native environment detection |
 
-**Important:** A successful CI build does not prove on-device compatibility. The renderer checks native game signatures and may refuse to activate on an unmatched game binary. Do not assume all Minecraft patch versions support 3D lyrics.
+Native renderer support is determined by the exact game Build ID and signatures, not the version number alone. A successful CI build does not prove device compatibility. Shader packs, Vibrant Visuals and ray tracing do not have a guaranteed compatible 3D rendering path. If 3D is unavailable, use 2D HUD lyrics.
 
 ## Installation
 
-Install `LeviMusic-1.7.1-arm64-v8a.levipack`. The optional companion is named **LeviMusic - Aurelis Symphony**. Open it once to enable automatic Bridge pairing; if it is absent or unreachable, the same LeviPack keeps using Aurelis fallback.
+1. Download the latest stable LeviPack and install it through LeviLauncher.
+2. Enable **LeviMusic - Aurelis Online** in the mod menu and enter a world.
+3. Open the in-game music player. The Embedded Engine can work without installing or pairing an APK.
+4. Optional: install the matching **LeviMusic - Aurelis Symphony** Bridge APK, open it and allow the requested permissions as needed. The mod detects the companion automatically.
+5. If automatic pairing fails, copy the recovery key from Bridge Settings / Pair Minecraft and use the in-game pairing option or Bridge Key setting. Notification Access is optional.
 
-## New in v1.7.1 Stable
+Keep the APK and LeviPack on the same release version. To access local device music, grant music/storage access in the Bridge app. For offline audio placed manually in Embedded mode, use the mod configuration directory's `music/` folder with matching same-name `.lrc` files.
 
-- Restores authentic per-word timing across QRC, nested TTML, enhanced LRC, Bridge, Aurelis, and imported offline lyrics.
-- Splits Japanese, Chinese, and Korean lyric lines into timed 3D pieces instead of revealing a short line all at once.
-- Adds Minecraft Style and Smooth 3D fonts; Minecraft Style is the default, slightly more pixelated, and has no black outline.
-- Adds a centered five-line Now Playing lyric timeline with word progress and improved romanized readings.
-- Separates Search, Queue, and Playlist, improves decorated-title matching, and preserves word markers in offline lyrics.
-- Smooths 3D lyric exits and lets the compact HUD be dragged through LeviLauncher's Customize Controls editor.
+## What's new in v1.7.5 Stable
 
-## New in v1.7.0 Stable
+- Expanded search, music libraries, public album/playlist imports and continuous scrolling.
+- Advanced queue editing, Multi-Select, Download Manager and smart collections.
+- 10-band equalizer, audio quality profiles and refined audio effects.
+- Lyrics Studio, improved romanization and synchronized lyrics.
+- Improved recommendations, discovery and listening statistics.
+- Redesigned Library and Settings, scroll-safe controls, horizontal categories and ambient-transparent fades.
+- Reduced redundant loading and fixed library and playback management issues.
 
-- Unified the previous Standard and Standalone packages.
-- Strengthened recordable PCM cave reflections and added Auto/Cave/Underwater diagnostic selection; Immersive Sound remains WIP.
-- Added twelve configurable keyboard actions. Opening the player by keybind focuses Search and opens text input immediately.
-- Added Compact UI [WIP], denser player controls and right-side tabs, scrollable result/playlist lists, and a category-sidebar Settings layout.
-- Renamed and compacted the companion app and added an automatic-pairing tutorial.
-
-## Fixed and improved in v1.6.11
-
-- Standard no longer retains Minecraft `BlockSource` receivers after their callback ends.
-- Room and cave probing now completes synchronously while the live world receiver is valid.
-- Fixes the world-entry crash introduced by the v1.6.10 environment probe.
-
-## Fixed and improved in v1.6.10
-
-- Standard filters live block-query receivers against the current player position so distant world queries cannot replace the active room/cave source.
-- Environment diagnostics now report whether a recent near-player BlockSource is available.
-- Immersive Sound and 3D Lyrics Beats remain Standard-only.
-
-## Fixed and improved in v1.6.9
-
-- Standard now obtains the active `BlockSource` from Minecraft's own verified block-query calls instead of relying on guessed object offsets.
-- Room and cave probes now use the live world receiver, so enclosed spaces can switch Bridge playback to the cave environment reliably.
-- Immersive Sound and 3D Lyrics Beats remain Standard-only.
-
-## Fixed and improved in v1.6.8
-
-- Immersive Sound and 3D Lyrics Beats are now Standard-only; Standalone no longer exposes or runs either experiment.
-- Standard preserves environment updates sent before playback begins and periodically resynchronizes the active environment with Bridge.
-- Room/cave detection covers higher ceilings and irregular walls, while a stronger PCM reflection chain makes indoor echo easier to hear.
-
-## Fixed and improved in v1.6.7
-
-- Standard immersive sound now runs through PCM processing so cave reflections and underwater filtering are retained by internal screen recording.
-- Standalone fixes an Android 16 JNI constructor crash and adds a recordable early cave reflection.
-- Cave/interior detection is stable across short block-query gaps, with stronger reflections and a longer decay.
-- Playback pauses on world exit, resumes on re-entry only when auto-paused, and Bridge playback stops when Minecraft exits.
-
-## Improved in v1.6.6
-
-- Standard and Standalone now use a tunable environmental reverb path instead of relying on equalizer changes alone.
-- Cave and interior detection scans a wider volume, including larger rooms and broad caves.
-- Underwater audio keeps more bass presence while applying a much stronger high-frequency roll-off.
-- Environment transitions refresh both the equalizer and reverb for the current playback session.
-
-## Fixed in v1.6.5
-
-- Corrected an invalid native matrix-stack receiver and added fail-closed matrix validation for Minecraft 1.26.66.1.
-- Replaced the non-working Block-name layout guess with exact-build water and enclosure queries.
-- Standard Bridge now refreshes its audio effects when the detected environment changes in the same playback session.
-- Cave/interior reverb is stronger and underwater playback uses a clearly audible low-pass profile.
-
-## New and fixed in v1.6.4
-
-- Added Repeat and playlist-only Shuffle controls to Now Playing in both variants.
-- Song and public YouTube playlist URLs can be pasted directly into the mod. Tracks imported from a public playlist can be added to saved playlists.
-- Search, Up Next, and playlist rows now show cover art and artist names.
-- Disabling LeviMusic through LeviLauncher Mod Menu now immediately hides the HUD and removes its touch targets.
-- Saved playlists reliably loop from the last track back to the first.
-- Added configurable keyboard bindings for opening the player, Previous, Next, and Play/Pause.
-
-## Fixed in v1.6.3
-
-- Standard/Bridge mode now always exposes the automatic **Offline** playlist in Minecraft.
-- Before returning playlist data to the mod, Bridge reconciles the Offline playlist with downloaded and imported audio files stored by the app.
-- Duplicate Offline entries are suppressed. This hotfix does not change Standalone playback.
-
-## Fixed and improved in v1.6.2
-
-- Offline non-Latin lyrics no longer display a **Font unavailable** placeholder in the 3D world. A line that cannot be rasterized and has no usable romanization is omitted from 3D while its HUD lyric remains available.
-- Playlist playback now follows the saved order in Full and Standalone, keeps Up Next in the same sequence, and loops to the first track after the last.
-- Standard settings include a dedicated **Experimental** tab for 3D Lyrics Beats; this experiment is not included in Standalone.
-- HUD lyrics can be switched independently and positioned at Up Left, Up Right, Down Left, or Down Right around the compact player.
-- Opening the music menu while moving no longer leaves the Minecraft player walking after the movement touch is released.
-
-- The in-game **DL** action accepts Aurelis track IDs of supported lengths and recognizes actual MP3, M4A, WebM, Ogg, AAC, FLAC, and WAV data even when an audio gateway sends a generic content type. Standalone downloads do not rely on the separate playback probe.
-- Bridge retries its offline download through Aurelis if the primary YouTube audio URL fails. An unavailable audio service can still prevent a download.
-- Latin words separated by enhanced LRC timestamps, and readable CamelCase phrases in local LRC, retain their spaces. CJK lyrics are preserved.
-
-## New in v1.6.0
-
-- Import a public YouTube or YouTube Music playlist URL from **Playlists** in the Bridge app, or paste it into the in-game playlist name field. Bridge uses NewPipeExtractor first and Aurelis as a fallback; Standalone uses Aurelis first and a public page fallback. The playlist title and track list are stored locally. Private playlists and unavailable entries cannot be imported.
-- In Full mode, use **Save to Offline** in the Bridge app or tap **DL** on an in-game search result. Bridge saves audio and any available synchronized LRC into an automatically created **Offline** playlist. You can also import local audio files and matching `.lrc` files together through the Bridge app's Android file picker, or add a matching LRC later.
-- In Standalone, tap **DL** on an in-game online search result to download its audio and available synchronized lyrics. You can also place audio files and same-name `.lrc` files manually in the mod configuration directory's `music/` folder (beside `settings.conf`). Open **Playlists → Offline**, or search for `offline`. Supported extensions: MP3, M4A, AAC, OGG, Opus, FLAC, WAV, MP4, and WebM, subject to Android's codec support.
-- Rename or delete playlists from the in-game list using **R** and **X**; tap **X** twice to confirm deletion. Bridge playlists can also be renamed or deleted in the app. Removing a playlist does not delete its downloaded audio.
-
-## Changes in v1.5.1 stable
-
-- Added an exact ARM64 3D renderer profile for Minecraft 1.26.66.1 based on its Build ID and seven verified instruction signatures. The maintainer reported 3D lyrics working on 1.5.1; changes in 1.6.0 still need device testing.
-
-## Previous v1.5.0 changes
-
-- Adopted the provided 3D lyric layout as the default for new installs, while retaining existing user settings. An empty `chruServer` uses the hosted Aurelis endpoint.
-- Renamed the mod to **LeviMusic - Aurelis Online** and added a four-page settings panel inside the game.
-- Create playlists, add search results using **P+**, open playlists, and remove songs with **X** in both modes.
-- Improved settings and playlist persistence with temporary files and backups; Bridge playlists migrate without deleting the previous copy.
-- Previous 3D lyric transitions, Unicode rendering, font choices, and color palettes are included.
+[Full v1.7.5 release notes](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.7.5) · [Previous releases and changelogs](https://github.com/TerserahGw/levimusic-android/releases)
 
 ## Troubleshooting
 
-- **Music controls do not respond:** confirm the Bridge APK and full LeviPack use the same release version and that pairing is complete.
-- **No 3D lyrics:** check the exact Minecraft ARM64 build; turn on the 3D feature only on compatible builds. Try Legacy 2D lyrics separately. See [3D technical notes](docs/WORLD_LYRICS_3D.md).
-- **No lyric lines or recommendations:** third-party sources may be unavailable, rate-limited, or missing timestamp information for that recording.
-- **Standalone cannot play:** check access to the hosted Aurelis Symphony API. An individual YouTube stream can be blocked despite successful search; test an original demo track to separate server connectivity from upstream audio restrictions.
+- **Bridge not connected:** open the matching APK and retry pairing. Use the recovery key if needed. Never share your pairing token publicly.
+- **Music does not play:** check the current engine, internet connection and source availability. Try a different recording or the optional fallback.
+- **Modern UI does not open:** switch Menu Renderer to Classic in LeviLauncher Mod Menu.
+- **No 3D lyrics:** check the exact ARM64 game build and the 3D lyrics setting. Try Classic/Fancy graphics and use 2D HUD lyrics if necessary. [3D technical notes](https://github.com/TerserahGw/levimusic-android/blob/release/1.7.5-stable/docs/WORLD_LYRICS_3D.md).
+- **Missing lyrics:** try another source in Lyrics Studio. Word timing and romanization depend on available metadata.
+- **Missing device songs:** enable the Bridge, grant audio permission and refresh Local Storage.
+- **Slow playback or FPS drops:** try the Efficiency engine profile, reduce visual effects, or disable 3D lyrics while troubleshooting.
 
-Please report reproducible issues through [GitHub Issues](https://github.com/TerserahGw/levimusic-android/issues), including Minecraft version, device architecture, mod version, and relevant logs without private tokens.
+Report reproducible issues at [GitHub Issues](https://github.com/TerserahGw/levimusic-android/issues) with the mod version, Minecraft version/build, device, active engine, UI renderer and relevant logs (without credentials).
 
-## Distribution and updates
+## Source & development
 
-- GitHub Releases: [download and changelog](https://github.com/TerserahGw/levimusic-android/releases).
-- LeviLauncher **External Mods / LeviModHub**: catalog metadata lives in [levimod.json](levimod.json), once the catalog entry is accepted by its maintainers.
-- For a future release, keep the **version** and **minecraft_versions** in levimod.json aligned with its Git tag and verified support. Catalog entries must not claim unsupported renderer versions.
+The latest release implementation is maintained on [`release/1.7.5-stable`](https://github.com/TerserahGw/levimusic-android/tree/release/1.7.5-stable); the default branch may contain older source history. For reproducible builds, use the [v1.7.5 tag](https://github.com/TerserahGw/levimusic-android/tree/v1.7.5) and its [GitHub Actions workflow](https://github.com/TerserahGw/levimusic-android/blob/v1.7.5/.github/workflows/build.yml).
 
-## License and acknowledgments
+The Android companion and Embedded Engine use Java, NewPipeExtractor and AndroidX Media3. The native mod is built with C++ / Android NDK, and Modern UI uses a local Android WebView / JNI bridge. Distribution is through GitHub Releases; LeviModHub catalog availability depends on its maintainers.
 
-Licensed under **[GNU GPL v3](LICENSE)**. See [third-party licenses and acknowledgments](THIRD_PARTY_LICENSES.md) for external components and credited references. Respect applicable platform terms for any online media sources.
+## License & acknowledgments
+
+Licensed under [GNU GPL v3](LICENSE). See [third-party licenses and acknowledgments](https://github.com/TerserahGw/levimusic-android/blob/release/1.7.5-stable/THIRD_PARTY_LICENSES.md). Respect media rights and applicable source-provider terms.
+
+LeviMusic is an unofficial community mod, not affiliated with Mojang, Microsoft or the LeviLauncher maintainers.
