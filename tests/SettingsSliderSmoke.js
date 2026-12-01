@@ -1,0 +1,13 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync('webui/index.html','utf8');
+const src=html.slice(html.indexOf('function slider(label'),html.indexOf('function empty(',html.indexOf('function slider(label')));
+let sent=[],nodes=[];
+function element(){const el={style:{},events:{},children:[],setAttribute(){},setPointerCapture(){},getBoundingClientRect(){return {left:0,width:100}},addEventListener(k,fn){this.events[k]=fn}};nodes.push(el);return el;}
+const env={node:element,button:(label,fn)=>{let e=element();e.click=fn;return e},append:(el,items)=>el.children.push(...items),settingsDragging:false,Math};
+vm.createContext(env);vm.runInContext(src,env);const w=env.slider('Test',50,100,0,v=>sent.push(v)),rail=w.children[1].children[1];
+const ev=(x,y)=>({clientX:x,clientY:y,pointerId:1,button:0,preventDefault(){}});
+rail.events.pointerdown(ev(50,0));rail.events.pointermove(ev(52,30));rail.events.pointerup(ev(52,30));assert.deepStrictEqual(sent,[]);
+rail.events.pointerdown(ev(90,0));rail.events.pointerup(ev(90,0));assert.deepStrictEqual(sent,[]);
+rail.events.pointerdown(ev(50,0));rail.events.pointermove(ev(80,2));rail.events.pointercancel(ev(80,2));assert.deepStrictEqual(sent,[]);
+rail.events.pointerdown(ev(50,0));rail.events.pointermove(ev(80,2));rail.events.pointerup(ev(80,2));assert.deepStrictEqual(sent,[80]);
+w.children[1].children[0].click();assert.deepStrictEqual(sent,[80,79]);console.log('Scroll-safe slider gesture smoke passed');

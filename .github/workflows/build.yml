@@ -236,6 +236,7 @@ jobs:
           Path("build/webui-generated/MusicPanelHtml.java").write_text(java,encoding="utf-8")
           PY
           node --check build/webui-generated/panel.js
+          node tests/SettingsSliderSmoke.js
           javac -encoding UTF-8 --release 8 \
             -classpath "$ANDROID_HOME/platforms/android-35/android.jar" \
             -d build/browser-classes \

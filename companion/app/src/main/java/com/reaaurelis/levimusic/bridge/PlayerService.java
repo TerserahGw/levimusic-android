@@ -424,8 +424,8 @@ public final class PlayerService extends MediaSessionService {
         radioFilling=true;
         final int generation=navigationGeneration;
         final List<String> excluded=MusicCatalog.excludedIds(new ArrayList<>(recentSongs));
-        List<MusicCatalog.Song> recent=PlaylistStore.songs(this,"Recently Played");for(int i=0;i<Math.min(35,recent.size());i++)excluded.add(recent.get(i).id);
         radioWorker.execute(()->{
+            List<MusicCatalog.Song> recent=PlaylistStore.songs(this,"Recently Played");for(int i=0;i<Math.min(35,recent.size());i++)excluded.add(recent.get(i).id);
             List<MusicCatalog.Song> suggestions=List.of();
             try{suggestions=MusicCatalog.recommendMany(current,excluded,required);}
             catch(Exception e){Log.w(TAG,"Recommendation batch failed",e);}
