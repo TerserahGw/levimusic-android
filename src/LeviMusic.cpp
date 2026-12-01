@@ -1331,13 +1331,13 @@ std::string cleanLyricTitle(const std::string& original) {
 std::string bridgeGet(const std::string& path,const std::string& token);
 
 std::vector<Lyric> searchLyrics(JNIEnv* env,const Track& tr,int duration=0,
-                                const std::string& bridgeKey={}) {
+                                const std::string& bridgeKey={},int preferred=0) {
     if(tr.title.empty())return {};
     // First try a user-imported LRC for the exact currently playing track.
     if(!bridgeKey.empty()) {
         std::string response=bridgeGet("/v1/lyrics?title="+encode(env,tr.title)+
              "&artist="+encode(env,tr.artist)+"&duration="+std::to_string(duration)+
-             "&id="+encode(env,tr.id),bridgeKey);
+             "&id="+encode(env,tr.id)+"&source="+std::to_string(preferred),bridgeKey);
         if(!response.empty()) {
             jobject root=makeJson(env,response);
             if(root){
@@ -1357,6 +1357,7 @@ std::vector<Lyric> searchLyrics(JNIEnv* env,const Track& tr,int duration=0,
             }
         }
     }
+    if(preferred!=0)return {};
     // Then use LRCLIB's exact-match endpoint when title, artist and duration are known.
     if(duration>0&&!tr.artist.empty()) {
         const std::string url="https://lrclib.net/api/get?track_name="+encode(env,tr.title)+
@@ -2036,7 +2037,8 @@ class HybridPlayer {
     AndroidPlayer legacy_;
     bool embedded_=false;
     std::string state_="idle",backend_;
-    int pos_=0,dur_=0,env_=0;
+    int pos_=0,dur_=0,env_=0,quality_=-1;
+    std::string bands_;
     bool playing_=false,dsp_=false,norm_=false,meter_=false;
     float intensity_=0;
     std::string cmd(const std::string& body){return engine_.call("playback",body);}
@@ -2082,6 +2084,7 @@ public:
         env_=env;norm_=norm;meter_=meter;if(!embedded_)return;
         cmd("{\"cmd\":\"effects\",\"env\":"+std::to_string(env)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+"}");
     }
+    void tuning(int quality,const std::string& bands){if(quality==quality_&&bands==bands_)return;quality_=quality;bands_=bands;cmd("{\"cmd\":\"tuning\",\"quality\":"+std::to_string(quality)+",\"bands\":"+jsonQuoted(bands)+"}");}
     void prefetch(const std::string& id){if(embedded_)cmd("{\"cmd\":\"prefetch\",\"id\":"+jsonQuoted(id)+"}");}
 };
 
@@ -2320,9 +2323,10 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,44> quickSettings{{
+constexpr std::array<SettingRow,57> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",0,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
+    {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
     {"lyricTrailFollow","Follow player and rise",0,0,1,true},
     {"romanizeLyrics","Romanized subtitles",0,0,1,true},
     {"hud","Show compact player HUD",0,0,1,true},
@@ -2357,6 +2361,18 @@ constexpr std::array<SettingRow,44> quickSettings{{
     {"asyncPreparation","Async audio preparation",4,0,1,true},
     {"embeddedMedia3","Embedded Media3 (experimental)",4,0,1,true},
     {"aurelisFallback","Aurelis API fallback",4,0,1,true},
+    {"audioQuality","Audio quality: Auto / Low / Normal / High",4,0,3,false},
+    {"eqPreset","Equalizer preset: Flat / Bass / Vocal / Rock / Pop",4,0,4,false},
+    {"eqBand0","EQ 31 Hz (dB)",4,-12,12,false},
+    {"eqBand1","EQ 62 Hz (dB)",4,-12,12,false},
+    {"eqBand2","EQ 125 Hz (dB)",4,-12,12,false},
+    {"eqBand3","EQ 250 Hz (dB)",4,-12,12,false},
+    {"eqBand4","EQ 500 Hz (dB)",4,-12,12,false},
+    {"eqBand5","EQ 1000 Hz (dB)",4,-12,12,false},
+    {"eqBand6","EQ 2000 Hz (dB)",4,-12,12,false},
+    {"eqBand7","EQ 4000 Hz (dB)",4,-12,12,false},
+    {"eqBand8","EQ 8000 Hz (dB)",4,-12,12,false},
+    {"eqBand9","EQ 16000 Hz (dB)",4,-12,12,false},
     {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
     {"ambientReactive","Reactive ambient [Bridge / Media3]",4,0,1,true},
     {"lyricBeats","3D Lyrics Beats (Bridge audio)",4,0,1,true},
@@ -2535,6 +2551,7 @@ class LeviMusic {
         bool standalone=false,rebuild=false;
         std::string server,language;
         std::vector<Lyric> original;
+        int preferred=0;
     };
     LyricRequest lyricRequest_;
     uint64_t lyricSerial_=0;
@@ -2555,7 +2572,10 @@ class LeviMusic {
     int libraryMode_=0; // 0 Search, 1 saved playlists, 2 saved tracks, 3 Up Next radio/playlist queue
     std::vector<Lyric> lyrics_, lyricsSource_,lyricsDisplayBase_;
     std::string lyricTrackKey_;
-    std::atomic<int> songLyricOffset_{0},lyricsPreset_{5};
+    std::atomic<int> songLyricOffset_{0},lyricsPreset_{5},lyricPreferred_{0},audioQuality_{0},eqPreset_{0};
+    std::array<std::atomic<int>,10> eqBands_{};
+    LyricRequest lastLyricTrack_;
+    std::string bandsCsv()const{std::string out;for(size_t i=0;i<eqBands_.size();++i){if(i)out+=',';out+=std::to_string(eqBands_[i].load());}return out;}
     std::atomic<bool> normalization_{false},ambientReactive_{false};
     std::atomic<float> ambientLevel_{0.f};
     std::string query_="lofi", title_="LeviMusic", artist_="Online Music";
@@ -2735,7 +2755,7 @@ public:
     // Adapter must call on the verified game UI thread, after authentic view
     // handshake. No public listener or unverified Gameface ABI is installed.
     bool oreCommand(std::string_view action,std::string value={},std::string_view setting={},bool web=false){
-        if(!enabled_||value.size()>2048||value.find('\n')!=std::string::npos||value.find('\0')!=std::string::npos)return false;
+        if(!enabled_||value.size()>(action=="batchManage"?size_t(1000000):size_t(2048))||(value.find('\n')!=std::string::npos&&action!="batchManage"&&action!="queueEdit")||value.find('\0')!=std::string::npos)return false;
         if(action=="hostReady")return value=="true";
         if(action=="visibility"){
             if(value!="true"&&value!="false")return false;
@@ -2913,7 +2933,7 @@ public:
             auto image=lm_world3d::findImage();autoModernDefault_=image.selected&&image.selected->name=="1.26.66.1";
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
         }catch(...){}
-        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.5 Beta2 unified loaded, vm=%p",(void*)vm_);
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.5 Beta3 unified loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
     }
     bool enable(){
@@ -2983,6 +3003,18 @@ public:
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
             .config("crossfade","Experimental Crossfade [Bridge / Embedded]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
+            .config("audioQuality","Audio quality: 0 Auto / 1 Low / 2 Normal / 3 High",pl::modmenu::ConfigType::SliderInt,remembered("audioQuality","0"),"0","3")
+            .config("eqPreset","Equalizer preset: Flat / Bass / Vocal / Rock / Pop",pl::modmenu::ConfigType::SliderInt,remembered("eqPreset","0"),"0","4")
+            .config("eqBand0","EQ 31 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand0","0"),"-12","12")
+            .config("eqBand1","EQ 62 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand1","0"),"-12","12")
+            .config("eqBand2","EQ 125 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand2","0"),"-12","12")
+            .config("eqBand3","EQ 250 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand3","0"),"-12","12")
+            .config("eqBand4","EQ 500 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand4","0"),"-12","12")
+            .config("eqBand5","EQ 1000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand5","0"),"-12","12")
+            .config("eqBand6","EQ 2000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand6","0"),"-12","12")
+            .config("eqBand7","EQ 4000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand7","0"),"-12","12")
+            .config("eqBand8","EQ 8000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand8","0"),"-12","12")
+            .config("eqBand9","EQ 16000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand9","0"),"-12","12")
             .config("crossfadeSeconds","Crossfade duration (seconds)",pl::modmenu::ConfigType::SliderInt,remembered("crossfadeSeconds","5"),"1","10")
             .config("immersiveSound","Immersive Sound [Bridge / Media3]",pl::modmenu::ConfigType::Toggle,remembered("immersiveSound","false"))
             .config("immersiveMode","Immersive Environment (0 Auto / 1 Cave / 2 Underwater)",pl::modmenu::ConfigType::SliderInt,remembered("immersiveMode","0"),"0","2")
@@ -3271,7 +3303,7 @@ private:
             auto fn=env->GetStaticMethodID(cls,"lyrics","(Ljava/lang/String;)Ljava/lang/String;");
             if(fn&&!clearException(env,"shared lyric method")){
                 std::string query="{\"id\":"+jsonQuoted(req.track.id)+",\"title\":"+jsonQuoted(req.track.title)+
-                    ",\"artist\":"+jsonQuoted(req.track.artist)+",\"duration\":"+std::to_string(req.duration)+",\"language\":"+jsonQuoted(req.language)+"}";
+                    ",\"artist\":"+jsonQuoted(req.track.artist)+",\"duration\":"+std::to_string(req.duration)+",\"language\":"+jsonQuoted(req.language)+",\"source\":"+std::to_string(req.preferred)+"}";
                 auto j=toJava(env,query);
                 auto value=j?static_cast<jstring>(env->CallStaticObjectMethod(cls,fn,j)):nullptr;
                 if(!clearException(env,"shared embedded lyrics")&&value){
@@ -3307,16 +3339,16 @@ private:
             else {
 #if defined(LEVI_STANDALONE)
                 if(req.standalone&&embeddedEnabled_)found=sharedEmbeddedLyrics(scope.env,req);
-                if(req.standalone&&found.empty()&&aurelisFallback_)found=aurelisLyrics(scope.env,req.server,req.track,req.duration);
+                if(req.standalone&&req.preferred==0&&found.empty()&&aurelisFallback_)found=aurelisLyrics(scope.env,req.server,req.track,req.duration);
 #endif
                 const auto wordCount=[](const std::vector<Lyric>& lyrics){
                     size_t count=0;for(const auto& line:lyrics)count+=line.words.size();return count;
                 };
                 // A line-timed Aurelis result must not hide an available QRC,
                 // TTML, enhanced-LRC, or local word-timed result.
-                if(found.empty()||(!req.standalone&&wordCount(found)==0)){
-                    auto alternative=searchLyrics(scope.env,req.track,req.duration,req.key);
-                    if(found.empty()||wordCount(alternative)>wordCount(found))
+                if((req.preferred==0&&(found.empty()||(!req.standalone&&wordCount(found)==0)))||(!req.standalone&&req.preferred!=0)){
+                    auto alternative=searchLyrics(scope.env,req.track,req.duration,req.key,req.preferred);
+                    if(req.preferred!=0||found.empty()||wordCount(alternative)>wordCount(found))
                         found=std::move(alternative);
                 }
             }
@@ -3346,8 +3378,8 @@ private:
     }
     void selectLyricTrackLocked(const Track& track){
         lyricTrackKey_=track.id.empty()?track.title+"|"+track.artist:track.id;
-        songLyricOffset_=0;lyricsDisplayBase_.clear();
-        try{std::ifstream f(offsetPathLocked());int v=0;if(f>>v)songLyricOffset_=std::clamp(v,-3000,3000);}catch(...){}
+        songLyricOffset_=0;lyricPreferred_=0;lyricsDisplayBase_.clear();
+        try{std::ifstream f(offsetPathLocked());int v=0;if(f>>v)songLyricOffset_=std::clamp(v,-3000,3000);auto path=offsetPathLocked();path+=".source";std::ifstream source(path);if(source>>v)lyricPreferred_=std::clamp(v,0,8);}catch(...){}
     }
     void applyLyricOffsetLocked(){
         lyrics_=lyricsDisplayBase_;const int offset=songLyricOffset_.load();
@@ -3368,6 +3400,7 @@ private:
             lyricRequest_.server=chruBase_;
             lyricRequest_.language=romanizationLanguage_;
 #endif
+            lyricRequest_.preferred=lyricPreferred_;lastLyricTrack_=lyricRequest_;
             lyricPending_=true;
         }
         lyricCv_.notify_one();
@@ -3400,6 +3433,19 @@ private:
             }
             return;
         }
+        if(k=="lyricSource"){
+            try{int source=std::clamp(std::stoi(std::string(v)),0,8);std::lock_guard lock(mu_);
+                if(lyricTrackKey_.empty()||lastLyricTrack_.track.title.empty())return;
+                lyricPreferred_=source;auto path=offsetPathLocked();path+=".source";std::filesystem::create_directories(path.parent_path());std::ofstream out(path,std::ios::trunc);out<<source;
+                lyricRequest_=lastLyricTrack_;lyricRequest_.preferred=source;lyricRequest_.serial=++lyricSerial_;lyricPending_=true;lyricCv_.notify_one();
+            }catch(...){}return;
+        }
+        if(k=="audioQuality"){try{int q=std::clamp(std::stoi(std::string(v)),0,3);audioQuality_=q;persistSetting(k,std::to_string(q));}catch(...){}return;}
+        if(k=="eqPreset"){try{int p=std::clamp(std::stoi(std::string(v)),0,4);eqPreset_=p;persistSetting(k,std::to_string(p));
+            if(!restoringSettings_){static constexpr int presets[5][10]={{0,0,0,0,0,0,0,0,0,0},{5,4,3,1,0,-1,-1,0,1,1},{-2,-1,0,2,4,4,3,1,0,-1},{3,2,0,-2,-1,1,3,4,3,2},{4,3,1,0,-1,0,1,2,3,3}};
+                for(int i=0;i<10;++i){eqBands_[i]=presets[p][i];persistSetting("eqBand"+std::to_string(i),std::to_string(presets[p][i]));}}
+            }catch(...){}return;}
+        if(k.starts_with("eqBand")){try{int i=std::stoi(std::string(k.substr(6))),db=std::clamp(std::stoi(std::string(v)),-12,12);if(i>=0&&i<10){eqBands_[i]=db;persistSetting(k,std::to_string(db));}}catch(...){}return;}
         if(k=="lyricsOffset"){
             try{int offset=std::clamp(std::stoi(std::string(v)),-3000,3000);
                 std::lock_guard lock(mu_);if(lyricTrackKey_.empty())return;songLyricOffset_=offset;
@@ -3619,6 +3665,10 @@ private:
         if(k=="ambientReactive")return ambientReactive_;
         if(k=="lyricsPreset")return lyricsPreset_;
         if(k=="lyricsOffset")return songLyricOffset_;
+        if(k=="lyricSource")return lyricPreferred_;
+        if(k=="audioQuality")return audioQuality_;
+        if(k=="eqPreset")return eqPreset_;
+        if(k.starts_with("eqBand")){try{int n=std::stoi(std::string(k.substr(6)));if(n>=0&&n<10)return eqBands_[n];}catch(...){}return 0;}
         if(k=="engineWarmup")return engineWarmup_;
         if(k=="asyncPreparation")return asyncPreparation_;
         if(k=="smartPrefetch")return smartPrefetch_;
@@ -5159,6 +5209,7 @@ private:
                 mediaUrl=path.string();
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
+                    player.tuning(audioQuality_,bandsCsv());
                     if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_,mediaUrl)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
                     }
@@ -5173,6 +5224,7 @@ private:
                         catch(...){}clearException(env,"embedded host context");
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
+                    if(asyncPreparation_)player.tuning(audioQuality_,bandsCsv());
                     if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
@@ -5215,7 +5267,8 @@ private:
         std::string previousId,previousTitle,previousArtist,previousProvider,previousArt;
         bool lastBridgeConnected=false;
         int bridgeHealthFailures=0;
-        int lastFade=-1,lastFadeSeconds=-1,lastNormalize=-1,lastAmbient=-1;
+        int lastFade=-1,lastFadeSeconds=-1,lastNormalize=-1,lastAmbient=-1,lastQuality=-1;
+        std::string lastBands;auto tuningSentAt=std::chrono::steady_clock::time_point{};
         auto audioSentAt=std::chrono::steady_clock::now()-std::chrono::seconds(30);
         auto fadeSentAt=std::chrono::steady_clock::now()-std::chrono::seconds(30);
         while(true){
@@ -5363,6 +5416,10 @@ private:
                 if(!key.empty()&&(norm!=lastNormalize||reactive!=lastAmbient||immersiveNow-audioSentAt>std::chrono::seconds(10))){
                     audioSentAt=immersiveNow;lastNormalize=norm;lastAmbient=reactive;
                     bridgeGet("/v1/audio-options?normalize="+std::to_string(norm)+"&ambient="+std::to_string(reactive),key);
+                }
+                const auto bands=bandsCsv();int q=audioQuality_;
+                if(!key.empty()&&(lastQuality!=q||lastBands!=bands||immersiveNow-tuningSentAt>std::chrono::seconds(10))){
+                    lastQuality=q;lastBands=bands;tuningSentAt=immersiveNow;bridgeGet("/v1/tuning?quality="+std::to_string(q)+"&bands="+encode(env,bands),key);
                 }
                 const int fade=crossfade_?1:0,seconds=crossfadeSeconds_.load();
                 if(!key.empty()&&(fade!=lastFade||seconds!=lastFadeSeconds||immersiveNow-fadeSentAt>std::chrono::seconds(10))){
@@ -6360,7 +6417,7 @@ private:
                     }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
                 }
             }
-            if(player.embedded())player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);
+            if(player.embedded()){player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);player.tuning(audioQuality_,bandsCsv());}
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
             if(!recoveryPending&&pendingTrack.id.empty()&&dur>0&&(recoveryNow-lastRecoverySave>std::chrono::seconds(5)||playing!=standaloneWasPlaying)){
