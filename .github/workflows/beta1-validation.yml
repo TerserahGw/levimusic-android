@@ -89,6 +89,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Version: v$display_version; previous: ${previous:-none}; already released: $already_released"
 
+      - name: Verify launcher module registration budget
+        run: python3 tests/launcher_config_budget.py
+
       - name: Verify camera screen packing
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_screen_layout_smoke.cpp -o /tmp/levimusic-screen-smoke
@@ -432,7 +435,15 @@ jobs:
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.1-beta2" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
           test -s "$PACKAGE"
           test -s build/LeviMusic-Bridge-1.8.1-Beta2.apk
-          if gh release view v1.8.1-Beta2 >/dev/null 2>&1; then
-            echo 'Beta2 already exists; refusing overwrite'; exit 1
+          # Replace only the exact original Beta2 release, after all validation.
+          # The original source remains reachable via the backup branch.
+          original=9fe10c11b5d4ce9b6c47187014ff70282d28e308
+          tag=v1.8.1-Beta2
+          current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)"
+          [[ "$current" == "$original" || "$current" == "$GITHUB_SHA" ]] || { echo "Unexpected tag target: $current"; exit 1; }
+          gh release upload "$tag" "$PACKAGE" build/LeviMusic-Bridge-1.8.1-Beta2.apk --clobber
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
           fi
-          gh release create v1.8.1-Beta2 "$PACKAGE" build/LeviMusic-Bridge-1.8.1-Beta2.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.1 Beta2" --notes-file release-notes/v1.8.1-Beta2.md
+          gh release edit "$tag" --prerelease --latest=false --notes-file release-notes/v1.8.1-Beta2.md
+          gh release view "$tag" --json assets,tagName,isPrerelease

@@ -3121,7 +3121,7 @@ public:
             auto image=lm_world3d::findImage();autoModernDefault_=image.selected&&image.selected->name=="1.26.66.1";
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
         }catch(...){}
-        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.7.5 stable unified loaded, vm=%p",(void*)vm_);
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v1.8.1 Beta2 unified loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
     }
     bool enable(){
@@ -3131,6 +3131,9 @@ public:
             hudGesturePointers_.clear();
         }
         restoringSettings_=true;
+        // The pinned preloader rejects modules with more than 128 configs.
+        // Beta2 advanced settings live in quickSettings / in-game UI and are
+        // restored from savedSettings_, not registered again with the loader.
         bool ok=pl::modmenu::ModuleBuilder(MODULE,"LeviMusic - Aurelis Online")
             .modId(self_.getId()).defaultEnabled(true).hideInHudEditor(false)
             .description("Native music HUD with local Embedded Engine and optional Bridge.")
@@ -3168,36 +3171,6 @@ public:
             .config("lyricTypography","3D Typography",pl::modmenu::ConfigType::SliderInt,remembered("lyricTypography","0"),"0","3")
             .config("lyricOutlineStrength","3D Shadow / outline intensity",pl::modmenu::ConfigType::SliderInt,remembered("lyricOutlineStrength","70"),"0","100")
             .config("lyricAroundPlayer","Third person: surrounding world layout",pl::modmenu::ConfigType::Toggle,remembered("lyricAroundPlayer","true"))
-            .config("lyricV2Radius","3D World placement radius (0.1 block)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Radius","15"), "8", "40")
-            .config("lyricV2Words","3D Words per group",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Words","1"), "1", "4")
-            .config("lyricV2Chars","3D East Asian characters per group",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Chars","3"), "1", "6")
-            .config("lyricV2Phrase","3D Phrase grouping (line timing)",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Phrase","false"))
-            .config("lyricV2Next","3D Next line preview",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Next","false"))
-            .config("lyricV2PreviewOpacity","3D Next line opacity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2PreviewOpacity","28"), "10", "60")
-            .config("lyricV2PreviewDistance","3D Next line distance (0.1 block)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2PreviewDistance","22"), "12", "40")
-            .config("lyricV2PreviousOpacity","3D Previous lyric opacity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2PreviousOpacity","100"), "0", "100")
-            .config("lyricV2Lifetime","3D Extra lyric lifetime (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Lifetime","0"), "0", "1800")
-            .config("lyricV2Persistent","3D Persistent previous groups",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Persistent","false"))
-            .config("lyricV2Motion","3D Independent animations",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Motion","false"))
-            .config("lyricV2Entrance","3D Entrance animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Entrance","1"), "0", "5")
-            .config("lyricV2Idle","3D Idle animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Idle","1"), "0", "4")
-            .config("lyricV2Exit","3D Exit animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Exit","1"), "0", "4")
-            .config("lyricV2EntranceMs","3D Entrance duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2EntranceMs","440"), "100", "1600")
-            .config("lyricV2IdleMs","3D Idle cycle (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2IdleMs","1800"), "250", "5000")
-            .config("lyricV2ExitMs","3D Exit duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2ExitMs","620"), "150", "1800")
-            .config("lyricV2EntranceStrength","3D Entrance intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2EntranceStrength","70"), "0", "100")
-            .config("lyricV2IdleStrength","3D Idle intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2IdleStrength","50"), "0", "100")
-            .config("lyricV2ExitStrength","3D Exit intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2ExitStrength","60"), "0", "100")
-            .config("lyricV2HoldMs","3D Previous lyric hold (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2HoldMs","0"), "0", "1200")
-            .config("lyricV2WordSize","3D Dynamic word emphasis (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2WordSize","0"), "0", "100")
-            .config("lyricV2Rotation","3D Dynamic rotation (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Rotation","0"), "0", "100")
-            .config("lyricV2Shake","3D Text shake (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Shake","0"), "0", "100")
-            .config("lyricV2Pulse","3D Text impact pulse (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Pulse","0"), "0", "100")
-            .config("lyricV2Echo","3D Impact echo",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Echo","false"))
-            .config("lyricV2Glitch","3D Impact RGB glitch",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Glitch","false"))
-            .config("lyricV2Glow","3D Impact glow",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Glow","false"))
-            .config("lyricV2Director","3D Auto Director composition",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Director","false"))
-            .config("lyricV2Preset","3D Motion preset",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Preset","0"), "0", "6")
             .config("lyricFocusMode","3D Focus Mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusMode","0"),"0","4")
             .config("lyricFocusStrength","3D Focus Strength",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusStrength","65"),"0","100")
             .config("lyricEnvironment","Environmental Lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyricEnvironment","false"))
@@ -3292,7 +3265,8 @@ public:
             .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
                 instance().setConfig(k,v);
             }).registerModule();
-        if(!ok){restoringSettings_=false;return false;}
+        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (118 launcher configs)");return false;}
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic Beta2 module registered; restoring settings");
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
         lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
         lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
