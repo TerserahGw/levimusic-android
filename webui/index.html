@@ -257,19 +257,40 @@ allSettings.set("audioSplit",["audioSplit","Reactive RGB split",false]);
 allSettings.set("audioParticles",["audioParticles","Reactive particles",true]);
 allSettings.set("audioTrail",["audioTrail","Reactive trail",false]);
 allSettings.set("audioWave",["audioWave","Reactive wave / instrumental",true]);
+allSettings.set("lyricV2Radius",["lyricV2Radius","World placement radius (0.1 block)",15,40,8]);
+allSettings.set("lyricV2Motion",["lyricV2Motion","Independent animations",false]);
+allSettings.set("lyricV2Entrance",["lyricV2Entrance","Entrance animation",1,["Fade","Impact","Elastic","Slide","Rise","Typewriter"]]);
+allSettings.set("lyricV2Idle",["lyricV2Idle","Idle animation",1,["Static","Floating","Wave","Breath","Pulse"]]);
+allSettings.set("lyricV2Exit",["lyricV2Exit","Exit animation",1,["Fade","Drift","Shrink","Dissolve","Scatter"]]);
+allSettings.set("lyricV2EntranceMs",["lyricV2EntranceMs","Entrance duration (ms)",440,1600,100]);
+allSettings.set("lyricV2IdleMs",["lyricV2IdleMs","Idle cycle (ms)",1800,5000,250]);
+allSettings.set("lyricV2ExitMs",["lyricV2ExitMs","Exit duration (ms)",620,1800,150]);
+allSettings.set("lyricV2EntranceStrength",["lyricV2EntranceStrength","Entrance intensity (%)",70,100,0]);
+allSettings.set("lyricV2IdleStrength",["lyricV2IdleStrength","Idle intensity (%)",50,100,0]);
+allSettings.set("lyricV2ExitStrength",["lyricV2ExitStrength","Exit intensity (%)",60,100,0]);
+allSettings.set("lyricV2HoldMs",["lyricV2HoldMs","Previous lyric hold (ms)",0,1200,0]);
+allSettings.set("lyricV2WordSize",["lyricV2WordSize","Dynamic word emphasis (%)",0,100,0]);
+allSettings.set("lyricV2Rotation",["lyricV2Rotation","Dynamic rotation (%)",0,100,0]);
+allSettings.set("lyricV2Shake",["lyricV2Shake","Text shake (%)",0,100,0]);
+allSettings.set("lyricV2Pulse",["lyricV2Pulse","Text impact pulse (%)",0,100,0]);
+allSettings.set("lyricV2Echo",["lyricV2Echo","Impact echo",false]);
+allSettings.set("lyricV2Glitch",["lyricV2Glitch","Impact RGB glitch",false]);
+allSettings.set("lyricV2Glow",["lyricV2Glow","Impact glow",false]);
+allSettings.set("lyricV2Director",["lyricV2Director","Auto Director composition",false]);
+allSettings.set("lyricV2Preset",["lyricV2Preset","Motion preset",0,["Custom","Kinetic Edit","Dreamscape","Neon Impact","Japanese Aesthetic","Minimal Cinema","Rhythm Flow"]]);
 var categorized=[
  ['Playback','Playback behavior, stream quality and transitions.',['audioQuality','crossfade','crossfadeSeconds','normalization']],
  ['Equalizer','10-band PCM equalizer · Bridge / Embedded Media3.',['eqPreset','eqBand0','eqBand1','eqBand2','eqBand3','eqBand4','eqBand5','eqBand6','eqBand7','eqBand8','eqBand9']],
  ['Audio effects','Environment and audio-reactive effects.',['immersiveSound','immersiveMode','ambientReactive']],
  ['Lyrics','Synchronized lyrics, sources and timing for the current song.',['lyrics','lyricSource','lyricsOffset','romanizeLyrics','romanizeLanguage']],
- ['3D presets','Apply coordinated motion and visual styles without changing camera settings.',['lyricIntensityPreset','lyricPresetSlot','lyricPresetName','lyricPresetSave','lyricPresetApply','lyricPresetDelete']],
+ ['3D presets','Apply coordinated motion and visual styles without changing camera settings.',['lyricIntensityPreset','lyricPresetSlot','lyricV2Preset','lyricPresetName','lyricPresetSave','lyricPresetApply','lyricPresetDelete']],
  ['3D lyrics','Visibility, font and legacy palette.',['worldLyrics3D','worldFont','worldTextScript','floatingLyrics']],
- ['3D animation','Select a motion style. Speed, strength and transitions apply to new styles; Classic keeps its original behavior.',['lyricAnimationStyle','lyricAnimationSpeed','lyricMotionStrength','lyricIdleMotion','lyricExitAnimation','lyricSmoothTransition']],
- ['3D audio reactive','Real audio data from Bridge / Embedded Media3. Auto Director adapts intensity smoothly; enable audio reactivity and the desired effects.',['lyricBeats','audioProfile','audioBassSensitivity','audioMidSensitivity','audioTrebleSensitivity','audioBeatStrength','audioPulse','audioBounce','audioGlow','audioSplit','audioParticles','audioTrail','audioWave']],
+ ['3D animation','Select a motion style. Speed, strength and transitions apply to new styles; Classic keeps its original behavior.',['lyricAnimationStyle','lyricAnimationSpeed','lyricMotionStrength','lyricIdleMotion','lyricExitAnimation','lyricSmoothTransition','lyricV2Motion','lyricV2Entrance','lyricV2Idle','lyricV2Exit','lyricV2EntranceMs','lyricV2IdleMs','lyricV2ExitMs','lyricV2EntranceStrength','lyricV2IdleStrength','lyricV2ExitStrength']],
+ ['3D audio reactive','Real audio data from Bridge / Embedded Media3. Auto Director adapts intensity smoothly; enable audio reactivity and the desired effects.',['lyricBeats','audioProfile','audioBassSensitivity','lyricV2Director','audioMidSensitivity','audioTrebleSensitivity','audioBeatStrength','audioPulse','audioBounce','audioGlow','audioSplit','audioParticles','audioTrail','audioWave']],
  ['3D colors','Color modes, gradient and album palette.',['lyricTypography','lyricOutlineStrength','lyricPalette','lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
- ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricFxQuality']],
- ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricLayoutMode','lyricAroundPlayer','lyricTrackingMode','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
- ['3D studio','Focus, environment, introduction, instrumental styles, transitions and live idle world preview.',['lyricFocusMode','lyricFocusStrength','lyricEnvironment','lyricIntro','lyricIntroArtist','lyricIntroStyle','lyricIntroSeconds','lyricIntroPlacement','lyricInstrumentStyle','lyricEnding','lyricEndingStyle','lyricTransitionMs','lyricPreview']],
+ ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricFxQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
+ ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricLayoutMode','lyricAroundPlayer','lyricTrackingMode','lyricV2Radius','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
+ ['3D studio','Focus, environment, introduction, instrumental styles, transitions and live idle world preview.',['lyricFocusMode','lyricFocusStrength','lyricEnvironment','lyricV2HoldMs','lyricV2WordSize','lyricV2Rotation','lyricIntro','lyricIntroArtist','lyricIntroStyle','lyricIntroSeconds','lyricIntroPlacement','lyricInstrumentStyle','lyricEnding','lyricEndingStyle','lyricTransitionMs','lyricPreview']],
  ['First person','Placement in first-person view.',['lyricDistance','lyricHeight','lyricVerticalRange','lyricFontSize','lyricScatterFov','firstPlacement']],
  ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
  ['Interface & HUD','Menu renderer, animations and in-game HUD.',['menuRenderer','compactUi','animation','hud','hudLyrics','hudLyricPosition','hudTheme','hudSize','hudX','hudY','panelTop','lyricBelow']],

@@ -64,6 +64,11 @@ inline SpatialSlot spatialSlot(Layout mode,size_t index,size_t count,uint64_t se
     }
     return s;
 }
+// Radius is a maximum horizontal anchor radius, not the base distance.
+inline float boundedRadius(float maximum,float factor){
+    const float cap=std::clamp(maximum,.8f,4.f);
+    return std::clamp(cap*std::clamp(factor,.65f,1.18f)/1.18f,.50f,cap);
+}
 inline float followWeight(float dt,int smoothness,bool elastic){
     const float tau=70.f+float(std::clamp(smoothness,0,100))*(elastic?5.f:2.2f);
     return 1.f-std::exp(-std::clamp(dt,0.f,200.f)/tau);

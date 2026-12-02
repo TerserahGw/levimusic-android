@@ -29,6 +29,12 @@ int main(){
     for(int s=0;s<=maxStyle;++s)for(int age=0;age<1000;age+=7)for(unsigned g=0;g<12;++g)
         assert(groupVisible(styleFromInt(s),float(age),g,100)==(groupMotion(styleFromInt(s),float(age),g,100,60,true).alpha>0.f));
     assert(groupMotion(Style::Wave,1000,1,100,0,true).lift==0.f);
+    for(int entrance=0;entrance<6;++entrance)for(int idle=0;idle<5;++idle)for(int age=0;age<3000;age+=25){
+        auto m=layered(entrance,idle,float(age),440,1800,100,100,2,.8f);
+        assert(std::isfinite(m.scale)&&m.scale>0.f&&m.alpha>=0.f&&m.alpha<=1.f);
+    }
+    for(int style=0;style<5;++style){auto m=layeredExit(style,1.f,100,0);assert(m.alpha==0.f&&m.scale>0.f);}
+    assert(directorBand(.1f)==0&&directorBand(.5f)==1&&directorBand(.9f)==2);
     assert(discontinuity(1000,3000)&&!discontinuity(1000,1100));
     assert(karaokeWeight(99,100,200)==0.f);
     assert(karaokeWeight(100,100,200)==1.f);

@@ -93,6 +93,45 @@ inline bool groupVisible(Style style,float ageMs,unsigned group,int speedPercent
     if(style!=Style::Typewriter&&style!=Style::Wave)return true;
     return std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f>=float(group)*(style==Style::Typewriter?125.f:85.f);
 }
+// Layered motion is independent of the old style IDs and source timing.
+inline Motion layered(int entrance,int idle,float ageMs,int entranceMs,int idleMs,
+                      int entranceStrength,int idleStrength,int part,float beat){
+    const float age=std::max(0.f,ageMs),p=unit(age/float(std::clamp(entranceMs,100,1600)));
+    const float es=float(std::clamp(entranceStrength,0,100))*.01f;
+    const float is=float(std::clamp(idleStrength,0,100))*.01f;
+    const float ease=smooth(p),remain=1.f-ease;
+    const float sign=part%2?1.f:-1.f;
+    Motion m;
+    switch(entrance){
+      case 0:m.alpha=.03f+.97f*ease;break; // fade
+      case 1:m.alpha=.08f+.92f*smooth(p*3.f);m.scale=1.f+es*(-.62f*remain+.30f*std::sin(p*3.14159265f));break;
+      case 2:m.alpha=.08f+.92f*smooth(p*2.f);m.scale=1.f-.55f*es*std::exp(-4.f*p)*std::cos(p*11.f)*(1.f-p);m.lift=-.22f*es*remain;break;
+      case 3:m.alpha=.03f+.97f*ease;m.lateral=sign*.36f*es*remain;break;
+      case 4:m.alpha=.03f+.97f*ease;m.lift=-.30f*es*remain;break;
+      case 5:m.alpha=1.f;break; // glyph-level reveal
+    }
+    const float t=std::max(0.f,age-float(entranceMs))*6.2831853f/float(std::clamp(idleMs,250,5000));
+    const float blend=smooth((age-float(entranceMs))/250.f);
+    switch(idle){
+      case 1:m.lift+=.10f*is*blend*std::sin(t);break;
+      case 2:m.tilt+=.07f*is*blend*std::sin(t+float(part)*.65f);break;
+      case 3:m.scale*=1.f+.065f*is*blend*std::sin(t);break;
+      case 4:m.scale*=1.f+.14f*is*blend*unit(beat);break;
+    }
+    return m;
+}
+inline Motion layeredExit(int style,float progress,int strength,int part){
+    const float p=smooth(progress),s=float(std::clamp(strength,0,100))*.01f;
+    Motion m;m.alpha=1.f-p;
+    switch(style){
+      case 1:m.lift=.38f*s*p;break; // Drift
+      case 2:m.scale=1.f-.65f*s*p;break;
+      case 3:m.scale=1.f+.12f*s*p;break; // individual pixel dissolve applied in renderer
+      case 4:m.lateral=(part%2?1.f:-1.f)*.37f*s*p;m.tilt=.12f*s*p;break;
+    }
+    return m;
+}
+inline int directorBand(float energy){return energy<.28f?0:energy>.68f?2:1;}
 inline bool discontinuity(float predicted,float observed){
     return std::abs(predicted-observed)>900.f;
 }

@@ -2392,7 +2392,28 @@ inline bool showSettingRow(const SettingRow& row){
     if(k=="lyricAroundPlayer"&&lm_world3d::lyricLayoutMode.load()==0)return false;
     return true;
 }
-constexpr std::array<SettingRow,114> quickSettings{{
+constexpr std::array<SettingRow,135> quickSettings{{
+    {"lyricV2Radius","World placement radius (0.1 block)",12,8,40,false},
+    {"lyricV2Motion","Independent animations",9,0,1,true},
+    {"lyricV2Entrance","Entrance animation",9,0,5,false},
+    {"lyricV2Idle","Idle animation",9,0,4,false},
+    {"lyricV2Exit","Exit animation",9,0,4,false},
+    {"lyricV2EntranceMs","Entrance duration (ms)",9,100,1600,false},
+    {"lyricV2IdleMs","Idle cycle (ms)",9,250,5000,false},
+    {"lyricV2ExitMs","Exit duration (ms)",9,150,1800,false},
+    {"lyricV2EntranceStrength","Entrance intensity (%)",9,0,100,false},
+    {"lyricV2IdleStrength","Idle intensity (%)",9,0,100,false},
+    {"lyricV2ExitStrength","Exit intensity (%)",9,0,100,false},
+    {"lyricV2HoldMs","Previous lyric hold (ms)",13,0,1200,false},
+    {"lyricV2WordSize","Dynamic word emphasis (%)",13,0,100,false},
+    {"lyricV2Rotation","Dynamic rotation (%)",13,0,100,false},
+    {"lyricV2Shake","Text shake (%)",10,0,100,false},
+    {"lyricV2Pulse","Text impact pulse (%)",10,0,100,false},
+    {"lyricV2Echo","Impact echo",10,0,1,true},
+    {"lyricV2Glitch","Impact RGB glitch",10,0,1,true},
+    {"lyricV2Glow","Impact glow",10,0,1,true},
+    {"lyricV2Director","Auto Director composition",14,0,1,true},
+    {"lyricV2Preset","Motion preset",11,0,6,false},
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
@@ -3126,6 +3147,27 @@ public:
             .config("lyricTypography","3D Typography",pl::modmenu::ConfigType::SliderInt,remembered("lyricTypography","0"),"0","3")
             .config("lyricOutlineStrength","3D Shadow / outline intensity",pl::modmenu::ConfigType::SliderInt,remembered("lyricOutlineStrength","70"),"0","100")
             .config("lyricAroundPlayer","Third person: surrounding world layout",pl::modmenu::ConfigType::Toggle,remembered("lyricAroundPlayer","true"))
+            .config("lyricV2Radius","3D World placement radius (0.1 block)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Radius","15"), "8", "40")
+            .config("lyricV2Motion","3D Independent animations",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Motion","false"))
+            .config("lyricV2Entrance","3D Entrance animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Entrance","1"), "0", "5")
+            .config("lyricV2Idle","3D Idle animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Idle","1"), "0", "4")
+            .config("lyricV2Exit","3D Exit animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Exit","1"), "0", "4")
+            .config("lyricV2EntranceMs","3D Entrance duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2EntranceMs","440"), "100", "1600")
+            .config("lyricV2IdleMs","3D Idle cycle (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2IdleMs","1800"), "250", "5000")
+            .config("lyricV2ExitMs","3D Exit duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2ExitMs","620"), "150", "1800")
+            .config("lyricV2EntranceStrength","3D Entrance intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2EntranceStrength","70"), "0", "100")
+            .config("lyricV2IdleStrength","3D Idle intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2IdleStrength","50"), "0", "100")
+            .config("lyricV2ExitStrength","3D Exit intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2ExitStrength","60"), "0", "100")
+            .config("lyricV2HoldMs","3D Previous lyric hold (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2HoldMs","0"), "0", "1200")
+            .config("lyricV2WordSize","3D Dynamic word emphasis (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2WordSize","0"), "0", "100")
+            .config("lyricV2Rotation","3D Dynamic rotation (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Rotation","0"), "0", "100")
+            .config("lyricV2Shake","3D Text shake (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Shake","0"), "0", "100")
+            .config("lyricV2Pulse","3D Text impact pulse (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Pulse","0"), "0", "100")
+            .config("lyricV2Echo","3D Impact echo",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Echo","false"))
+            .config("lyricV2Glitch","3D Impact RGB glitch",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Glitch","false"))
+            .config("lyricV2Glow","3D Impact glow",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Glow","false"))
+            .config("lyricV2Director","3D Auto Director composition",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Director","false"))
+            .config("lyricV2Preset","3D Motion preset",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Preset","0"), "0", "6")
             .config("lyricFocusMode","3D Focus Mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusMode","0"),"0","4")
             .config("lyricFocusStrength","3D Focus Strength",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusStrength","65"),"0","100")
             .config("lyricEnvironment","Environmental Lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyricEnvironment","false"))
@@ -3665,7 +3707,7 @@ private:
             // A fixed ordered whitelist: no engine, token, HUD or playback settings.
             auto eligible=[](const SettingRow& row){const std::string_view key=row.key;
                 return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14)
-                    &&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset";};
+                    &&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2");};
             if(k=="lyricPresetDelete"){persistSetting(slot,"");paint();return;}
             if(k=="lyricPresetSave"){
                 std::string values="2";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
@@ -3688,6 +3730,17 @@ private:
         }
         if(k=="lyricPreview"){
             lm_world3d::lyricPreviewUntil=(v=="true"||v=="1")?lm_world3d::nowMs()+8000:0;
+            return;
+        }
+        if(k=="lyricV2Preset"){
+            int preset=0;try{preset=std::clamp(std::stoi(std::string(v)),0,6);}catch(...){return;}
+            lm_world3d::lyricV2Preset=preset;persistSetting(k,std::to_string(preset));
+            if(restoringSettings_||!preset)return;
+            // Keep existing style and preset IDs untouched. Only new fields change.
+            static constexpr int values[6][10]={{1,4,2,75,45,55,1,1,0,45},{0,1,1,40,55,60,0,0,1,20},{1,4,3,85,70,85,1,1,1,60},{5,1,1,55,40,50,0,0,1,15},{0,0,0,30,0,30,0,0,0,0},{2,2,1,70,60,50,0,0,1,35}};
+            static constexpr const char* keys[10]={"lyricV2Entrance","lyricV2Idle","lyricV2Exit","lyricV2EntranceStrength","lyricV2IdleStrength","lyricV2ExitStrength","lyricV2Echo","lyricV2Glitch","lyricV2Glow","lyricV2Pulse"};
+            setConfig("lyricV2Motion","true");
+            for(int i=0;i<10;++i)setConfig(keys[i],std::to_string(values[preset-1][i]));
             return;
         }
         if(k=="lyricIntensityPreset"){
@@ -3812,6 +3865,46 @@ private:
             try{lm_world3d::lyricTypography=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="lyricOutlineStrength") {
             try{lm_world3d::lyricOutlineStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Radius") {
+            try{lm_world3d::lyricV2Radius=std::clamp(std::stoi(std::string(v)),8,40);}catch(...){}
+        } else if(k=="lyricV2Motion") {
+            lm_world3d::lyricV2Motion=v=="true"||v=="1";
+        } else if(k=="lyricV2Entrance") {
+            try{lm_world3d::lyricV2Entrance=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+        } else if(k=="lyricV2Idle") {
+            try{lm_world3d::lyricV2Idle=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricV2Exit") {
+            try{lm_world3d::lyricV2Exit=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricV2EntranceMs") {
+            try{lm_world3d::lyricV2EntranceMs=std::clamp(std::stoi(std::string(v)),100,1600);}catch(...){}
+        } else if(k=="lyricV2IdleMs") {
+            try{lm_world3d::lyricV2IdleMs=std::clamp(std::stoi(std::string(v)),250,5000);}catch(...){}
+        } else if(k=="lyricV2ExitMs") {
+            try{lm_world3d::lyricV2ExitMs=std::clamp(std::stoi(std::string(v)),150,1800);}catch(...){}
+        } else if(k=="lyricV2EntranceStrength") {
+            try{lm_world3d::lyricV2EntranceStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2IdleStrength") {
+            try{lm_world3d::lyricV2IdleStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2ExitStrength") {
+            try{lm_world3d::lyricV2ExitStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2HoldMs") {
+            try{lm_world3d::lyricV2HoldMs=std::clamp(std::stoi(std::string(v)),0,1200);}catch(...){}
+        } else if(k=="lyricV2WordSize") {
+            try{lm_world3d::lyricV2WordSize=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Rotation") {
+            try{lm_world3d::lyricV2Rotation=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Shake") {
+            try{lm_world3d::lyricV2Shake=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Pulse") {
+            try{lm_world3d::lyricV2Pulse=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Echo") {
+            lm_world3d::lyricV2Echo=v=="true"||v=="1";
+        } else if(k=="lyricV2Glitch") {
+            lm_world3d::lyricV2Glitch=v=="true"||v=="1";
+        } else if(k=="lyricV2Glow") {
+            lm_world3d::lyricV2Glow=v=="true"||v=="1";
+        } else if(k=="lyricV2Director") {
+            lm_world3d::lyricV2Director=v=="true"||v=="1";
         } else if(k=="lyricAroundPlayer") {
             lm_world3d::lyricAroundPlayer=v=="true"||v=="1";
         } else if(k=="lyricFocusMode") {
@@ -4102,6 +4195,27 @@ private:
         if(k=="lyricPreview")return lm_world3d::lyricPreviewUntil.load()>lm_world3d::nowMs();
         if(k=="lyricTypography")return lm_world3d::lyricTypography;
         if(k=="lyricOutlineStrength")return lm_world3d::lyricOutlineStrength;
+        if(k=="lyricV2Radius")return lm_world3d::lyricV2Radius;
+        if(k=="lyricV2Motion")return lm_world3d::lyricV2Motion;
+        if(k=="lyricV2Entrance")return lm_world3d::lyricV2Entrance;
+        if(k=="lyricV2Idle")return lm_world3d::lyricV2Idle;
+        if(k=="lyricV2Exit")return lm_world3d::lyricV2Exit;
+        if(k=="lyricV2EntranceMs")return lm_world3d::lyricV2EntranceMs;
+        if(k=="lyricV2IdleMs")return lm_world3d::lyricV2IdleMs;
+        if(k=="lyricV2ExitMs")return lm_world3d::lyricV2ExitMs;
+        if(k=="lyricV2EntranceStrength")return lm_world3d::lyricV2EntranceStrength;
+        if(k=="lyricV2IdleStrength")return lm_world3d::lyricV2IdleStrength;
+        if(k=="lyricV2ExitStrength")return lm_world3d::lyricV2ExitStrength;
+        if(k=="lyricV2HoldMs")return lm_world3d::lyricV2HoldMs;
+        if(k=="lyricV2WordSize")return lm_world3d::lyricV2WordSize;
+        if(k=="lyricV2Rotation")return lm_world3d::lyricV2Rotation;
+        if(k=="lyricV2Shake")return lm_world3d::lyricV2Shake;
+        if(k=="lyricV2Pulse")return lm_world3d::lyricV2Pulse;
+        if(k=="lyricV2Echo")return lm_world3d::lyricV2Echo;
+        if(k=="lyricV2Glitch")return lm_world3d::lyricV2Glitch;
+        if(k=="lyricV2Glow")return lm_world3d::lyricV2Glow;
+        if(k=="lyricV2Director")return lm_world3d::lyricV2Director;
+        if(k=="lyricV2Preset")return lm_world3d::lyricV2Preset;
         if(k=="lyricAroundPlayer")return lm_world3d::lyricAroundPlayer;
         if(k=="lyricFocusMode")return lm_world3d::lyricFocusMode;
         if(k=="lyricFocusStrength")return lm_world3d::lyricFocusStrength;
@@ -4996,7 +5110,11 @@ private:
                         const std::string_view settingKey=item.key;
                         std::string displayValue=std::to_string(value);
                         if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,9>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave","Impact","Elastic","Drift"}[size_t(std::clamp(value,0,8))];
-                        else if(settingKey=="lyricIntensityPreset")displayValue=std::array<const char*,6>{"Chill","Normal","Hype","Dreamy","Minimal","Custom"}[size_t(std::clamp(value,0,5))];
+                        else if(settingKey=="lyricV2Entrance")displayValue=std::array<const char*,6>{"Fade","Impact","Elastic","Slide","Rise","Typewriter"}[size_t(std::clamp(value,0,5))];
+                         else if(settingKey=="lyricV2Idle")displayValue=std::array<const char*,5>{"Static","Floating","Wave","Breath","Pulse"}[size_t(std::clamp(value,0,4))];
+                         else if(settingKey=="lyricV2Exit")displayValue=std::array<const char*,5>{"Fade","Drift","Shrink","Dissolve","Scatter"}[size_t(std::clamp(value,0,4))];
+                         else if(settingKey=="lyricV2Preset")displayValue=std::array<const char*,7>{"Custom","Kinetic Edit","Dreamscape","Neon Impact","Japanese Aesthetic","Minimal Cinema","Rhythm Flow"}[size_t(std::clamp(value,0,6))];
+                         else if(settingKey=="lyricIntensityPreset")displayValue=std::array<const char*,6>{"Chill","Normal","Hype","Dreamy","Minimal","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="audioProfile")displayValue=std::array<const char*,4>{"Soft","Balanced","Intense","Auto Director"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricIntroStyle")displayValue=std::array<const char*,3>{"Cinematic","Minimal","Typewriter"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricIntroPlacement")displayValue=std::array<const char*,2>{"Center","Follow layout"}[size_t(std::clamp(value,0,1))];

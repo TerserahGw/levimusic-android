@@ -1,12 +1,12 @@
-name: LeviMusic 1.8.1 Beta1 validation and prerelease
+name: LeviMusic 1.8.1 Beta2 validation (publication disabled)
 on:
   push:
-    branches: ['work/1.8.1-beta1']
+    branches: ['work/1.8.1-beta2']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: beta181-validation-${{ github.ref }}
+  group: beta182-validation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -28,8 +28,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta1 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 1 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta2 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 2 ]] || exit 1
             version=1.8.1
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
@@ -147,7 +147,7 @@ jobs:
           IFS='.' read -r major minor patch <<< "$VERSION"
           code=$((major*10000 + minor*100 + patch))
           # Same signed versionCode as Stable permits a normal in-place rollback.
-          if [[ "$DISPLAY_VERSION" == 1.8.1-Beta1 ]]; then code=10800; fi
+          if [[ "$DISPLAY_VERSION" == 1.8.1-Beta2 ]]; then code=10800; fi
           # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
           if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
           # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
@@ -418,21 +418,8 @@ jobs:
           if-no-files-found: error
 
       - name: Require permanent APK signing for Beta1
-        if: github.ref == 'refs/heads/work/1.8.1-beta1' && steps.signing.outputs.enabled != 'true'
+        if: github.ref == 'refs/heads/work/1.8.1-beta2' && steps.signing.outputs.enabled != 'true'
         run: exit 1
 
-      - name: Publish validated Beta1 prerelease
-        if: success() && github.ref == 'refs/heads/work/1.8.1-beta1' && steps.version.outputs.tag == 'v1.8.1-Beta1' && steps.signing.outputs.enabled == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ steps.package.outputs.file }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.1-beta1" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
-          test -s "$PACKAGE"
-          test -s build/LeviMusic-Bridge-1.8.1-Beta1.apk
-          if gh release view v1.8.1-Beta1 >/dev/null 2>&1; then
-            echo 'Beta1 already exists; refusing overwrite'; exit 1
-          fi
-          gh release create v1.8.1-Beta1 "$PACKAGE" build/LeviMusic-Bridge-1.8.1-Beta1.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.1 Beta1" --notes-file release-notes/v1.8.1-Beta1.md
+      - name: Hold publication until all Beta2 acceptance criteria are complete
+        run: echo "Validation-only build. Public release intentionally disabled."

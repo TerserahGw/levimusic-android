@@ -43,7 +43,7 @@ inline Color color(int mode,Color legacy,float coordinate,float phase,Color a,Co
         default:return legacy;
     }
 }
-enum Mask:unsigned { Glow=1, Split=2, Trail=4 };
+enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8 };
 struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
 inline size_t budget(int quality,float frameMs){
     size_t n=quality==0?1600:quality==2?12000:6000;
@@ -56,7 +56,7 @@ inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){
     auto add=[&](unsigned mask,size_t cost){
         if((wanted&mask)&&cost>0&&cost<=room-p.quads){p.mask|=mask;p.quads+=cost;}
     };
-    add(Glow,samples);add(Split,samples*2);add(Trail,samples);
+    add(Glow,samples);add(Split,samples*2);add(Trail,samples);add(Echo,samples);
     p.particles=std::min(particles,room-p.quads);p.quads+=p.particles;
     return p;
 }
