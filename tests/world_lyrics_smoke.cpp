@@ -460,6 +460,23 @@ int main(){
     lyricFxGlow=false;lyricFxSplit=false;lyricFxParticles=false;lyricFxTrail=false;lyricFxColorMode=0;
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(scene.panels.front().fxMask==0&&scene.panels.front().fxParticles==0);
+    using namespace lm_lyrics_placement;
+    for(int mode=1;mode<=7;++mode){
+        lyricLayoutMode=mode;lyricTrackingMode=0;scene=Scene{};pose.time=nowMs();
+        publish("ONE TWO THREE FOUR",0,5000,900,false,{}, {},0,{},"placement fixture");
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.panels.size()>1);
+        for(const auto& p:scene.panels){
+            assert(p.layoutMode==mode&&std::isfinite(p.anchor.x)&&std::isfinite(p.anchor.y)&&std::isfinite(p.anchor.z));
+        }
+    }
+    lyricLayoutMode=4;scene=Scene{};pose.time=nowMs();
+    publish("ONE TWO THREE FOUR",0,5000,900,false,{}, {},0,{},"stack fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(std::abs(scene.panels[0].anchor.x-scene.panels[1].anchor.x)<.001f);
+    assert(std::abs(scene.panels[0].anchor.z-scene.panels[1].anchor.z)<.001f);
+    lyricLayoutMode=0;lyricTrackingMode=0;
+    assert(exitFade(0)==1.f&&exitFade(620)==0.f&&exitFade(310)>.49f);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
