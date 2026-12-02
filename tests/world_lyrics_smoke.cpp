@@ -471,6 +471,16 @@ int main(){
             assert(p.layoutMode==mode&&std::isfinite(p.anchor.x)&&std::isfinite(p.anchor.y)&&std::isfinite(p.anchor.z));
         }
     }
+    // A live setting change must move the same cue without another publish.
+    lyricLayoutMode=1;scene=Scene{};pose.time=nowMs();
+    publish("ONE TWO THREE FOUR",0,5000,900,false,{}, {},0,{},"live layout fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    auto scatterAnchor=scene.panels.front().cameraLocal;
+    const auto cueSerial=scene.serial;
+    lyricLayoutMode=5;pose.time=nowMs();
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(scene.serial==cueSerial&&scene.panels.front().layoutMode==5);
+    assert(magnitude2(scene.panels.front().cameraLocal-scatterAnchor)>.01f);
     lyricLayoutMode=4;scene=Scene{};pose.time=nowMs();
     publish("ONE TWO THREE FOUR",0,5000,900,false,{}, {},0,{},"stack fixture");
     renderHook(renderer.data(),screen.data(),nullptr);

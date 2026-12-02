@@ -1246,12 +1246,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const Vec3 basisUp=tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp;
         const Vec3 right=panel.right*std::cos(tilt)+basisUp*std::sin(tilt);
         const Vec3 up=basisUp*std::cos(tilt)-panel.right*std::sin(tilt);
-        Vec3 anchor=panel.visualAnchor+panel.right*motion.lateral;
+        const float layoutMotion=panel.layoutMode?.42f:1.f;
+        Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
         if(animationStyle==lm_lyrics_animation::Style::Classic)
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
                   +panel.entryStrength*.055f*pulseFade;
         else lift=motion.lift;
-        lift+=beatLift;
+        lift=(lift+beatLift)*layoutMotion;
         if(panel.experienceStage==2){
             const auto m=lm_lyrics_experience::instrumental(panel.experienceStyle,panel.animationAge*.001f,panel.partIndex,.8f);
             if(spectrum&&!leaving&&audioWave.load()){
@@ -1271,7 +1272,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(leaving){
             const float exit=1.f-transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1);
             lift+=panel.lastEntryLift+.18f*exit;
-            if(panel.layoutMode)anchor=anchor+right*((panel.partIndex%2?1.f:-1.f)*.20f*exit);
+            if(panel.layoutMode)anchor=anchor+right*((panel.partIndex%2?1.f:-1.f)*.075f*exit);
             if(animationStyle==lm_lyrics_animation::Style::Edit)scale*=1.f-.18f*exit;
             else if(animationStyle==lm_lyrics_animation::Style::Cinematic)lift+=.12f*exit;
         }
@@ -1321,7 +1322,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const auto group=groups[std::min<size_t>(p.group,groups.size()-1)];
                 if(group.alpha<=0.f)continue;
                 const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f;
-                const Vec3 location=origin+right*(p.x*scale)+up*(p.y*scale+group.lift*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
+                const Vec3 location=origin+right*(p.x*scale)+up*(p.y*scale+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-panel.facing*.003f;
                     auto emit=[&](Vec3 at,lm_lyrics_fx::Color color,float a,float size=1.f){
@@ -1370,7 +1371,6 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             draw(panel,panel.transitionAlpha,0.f,true);
     }
     for(auto& panel:scene.panels)if(panel.appeared){
-        panel.animationAge=std::max(0.f,position-panel.appearedPosition);
         const float appear=typing?1.f:animationStyle==lm_lyrics_animation::Style::Classic?
             std::max(.03f,smoothstep(float(now-panel.appeared)/350.f)):
             lm_lyrics_animation::sample(animationStyle,std::max(0.f,position-panel.appearedPosition),

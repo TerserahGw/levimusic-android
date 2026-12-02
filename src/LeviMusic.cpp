@@ -2381,6 +2381,7 @@ struct SettingRow {const char* key;const char* label;int page,low,high;bool togg
 inline bool showSettingRow(const SettingRow& row){
     const std::string_view k=row.key;
     if((k=="firstPlacement"||k=="otherPlacement"||k=="lyricsPreset")&&lm_world3d::lyricLayoutMode.load()!=0)return false;
+    if((k=="lyricSpacing"||k=="lyricSmartDepth")&&lm_world3d::lyricLayoutMode.load()==0)return false;
     if(k=="lyricTrailFollow"&&lm_world3d::lyricTrackingMode.load()!=0)return false;
     if(k=="lyricPalette"&&lm_world3d::lyricFxColorMode.load()!=0)return false;
     if(row.page==14&&k!="lyricBeats"&&!lm_world3d::experimentalBeats.load())return false;
@@ -4920,7 +4921,7 @@ private:
                         else if(settingKey=="lyricIntroPlacement")displayValue=std::array<const char*,2>{"Center","Follow layout"}[size_t(std::clamp(value,0,1))];
                         else if(settingKey=="lyricInstrumentStyle")displayValue=std::array<const char*,9>{"Auto","Orbit","Floating","Waveform","Pulse","Stardust","Minimal","Spectrum ring","PCM waveform"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricEndingStyle")displayValue=std::array<const char*,4>{"Fade","Float","Shrink","Stardust"}[size_t(std::clamp(value,0,3))];
-                        else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,8>{"Legacy","Scatter","Orbit","Arc","Stack","Ground","Cinematic","Front"}[size_t(std::clamp(value,0,7))];
+                        else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,8>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View"}[size_t(std::clamp(value,0,7))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,6>{"Palette","Solid","Gradient","Rainbow","Album","Custom"}[size_t(std::clamp(value,0,5))];

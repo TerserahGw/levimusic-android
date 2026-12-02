@@ -217,7 +217,7 @@ allSettings.set("lyricFxTrail",["lyricFxTrail","Motion trail",false]);
 allSettings.set("lyricFxIntensity",["lyricFxIntensity","Effect intensity (%)",60,100,0]);
 allSettings.set("lyricFxQuality",["lyricFxQuality","Render quality",1,["Low","Balanced","High"]]);
 allSettings.set("lyricIntensityPreset",["lyricIntensityPreset","Intensity preset",5,["Chill","Normal","Hype","Dreamy","Minimal","Custom"]]);
-allSettings.set("lyricLayoutMode",["lyricLayoutMode","Layout",0,["Legacy (per camera)","Scatter","Orbit","Arc","Vertical stack","Ground (feet-relative)","Cinematic","Front view"]]);
+allSettings.set("lyricLayoutMode",["lyricLayoutMode","Layout",0,["Legacy (per camera)","Scatter","Orbit (visible ellipse)","Arc","Vertical stack","Ground (low view)","Cinematic","Front view"]]);
 allSettings.set("lyricTrackingMode",["lyricTrackingMode","Tracking mode",0,["Legacy","Player follow","Camera follow","World anchored","Elastic follow"]]);
 allSettings.set("lyricSpacing",["lyricSpacing","Adaptive spacing (%)",65,100,0]);
 allSettings.set("lyricTrackingSmoothness",["lyricTrackingSmoothness","Tracking smoothness (%)",75,100,0]);
@@ -257,7 +257,7 @@ var categorized=[
  ['3D audio reactive','Real audio data from Bridge / Embedded Media3. Visual effects respond when enabled in 3D effects.',['lyricBeats','audioProfile','audioBassSensitivity','audioMidSensitivity','audioTrebleSensitivity','audioBeatStrength','audioPulse','audioBounce','audioGlow','audioSplit','audioParticles','audioTrail','audioWave']],
  ['3D colors','Color modes, gradient and album palette.',['lyricPalette','lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
  ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricFxQuality']],
- ['3D placement','Advanced layouts apply from the next lyric. Legacy uses the camera-specific layout. Ground is relative to player feet.',['lyricLayoutMode','lyricTrackingMode','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
+ ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricLayoutMode','lyricTrackingMode','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
  ['3D experience','Song introduction, instrumental styles, transitions and idle world preview.',['lyricIntro','lyricIntroArtist','lyricIntroStyle','lyricIntroSeconds','lyricIntroPlacement','lyricInstrumentStyle','lyricEnding','lyricEndingStyle','lyricTransitionMs','lyricPreview']],
  ['First person','Placement in first-person view.',['lyricDistance','lyricHeight','lyricVerticalRange','lyricFontSize','lyricScatterFov','firstPlacement']],
  ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
