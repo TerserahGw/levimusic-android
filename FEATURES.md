@@ -1,6 +1,6 @@
 # LeviMusic - Aurelis Online — Feature Guide
 
-Current stable: [v1.7.5](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.7.5). See the [README](README.md) for installation and compatibility.
+Current stable: [v1.8.0](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.0). See the [README](README.md) for installation and compatibility.
 
 ## Playback engine support
 
@@ -17,7 +17,7 @@ Current stable: [v1.7.5](https://github.com/TerserahGw/levimusic-android/release
 | Listening statistics | Local to Bridge | Local to Embedded |
 | 10-band PCM EQ / loudness / immersive processing | Media3 | Media3 only |
 | Experimental crossfade | Yes | Async playback path |
-| 3D Lyrics Beats | Bridge audio | Not guaranteed |
+| Audio-reactive 3D lyrics and measured visualizers | Supported PCM | Media3 PCM; unavailable with legacy MediaPlayer fallback |
 | Cross-source duplicate recording checks | Yes | ID-based checks; not full parity |
 
 Aurelis Symphony is an optional hosted fallback, not a third full-featured library engine. Availability depends on the active source, network and Android playback backend.
@@ -47,7 +47,18 @@ Immersive Sound includes Auto/Cave/Underwater modes. Automatic detection require
 
 ## Lyrics & UI
 
-Word timing is retained from supported provider data; when unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.7.5-stable/docs/WORLD_LYRICS_3D.md).
+Word timing is retained from supported provider data; when unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.0-stable/docs/WORLD_LYRICS_3D.md).
+
+### 3D Lyrics Studio (v1.8.0)
+
+- Animation: Classic, Edit, Karaoke, Cinematic, Typewriter, Wave. Bitmap glyphs support character animation; shaped Unicode remains grouped to preserve text shaping.
+- Placement: Legacy plus seven advanced patterns; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground is feet-relative, not terrain-aware.
+- Tracking: Player, Camera, World Anchored, Elastic and Legacy; configurable spacing, depth, anti-overlap and smoothing.
+- Visual effects: simulated glow, RGB split, sparkle particles and motion trails; solid, gradient, rainbow, album and custom colors; four typography treatments and adaptive quality.
+- Experience: optional intro, ending, instrumental styles, live preview, dynamic lyric focus and environmental response. Presets include six built-in intensity profiles and three reusable custom slots.
+- Audio reactive: FFT bands, onset and confidence-gated tempo; pulse, bounce, reactive glow/split/particles/trail, Spectrum Ring and PCM Waveform. Auto Director smoothly adjusts intensity using measured audio energy. Requires supported PCM; fallback does not invent spectrum data.
+
+Native camera orientation is approximate; player and blocks may occlude world text. Shader bloom, terrain-aware occlusion and asynchronous FFT are not included. Test visual quality and frame rate on the exact device and game build.
 
 Modern UI defaults on the verified 1.26.66.1 profile unless a user setting already exists. Other builds default to Classic. Modern Settings categories cover playback, equalizer, audio effects, lyrics, 3D lyrics, first person, other cameras, interface/HUD, engine/connection and keybinds. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
 
