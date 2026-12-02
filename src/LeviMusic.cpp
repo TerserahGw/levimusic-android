@@ -2872,6 +2872,8 @@ public:
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
         }
         if(web){
+            const auto presetNameKey="custom3d_name"+std::to_string(lyricPresetSlot_.load());
+            out+=",\"lyricPresetName\":"+jsonQuoted(remembered(presetNameKey.c_str(),""));
             out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language)+",\"chruServer\":"+jsonQuoted(server);
             static constexpr const char* keys[]={"keyOpen","keySearch","keyNext","keyPrevious","keyPlay","keyStop","keyRepeat","keyShuffle","keyVolumeUp","keyVolumeDown","keyLyrics","keyHud"};
             for(size_t i=0;i<webKeys.size();++i)out+=","+jsonQuoted(keys[i])+":"+std::to_string(webKeys[i]);
@@ -2906,6 +2908,7 @@ public:
         if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
         if(action=="setting"){
             if(web){
+                if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
                 if((setting=="floatingLyrics"||setting=="lyricBelow"||setting=="embeddedBrowser")&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
                 if(setting=="romanizeLanguage"&&(value=="auto"||value=="ja"||value=="ko"||value=="zh")){setConfig(setting,value);return true;}
                 if(setting=="chruServer"&&value.size()<350&&(value.starts_with("https://")||value.starts_with("http://127.0.0.1:")||value.starts_with("http://localhost:"))){setConfig(setting,value);return true;}
@@ -3644,6 +3647,10 @@ private:
                 std::ofstream f(path,std::ios::trunc);f<<offset;applyLyricOffsetLocked();
             }catch(...){}return;
         }
+        if(k=="lyricPresetName"){
+            if(!restoringSettings_&&v.size()<=48&&v.find_first_of("\r\n=")==v.npos)persistSetting("custom3d_name"+std::to_string(lyricPresetSlot_.load()),v);
+            return;
+        }
         if(k=="lyricPresetSlot"){
             try{lyricPresetSlot_=std::clamp(std::stoi(std::string(v)),1,3);persistSetting(k,std::to_string(lyricPresetSlot_.load()));}catch(...){}return;
         }
@@ -3659,7 +3666,7 @@ private:
                 std::string values="1";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
                 persistSetting(slot,values);paint();return;
             }
-            std::string values=remembered(slot,"");if(!values.starts_with("1,"))return;
+            std::string values=remembered(slot.c_str(),"");if(!values.starts_with("1,"))return;
             std::vector<std::pair<std::string,int>> parsed;
             size_t pos=2;
             for(const auto& row:quickSettings)if(eligible(row)){
