@@ -335,9 +335,12 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
             jobject old=env->CallObjectMethod(paint,setFace,complex?unicodeFace:face);
             if(old)env->DeleteLocalRef(old);
         }
+        env->CallVoidMethod(paint,setScale,minecraft?(complex?.94f:1.f):.82f);
         jstring text=toJava(env,part);
         if(!text){ok=false;break;}
-        const float measured=ok?env->CallFloatMethod(paint,measure,text):0.f;
+        float measured=ok?env->CallFloatMethod(paint,measure,text):0.f;
+        if(!std::isfinite(measured)||measured<0.f){ok=false;measured=0.f;}
+        if(measured>880.f){env->CallVoidMethod(paint,setScale,(minecraft?(complex?.94f:1.f):.82f)*880.f/measured);measured=env->CallFloatMethod(paint,measure,text);}
         const int width=std::clamp(int(std::ceil(measured))+18,18,900);
         constexpr int height=100;
         jobject bitmap=ok?env->CallStaticObjectMethod(bitmapClass,bitmapCreate,
@@ -2445,7 +2448,7 @@ constexpr std::array<SettingRow,82> quickSettings{{
     {"eqBand9","EQ 16000 Hz (dB)",7,-12,12,false},
     {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
     {"ambientReactive","Reactive ambient [Bridge / Media3]",4,0,1,true},
-    {"lyricBeats","3D Lyrics Beats (Bridge audio)",9,0,1,true},
+    {"lyricBeats","3D Lyrics Beats (Bridge / Embedded Media3)",9,0,1,true},
     {"crossfade","Crossfade [Bridge / Embedded]",4,0,1,true},
     {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
     {"immersiveSound","Immersive Sound [Bridge / Media3]",4,0,1,true},
@@ -3078,7 +3081,7 @@ public:
             .config("lyricExitAnimation","3D Exit Animation",pl::modmenu::ConfigType::Toggle,remembered("lyricExitAnimation","true"))
             .config("lyricSmoothTransition","3D Smooth Transition",pl::modmenu::ConfigType::Toggle,remembered("lyricSmoothTransition","true"))
             .config("lyricTrailFollow","3D Lyrics Follow Player and Rise",pl::modmenu::ConfigType::Toggle,remembered("lyricTrailFollow","true"))
-            .config("lyricBeats","Experimental 3D Lyrics Beats (Bridge audio)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
+            .config("lyricBeats","Experimental 3D Lyrics Beats (Bridge / Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
             .config("romanizeLyrics","Romanize lyrics (Latin pronunciation)",pl::modmenu::ConfigType::Toggle,remembered("romanizeLyrics","true"))
 #if defined(LEVI_STANDALONE)
             .config("embeddedBrowser","Experimental embedded WebView (visible video)",pl::modmenu::ConfigType::Toggle,remembered("embeddedBrowser","false"))
@@ -5496,7 +5499,7 @@ private:
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
                     player.tuning(audioQuality_,bandsCsv());
-                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_,mediaUrl)){
+                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())),mediaUrl)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
                     }
                 }
@@ -5511,7 +5514,7 @@ private:
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
                     if(asyncPreparation_)player.tuning(audioQuality_,bandsCsv());
-                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,ambientReactive_&&webVisible_)){
+                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())))){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
                     // Compatibility fallback: same resolver and blocking platform player as 1.7.3.
@@ -5601,7 +5604,7 @@ private:
             const int desiredEnvironment=immersiveSound_?
                 (forcedEnvironment?forcedEnvironment:static_cast<int>(lm_immersive::current())):0;
             if(!useBridge_&&!player.embedded())player.setEnvironment(env,desiredEnvironment);
-            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);
+            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())));
 #endif
             const bool inWorld=lm_world3d::inWorld();
             if(!sawWorld&&inWorld){sawWorld=true;lastInWorld=true;}
@@ -5698,7 +5701,7 @@ private:
                 {std::lock_guard lock(mu_);key=bridgeKey_;}
 #if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
                 const auto immersiveNow=std::chrono::steady_clock::now();
-                const int norm=normalization_?1:0,reactive=ambientReactive_&&webVisible_?1:0;
+                const int norm=normalization_?1:0,reactive=((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load()))?1:0;
                 if(!key.empty()&&(norm!=lastNormalize||reactive!=lastAmbient||immersiveNow-audioSentAt>std::chrono::seconds(10))){
                     audioSentAt=immersiveNow;lastNormalize=norm;lastAmbient=reactive;
                     bridgeGet("/v1/audio-options?normalize="+std::to_string(norm)+"&ambient="+std::to_string(reactive),key);
@@ -5745,7 +5748,7 @@ private:
 #else
             const bool wantBeat=lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load()
                 &&useBridge_.load();
-            if(!wantBeat)lm_world3d::beatState=0;
+            if(!wantBeat&&useBridge_.load())lm_world3d::beatState=0;
             else if(key.empty())lm_world3d::beatState=2;
             auto beatNow=std::chrono::steady_clock::now();
             if(!key.empty()&&(wantBeat!=beatSent||
@@ -6169,6 +6172,9 @@ private:
                 warmingAttempted=true;if(embedded.warm())embedded.call("playback","{\"cmd\":\"warm\"}");
             }
             player.poll(env);embeddedDsp_=player.dsp();ambientLevel_=ambientReactive_?player.intensity():0.f;
+            if(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load()&&player.dsp()){
+                lm_world3d::publishAudioEnvelope(player.intensity());
+            }else if(!useBridge_.load()){lm_world3d::beatState=lm_world3d::experimentalBeats.load()?2:0;}
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
             if(!pendingTrack.id.empty()&&(player.ready()||player.failed())){
                 Track tr=std::move(pendingTrack);pendingTrack={};embeddedLoading_=false;
@@ -6714,7 +6720,7 @@ private:
                     }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
                 }
             }
-            if(player.embedded()){player.effects(desiredEnvironment,normalization_,ambientReactive_&&webVisible_);player.tuning(audioQuality_,bandsCsv());}
+            if(player.embedded()){player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())));player.tuning(audioQuality_,bandsCsv());}
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
             {bool count=playing&&!recoveryPending&&pendingTrack.id.empty();if(count&&countedPlaying){auto ms=std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(recoveryNow-listeningTick).count(),0,1000);listeningDays_[dayNow()]+=ms;listeningTotal_+=ms;}

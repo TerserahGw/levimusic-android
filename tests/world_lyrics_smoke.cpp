@@ -145,8 +145,8 @@ int main(){
     lyricVerticalRangeTenths=8;
     assert(splitLyric("One long lyric line that should appear across different parts").size()>=4);
     const auto scriptParts=splitUnicodeLyric("夜に駆ける 한국어 مرحبا Привет");
-    assert(scriptParts.size()>=7);
-    for(const auto& part:scriptParts)assert(lm_timing::utf8Length(part)<=3);
+    assert(scriptParts.size()==5);
+    assert(scriptParts[2]=="한국어"&&scriptParts[3]=="مرحبا"&&scriptParts[4]=="Привет");
     auto wrapped=splitUnicodeLyric("あいうえおかきくけこさしすせそ");
     assert(wrapped.size()==5);
     std::string rejoined;for(const auto& part:wrapped)rejoined+=part;
@@ -162,9 +162,10 @@ int main(){
     lyricPalette=3;
     assert(lyricTint(0,0)!=lyricTint(1,0));
     lyricPalette=1;
-    for(const auto& part:splitLyric("One long lyric line that should appear across different parts"))assert(part.size()<=8);
+    assert(splitUnicodeLyric("Sebagainya")==std::vector<std::string>{"Sebagainya"});
+    assert(splitTimedLyric("Sebagainya")==std::vector<std::string>{"Sebagainya"});
     auto longWord=splitLyric("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN");
-    assert(longWord.size()==5&&longWord[0]+longWord[1]+longWord[2]+longWord[3]+longWord[4]=="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN");
+    assert(longWord.size()==1&&longWord[0]=="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN");
     auto firstPanel=layoutAnchor({0,0,0},{1,0,0},0,8,.9f);
     auto secondPanel=layoutAnchor({0,0,0},{1,0,0},1,8,.9f);
     auto fifthPanel=layoutAnchor({0,0,0},{1,0,0},4,8,.9f);

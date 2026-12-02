@@ -72,6 +72,16 @@ inline std::atomic<int64_t> beatUpdated{0};
 inline std::atomic<uint64_t> beatPulseSerial{0};
 inline std::atomic<int64_t> beatPulseTime{0};
 inline std::atomic<int> beatState{0}; // 0 off, 1 needs permission, 2 waiting for audio, 3 receiving audio
+inline void publishAudioEnvelope(float level){
+    static float average=.05f,previous=0.f;static int64_t lastPulse=0;
+    const auto now=nowMs();level=std::clamp(level,0.f,1.f);
+    average=.94f*average+.06f*level;
+    beatStrength=std::clamp(level/std::max(.15f,average*1.8f),0.f,1.f);
+    if(level>.07f&&level>average*1.25f&&level>previous+.018f&&now-lastPulse>220){
+        beatPulseSerial.fetch_add(1);beatPulseTime=now;lastPulse=now;
+    }
+    previous=level;beatUpdated=now;beatState=3;
+}
 inline std::atomic<int> cueStartMs{0},cueEndMs{0},cuePositionMs{0};
 inline std::atomic<int64_t> cueSampleAt{0};
 inline std::atomic<bool> cuePlaying{false};
@@ -226,10 +236,9 @@ inline std::string latinDisplay(std::string_view s){
 }
 inline std::vector<Pixel> glyphs(std::string_view text){
     std::vector<Pixel> result;result.reserve(2200);
-    // Two bounded rows, up to 32 Latin glyphs in each.
-    for(int row=0;row<2&&!text.empty();++row){
-        size_t n=std::min<size_t>(32,text.size());
-        if(text.size()>n){auto space=text.rfind(' ',n);if(space!=text.npos&&space>12)n=space;}
+    // Keep a long word on one mesh; clamp its scale at the panel level.
+    for(int row=0;row<1&&!text.empty();++row){
+        size_t n=std::min<size_t>(512,text.size());
         const auto slice=text.substr(0,n);
         const float left=-float(slice.size()*6-1)*.5f;
         uint8_t word=0;
@@ -237,7 +246,7 @@ inline std::vector<Pixel> glyphs(std::string_view text){
             if(slice[k]==' '){++word;continue;}
             auto map=bitmap(slice[k]);
             for(int y=0;y<7;++y)for(int x=0;x<5;++x)
-                if(map[y][x]=='#')result.push_back({left+float(k*6+x),float(row?-8:2)+float(6-y),word,255,uint8_t(row*32+k)});
+                if(map[y][x]=='#')result.push_back({left+float(k*6+x),float(row?-8:2)+float(6-y),word,255,uint8_t(std::min<size_t>(63,k))});
         }
         text.remove_prefix(n);
         while(!text.empty()&&text.front()==' ')text.remove_prefix(1);
@@ -361,7 +370,8 @@ struct Panel{
     int wordBase=0;
     int sourceWord=-1;
     bool reading=false,drawSelected=false;
-    unsigned fxMask=0,fxStride=1;
+    unsigned fxMask=0,fxStride=1,exitFxMask=0,exitFxStride=1;
+    size_t exitFxParticles=0;
     size_t fxParticles=0;
     Vec3 trailAnchor{},trailPrevious{},trailDelta{},spawnCamera{};
     float spawnYaw=0.f,exitEntryAge=0.f,lastEntryLift=0.f;
@@ -404,7 +414,7 @@ inline std::vector<std::string> splitLyric(std::string_view text){
         if(!part.empty() && (end-at>room || room==0)){
             result.push_back(std::move(part));part.clear();continue;
         }
-        const size_t taken=std::min<size_t>(end-at,8);
+        const size_t taken=end-at;
         std::string word(text.substr(at,taken));
         if(!part.empty())part+=' ';
         part+=word;at+=taken;
@@ -419,11 +429,7 @@ inline std::vector<std::string> splitTimedLyric(std::string_view text){
         if(at==text.size())break;
         size_t end=text.find(' ',at);
         if(end==text.npos)end=text.size();
-        while(at<end&&parts.size()<32){
-            const size_t length=std::min<size_t>(8,end-at);
-            parts.emplace_back(text.substr(at,length));
-            at+=length;
-        }
+        parts.emplace_back(text.substr(at,end-at));at=end;
     }
     return parts;
 }
@@ -434,11 +440,18 @@ inline std::vector<std::string> splitUnicodeLyric(std::string_view text){
         if(at==text.size())break;
         const size_t end=text.find(' ',at);
         const size_t limit=end==text.npos?text.size():end;
-        const bool nonLatin=std::any_of(text.begin()+at,text.begin()+limit,
-            [](unsigned char c){return c>=128;});
+        bool cjk=true;
+        for(size_t j=at;j<limit;){
+            const unsigned char a=text[j++];
+            if(a<0xe0||a>=0xf0||j+1>=limit){cjk=false;break;}
+            const unsigned char b=text[j++],c=text[j++];
+            const unsigned cp=((a&15)<<12)|((b&63)<<6)|(c&63);
+            if(!((cp>=0x3040&&cp<=0x30ff)||(cp>=0x3400&&cp<=0x9fff))){cjk=false;break;}
+        }
+        if(!cjk){parts.emplace_back(text.substr(at,limit-at));at=limit;continue;}
         while(at<limit&&parts.size()<32){
             const size_t begin=at;
-            for(size_t count=0;count<(nonLatin?3U:6U)&&at<limit;++count){
+            for(size_t count=0;count<3U&&at<limit;++count){
                 ++at;
                 while(at<limit&&(static_cast<unsigned char>(text[at])&0xC0)==0x80)++at;
             }
@@ -459,8 +472,7 @@ inline std::vector<std::string> unicodeParts(std::string_view text,
             for(const size_t end:ends){
                 if(end<=previous||end>text.size())return splitUnicodeLyric(text);
                 const auto token=text.substr(previous,end-previous);
-                const auto small=splitUnicodeLyric(token);
-                parts.insert(parts.end(),small.begin(),small.end());
+                parts.emplace_back(token);
                 previous=end;
             }
             return parts;
@@ -648,6 +660,11 @@ inline Vec3 advancedAnchor(Pose view,Vec3 cam,Vec3 base,size_t index,size_t coun
     using namespace lm_lyrics_placement;
     const auto selected=layout(mode);
     if(selected==Layout::Legacy)return base;
+    auto fitHeight=[&](Vec3 p){
+        const float horizontal=std::hypot(p.x-cam.x,p.z-cam.z);
+        const float span=std::clamp(horizontal*.30f,.26f,1.15f);
+        p.y=std::clamp(p.y,cam.y-span,cam.y+span*.75f);return p;
+    };
     const float radians=view.yaw*.01745329251994f;
     const Vec3 forward=thirdPerson?normalized({view.position.x-cam.x,0,view.position.z-cam.z}):Vec3{-std::sin(radians),0,std::cos(radians)};
     const Vec3 right=normalized({forward.z,0,-forward.x});
@@ -655,14 +672,14 @@ inline Vec3 advancedAnchor(Pose view,Vec3 cam,Vec3 base,size_t index,size_t coun
     // Orbit is spatially circular, while Arc is restricted to a front-facing fan.
     if(selected==Layout::Orbit){
         const float phase=float(index)/float(std::max<size_t>(1,count))*6.2831853f+radians;
-        return view.position+Vec3{std::sin(phase)*distance,float(thirdPerson?otherHeightTenths.load():lyricHeightTenths.load())*.1f+.4f,std::cos(phase)*distance};
+        return fitHeight(view.position+Vec3{std::sin(phase)*distance,float(thirdPerson?otherHeightTenths.load():lyricHeightTenths.load())*.1f+.4f,std::cos(phase)*distance});
     }
     const float fov=float(thirdPerson?std::min(otherArcSpread.load(),140):lyricScatterFov.load());
     const auto o=offset(selected,int(index),int(count),spacing,fov,seed,lyricSmartDepth.load());
     Vec3 center=selected==Layout::Scatter||selected==Layout::Cinematic?base:
         view.position+forward*distance+Vec3{0,float(thirdPerson?otherHeightTenths.load():lyricHeightTenths.load())*.1f+.9f,0};
     if(selected==Layout::Ground)center.y=view.position.y+.04f; // feet-relative, no terrain raycast
-    return center+right*o.right+Vec3{0,o.up,0}+forward*o.depth;
+    return fitHeight(center+right*o.right+Vec3{0,o.up,0}+forward*o.depth);
 }
 struct ColorGuard{
     float* holder;std::array<float,4> saved;
@@ -731,6 +748,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 if(scene.cueClock>=float(scene.words[i].startMs))latest=int(i);
             for(auto& old:scene.panels){
                 old.exitEntryAge=std::max(0.f,float(scene.lastFrame-old.appeared));
+                old.exitFxMask=old.fxMask;old.exitFxStride=old.fxStride;old.exitFxParticles=old.fxParticles;
                 old.transitionWords.resize(size_t(std::max(old.wordCount,1)));
                 for(size_t i=0;i<old.transitionWords.size();++i)
                     old.transitionWords[i]=timedWordAlpha(old,scene.words,
@@ -829,6 +847,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.pixelScale=raster?(*meshes)[i].scale:.011f;
             panel.width=(raster?(*meshes)[i].width:
                 float(panel.letters)*6.f)*panel.pixelScale*float(fontPercent)*.01f;
+            if(panel.width>2.25f){panel.pixelScale*=2.25f/panel.width;panel.width=2.25f;}
             panel.anchor=place(base,right,i);
             panel.visualAnchor=panel.anchor;
             panel.spawnPlayer=view.position;
@@ -1054,28 +1073,31 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(!count){for(auto& panel:scene.panels)panel.visibleAlpha=0.f;return;}
     if(fxStrength>0.f&&(wantedFx||particles)){
         size_t room=std::min(quadBudget-count,lm_lyrics_fx::budget(fxQuality,scene.frameMs));
-        for(auto it=scene.panels.rbegin();it!=scene.panels.rend()&&room>0;++it){
-            auto& panel=*it;
-            if(!panel.drawSelected||panel.reading||magnitude2(panel.visualAnchor-cam)>100.f)continue;
-            panel.fxStride=fxQuality==0?4U:fxQuality==2?1U:2U;
-            if(scene.frameMs>32.f)panel.fxStride*=2;
+        auto reserveFx=[&](Panel& panel,bool leaving){
+            if(!room||!panel.drawSelected||panel.reading||magnitude2(panel.visualAnchor-cam)>100.f)return;
+            panel.fxStride=leaving?panel.exitFxStride:(fxQuality==0?4U:fxQuality==2?1U:2U);
+            if(!leaving&&scene.frameMs>32.f)panel.fxStride*=2;
             const auto motion=lm_lyrics_animation::sample(animationStyle,panel.animationAge,panel.partIndex,animationSpeed,motionStrength,idleMotion);
             const Vec3 center=panel.visualAnchor+panel.right*motion.lateral+Vec3{0,panel.visualLift+motion.lift+(classic?.022f*std::sin(float(now-panel.appeared)*.00115f+panel.partIndex*.32f):0.f),0};
+            if(!leaving){
             if(!panel.trailStamp){panel.trailAnchor=center;panel.trailPrevious=center;panel.trailStamp=now;}
             if(playing&&now-panel.trailStamp>=100){panel.trailPrevious=panel.trailAnchor;panel.trailAnchor=center;panel.trailStamp=now;panel.trailReady=true;}
-            unsigned mask=wantedFx;
             const Vec3 rawTrail=panel.trailPrevious-center;
             if(panel.trailReady&&magnitude2(rawTrail)>.0004f&&magnitude2(rawTrail)<4.f)
                 panel.trailDelta=normalized(rawTrail)*std::clamp(std::sqrt(magnitude2(rawTrail)),.09f,.42f);
             else panel.trailDelta=panel.right*(-.075f-.055f*fxStrength)+Vec3{0,-.065f,0}; // stylized echo when stationary
+            }
+            unsigned mask=leaving?(panel.exitFxMask&wantedFx):wantedFx;
             size_t samples=0;
             for(size_t i=0;i<panel.pixels.size();++i){const auto& p=panel.pixels[i];
-                if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&timedAlpha(panel,p.word)>0.f&&lm_lyrics_animation::groupVisible(animationStyle,panel.animationAge,std::min<unsigned>(p.group,63),animationSpeed))++samples;
+                if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&(leaving?exitAlpha(panel,p.word):timedAlpha(panel,p.word))>0.f&&lm_lyrics_animation::groupVisible(animationStyle,panel.animationAge,std::min<unsigned>(p.group,63),animationSpeed))++samples;
             }
-            const size_t desiredParticles=particles?size_t((fxQuality==0?3:fxQuality==2?12:7)*fxStrength+.5f):0;
+            const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==2?12:7)*fxStrength+.5f)):0;
             const auto plan=lm_lyrics_fx::plan(mask,samples,desiredParticles,room);
             panel.fxMask=plan.mask;panel.fxParticles=plan.particles;count+=plan.quads;room-=plan.quads;
-        }
+        };
+        if(fading)for(auto& panel:scene.previous)reserveFx(panel,true);
+        for(auto it=scene.panels.rbegin();it!=scene.panels.rend()&&room>0;++it)reserveFx(*it,false);
     }
     tessBegin(tess,nullptr,1,int(count*4),0);
     auto draw=[&](const Panel& panel,float alpha,float lift,bool leaving=false){
@@ -1096,6 +1118,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             animationSpeed,motionStrength,idleMotion);
         if(animationStyle!=lm_lyrics_animation::Style::Classic){
             scale=baseScale*motion.scale;tilt=motion.tilt;
+        }
+        if(beats&&!leaving){const float pulseAge=float(now-beatPulseTime.load());
+            const float response=std::max(.12f*beat,pulseAge>=0.f&&pulseAge<420.f?.20f*beat*(1.f-smoothstep(pulseAge/420.f)):0.f);
+            scale*=1.f+response;
         }
         const Vec3 right=panel.right*std::cos(tilt)+Vec3{0,1,0}*std::sin(tilt);
         const Vec3 up=Vec3{0,1,0}*std::cos(tilt)-panel.right*std::sin(tilt);
@@ -1182,7 +1208,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float radius=(.12f+panel.width*.45f)*(.25f+.75f*p);
             const Vec3 at=anchor-cam+right*(std::cos(angle)*radius)+up*(lift+std::sin(angle)*radius+.18f*p)+panel.facing*.002f;
             const auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i%5)*.25f);
-            tessColor(tess,tint[0],tint[1],tint[2],alpha*fxStrength*.8f*std::sin(p*3.14159265f));
+            tessColor(tess,tint[0],tint[1],tint[2],alpha*fxStrength*.8f*std::sin(p*3.14159265f)*(leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f));
             quad(at,std::clamp(.018f/std::max(scale,.0001f),.6f,4.f));
         }
     };
