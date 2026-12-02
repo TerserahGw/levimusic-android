@@ -2578,7 +2578,7 @@ class LeviMusic {
     std::mutex paintMu_;
     std::string rasterLine_;
     int rasterFont_=-1;
-    size_t rasterWordCount_=0;
+    std::vector<lm_timing::WordCue> rasterWords_;
     bool rasterValid_=false;
     std::vector<lm_world3d::GlyphMesh> rasterMeshes_;
     std::condition_variable cv_;
@@ -2862,9 +2862,10 @@ public:
             try{n=std::stoi(value,&end);}catch(...){return false;}
             if(end!=value.size()||n<0||n>(action=="seek"?total_:100))return false;
             if(action=="volume"){volume_=n;return enqueue(Action::SetVolume);}
-            elapsed_=n;
-            bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
             if(jobs_.size()>=30)return false;
+            elapsed_=n;
+            lm_world3d::notifySeek();
+            bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
             jobs_.push_back({Action::Seek,{},n});cv_.notify_one();return true;
         }
         if(action=="searchMore"){
@@ -3691,9 +3692,10 @@ private:
     }
     void seekTo(int positionMs){
         std::lock_guard lock(mu_);
-        if(shutdown_||total_<=0)return;
+        if(shutdown_||total_<=0||jobs_.size()>=30)return;
         const int target=std::clamp(positionMs,0,total_);
         elapsed_=target;
+        lm_world3d::notifySeek();
         bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
         if(jobs_.size()<30){jobs_.push_back({Action::Seek,{},target});cv_.notify_one();}
     }
@@ -4464,9 +4466,11 @@ private:
             }
             const int font=worldFont_.load();
             if(worldLine!=rasterLine_||font!=rasterFont_||
-               rasterWordCount_!=(wordCues?wordCues->size():0)){
+               rasterWords_.size()!=(wordCues?wordCues->size():0)||
+               (wordCues&&!std::equal(rasterWords_.begin(),rasterWords_.end(),wordCues->begin(),
+                   [](const auto& a,const auto& b){return a.startMs==b.startMs&&a.endMs==b.endMs&&a.text==b.text;}))){
                 rasterLine_=worldLine;rasterFont_=font;
-                rasterWordCount_=wordCues?wordCues->size():0;
+                rasterWords_=wordCues?*wordCues:std::vector<lm_timing::WordCue>{};
                 rasterMeshes_.clear();rasterValid_=false;
                 if(!worldLine.empty()){
                     EnvScope scope(vm_);

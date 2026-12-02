@@ -367,6 +367,34 @@ int main(){
         foundReading=true;assert(panel.fontPercent<lyricFontPercent.load());
     }
     assert(foundReading);
+    // All six styles exercise the actual native draw callback with fake bindings.
+    // The fixture verifies the emitted vertex count matches tessBegin exactly.
+    for(int style=0;style<=lm_lyrics_animation::maxStyle;++style){
+        lyricAnimationStyle=style;
+        scene=Scene{};pose.time=nowMs();
+        const auto before=meshes;
+        publish("HELLO",1000,5000,1100,false,{}, {},0,{},"track A");
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(meshes>before&&!scene.panels.empty());
+        const float age=scene.panels.front().animationAge;
+        pose.time=nowMs();
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.panels.front().animationAge==age);
+        const auto epoch=scene.explicitEpoch;
+        notifySeek();
+        publish("HELLO",1000,5000,1200,false,{}, {},0,{},"track A");
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.explicitEpoch!=epoch&&scene.previous.empty());
+        publish("♪",2000,5000,2000,false,{}, {},0,{},"track A",true);
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.previous.empty());
+        publish("NEW",3000,6000,3000,false,{}, {},0,{},"track B");
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.previous.empty());
+    }
+    lyricAnimationStyle=0;
+    const auto indexed=glyphs("ABC");
+    assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
 }
 
