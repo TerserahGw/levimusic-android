@@ -7,6 +7,9 @@ public class PcmSpectrumSmoke {
   check(a.fresh()&&a.bass>a.mid*5&&a.bass>a.treble*5,"bass isolation");
   check(b.mid>b.bass*5&&b.mid>b.treble*5,"mid isolation");
   check(c.treble>c.bass*5&&c.treble>c.mid*5,"treble isolation");
+  check(a.bandsCsv().split(",").length==12&&a.traceCsv().split(",").length==24,"visual payload");
+  float low=0,high=0;for(int i=0;i<4;i++)low+=a.band(i);for(int i=8;i<12;i++)high+=a.band(i);check(low>high*5,"spectral bins");
+  boolean positive=false,negative=false;for(int i=0;i<24;i++){positive|=a.trace(i)>0;negative|=a.trace(i)<0;}check(positive&&negative,"signed PCM trace");
   PcmSpectrum p=new PcmSpectrum();p.reset(48000);
   for(int i=0;i<48000*8;i++){float amplitude=i%24000<4800?.8f:0f;p.sample((float)(amplitude*Math.sin(2*Math.PI*100*i/48000)));}
   PcmSpectrum.Frame f=p.frame();check(f.beatCount>=12&&f.beatCount<=18,"onset count "+f.beatCount);check(f.bpm>110&&f.bpm<130&&f.confidence>.55f,"tempo "+f.bpm);

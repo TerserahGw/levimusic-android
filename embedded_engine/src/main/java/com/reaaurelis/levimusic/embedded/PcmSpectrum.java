@@ -3,6 +3,9 @@ package com.reaaurelis.levimusic.embedded;
 // Fixed-size real PCM FFT. No Android dependencies; identical implementation in both engines.
 public final class PcmSpectrum {
     private static final int N=2048;
+    public static final int BANDS=12, TRACE=24;
+    private final double[] powers=new double[BANDS];
+    private final float[] edges=new float[BANDS];
     private final float[] samples=new float[N],re=new float[N],im=new float[N],window=new float[N];
     private final float[] cos=new float[N/2],sin=new float[N/2];
     private final int[] reverse=new int[N];
@@ -11,15 +14,23 @@ public final class PcmSpectrum {
     private float average=.02f,prevBass,tempo,confidence;
     private volatile Frame snapshot=Frame.EMPTY;
     public static final class Frame {
-        public static final Frame EMPTY=new Frame(0,0,0,0,0,0,0,0);
+        public static final Frame EMPTY=new Frame(0,0,0,0,0,0,0,0,new float[BANDS],new float[TRACE]);
         public final float bass,mid,treble,energy,onset,bpm,confidence;
         public final long beatCount,stamp;
-        private Frame(float b,float m,float t,float e,float o,float bpm,float confidence,long count){
+        private final float[] bands,trace;
+        public String bandsCsv(){return csv(bands);}
+        public String traceCsv(){return csv(trace);}
+        public float band(int i){return bands[i];}
+        public float trace(int i){return trace[i];}
+        private static String csv(float[] values){StringBuilder b=new StringBuilder(values.length*6);for(float v:values){if(b.length()>0)b.append(',');b.append(Math.round(v*1000));}return b.toString();}
+        private Frame(float b,float m,float t,float e,float o,float bpm,float confidence,long count,float[] bands,float[] trace){
+            this.bands=bands;this.trace=trace;
             this.bass=b;this.mid=m;this.treble=t;this.energy=e;this.onset=o;this.bpm=bpm;this.confidence=confidence;this.beatCount=count;this.stamp=System.nanoTime();
         }
         public boolean fresh(){return this!=EMPTY&&System.nanoTime()-stamp<700_000_000L;}
     }
     public PcmSpectrum(){
+        for(int i=0;i<BANDS;i++)edges[i]=(float)(35*Math.pow(12000.0/35,(i+1.0)/BANDS));
         for(int i=0;i<N;i++){window[i]=(float)(.5-.5*Math.cos(2*Math.PI*i/(N-1)));reverse[i]=Integer.reverse(i)>>>21;}
         for(int i=0;i<N/2;i++){cos[i]=(float)Math.cos(-2*Math.PI*i/N);sin[i]=(float)Math.sin(-2*Math.PI*i/N);}
     }
@@ -33,9 +44,14 @@ public final class PcmSpectrum {
             int a=start+j,b=a+half,k=j*step;float tr=re[b]*cos[k]-im[b]*sin[k],ti=re[b]*sin[k]+im[b]*cos[k];
             re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;
         }}}
-        double b=0,m=0,t=0;for(int i=1;i<N/2;i++){
+        double b=0,m=0,t=0;java.util.Arrays.fill(powers,0);float[] bands=new float[BANDS],trace=new float[TRACE];
+        int band=0;
+        for(int i=1;i<N/2;i++){
             float hz=(float)i*rate/N;double power=(double)re[i]*re[i]+(double)im[i]*im[i];
-            if(hz<35)continue;if(hz<250)b+=power;else if(hz<2500)m+=power;else if(hz<12000)t+=power;
+            if(hz<35)continue;if(hz>=12000)break;
+            while(band<BANDS-1&&hz>=edges[band])band++;
+            powers[band]+=power;
+            if(hz<250)b+=power;else if(hz<2500)m+=power;else t+=power;
         }
         // Hann-windowed energy normalized to PCM amplitude, independent of bin count.
         float bass=unit((float)Math.sqrt(b)*5f/N),mid=unit((float)Math.sqrt(m)*5f/N),treble=unit((float)Math.sqrt(t)*5f/N);
@@ -55,6 +71,9 @@ public final class PcmSpectrum {
         }
         if(previousBeat>0&&frames-previousBeat>rate*2L)confidence*=.97f;
         average=.95f*average+.05f*bass;prevBass=bass;
-        snapshot=new Frame(bass,mid,treble,energy,hit,confidence>=.55f?tempo:0f,confidence,beatCount);
+        for(int i=0;i<BANDS;i++)bands[i]=unit((float)Math.sqrt(powers[i])*5f/N);
+        // Signed representative sample in each segment; never synthesize waveform data.
+        for(int i=0;i<TRACE;i++){int start=i*N/TRACE,end=(i+1)*N/TRACE;float peak=0;for(int q=start;q<end;q++)if(Math.abs(samples[q])>Math.abs(peak))peak=samples[q];trace[i]=Math.max(-1f,Math.min(1f,peak));}
+        snapshot=new Frame(bass,mid,treble,energy,hit,confidence>=.55f?tempo:0f,confidence,beatCount,bands,trace);
     }
 }

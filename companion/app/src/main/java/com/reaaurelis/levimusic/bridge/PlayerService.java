@@ -245,6 +245,7 @@ public final class PlayerService extends MediaSessionService {
             .put("strength",pcmReady?Math.max(pcm.energy,pcm.onset):current==null?0:current.beatValue)
             .put("beatCount",pcmReady?pcm.beatCount:current==null?0:current.beatCount)
             .put("spectrumAvailable",pcmReady)
+            .put("bands",pcmReady?pcm.bandsCsv():"").put("trace",pcmReady?pcm.traceCsv():"")
             .put("bass",pcmReady?pcm.bass:0).put("mid",pcmReady?pcm.mid:0).put("treble",pcmReady?pcm.treble:0)
             .put("onset",pcmReady?pcm.onset:0).put("bpm",pcmReady?pcm.bpm:0).put("confidence",pcmReady?pcm.confidence:0)
             .put("rawLevel",current==null?0:current.beatRaw)
