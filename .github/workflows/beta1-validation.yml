@@ -1,12 +1,12 @@
-name: Beta3 validation and prerelease
+name: Beta4 validation and prerelease
 on:
   push:
-    branches: ['work/1.8.0-beta3']
+    branches: ['work/1.8.0-beta4']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: beta3-validation-${{ github.ref }}
+  group: beta4-validation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -28,8 +28,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/work/1.8.0-beta3 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.0 && "$(cat BETA_ITERATION)" == 3 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/work/1.8.0-beta4 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.0 && "$(cat BETA_ITERATION)" == 4 ]] || exit 1
             version=1.8.0
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
@@ -88,6 +88,11 @@ jobs:
             echo "already_released=$already_released"
           } >> "$GITHUB_OUTPUT"
           echo "Version: v$display_version; previous: ${previous:-none}; already released: $already_released"
+
+      - name: Verify lyric experience timeline and motion
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_experience_smoke.cpp -o /tmp/levimusic-experience-smoke
+          /tmp/levimusic-experience-smoke
 
       - name: Verify advanced placement and transition math
         run: |
@@ -399,8 +404,8 @@ jobs:
           if-no-files-found: error
 
 
-      - name: Publish validated Beta3 prerelease
-        if: success() && github.ref == 'refs/heads/work/1.8.0-beta3' && steps.version.outputs.tag == 'v1.8.0-Beta3'
+      - name: Publish validated Beta4 prerelease
+        if: success() && github.ref == 'refs/heads/work/1.8.0-beta4' && steps.version.outputs.tag == 'v1.8.0-Beta4'
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ steps.package.outputs.file }}
@@ -409,10 +414,10 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SIGNED" == true ]] || { echo 'Permanent signing required'; exit 1; }
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.0-beta3" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip'; exit 0; }
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.0-beta4" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip'; exit 0; }
           test -s "$PACKAGE"
-          test -s build/LeviMusic-Bridge-1.8.0-Beta3.apk
-          if gh release view v1.8.0-Beta3 >/dev/null 2>&1; then
-            echo 'Beta3 already exists; refusing to overwrite without review'; exit 1
+          test -s build/LeviMusic-Bridge-1.8.0-Beta4.apk
+          if gh release view v1.8.0-Beta4 >/dev/null 2>&1; then
+            echo 'Beta4 already exists; refusing to overwrite without review'; exit 1
           fi
-          gh release create v1.8.0-Beta3 "$PACKAGE" build/LeviMusic-Bridge-1.8.0-Beta3.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.0 Beta3" --notes-file release-notes/v1.8.0-Beta3.md
+          gh release create v1.8.0-Beta4 "$PACKAGE" build/LeviMusic-Bridge-1.8.0-Beta4.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.0 Beta4" --notes-file release-notes/v1.8.0-Beta4.md
