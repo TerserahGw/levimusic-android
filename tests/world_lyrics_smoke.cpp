@@ -488,6 +488,13 @@ int main(){
     assert(magnitude2(scene.panels.front().visualAnchor-fixed)>.0001f);
     lyricLayoutMode=0;lyricTrackingMode=0;
     assert(exitFade(0)==1.f&&exitFade(620)==0.f&&exitFade(310)>.49f);
+    // Camera-local roundtrip preserves pitch/yaw projection including third-person camera motion.
+    Pose pitched=pose;pitched.pitch=45.f;pitched.yaw=90.f;
+    auto firstBasis=cameraBasis(pitched,pitched.position+Vec3{0,1.6f,0});
+    const Vec3 local{.5f,.3f,2.f};
+    assert(magnitude2(cameraLocal(firstBasis,cameraWorld(firstBasis,local))-local)<.0001f);
+    auto thirdBasis=cameraBasis(pitched,pitched.position+Vec3{0,4.8f,-4.f});
+    assert(magnitude2(cameraLocal(thirdBasis,cameraWorld(thirdBasis,local))-local)<.0001f);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

@@ -8,6 +8,7 @@
 #include "LyricsEffects.hpp"
 #include "LyricsPlacement.hpp"
 #include "LyricsExperience.hpp"
+#include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include <pl/memory/Hook.hpp>
 #include <pl/memory/Signature.hpp>
@@ -35,6 +36,8 @@ inline Vec3 operator+(Vec3 a,Vec3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 inline Vec3 operator-(Vec3 a,Vec3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 inline Vec3 operator*(Vec3 a,float s){return {a.x*s,a.y*s,a.z*s};}
 inline float magnitude2(Vec3 a){return a.x*a.x+a.y*a.y+a.z*a.z;}
+inline float dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline Vec3 cross(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 inline Vec3 normalized(Vec3 a){float d=std::sqrt(magnitude2(a));return d>.00001f?a*(1.f/d):Vec3{1,0,0};}
 inline bool valid(void* ptr){auto n=reinterpret_cast<uintptr_t>(ptr);return n>0x10000 && n%8==0;}
 template<class T> inline T read(void* ptr,size_t offset){T value{};std::memcpy(&value,static_cast<char*>(ptr)+offset,sizeof(T));return value;}
@@ -381,6 +384,8 @@ struct Panel{
     Vec3 trailAnchor{},trailPrevious{},trailDelta{},spawnCamera{};
     float spawnYaw=0.f,exitEntryAge=0.f,lastEntryLift=0.f;
     int layoutMode=0,experienceStage=0,experienceStyle=0;
+    Vec3 cameraLocal{};
+    bool cameraLocalValid=false;
     int64_t trailStamp=0;
     bool trailReady=false;
     float visibleAlpha=0.f,transitionAlpha=0.f;
@@ -656,6 +661,19 @@ inline Vec3 firstFanAnchor(Pose view,Vec3 base,size_t index,size_t count){
             base.y+(.5f-fraction)*std::min(.7f,float(lyricVerticalRangeTenths.load())*.1f),
             view.position.z+std::cos(yaw)*distance};
 }
+struct CameraBasis{Vec3 forward,right,up;};
+inline CameraBasis cameraBasis(Pose view,Vec3 cam){
+    const float yaw=view.yaw*.01745329251994f,pitch=std::clamp(view.pitch,-89.f,89.f)*.01745329251994f;
+    Vec3 forward{-std::sin(yaw)*std::cos(pitch),-std::sin(pitch),std::cos(yaw)*std::cos(pitch)};
+    const Vec3 eye=view.position+Vec3{0,1.6f,0};
+    if(magnitude2(eye-cam)>6.25f)forward=normalized(eye-cam);
+    Vec3 right=cross(Vec3{0,1,0},forward);
+    if(magnitude2(right)<.0001f)right={std::cos(yaw),0,std::sin(yaw)};
+    right=normalized(right);
+    return {forward,right,normalized(cross(forward,right))};
+}
+inline Vec3 cameraLocal(CameraBasis b,Vec3 p){return {dot(p,b.right),dot(p,b.up),dot(p,b.forward)};}
+inline Vec3 cameraWorld(CameraBasis b,Vec3 p){return b.right*p.x+b.up*p.y+b.forward*p.z;}
 inline float trackingYaw(Pose view,Vec3 cam){
     const auto offset=view.position+Vec3{0,1.6f,0}-cam;
     if(magnitude2(offset)<=6.25f||offset.x*offset.x+offset.z*offset.z<.0001f)return view.yaw;
@@ -784,8 +802,19 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const size_t columns=lyricScatterFov.load()<50?2:fontPercent>145?3:4;
         const int mode=thirdPerson?otherPlacement.load():firstPlacement.load();
         const uint64_t layoutSeed=serial*733;
+        const auto basis=cameraBasis(view,cam);
+        const float configuredDistance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
+        const float camDistance=thirdPerson?std::sqrt(magnitude2(view.position+Vec3{0,1.6f,0}-cam)):0.f;
+        const float visibleDistance=thirdPerson?std::clamp(camDistance*.75f,1.6f,5.f):std::clamp(configuredDistance,1.4f,3.1f);
+        std::vector<float> widths; widths.reserve(parts.size());
+        for(size_t i=0;i<parts.size();++i){
+            float w=(meshes&&i<meshes->size()?(*meshes)[i].width*(*meshes)[i].scale:float(lm_timing::utf8Length(parts[i]))*6.f*.011f)*float(fontPercent)*.01f;
+            widths.push_back(std::min(w,2.25f)/visibleDistance);
+        }
+        const auto slots=lm_lyrics_layout::pack(advancedMode,widths,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load());
         auto place=[&](Vec3 candidate,Vec3 right,size_t index){
-            if(advancedMode)return advancedAnchor(view,cam,candidate,index,parts.size(),step,advancedMode,layoutSeed,thirdPerson);
+            if(advancedMode){const auto s=slots[index];const float z=visibleDistance*(1.f+s.z);
+                return cam+cameraWorld(basis,{s.x*z,s.y*z,z});}
             if(thirdPerson)return mode==0?orbitAnchor(view,candidate,index,parts.size()):
                 scatteredAnchor(view,candidate,index,parts.size(),mode,layoutSeed);
             if(mode==1)return firstFanAnchor(view,candidate,index,parts.size());
@@ -854,6 +883,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 float(panel.letters)*6.f)*panel.pixelScale*float(fontPercent)*.01f;
             if(panel.width>2.25f){panel.pixelScale*=2.25f/panel.width;panel.width=2.25f;}
             panel.anchor=place(base,right,i);
+            if(!advancedMode){
+                auto local=cameraLocal(basis,panel.anchor-cam);
+                if(local.z<.65f)local.z=visibleDistance;
+                local.x=std::clamp(local.x,-local.z*.55f,local.z*.55f);
+                local.y=std::clamp(local.y,-local.z*.32f,local.z*.32f);
+                if(magnitude2(local)>visibleDistance*visibleDistance*2.25f)local=normalized(local)*(visibleDistance*1.5f);
+                panel.anchor=cam+cameraWorld(basis,local);
+            }
+            if(advancedMode){const float s=slots[i].scale*(1.f+slots[i].z);panel.pixelScale*=s;panel.width*=s;}
+            panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;
             panel.visualAnchor=panel.anchor;
             panel.spawnPlayer=view.position;
             panel.facing=normalized(cam-panel.anchor);
@@ -883,6 +922,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     float(panel.fontPercent)*.01f;
                 panel.anchor=basePanel.anchor+Vec3{0,-.30f-float(i%2)*.06f,0};
                 panel.visualAnchor=panel.anchor;panel.spawnPlayer=view.position;
+                panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;
                 panel.facing=basePanel.facing;panel.right=basePanel.right;
                 panel.pixels=glyphs(readings[i]);panel.born=basePanel.born;
                 panel.revealPosition=basePanel.revealPosition;
@@ -900,7 +940,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 std::clamp(scene.words.front().startMs-start,0,700);
             // Hold the outgoing cue until the incoming cue has visibly begun.
             // This removes the one-frame/early-word blank that looked like a blink.
-            scene.previousFadeStart=now+(text.empty()?0:std::min(240,firstWordDelay+100));
+            scene.previousFadeStart=now+(text.empty()?0:lyricLayoutMode.load()?0:std::min(240,firstWordDelay+100));
             scene.previousStagger=std::clamp(160/int(scene.previous.size()),12,32);
             int64_t lastWord=0;
             for(auto& old:scene.previous){
@@ -931,6 +971,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     for(size_t i=0;i<scene.words.size();++i)
         if(position>=float(scene.words[i].startMs))newestWord=int(i);
     const auto tracking=lm_lyrics_placement::tracking(lyricTrackingMode.load());
+    const auto liveBasis=cameraBasis(view,cam);
     auto follow=[&](std::vector<Panel>& panels){for(auto& panel:panels){
         if(tracking!=lm_lyrics_placement::Tracking::Legacy){
             using lm_lyrics_placement::Tracking;
@@ -938,20 +979,19 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const bool elastic=tracking==Tracking::Elastic;
             Vec3 target=panel.anchor+(view.position-panel.spawnPlayer);
             if(tracking==Tracking::Camera){
-                const float yaw=std::remainder(trackingYaw(view,cam)-panel.spawnYaw,360.f)*.0174532925f;
-                const Vec3 offset=panel.anchor-panel.spawnCamera;
-                target=cam+Vec3{offset.x*std::cos(yaw)-offset.z*std::sin(yaw),offset.y,
-                    offset.x*std::sin(yaw)+offset.z*std::cos(yaw)};
+                if(!panel.cameraLocalValid){panel.cameraLocal=cameraLocal(liveBasis,panel.visualAnchor-cam);panel.cameraLocalValid=true;}
+                target=cam+cameraWorld(liveBasis,panel.cameraLocal);
             }else if(elastic)target=panel.anchor+(scene.filteredPlayer-panel.spawnPlayer);
             const float weight=lm_lyrics_placement::followWeight(dt,lyricTrackingSmoothness.load(),elastic);
-            panel.visualAnchor=panel.visualAnchor+(target-panel.visualAnchor)*weight;
+            if(tracking==Tracking::Camera){
+                // Smooth in camera-local coordinates; never interpolate an old world target across a camera tilt.
+                panel.visualAnchor=target;
+            }else panel.visualAnchor=panel.visualAnchor+(target-panel.visualAnchor)*weight;
             const float age=cueProgress(position,panel.cueStart,panel.cueEnd);
             const float targetLift=elastic?riseForProgress(age):0.f;
             panel.visualLift+=(targetLift-panel.visualLift)*weight;
             if(tracking==Tracking::Camera){
-                const auto facing=normalized(cam-panel.visualAnchor);
-                panel.facing=normalized(panel.facing+(facing-panel.facing)*weight);
-                panel.right=normalized({panel.facing.z,0,-panel.facing.x});
+                panel.facing=liveBasis.forward*(-1.f);panel.right=liveBasis.right;
             }
         }else if(lyricTrailFollow.load()){
             const float age=cueProgress(position,panel.cueStart,panel.cueEnd);
@@ -1010,6 +1050,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.anchor=best;
             panel.visualAnchor=best;
             panel.spawnPlayer=view.position;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
+            panel.cameraLocal=cameraLocal(liveBasis,best-cam);panel.cameraLocalValid=true;
             panel.visualLift=0.f;
             panel.facing=normalized(cam-best);
             panel.right=normalized({panel.facing.z,0,-panel.facing.x});
@@ -1129,8 +1170,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float response=std::max(.12f*beat,pulseAge>=0.f&&pulseAge<420.f?.20f*beat*(1.f-smoothstep(pulseAge/420.f)):0.f);
             scale*=1.f+response;
         }
-        const Vec3 right=panel.right*std::cos(tilt)+Vec3{0,1,0}*std::sin(tilt);
-        const Vec3 up=Vec3{0,1,0}*std::cos(tilt)-panel.right*std::sin(tilt);
+        const Vec3 basisUp=tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:Vec3{0,1,0};
+        const Vec3 right=panel.right*std::cos(tilt)+basisUp*std::sin(tilt);
+        const Vec3 up=basisUp*std::cos(tilt)-panel.right*std::sin(tilt);
         Vec3 anchor=panel.visualAnchor+panel.right*motion.lateral;
         if(animationStyle==lm_lyrics_animation::Style::Classic)
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
