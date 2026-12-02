@@ -427,6 +427,18 @@ int main(){
     std::vector<uint8_t> raster(40*8,255);
     auto indexedRaster=rasterMesh(raster,40,8,8,2,ends);
     assert(std::any_of(indexedRaster.pixels.begin(),indexedRaster.pixels.end(),[](const Pixel& p){return p.group==2;}));
+    // Typewriter actually emits fewer vertices before subsequent glyph groups reveal.
+    lyricAnimationStyle=int(lm_lyrics_animation::Style::Typewriter);
+    scene=Scene{};pose.time=nowMs();
+    GlyphMesh typed;typed.width=20;typed.pixels={{0,0,0,255,0},{3,0,0,255,1},{6,0,0,255,2}};
+    const std::array<GlyphMesh,1> typedMeshes{typed};
+    publish("ABC",0,4000,100,false,{},typedMeshes,0,{},"typewriter fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(declared==4);
+    publish("ABC",0,4000,450,false,{},typedMeshes,0,{},"typewriter fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(declared==12);
+    lyricAnimationStyle=0;
     // All effects combined must preserve the tessellator vertex-count contract.
     lyricFxGlow=true;lyricFxSplit=true;lyricFxParticles=true;lyricFxTrail=true;lyricFxColorMode=2;
     scene=Scene{};pose.time=nowMs();
@@ -434,6 +446,17 @@ int main(){
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(!scene.panels.empty()&&scene.panels.front().fxMask!=0&&scene.panels.front().fxParticles>0);
     assert(declared<=32000*4);
+    auto& fxPanel=scene.panels.front();
+    fxPanel.trailReady=true;fxPanel.trailStamp=nowMs();
+    fxPanel.trailPrevious=fxPanel.visualAnchor+Vec3{.2f,0,0};
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert((scene.panels.front().fxMask&lm_lyrics_fx::Trail)!=0);
+    for(int style=1;style<=lm_lyrics_animation::maxStyle;++style){
+        lyricAnimationStyle=style;pose.time=nowMs();
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(declared<=32000*4);
+    }
+    lyricAnimationStyle=0;
     lyricFxGlow=false;lyricFxSplit=false;lyricFxParticles=false;lyricFxTrail=false;lyricFxColorMode=0;
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(scene.panels.front().fxMask==0&&scene.panels.front().fxParticles==0);

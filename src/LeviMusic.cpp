@@ -2399,18 +2399,18 @@ constexpr std::array<SettingRow,75> quickSettings{{
     {"lyricsPreset","3D lyrics preset (0-5)",8,0,5,false},
     {"worldFont","3D font: Minecraft Style / Smooth",8,0,1,false},
     {"lyricPalette","3D color: Auto (0) / curated themes (1-9)",8,0,9,false},
-    {"lyricFxColorMode","Color mode (0-5)",10,0,5,false},
-    {"lyricFxDirection","Gradient direction (0-2)",10,0,2,false},
+    {"lyricFxColorMode","Color mode",10,0,5,false},
+    {"lyricFxDirection","Gradient direction",10,0,2,false},
     {"lyricFxSpeed","Color transition speed (%)",10,50,200,false},
-    {"lyricFxColorA","Custom color A (0-8)",10,0,8,false},
-    {"lyricFxColorB","Custom color B (0-8)",10,0,8,false},
+    {"lyricFxColorA","Custom color A",10,0,8,false},
+    {"lyricFxColorB","Custom color B",10,0,8,false},
     {"lyricFxSmoothColor","Smooth album color change",10,0,1,true},
     {"lyricFxGlow","Simulated glow",10,0,1,true},
     {"lyricFxSplit","RGB split",10,0,1,true},
     {"lyricFxParticles","Sparkle particles",10,0,1,true},
     {"lyricFxTrail","Motion trail",10,0,1,true},
     {"lyricFxIntensity","Effects intensity (%)",10,0,100,false},
-    {"lyricFxQuality","Effect quality (0-2)",10,0,2,false},
+    {"lyricFxQuality","Effect quality",10,0,2,false},
     {"hudSize","Compact HUD size (%)",3,55,125,false},
     {"hudX","Compact HUD horizontal (%)",3,0,100,false},
     {"hudY","Compact HUD vertical (%)",3,0,100,false},
@@ -4697,8 +4697,13 @@ private:
                             0xFF9EDCE7U,2.f);
                         icon("chevron-left",row.x+row.w-76*u,row.y+8*u,16*u);
                         icon("chevron-right",row.x+row.w-35*u,row.y+8*u,16*u);
-                        const std::string displayValue=std::string_view(item.key)=="lyricAnimationStyle"?
-                            std::array<const char*,6>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave"}[size_t(std::clamp(value,0,5))]:std::to_string(value);
+                        const std::string_view settingKey=item.key;
+                        std::string displayValue=std::to_string(value);
+                        if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,6>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave"}[size_t(std::clamp(value,0,5))];
+                        else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,6>{"Palette","Solid","Gradient","Rainbow","Album","Custom"}[size_t(std::clamp(value,0,5))];
+                        else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
+                        else if(settingKey=="lyricFxQuality")displayValue=std::array<const char*,3>{"Low","Balanced","High"}[size_t(std::clamp(value,0,2))];
+                        else if(settingKey=="lyricFxColorA"||settingKey=="lyricFxColorB")displayValue=std::array<const char*,9>{"White","Sakura","Violet","Sky","Mint","Gold","Coral","Pearl","Lime"}[size_t(std::clamp(value,0,8))];
                         text(left,row.y+row.h*.36f,displayValue,9.8f*u,C_DIM,12);
                     }
                     ++categoryIndex;

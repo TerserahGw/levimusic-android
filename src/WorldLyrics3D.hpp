@@ -960,7 +960,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float blend=lyricFxSmoothColor.load()?1.f-std::exp(-std::max(1.f,dt)*float(lyricFxSpeed.load())*.00002f):1.f;
         scene.coverColors[i]=lm_lyrics_fx::mix(scene.coverColors[i],target,blend);
     }
-    const unsigned wantedFx=(lyricFxGlow.load()?lm_lyrics_fx::Glow:0U)|(lyricFxSplit.load()?lm_lyrics_fx::Split:0U)|(lyricFxTrail.load()?lm_lyrics_fx::Trail:0U);
+    const unsigned wantedFx=(lyricFxGlow.load()?unsigned(lm_lyrics_fx::Glow):0U)|(lyricFxSplit.load()?unsigned(lm_lyrics_fx::Split):0U)|(lyricFxTrail.load()?unsigned(lm_lyrics_fx::Trail):0U);
     const bool particles=lyricFxParticles.load();
     ColorGuard guard(colors);
     // Admit whole panels, not partial glyphs. Active panels take priority over
@@ -1070,7 +1070,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     lyricTint(panel.partIndex,p.word);
                 if(fxMode&&!panel.reading){
                     const float coordinate=lm_lyrics_fx::gradient(p.x,p.y,panel.width/std::max(baseScale,.0001f),fxDir);
-                    tint=lm_lyrics_fx::color(fxMode,tint,coordinate,fxPhase,colorA,colorB,scene.coverColors);
+                    const auto startColor=fxMode==2?lm_lyrics_fx::mix(lyricTint(panel.partIndex,0),lm_lyrics_fx::colorChoice(1),.55f):colorA;
+                    const auto endColor=fxMode==2?lm_lyrics_fx::mix(lyricTint(panel.partIndex+1,1),lm_lyrics_fx::colorChoice(3),.55f):colorB;
+                    tint=lm_lyrics_fx::color(fxMode,tint,coordinate,fxPhase,startColor,endColor,scene.coverColors);
                 }
                 if(!leaving&&!panel.reading&&animationStyle==lm_lyrics_animation::Style::Karaoke&&!scene.words.empty()){
                     const int wi=scene.displayWords==1?panel.sourceWord:lm_timing::sourceWordIndex(panel.wordBase+int(p.word),scene.displayWords,int(scene.words.size()));
