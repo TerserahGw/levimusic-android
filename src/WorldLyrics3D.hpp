@@ -8,6 +8,7 @@
 #include "LyricsEffects.hpp"
 #include "LyricsPlacement.hpp"
 #include "LyricsExperience.hpp"
+#include "LyricsVisualizer.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include <pl/memory/Hook.hpp>
@@ -76,6 +77,9 @@ inline void setPaletteSeed(std::string_view value){
 }
 inline std::atomic<float> beatStrength{0.f},audioBass{0.f},audioMid{0.f},audioTreble{0.f},audioOnset{0.f},audioBpm{0.f},audioConfidence{0.f};
 inline std::atomic<bool> audioSpectrumReady{false};
+inline std::mutex audioVisualMutex;
+inline lm_lyrics_visualizer::Signal audioVisualSignal;
+inline void publishVisualSignal(const lm_lyrics_visualizer::Signal& signal){std::lock_guard lock(audioVisualMutex);audioVisualSignal=signal;}
 inline std::atomic<int> audioProfile{1},audioBassSensitivity{75},audioMidSensitivity{50},audioTrebleSensitivity{65},audioBeatStrength{70};
 inline std::atomic<bool> audioPulse{true},audioGlow{true},audioBounce{true},audioSplit{false},audioParticles{true},audioTrail{false},audioWave{true};
 inline std::atomic<int64_t> beatUpdated{0};
@@ -391,7 +395,8 @@ struct Panel{
     bool reading=false,drawSelected=false;
     unsigned fxMask=0,fxStride=1,exitFxMask=0,exitFxStride=1;
     size_t exitFxParticles=0;
-    size_t fxParticles=0;
+    size_t fxParticles=0,visualSegments=0;
+    lm_lyrics_visualizer::Signal visualSignal{};
     Vec3 trailAnchor{},trailPrevious{},trailDelta{},spawnCamera{};
     float spawnYaw=0.f,exitEntryAge=0.f,lastEntryLift=0.f;
     int layoutMode=0,experienceStage=0,experienceStyle=0,layoutPage=0;
@@ -992,6 +997,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     response(scene.reactiveTreble,spectrum?std::clamp(audioTreble.load()*float(audioTrebleSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
     response(scene.reactiveOnset,spectrum?audioOnset.load():0.f);
     const float rb=scene.reactiveBass,rm=scene.reactiveMid,rt=scene.reactiveTreble,ro=scene.reactiveOnset;
+    lm_lyrics_visualizer::Signal liveSignal;
+    if(spectrum&&audioWave.load()){std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(lock)liveSignal=audioVisualSignal;}
     const uint64_t pulse=beatPulseSerial.load();
     bool freshPulse=beats&&pulse!=scene.lastBeatPulse&&now-beatPulseTime.load()<240;
     if(pulse!=scene.lastBeatPulse&&!freshPulse)scene.lastBeatPulse=pulse;
@@ -1137,8 +1144,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     constexpr size_t quadBudget=32000;
     size_t count=0;
     int currentPart=-1;
-    for(auto& panel:scene.panels){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;}
-    for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;}
+    for(auto& panel:scene.panels){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
+    for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
     auto reservePanel=[&](Panel& panel,bool leaving){
         size_t visible=0;
@@ -1190,6 +1197,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(fading)for(auto& panel:scene.previous)reserveFx(panel,true);
         for(auto it=scene.panels.rbegin();it!=scene.panels.rend()&&room>0;++it)reserveFx(*it,false);
     }
+    // Real measured spectrum / PCM trace. Retain the last signal during outgoing fade.
+    auto reserveVisual=[&](Panel& panel,bool leaving){
+        if(!panel.drawSelected||panel.reading||panel.partIndex!=0||panel.experienceStage!=2)return;
+        const size_t n=lm_lyrics_visualizer::segments(panel.experienceStyle);
+        if(!n||n>quadBudget-count)return;
+        if(!leaving){panel.visualSignal=liveSignal;}
+        if(!panel.visualSignal.valid)return;
+        panel.visualSegments=n;count+=n;
+    };
+    if(fading)for(auto& panel:scene.previous)reserveVisual(panel,true);
+    for(auto& panel:scene.panels)reserveVisual(panel,false);
     tessBegin(tess,nullptr,1,int(count*4),0);
     auto draw=[&](const Panel& panel,float alpha,float lift,bool leaving=false){
         if(alpha<=0.f)return;
@@ -1312,6 +1330,20 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }
                 tessColor(tess,outline?0.f:tint[0],outline?0.f:tint[1],outline?0.f:tint[2],opacity);
                 quad(location+(!outline&&(panel.fxMask&(lm_lyrics_fx::Glow|lm_lyrics_fx::Trail))?panel.facing*.004f:Vec3{}));
+            }
+        }
+        if(panel.visualSegments){
+            const Vec3 center=anchor-cam+up*lift+panel.facing*.006f;
+            const float size=std::clamp(std::sqrt(magnitude2(panel.visualAnchor-cam))*.36f,.40f,1.2f);
+            const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
+            for(size_t i=0;i<panel.visualSegments;++i){
+                const auto s=lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
+                const Vec3 a=center+right*(s.x0*size)+up*(s.y0*size),b=center+right*(s.x1*size)+up*(s.y1*size);
+                const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=.010f*size/std::max(.001f,std::hypot(dx,dy));
+                const Vec3 n=right*(-dy*inv)+up*(dx*inv);
+                auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(panel.visualSegments-1));
+                tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.85f,0.f,1.f));
+                for(auto vertex:{a-n,b-n,b+n,a+n})tessVertex(tess,vertex.x,vertex.y,vertex.z);
             }
         }
         for(size_t i=0;i<panel.fxParticles;++i){

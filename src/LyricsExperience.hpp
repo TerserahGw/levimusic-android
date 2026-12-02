@@ -5,9 +5,9 @@
 namespace lm_lyrics_experience {
 enum class Stage:int { Vocal=0,Intro=1,Instrumental=2,Ending=3,Preview=4 };
 inline int introEnd(int firstVocal,int durationSeconds){return firstVocal>=800?std::min(firstVocal,std::clamp(durationSeconds,1,5)*1000):0;}
-inline int instrumentStyle(int configured,int preset){return configured?std::clamp(configured,1,6):preset==0?6:preset==2?3:preset==3?5:preset==4?6:1;}
+inline int instrumentStyle(int configured,int preset){return configured?std::clamp(configured,1,8):preset==0?6:preset==2?3:preset==3?5:preset==4?6:1;}
 inline std::string_view instrumentText(int style){
- switch(style){case 1:return "♪ ♫ ♬ ♪ ♫ ♬";case 2:return "♪ ♫ ♪ ♬";case 3:return "I I I I I I I";case 4:return "♫";case 5:return "✦ ♪ ✦ ♪ ✦";case 6:return "· · ·";default:return "♪ ♫ ♪";}
+ switch(style){case 1:return "♪ ♫ ♬ ♪ ♫ ♬";case 2:return "♪ ♫ ♪ ♬";case 3:return "I I I I I I I";case 4:return "♫";case 5:return "✦ ♪ ✦ ♪ ✦";case 6:return "· · ·";case 7:case 8:return "♫";default:return "♪ ♫ ♪";}
 }
 struct Motion {float lift=0,scale=1,side=0;};
 inline Motion instrumental(int style,float seconds,int part,float strength){

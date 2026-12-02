@@ -2089,6 +2089,7 @@ class HybridPlayer {
     std::string bands_;
     bool playing_=false,dsp_=false,norm_=false,meter_=false;
     float intensity_=0;
+    lm_lyrics_visualizer::Signal visualSignal_{};
     bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0;uint64_t beats_=0;
     std::string cmd(const std::string& body){return engine_.call("playback",body);}
     static const char* yes(bool v){return v?"true":"false";}
@@ -2102,7 +2103,7 @@ public:
     bool dsp()const{return embedded_&&dsp_;}
     float intensity()const{return embedded_?intensity_:0.f;}
     bool spectrumAvailable()const{return embedded_&&playing_&&spectrumAvailable_;}
-    void publishSpectrum()const{lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_);}
+    void publishSpectrum()const{lm_world3d::publishVisualSignal(visualSignal_);lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_);}
     const std::string& backend()const{return backend_;}
     void poll(JNIEnv* e){
         if(!embedded_)return;
@@ -2113,6 +2114,7 @@ public:
         try{pos_=std::max(0,std::stoi(optString(e,j,"position")));dur_=std::max(0,std::stoi(optString(e,j,"duration")));}catch(...){}
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
         spectrumAvailable_=optString(e,j,"spectrumAvailable")=="true";
+        visualSignal_=spectrumAvailable_?lm_lyrics_visualizer::decode(optString(e,j,"bands"),optString(e,j,"trace")):lm_lyrics_visualizer::Signal{};
         if(spectrumAvailable_)try{bass_=std::stof(optString(e,j,"bass"));mid_=std::stof(optString(e,j,"mid"));treble_=std::stof(optString(e,j,"treble"));onset_=std::stof(optString(e,j,"onset"));bpm_=std::stof(optString(e,j,"bpm"));confidence_=std::stof(optString(e,j,"confidence"));beats_=std::stoull(optString(e,j,"beatCount"));}catch(...){spectrumAvailable_=false;}
         e->DeleteLocalRef(j);
     }
@@ -2421,7 +2423,7 @@ constexpr std::array<SettingRow,104> quickSettings{{
     {"lyricIntroStyle","Introduction style",13,0,2,false},
     {"lyricIntroSeconds","Intro duration (seconds)",13,1,5,false},
     {"lyricIntroPlacement","Intro placement",13,0,1,false},
-    {"lyricInstrumentStyle","Instrumental style",13,0,6,false},
+    {"lyricInstrumentStyle","Instrumental style",13,0,8,false},
     {"lyricEnding","Song ending",13,0,1,true},
     {"lyricEndingStyle","Ending style",13,0,3,false},
     {"lyricTransitionMs","Transition duration (ms)",13,250,1200,false},
@@ -3097,7 +3099,7 @@ public:
             .config("lyricIntroStyle","3D Introduction style",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntroStyle","0"),"0","2")
             .config("lyricIntroSeconds","3D Intro duration (seconds)",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntroSeconds","3"),"1","5")
             .config("lyricIntroPlacement","3D Intro placement",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntroPlacement","0"),"0","1")
-            .config("lyricInstrumentStyle","3D Instrumental style",pl::modmenu::ConfigType::SliderInt,remembered("lyricInstrumentStyle","0"),"0","6")
+            .config("lyricInstrumentStyle","3D Instrumental style",pl::modmenu::ConfigType::SliderInt,remembered("lyricInstrumentStyle","0"),"0","8")
             .config("lyricEnding","3D Song ending",pl::modmenu::ConfigType::Toggle,remembered("lyricEnding","false"))
             .config("lyricEndingStyle","3D Ending style",pl::modmenu::ConfigType::SliderInt,remembered("lyricEndingStyle","0"),"0","3")
             .config("lyricTransitionMs","3D Transition duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTransitionMs","620"),"250","1200")
@@ -3740,7 +3742,7 @@ private:
         } else if(k=="lyricIntroPlacement") {
             try{lm_world3d::lyricIntroPlacement=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
         } else if(k=="lyricInstrumentStyle") {
-            try{lm_world3d::lyricInstrumentStyle=std::clamp(std::stoi(std::string(v)),0,6);}catch(...){}
+            try{lm_world3d::lyricInstrumentStyle=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
         } else if(k=="lyricEnding") {
             lm_world3d::lyricEnding=v=="true"||v=="1";
         } else if(k=="lyricEndingStyle") {
@@ -4916,7 +4918,7 @@ private:
                         else if(settingKey=="audioProfile")displayValue=std::array<const char*,3>{"Soft","Balanced","Intense"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricIntroStyle")displayValue=std::array<const char*,3>{"Cinematic","Minimal","Typewriter"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricIntroPlacement")displayValue=std::array<const char*,2>{"Center","Follow layout"}[size_t(std::clamp(value,0,1))];
-                        else if(settingKey=="lyricInstrumentStyle")displayValue=std::array<const char*,7>{"Auto","Orbit","Floating","Waveform","Pulse","Stardust","Minimal"}[size_t(std::clamp(value,0,6))];
+                        else if(settingKey=="lyricInstrumentStyle")displayValue=std::array<const char*,9>{"Auto","Orbit","Floating","Waveform","Pulse","Stardust","Minimal","Spectrum ring","PCM waveform"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricEndingStyle")displayValue=std::array<const char*,4>{"Fade","Float","Shrink","Stardust"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,8>{"Legacy","Scatter","Orbit","Arc","Stack","Ground","Cinematic","Front"}[size_t(std::clamp(value,0,7))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
@@ -5927,6 +5929,7 @@ private:
                         if(available)lm_world3d::beatUpdated=lm_world3d::nowMs();
                         lm_world3d::audioSpectrumReady=false;
                         if(available&&optString(env,root,"spectrumAvailable")=="true")try{
+                            lm_world3d::publishVisualSignal(lm_lyrics_visualizer::decode(optString(env,root,"bands"),optString(env,root,"trace")));
                             lm_world3d::publishSpectrum(std::stof(optString(env,root,"bass")),std::stof(optString(env,root,"mid")),std::stof(optString(env,root,"treble")),std::stof(optString(env,root,"onset")),std::stof(optString(env,root,"bpm")),std::stof(optString(env,root,"confidence")),std::stoull(optString(env,root,"beatCount")));
                         }catch(...){}
                         env->DeleteLocalRef(root);

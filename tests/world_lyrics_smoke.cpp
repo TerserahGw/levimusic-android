@@ -496,6 +496,13 @@ int main(){
     assert(magnitude2(cameraLocal(firstBasis,cameraWorld(firstBasis,local))-local)<.0001f);
     auto thirdBasis=cameraBasis(pitched,pitched.position+Vec3{0,4.8f,-4.f});
     assert(magnitude2(cameraLocal(thirdBasis,cameraWorld(thirdBasis,local))-local)<.0001f);
+    auto measured=lm_lyrics_visualizer::decode("1000,0,0,0,0,0,0,0,0,0,0,0","-500,500,-500,500,-500,500,-500,500,-500,500,-500,500,-500,500,-500,500,-500,500,-500,500,-500,500,-500,500");
+    assert(measured.valid);
+    assert(!lm_lyrics_visualizer::decode("1001","").valid);
+    const auto ringBass=lm_lyrics_visualizer::segment(7,0,measured),ringQuiet=lm_lyrics_visualizer::segment(7,3,measured);
+    assert(std::hypot(ringBass.x1-ringBass.x0,ringBass.y1-ringBass.y0)>std::hypot(ringQuiet.x1-ringQuiet.x0,ringQuiet.y1-ringQuiet.y0));
+    const auto trace=lm_lyrics_visualizer::segment(8,0,measured);
+    assert(trace.y1>trace.y0&&lm_lyrics_visualizer::segments(8)==23);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
