@@ -3,6 +3,7 @@
 // itself derived from BedrockTools by RadiantByte. GPL-3.0-only.
 #include "WorldLyricsBindings.hpp"
 #include "WordTiming.hpp"
+#include "LyricsAnimation.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include <pl/memory/Hook.hpp>
 #include <pl/memory/Signature.hpp>
@@ -48,6 +49,8 @@ inline std::atomic<int> otherVerticalRangeTenths{4},otherFontPercent{140};
 inline std::atomic<int> otherArcSpread{220};
 inline std::atomic<int> firstPlacement{0},otherPlacement{2};
 inline std::atomic<bool> lyricTrailFollow{true},experimentalBeats{false};
+inline std::atomic<int> lyricAnimationStyle{0},lyricAnimationSpeed{100},lyricMotionStrength{60};
+inline std::atomic<bool> lyricIdleMotion{true};
 inline std::atomic<int> lyricPalette{0}; // 0 auto-per-song, 1..9 named palettes
 inline std::atomic<uint64_t> paletteSeed{1};
 inline void setPaletteSeed(std::string_view value){
@@ -319,6 +322,7 @@ struct Panel{
     std::vector<float> transitionWords;
     int64_t born=0;
     int64_t appeared=0;
+    float appearedPosition=0.f;
     float entryStrength=0.f;
     int partIndex=0,partCount=1;
     int cueStart=0,cueEnd=1;
@@ -864,6 +868,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.right=normalized({panel.facing.z,0,-panel.facing.x});
         }
         panel.appeared=now;
+        panel.appearedPosition=position;
         panel.entryStrength=freshPulse?std::clamp(beat,.48f,1.f):0.f;
         if(freshPulse){scene.lastBeatPulse=pulse;freshPulse=false;}
     }
@@ -879,6 +884,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         return panel.transitionWords.empty()?1.f:
             panel.transitionWords[std::min<size_t>(word,panel.transitionWords.size()-1)];
     };
+    const auto animationStyle=lm_lyrics_animation::styleFromInt(lyricAnimationStyle.load());
+    const int animationSpeed=lyricAnimationSpeed.load(),motionStrength=lyricMotionStrength.load();
+    const bool idleMotion=lyricIdleMotion.load();
     ColorGuard guard(colors);
     size_t count=0;
     int currentPart=-1;
@@ -905,17 +913,25 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float pulseFade=1.f-smoothstep(entryAge/340.f);
         const float enter=smoothstep(entryAge/270.f);
         const float settle=smoothstep((entryAge-250.f)/180.f);
-        const float scale=baseScale*std::clamp(1.06f-float(panel.letters)*.006f,.94f,1.04f)
+        float scale=baseScale*std::clamp(1.06f-float(panel.letters)*.006f,.94f,1.04f)
             *(.78f+.28f*enter-.06f*settle+panel.entryStrength*.13f*pulseFade);
         // One slow, tiny floating motion for the entire lyric segment.
         // Beats never change its tilt or animate individual glyph geometry.
         const float t=entryAge*.001f;
-        const float tilt=.005f*std::sin(t*.95f+panel.partIndex*.27f);
+        float tilt=.005f*std::sin(t*.95f+panel.partIndex*.27f);
+        const auto motion=lm_lyrics_animation::sample(animationStyle,
+            std::max(0.f,position-panel.appearedPosition),panel.partIndex,
+            animationSpeed,motionStrength,idleMotion);
+        if(animationStyle!=lm_lyrics_animation::Style::Classic){
+            scale=baseScale*motion.scale;tilt=motion.tilt;
+        }
         const Vec3 right=panel.right*std::cos(tilt)+Vec3{0,1,0}*std::sin(tilt);
         const Vec3 up=Vec3{0,1,0}*std::cos(tilt)-panel.right*std::sin(tilt);
         Vec3 anchor=panel.visualAnchor;
-        lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
-              +panel.entryStrength*.055f*pulseFade;
+        if(animationStyle==lm_lyrics_animation::Style::Classic)
+            lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
+                  +panel.entryStrength*.055f*pulseFade;
+        else lift=motion.lift;
         if(lyricTrailFollow.load()){
             lift+=panel.visualLift;
         }
@@ -930,8 +946,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(const auto& p:pixels){
                 const float reveal=leaving?exitAlpha(panel,p.word):timedAlpha(panel,p.word);
                 if(reveal<=0.f)continue;
-                const auto tint=panel.reading?std::array<float,3>{.84f,.90f,.94f}:
+                auto tint=panel.reading?std::array<float,3>{.84f,.90f,.94f}:
                     lyricTint(panel.partIndex,p.word);
+                if(!leaving&&!panel.reading&&animationStyle==lm_lyrics_animation::Style::Karaoke&&!scene.words.empty()){
+                    const int wi=scene.displayWords==1?panel.sourceWord:lm_timing::sourceWordIndex(panel.wordBase+int(p.word),scene.displayWords,int(scene.words.size()));
+                    if(wi>=0&&size_t(wi)<scene.words.size()){
+                        const auto& word=scene.words[size_t(wi)];
+                        const float weight=lm_lyrics_animation::karaokeWeight(position,word.startMs,word.endMs);
+                        for(auto& channel:tint)channel*=.58f+.42f*weight;
+                    }
+                }
                 const float wordAlpha=leaving?transitionFade(now,scene.previousFadeStart,
                     panel.partIndex*scene.previousStagger+int(p.word)*65,1):1.f;
                 tessColor(tess,outline?0.f:tint[0],outline?0.f:tint[1],outline?0.f:tint[2],
@@ -945,7 +969,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             draw(panel,panel.transitionAlpha,0.f,true);
     }
     for(auto& panel:scene.panels)if(panel.appeared){
-        const float appear=std::max(.03f,smoothstep(float(now-panel.appeared)/350.f));
+        const float appear=animationStyle==lm_lyrics_animation::Style::Classic?
+            std::max(.03f,smoothstep(float(now-panel.appeared)/350.f)):
+            lm_lyrics_animation::sample(animationStyle,std::max(0.f,position-panel.appearedPosition),
+                panel.partIndex,animationSpeed,motionStrength,idleMotion).alpha;
         float focus=scene.words.empty()?(panel.partIndex==currentPart?1.f:.68f):1.f;
         panel.visibleAlpha=appear*focus*activeFade;
         draw(panel,panel.visibleAlpha,(1.f-appear)*(-.09f));
