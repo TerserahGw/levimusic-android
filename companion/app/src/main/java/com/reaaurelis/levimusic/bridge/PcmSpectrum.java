@@ -42,8 +42,11 @@ public final class PcmSpectrum {
     private void analyze(){
         double sum=0;for(float v:samples)sum+=(double)v*v;
         // Near-silence does not need a transform or new band/trace arrays.
-        if(sum/N<.00000025){frames+=N;prevBass=0;average=Math.max(.02f,average*.95f);confidence*=.95f;
-            snapshot=new Frame(0,0,0,0,0,0,confidence,beatCount,SILENT_BANDS,SILENT_TRACE);return;}
+        if(sum/N<.00000025){frames+=N;prevBass=0;average*=.95f;
+            // Silence between beats is normal; preserve tempo until the actual
+            // no-onset timeout, then decay exactly as in the full FFT path.
+            if(previousBeat>0&&frames-previousBeat>rate*2L)confidence*=.97f;
+            snapshot=new Frame(0,0,0,0,0,confidence>=.55f?tempo:0f,confidence,beatCount,SILENT_BANDS,SILENT_TRACE);return;}
         for(int i=0;i<N;i++){float v=samples[i];re[reverse[i]]=v*window[i];im[reverse[i]]=0;}
         for(int len=2;len<=N;len*=2){int half=len/2,step=N/len;for(int start=0;start<N;start+=len){for(int j=0;j<half;j++){
             int a=start+j,b=a+half,k=j*step;float tr=re[b]*cos[k]-im[b]*sin[k],ti=re[b]*sin[k]+im[b]*cos[k];
