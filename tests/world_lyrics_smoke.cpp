@@ -475,6 +475,16 @@ int main(){
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(std::abs(scene.panels[0].anchor.x-scene.panels[1].anchor.x)<.001f);
     assert(std::abs(scene.panels[0].anchor.z-scene.panels[1].anchor.z)<.001f);
+    lyricLayoutMode=7;lyricTrackingMode=3;scene=Scene{};pose.time=nowMs();
+    publish("ANCHOR TEST",0,5000,1000,false,{}, {},0,{},"tracking fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    const auto fixed=scene.panels.front().visualAnchor;
+    pose.position.x+=.25f;pose.time=nowMs();scene.lastFrame=nowMs()-100;
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(magnitude2(scene.panels.front().visualAnchor-fixed)<.0001f);
+    lyricTrackingMode=1;scene.lastFrame=nowMs()-100;pose.time=nowMs();
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(magnitude2(scene.panels.front().visualAnchor-fixed)>.0001f);
     lyricLayoutMode=0;lyricTrackingMode=0;
     assert(exitFade(0)==1.f&&exitFade(620)==0.f&&exitFade(310)>.49f);
     const auto indexed=glyphs("ABC");

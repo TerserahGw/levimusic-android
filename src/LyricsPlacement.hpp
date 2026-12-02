@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 namespace lm_lyrics_placement {
 enum class Layout:int { Legacy=0,Scatter=1,Orbit=2,Arc=3,Stack=4,Ground=5,Cinematic=6,Front=7 };
 enum class Tracking:int { Legacy=0,Player=1,Camera=2,World=3,Elastic=4 };

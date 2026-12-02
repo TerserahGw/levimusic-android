@@ -639,6 +639,11 @@ inline Vec3 firstFanAnchor(Pose view,Vec3 base,size_t index,size_t count){
             base.y+(.5f-fraction)*std::min(.7f,float(lyricVerticalRangeTenths.load())*.1f),
             view.position.z+std::cos(yaw)*distance};
 }
+inline float trackingYaw(Pose view,Vec3 cam){
+    const auto offset=view.position+Vec3{0,1.6f,0}-cam;
+    if(magnitude2(offset)<=6.25f||offset.x*offset.x+offset.z*offset.z<.0001f)return view.yaw;
+    return std::atan2(-offset.x,offset.z)*57.2957795f;
+}
 inline Vec3 advancedAnchor(Pose view,Vec3 cam,Vec3 base,size_t index,size_t count,float spacing,int mode,uint64_t seed,bool thirdPerson){
     using namespace lm_lyrics_placement;
     const auto selected=layout(mode);
@@ -656,7 +661,7 @@ inline Vec3 advancedAnchor(Pose view,Vec3 cam,Vec3 base,size_t index,size_t coun
     const auto o=offset(selected,int(index),int(count),spacing,fov,seed,lyricSmartDepth.load());
     Vec3 center=selected==Layout::Scatter||selected==Layout::Cinematic?base:
         view.position+forward*distance+Vec3{0,float(thirdPerson?otherHeightTenths.load():lyricHeightTenths.load())*.1f+.9f,0};
-    if(selected==Layout::Ground)center.y=view.position.y-.92f; // feet-relative, no terrain raycast
+    if(selected==Layout::Ground)center.y=view.position.y+.04f; // feet-relative, no terrain raycast
     return center+right*o.right+Vec3{0,o.up,0}+forward*o.depth;
 }
 struct ColorGuard{
@@ -750,7 +755,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int fontPercent=std::clamp(thirdPerson?otherFontPercent.load():
             lyricFontPercent.load(),60,200);
         const int advancedMode=lyricLayoutMode.load();
-        const float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
+        float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
+        if(advancedMode&&lyricAntiOverlap.load()&&meshes)for(const auto& mesh:*meshes)
+            step=std::max(step,std::min(2.0f,mesh.width*mesh.scale*float(fontPercent)*.01f+.15f));
         const size_t columns=lyricScatterFov.load()<50?2:fontPercent>145?3:4;
         const int mode=thirdPerson?otherPlacement.load():firstPlacement.load();
         const uint64_t layoutSeed=serial*733;
@@ -797,7 +804,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         for(size_t i=0;i<parts.size();++i){
             Panel panel;
             panel.partIndex=int(i);panel.partCount=int(parts.size());
-            panel.layoutMode=advancedMode;panel.spawnCamera=cam;panel.spawnYaw=view.yaw;
+            panel.layoutMode=advancedMode;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
             panel.cueStart=start;panel.cueEnd=end;
             panel.fontPercent=fontPercent;
             panel.letters=lm_timing::utf8Length(parts[i]);
@@ -843,7 +850,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const Panel basePanel=scene.panels[parent];
                 Panel panel;
                 panel.reading=true;panel.partIndex=basePanel.partIndex;
-                panel.layoutMode=basePanel.layoutMode;panel.spawnCamera=cam;panel.spawnYaw=view.yaw;
+                panel.layoutMode=basePanel.layoutMode;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
                 panel.partCount=basePanel.partCount;panel.cueStart=start;panel.cueEnd=end;
                 panel.fontPercent=std::max(42,fontPercent*62/100);
                 panel.letters=lm_timing::utf8Length(readings[i]);panel.wordCount=1;
@@ -907,7 +914,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const bool elastic=tracking==Tracking::Elastic;
             Vec3 target=panel.anchor+(view.position-panel.spawnPlayer);
             if(tracking==Tracking::Camera){
-                const float yaw=(view.yaw-panel.spawnYaw)*.0174532925f;
+                const float yaw=std::remainder(trackingYaw(view,cam)-panel.spawnYaw,360.f)*.0174532925f;
                 const Vec3 offset=panel.anchor-panel.spawnCamera;
                 target=cam+Vec3{offset.x*std::cos(yaw)-offset.z*std::sin(yaw),offset.y,
                     offset.x*std::sin(yaw)+offset.z*std::cos(yaw)};
@@ -978,7 +985,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             }
             panel.anchor=best;
             panel.visualAnchor=best;
-            panel.spawnPlayer=view.position;panel.spawnCamera=cam;panel.spawnYaw=view.yaw;
+            panel.spawnPlayer=view.position;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
             panel.visualLift=0.f;
             panel.facing=normalized(cam-best);
             panel.right=normalized({panel.facing.z,0,-panel.facing.x});

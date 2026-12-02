@@ -216,15 +216,24 @@ allSettings.set("lyricFxParticles",["lyricFxParticles","Sparkle particles",false
 allSettings.set("lyricFxTrail",["lyricFxTrail","Motion trail",false]);
 allSettings.set("lyricFxIntensity",["lyricFxIntensity","Effect intensity (%)",60,100,0]);
 allSettings.set("lyricFxQuality",["lyricFxQuality","Render quality",1,["Low","Balanced","High"]]);
+allSettings.set("lyricIntensityPreset",["lyricIntensityPreset","Intensity preset",5,["Chill","Normal","Hype","Dreamy","Minimal","Custom"]]);
+allSettings.set("lyricLayoutMode",["lyricLayoutMode","Layout",0,["Legacy (per camera)","Scatter","Orbit","Arc","Vertical stack","Ground (feet-relative)","Cinematic","Front view"]]);
+allSettings.set("lyricTrackingMode",["lyricTrackingMode","Tracking mode",0,["Legacy","Player follow","Camera follow","World anchored","Elastic follow"]]);
+allSettings.set("lyricSpacing",["lyricSpacing","Adaptive spacing (%)",65,100,0]);
+allSettings.set("lyricTrackingSmoothness",["lyricTrackingSmoothness","Tracking smoothness (%)",75,100,0]);
+allSettings.set("lyricAntiOverlap",["lyricAntiOverlap","Intelligent anti-overlap",true]);
+allSettings.set("lyricSmartDepth",["lyricSmartDepth","Smart depth",true]);
 var categorized=[
  ['Playback','Playback behavior, stream quality and transitions.',['audioQuality','crossfade','crossfadeSeconds','normalization']],
  ['Equalizer','10-band PCM equalizer · Bridge / Embedded Media3.',['eqPreset','eqBand0','eqBand1','eqBand2','eqBand3','eqBand4','eqBand5','eqBand6','eqBand7','eqBand8','eqBand9']],
  ['Audio effects','Environment and audio-reactive effects.',['immersiveSound','immersiveMode','ambientReactive']],
  ['Lyrics','Synchronized lyrics, sources and timing for the current song.',['lyrics','lyricSource','lyricsOffset','romanizeLyrics','romanizeLanguage']],
- ['3D lyrics','Visibility, font, palette and layout presets.',['worldLyrics3D','lyricsPreset','worldFont','lyricPalette','worldTextScript','lyricTrailFollow','floatingLyrics']],
+ ['3D presets','Apply coordinated motion and visual styles without changing camera settings.',['lyricIntensityPreset']],
+ ['3D lyrics','Visibility, font and legacy palette.',['worldLyrics3D','worldFont','lyricPalette','worldTextScript','floatingLyrics']],
  ['3D animation','Select a motion style. Speed, strength and transitions apply to new styles; Classic keeps its original behavior.',['lyricAnimationStyle','lyricAnimationSpeed','lyricMotionStrength','lyricIdleMotion','lyricExitAnimation','lyricSmoothTransition','lyricBeats']],
  ['3D colors','Color modes, gradient and album palette.',['lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
  ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricFxQuality']],
+ ['3D placement','Advanced layouts apply from the next lyric. Legacy uses the camera-specific layout. Ground is relative to player feet.',['lyricLayoutMode','lyricTrackingMode','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
  ['First person','Placement in first-person view.',['lyricDistance','lyricHeight','lyricVerticalRange','lyricFontSize','lyricScatterFov','firstPlacement']],
  ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
  ['Interface & HUD','Menu renderer, animations and in-game HUD.',['menuRenderer','compactUi','animation','hud','hudLyrics','hudLyricPosition','hudTheme','hudSize','hudX','hudY','panelTop','lyricBelow']],
