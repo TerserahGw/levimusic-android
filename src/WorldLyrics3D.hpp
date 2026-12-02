@@ -801,6 +801,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool classic=animationStyle==lm_lyrics_animation::Style::Classic;
     const bool typing=animationStyle==lm_lyrics_animation::Style::Typewriter;
     const bool hardReset=reset||scene.explicitEpoch!=explicitChangeEpoch||(!classic&&scene.timelineEpoch!=epoch);
+    if(hardReset){scene.lastVisualSignal={};scene.reactiveBass=scene.reactiveMid=scene.reactiveTreble=scene.reactiveOnset=0.f;scene.lastBeatPulse=beatPulseSerial.load();}
     const int64_t sampleAge=std::clamp<int64_t>(now-sampledAt,0,1200);
     const float observed=float(sampledPosition)+(playing?float(sampleAge):0.f);
     float position=observed;
@@ -812,7 +813,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int chosenArc=thirdView?otherArcSpread.load():lyricScatterFov.load();
     const int chosenRange=thirdView?otherVerticalRangeTenths.load():lyricVerticalRangeTenths.load();
     const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||
-        (chosenLayout&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange)));;
+        (chosenLayout&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange)));
     const bool newCue=scene.serial!=serial||hardReset||relayout;
     const bool changedStyle=scene.animationStyle!=int(animationStyle);
     // Never revive an outgoing cue after its effect is disabled or style changes.
@@ -1289,6 +1290,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
     auto reservePanel=[&](Panel& panel,bool leaving){
+        // Only discard words behind the camera, not words behind the player.
+        // No approximate FOV side culling: the game owns the actual projection.
+        if(panel.playerSpatial&&dot(panel.visualAnchor-cam,liveBasis.forward)<.10f)return;
         size_t visible=0;
         auto visiblePixel=[&](const Pixel& pixel){
             return (leaving?exitAlpha(panel,pixel.word):timedAlpha(panel,pixel.word))>0.f&&

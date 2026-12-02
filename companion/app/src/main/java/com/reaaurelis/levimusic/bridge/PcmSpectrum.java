@@ -36,10 +36,15 @@ public final class PcmSpectrum {
     }
     public void reset(int sampleRate){rate=Math.max(8000,sampleRate);fill=0;frames=lastOnset=previousBeat=0;average=.02f;prevBass=tempo=confidence=0;snapshot=Frame.EMPTY;}
     public Frame frame(){Frame f=snapshot;return f.fresh()?f:Frame.EMPTY;}
-    public void sample(float v){samples[fill++]=v;if(fill==N){analyze();fill=0;}}
+    public void sample(float v){samples[fill++]=Float.isFinite(v)?Math.max(-1f,Math.min(1f,v)):0f;if(fill==N){analyze();fill=0;}}
     private static float unit(float v){return Math.max(0,Math.min(1,v));}
+    private static final float[] SILENT_BANDS=new float[BANDS],SILENT_TRACE=new float[TRACE];
     private void analyze(){
-        double sum=0;for(int i=0;i<N;i++){float v=samples[i];sum+=v*v;re[reverse[i]]=v*window[i];im[reverse[i]]=0;}
+        double sum=0;for(float v:samples)sum+=(double)v*v;
+        // Near-silence does not need a transform or new band/trace arrays.
+        if(sum/N<.00000025){frames+=N;prevBass=0;average=Math.max(.02f,average*.95f);confidence*=.95f;
+            snapshot=new Frame(0,0,0,0,0,0,confidence,beatCount,SILENT_BANDS,SILENT_TRACE);return;}
+        for(int i=0;i<N;i++){float v=samples[i];re[reverse[i]]=v*window[i];im[reverse[i]]=0;}
         for(int len=2;len<=N;len*=2){int half=len/2,step=N/len;for(int start=0;start<N;start+=len){for(int j=0;j<half;j++){
             int a=start+j,b=a+half,k=j*step;float tr=re[b]*cos[k]-im[b]*sin[k],ti=re[b]*sin[k]+im[b]*cos[k];
             re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;
