@@ -2376,6 +2376,16 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
+inline bool showSettingRow(const SettingRow& row){
+    const std::string_view k=row.key;
+    if((k=="firstPlacement"||k=="otherPlacement"||k=="lyricsPreset")&&lm_world3d::lyricLayoutMode.load()!=0)return false;
+    if(k=="lyricTrailFollow"&&lm_world3d::lyricTrackingMode.load()!=0)return false;
+    if(k=="lyricPalette"&&lm_world3d::lyricFxColorMode.load()!=0)return false;
+    if(row.page==14&&k!="lyricBeats"&&!lm_world3d::experimentalBeats.load())return false;
+    if((k=="lyricIntroStyle"||k=="lyricIntroArtist"||k=="lyricIntroSeconds"||k=="lyricIntroPlacement")&&!lm_world3d::lyricIntro.load())return false;
+    if(k=="lyricEndingStyle"&&!lm_world3d::lyricEnding.load())return false;
+    return true;
+}
 constexpr std::array<SettingRow,104> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
@@ -4190,7 +4200,7 @@ private:
                     if(settingsPage_==5)count=keybinds_.size();
                     else count=static_cast<size_t>(std::count_if(
                         quickSettings.begin(),quickSettings.end(),[&](const SettingRow& row){
-                            return row.page==settingsPage_;
+                            return row.page==settingsPage_&&showSettingRow(row);
                         }));
                 }else count=rightTab_==0?results_.size():rightTab_==1?queueTracks_.size():
                     rightTab_==2?lyrics_.size():
@@ -4265,7 +4275,7 @@ private:
                         const int wanted=settingsScroll_;
                         int categoryIndex=0;
                         for(const auto& row:quickSettings){
-                            if(row.page!=settingsPage)continue;
+                            if(row.page!=settingsPage||!showSettingRow(row))continue;
                             if(categoryIndex<wanted){++categoryIndex;continue;}
                             const int visible=categoryIndex-wanted;
                             if(visible>=7)break;
@@ -4856,7 +4866,7 @@ private:
             int categoryCount=settingsPage==5?static_cast<int>(keybinds.size()):0;
             if(settingsPage!=5)categoryCount=static_cast<int>(std::count_if(
                 quickSettings.begin(),quickSettings.end(),[&](const SettingRow& item){
-                    return item.page==settingsPage;
+                    return item.page==settingsPage&&showSettingRow(item);
                 }));
             if(settingsPage==5){
                 for(int visible=0;visible<7;++visible){
@@ -4874,7 +4884,7 @@ private:
             }else{
                 int categoryIndex=0;
                 for(const auto& item:quickSettings){
-                    if(item.page!=settingsPage)continue;
+                    if(item.page!=settingsPage||!showSettingRow(item))continue;
                     if(categoryIndex<settingsScroll){++categoryIndex;continue;}
                     const int visible=categoryIndex-settingsScroll;
                     if(visible>=7)break;

@@ -396,6 +396,7 @@ struct Panel{
     float spawnYaw=0.f,exitEntryAge=0.f,lastEntryLift=0.f;
     int layoutMode=0,experienceStage=0,experienceStyle=0,layoutPage=0;
     Vec3 cameraLocal{},spawnUp{0,1,0};
+    float glyphCenterY=0.f;
     bool cameraLocalValid=false;
     int64_t trailStamp=0;
     bool trailReady=false;
@@ -818,17 +819,26 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float configuredDistance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
         const float camDistance=thirdPerson?std::sqrt(magnitude2(view.position+Vec3{0,1.6f,0}-cam)):0.f;
         const float visibleDistance=thirdPerson?std::clamp(camDistance*.75f,1.6f,5.f):std::clamp(configuredDistance,1.4f,3.1f);
-        std::vector<float> widths; widths.reserve(parts.size());
+        std::vector<float> widths,heights,centers; widths.reserve(parts.size());heights.reserve(parts.size());centers.reserve(parts.size());
         for(size_t i=0;i<parts.size();++i){
-            float w=(meshes&&i<meshes->size()?(*meshes)[i].width*(*meshes)[i].scale:float(lm_timing::utf8Length(parts[i]))*6.f*.011f)*float(fontPercent)*.01f;
+            const bool raster=meshes&&i<meshes->size()&&!(*meshes)[i].pixels.empty();
+            const float pxScale=(raster?(*meshes)[i].scale:.011f)*float(fontPercent)*.01f;
+            const float w=(raster?(*meshes)[i].width:float(lm_timing::utf8Length(parts[i]))*6.f)*pxScale;
+            float low=2.f,high=9.f;
+            if(raster){low=1e6f;high=-1e6f;auto extent=[&](const auto& px){for(const auto& p:px){low=std::min(low,p.y-1.f);high=std::max(high,p.y);}};
+                extent((*meshes)[i].pixels);extent((*meshes)[i].outline);}
+            const float shrink=w>2.25f?2.25f/w:1.f;
             widths.push_back(std::min(w,2.25f)/visibleDistance);
+            heights.push_back(std::max(1.f,high-low)*pxScale*shrink/visibleDistance);
+            centers.push_back((low+high)*.5f);
         }
         const int pageSize=advancedMode==4?5:8;
         std::vector<lm_lyrics_layout::Slot> slots;
         for(size_t first=0;first<widths.size();first+=size_t(pageSize)){
             const size_t last=std::min(widths.size(),first+size_t(pageSize));
             const std::vector<float> page(widths.begin()+first,widths.begin()+last);
-            const auto packed=lm_lyrics_layout::pack(advancedMode,page,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load());
+            const std::vector<float> pageHeights(heights.begin()+first,heights.begin()+last);
+            const auto packed=lm_lyrics_layout::pack(advancedMode,page,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load(),pageHeights);
             slots.insert(slots.end(),packed.begin(),packed.end());
         }
         auto place=[&](Vec3 candidate,Vec3 right,size_t index){
@@ -902,7 +912,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 float(panel.letters)*6.f)*panel.pixelScale*float(fontPercent)*.01f;
             if(panel.width>2.25f){panel.pixelScale*=2.25f/panel.width;panel.width=2.25f;}
             panel.anchor=place(base,right,i);
-            if(advancedMode){const float s=slots[i].scale*(1.f+slots[i].z);panel.pixelScale*=s;panel.width*=s;}
+            if(advancedMode){const float s=slots[i].scale*(1.f+slots[i].z);panel.pixelScale*=s;panel.width*=s;panel.glyphCenterY=centers[i];}
             panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=advancedMode?basis.up:Vec3{0,1,0};
             panel.visualAnchor=panel.anchor;
             panel.spawnPlayer=view.position;
@@ -1235,6 +1245,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(leaving){
             const float exit=1.f-transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1);
             lift+=panel.lastEntryLift+.18f*exit;
+            if(panel.layoutMode)anchor=anchor+right*((panel.partIndex%2?1.f:-1.f)*.20f*exit);
             if(animationStyle==lm_lyrics_animation::Style::Edit)scale*=1.f-.18f*exit;
             else if(animationStyle==lm_lyrics_animation::Style::Cinematic)lift+=.12f*exit;
         }
@@ -1252,7 +1263,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         for(int pass=0;pass<2;++pass){
             const bool outline=pass==0;
-            const auto origin=anchor-cam+up*lift+panel.facing*(outline?0.f:.001f);
+            const auto origin=anchor-cam+up*(lift-panel.glyphCenterY*scale)+panel.facing*(outline?0.f:.001f);
             const auto& pixels=outline?panel.outline:panel.pixels;
             for(size_t pixelIndex=0;pixelIndex<pixels.size();++pixelIndex){
                 const auto& p=pixels[pixelIndex];
