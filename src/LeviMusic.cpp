@@ -2376,11 +2376,11 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,92> quickSettings{{
+constexpr std::array<SettingRow,104> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
-    {"lyricTrailFollow","Legacy follow and rise",12,0,1,true},
+    {"lyricTrailFollow","Legacy tracking: follow and rise",12,0,1,true},
     {"lyricAnimationStyle","3D animation style",9,0,5,false},
     {"lyricAnimationSpeed","Animation speed (%)",9,50,200,false},
     {"lyricMotionStrength","Motion strength (%)",9,0,100,false},
@@ -2397,13 +2397,13 @@ constexpr std::array<SettingRow,92> quickSettings{{
     {"lyricVerticalRange","Vertical range (0.1 block)",1,0,15,false},
     {"lyricFontSize","Text size (%)",1,60,200,false},
     {"lyricScatterFov","Scatter FOV (degrees)",1,0,140,false},
-    {"firstPlacement","Layout: grid / fan / stagger",1,0,2,false},
+    {"firstPlacement","Legacy layout: grid / fan / stagger",1,0,2,false},
     {"otherDistance","Distance (0.1 block)",2,18,80,false},
     {"otherHeight","Spawn height (0.1 block)",2,0,40,false},
     {"otherVerticalRange","Vertical range (0.1 block)",2,0,15,false},
     {"otherFontSize","Text size (%)",2,60,200,false},
     {"otherArcSpread","Line arc (degrees)",2,60,330,false},
-    {"otherPlacement","Layout: arc / ring / scatter",2,0,2,false},
+    {"otherPlacement","Legacy layout: arc / ring / scatter",2,0,2,false},
     {"lyricsPreset","Camera layout preset",12,0,5,false},
     {"lyricIntensityPreset","Intensity preset",11,0,5,false},
     {"lyricIntro","Song introduction",13,0,1,true},
@@ -2423,7 +2423,7 @@ constexpr std::array<SettingRow,92> quickSettings{{
     {"lyricAntiOverlap","Intelligent anti-overlap",12,0,1,true},
     {"lyricSmartDepth","Smart depth",12,0,1,true},
     {"worldFont","3D font: Minecraft Style / Smooth",8,0,1,false},
-    {"lyricPalette","3D color: Auto (0) / curated themes (1-9)",8,0,9,false},
+    {"lyricPalette","Original palette (0-9)",10,0,9,false},
     {"lyricFxColorMode","Color mode",10,0,5,false},
     {"lyricFxDirection","Gradient direction",10,0,2,false},
     {"lyricFxSpeed","Color transition speed (%)",10,50,200,false},
@@ -2463,7 +2463,19 @@ constexpr std::array<SettingRow,92> quickSettings{{
     {"eqBand9","EQ 16000 Hz (dB)",7,-12,12,false},
     {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
     {"ambientReactive","Reactive ambient [Bridge / Media3]",4,0,1,true},
-    {"lyricBeats","3D Lyrics Beats (Bridge / Embedded Media3)",9,0,1,true},
+    {"lyricBeats","Audio Reactive (Bridge / Media3)",14,0,1,true},
+    {"audioProfile","Reactive profile",14,0,2,false},
+    {"audioBassSensitivity","Bass sensitivity (%)",14,0,100,false},
+    {"audioMidSensitivity","Mid sensitivity (%)",14,0,100,false},
+    {"audioTrebleSensitivity","Treble sensitivity (%)",14,0,100,false},
+    {"audioBeatStrength","Beat strength (%)",14,0,100,false},
+    {"audioPulse","Bass pulse",14,0,1,true},
+    {"audioBounce","Beat bounce",14,0,1,true},
+    {"audioGlow","Reactive glow",14,0,1,true},
+    {"audioSplit","Reactive RGB split",14,0,1,true},
+    {"audioParticles","Reactive particles",14,0,1,true},
+    {"audioTrail","Reactive trail",14,0,1,true},
+    {"audioWave","Reactive wave / instrumental",14,0,1,true},
     {"crossfade","Crossfade [Bridge / Embedded]",4,0,1,true},
     {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
     {"immersiveSound","Immersive Sound [Bridge / Media3]",4,0,1,true},
@@ -2482,7 +2494,7 @@ inline Rect settingsCategoryRow(const UI& l,int index){
     const float u=l.m;const Rect side=settingsSidebar(l);
     // All current categories always fit; on shorter surfaces the rows compact
     // themselves instead of disappearing below the panel.
-    const float step=std::max(10*u,std::min(36*u,(side.h-12*u)/14.f));
+    const float step=std::max(10*u,std::min(36*u,(side.h-12*u)/15.f));
     return {side.x+6*u,side.y+6*u+index*step,side.w-12*u,step-5*u};
 }
 inline Rect settingsContent(const UI& l){
@@ -3105,7 +3117,19 @@ public:
             .config("lyricExitAnimation","3D Exit Animation",pl::modmenu::ConfigType::Toggle,remembered("lyricExitAnimation","true"))
             .config("lyricSmoothTransition","3D Smooth Transition",pl::modmenu::ConfigType::Toggle,remembered("lyricSmoothTransition","true"))
             .config("lyricTrailFollow","3D Lyrics Follow Player and Rise",pl::modmenu::ConfigType::Toggle,remembered("lyricTrailFollow","true"))
-            .config("lyricBeats","Experimental 3D Lyrics Beats (Bridge / Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
+            .config("lyricBeats","3D Audio Reactive (Bridge / Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
+            .config("audioProfile","3D Reactive profile",pl::modmenu::ConfigType::SliderInt,remembered("audioProfile","1"),"0","2")
+            .config("audioBassSensitivity","3D Bass sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioBassSensitivity","75"),"0","100")
+            .config("audioMidSensitivity","3D Mid sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioMidSensitivity","50"),"0","100")
+            .config("audioTrebleSensitivity","3D Treble sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioTrebleSensitivity","65"),"0","100")
+            .config("audioBeatStrength","3D Beat strength (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioBeatStrength","70"),"0","100")
+            .config("audioPulse","3D Bass pulse",pl::modmenu::ConfigType::Toggle,remembered("audioPulse","true"))
+            .config("audioBounce","3D Beat bounce",pl::modmenu::ConfigType::Toggle,remembered("audioBounce","true"))
+            .config("audioGlow","3D Reactive glow",pl::modmenu::ConfigType::Toggle,remembered("audioGlow","true"))
+            .config("audioSplit","3D Reactive RGB split",pl::modmenu::ConfigType::Toggle,remembered("audioSplit","false"))
+            .config("audioParticles","3D Reactive particles",pl::modmenu::ConfigType::Toggle,remembered("audioParticles","true"))
+            .config("audioTrail","3D Reactive trail",pl::modmenu::ConfigType::Toggle,remembered("audioTrail","false"))
+            .config("audioWave","3D Reactive wave / instrumental",pl::modmenu::ConfigType::Toggle,remembered("audioWave","true"))
             .config("romanizeLyrics","Romanize lyrics (Latin pronunciation)",pl::modmenu::ConfigType::Toggle,remembered("romanizeLyrics","true"))
 #if defined(LEVI_STANDALONE)
             .config("embeddedBrowser","Experimental embedded WebView (visible video)",pl::modmenu::ConfigType::Toggle,remembered("embeddedBrowser","false"))
@@ -3761,6 +3785,30 @@ private:
             try{lm_world3d::lyricFontPercent=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
         } else if(k=="lyricTrailFollow") {
             lm_world3d::lyricTrailFollow=v=="true"||v=="1";
+        } else if(k=="audioProfile") {
+            try{lm_world3d::audioProfile=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="audioBassSensitivity") {
+            try{lm_world3d::audioBassSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioMidSensitivity") {
+            try{lm_world3d::audioMidSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioTrebleSensitivity") {
+            try{lm_world3d::audioTrebleSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioBeatStrength") {
+            try{lm_world3d::audioBeatStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioPulse") {
+            lm_world3d::audioPulse=v=="true"||v=="1";
+        } else if(k=="audioBounce") {
+            lm_world3d::audioBounce=v=="true"||v=="1";
+        } else if(k=="audioGlow") {
+            lm_world3d::audioGlow=v=="true"||v=="1";
+        } else if(k=="audioSplit") {
+            lm_world3d::audioSplit=v=="true"||v=="1";
+        } else if(k=="audioParticles") {
+            lm_world3d::audioParticles=v=="true"||v=="1";
+        } else if(k=="audioTrail") {
+            lm_world3d::audioTrail=v=="true"||v=="1";
+        } else if(k=="audioWave") {
+            lm_world3d::audioWave=v=="true"||v=="1";
         } else if(k=="lyricBeats") {
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
             lm_world3d::experimentalBeats=false;
@@ -3897,6 +3945,18 @@ private:
         if(k=="hud"){std::lock_guard lock(mu_);return hud_;}
         if(k=="worldLyrics3D")return worldLyrics3D_;
         if(k=="lyricTrailFollow")return lm_world3d::lyricTrailFollow;
+        if(k=="audioProfile")return lm_world3d::audioProfile;
+        if(k=="audioBassSensitivity")return lm_world3d::audioBassSensitivity;
+        if(k=="audioMidSensitivity")return lm_world3d::audioMidSensitivity;
+        if(k=="audioTrebleSensitivity")return lm_world3d::audioTrebleSensitivity;
+        if(k=="audioBeatStrength")return lm_world3d::audioBeatStrength;
+        if(k=="audioPulse")return lm_world3d::audioPulse;
+        if(k=="audioBounce")return lm_world3d::audioBounce;
+        if(k=="audioGlow")return lm_world3d::audioGlow;
+        if(k=="audioSplit")return lm_world3d::audioSplit;
+        if(k=="audioParticles")return lm_world3d::audioParticles;
+        if(k=="audioTrail")return lm_world3d::audioTrail;
+        if(k=="audioWave")return lm_world3d::audioWave;
         if(k=="lyricBeats")return lm_world3d::experimentalBeats;
         if(k=="menuRenderer")return modernMenu_?1:0;
         if(k=="normalization")return normalization_;
@@ -4186,7 +4246,7 @@ private:
                 pl::modmenu::requestOpenMenu();
             }else{
                 bool category=false;
-                for(int page=0;page<14;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
+                for(int page=0;page<15;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
                     std::lock_guard lock(mu_);settingsPage_=page;settingsScroll_=0;
                     bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();
                     category=true;break;
@@ -4776,14 +4836,14 @@ private:
             text(l.outer.x+34*u,l.outer.y+52*u,"Changes are saved automatically",9.2f*u,C_DIM,48);
             box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
-            static constexpr const char* tabs[]={"LYRICS","FIRST PERSON","OTHER CAMERAS","UI & HUD","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D LYRICS","3D ANIMATION","3D VISUALS","3D PRESETS","3D PLACEMENT","3D EXPERIENCE"};
+            static constexpr const char* tabs[]={"LYRICS","FIRST PERSON","OTHER CAMERAS","UI & HUD","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D LYRICS","3D ANIMATION","3D VISUALS","3D PRESETS","3D PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE"};
             const Rect sidebar=settingsSidebar(l);
             const Rect content=settingsContent(l);
             box(sidebar,ambientPanel,14.f);
             box(content,ambientPanel,14.f);
             text(sidebar.x+10*u,sidebar.y-9*u,"CATEGORY",8.8f*u,C_DIM,12);
             text(content.x+10*u,content.y-9*u,tabs[settingsPage],8.8f*u,C_MINT,22);
-            for(int n=0;n<14;++n){
+            for(int n=0;n<15;++n){
                 Rect tab=settingsCategoryRow(l,n);const bool active=n==settingsPage;
                 box(tab,active?withAlpha(ambientAccent,180):withAlpha(ambientCard,205),9.f);
                 if(active)box({tab.x,tab.y+5*u,3*u,tab.h-10*u},ambientSoft,2.f);
@@ -4843,6 +4903,7 @@ private:
                         std::string displayValue=std::to_string(value);
                         if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,6>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricIntensityPreset")displayValue=std::array<const char*,6>{"Chill","Normal","Hype","Dreamy","Minimal","Custom"}[size_t(std::clamp(value,0,5))];
+                        else if(settingKey=="audioProfile")displayValue=std::array<const char*,3>{"Soft","Balanced","Intense"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricIntroStyle")displayValue=std::array<const char*,3>{"Cinematic","Minimal","Typewriter"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricIntroPlacement")displayValue=std::array<const char*,2>{"Center","Follow layout"}[size_t(std::clamp(value,0,1))];
                         else if(settingKey=="lyricInstrumentStyle")displayValue=std::array<const char*,7>{"Auto","Orbit","Floating","Waveform","Pulse","Stardust","Minimal"}[size_t(std::clamp(value,0,6))];

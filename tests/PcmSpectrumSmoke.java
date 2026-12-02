@@ -1,0 +1,15 @@
+import com.reaaurelis.levimusic.bridge.PcmSpectrum;
+public class PcmSpectrumSmoke {
+ static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
+ static PcmSpectrum.Frame tone(int hz){PcmSpectrum p=new PcmSpectrum();p.reset(48000);for(int i=0;i<8192;i++)p.sample((float)(.7*Math.sin(2*Math.PI*hz*i/48000)));return p.frame();}
+ public static void main(String[] args){
+  PcmSpectrum.Frame a=tone(100),b=tone(1000),c=tone(6000);
+  check(a.fresh()&&a.bass>a.mid*5&&a.bass>a.treble*5,"bass isolation");
+  check(b.mid>b.bass*5&&b.mid>b.treble*5,"mid isolation");
+  check(c.treble>c.bass*5&&c.treble>c.mid*5,"treble isolation");
+  PcmSpectrum p=new PcmSpectrum();p.reset(48000);
+  for(int i=0;i<48000*8;i++){float amplitude=i%24000<4800?.8f:0f;p.sample((float)(amplitude*Math.sin(2*Math.PI*100*i/48000)));}
+  PcmSpectrum.Frame f=p.frame();check(f.beatCount>=12&&f.beatCount<=18,"onset count "+f.beatCount);check(f.bpm>110&&f.bpm<130&&f.confidence>.55f,"tempo "+f.bpm);
+  p.reset(48000);check(!p.frame().fresh(),"reset");for(int i=0;i<4096;i++)p.sample(0);check(p.frame().energy==0&&p.frame().onset==0,"silence");
+ }
+}
