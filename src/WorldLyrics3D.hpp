@@ -423,6 +423,7 @@ struct Scene{
     bool wasPlaying=false;
     float frameMs=16.7f;
     float reactiveBass=0.f,reactiveMid=0.f,reactiveTreble=0.f,reactiveOnset=0.f;
+    lm_lyrics_visualizer::Signal lastVisualSignal{};
     std::array<lm_lyrics_fx::Color,3> coverColors{{{.5f,.6f,.9f},{.5f,.6f,.9f},{.7f,.8f,1.f}}};
     std::vector<Panel> panels,previous;
     std::vector<lm_timing::WordCue> words;
@@ -997,8 +998,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     response(scene.reactiveTreble,spectrum?std::clamp(audioTreble.load()*float(audioTrebleSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
     response(scene.reactiveOnset,spectrum?audioOnset.load():0.f);
     const float rb=scene.reactiveBass,rm=scene.reactiveMid,rt=scene.reactiveTreble,ro=scene.reactiveOnset;
-    lm_lyrics_visualizer::Signal liveSignal;
-    if(spectrum&&audioWave.load()){std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(lock)liveSignal=audioVisualSignal;}
+    if(spectrum&&audioWave.load()){std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(lock)scene.lastVisualSignal=audioVisualSignal;}
+    else scene.lastVisualSignal={};
+    const auto& liveSignal=scene.lastVisualSignal;
     const uint64_t pulse=beatPulseSerial.load();
     bool freshPulse=beats&&pulse!=scene.lastBeatPulse&&now-beatPulseTime.load()<240;
     if(pulse!=scene.lastBeatPulse&&!freshPulse)scene.lastBeatPulse=pulse;

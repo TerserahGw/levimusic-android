@@ -1,10 +1,10 @@
-name: Beta5 validation (no release)
+name: Beta5 validation and prerelease
 on:
   push:
     branches: ['work/1.8.0-beta5']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: beta5-validation-${{ github.ref }}
   cancel-in-progress: true
@@ -414,3 +414,19 @@ jobs:
           name: LeviMusic-${{ steps.version.outputs.display_version }}-arm64-v8a
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
+
+      - name: Publish validated Beta5 prerelease
+        if: success() && github.ref == 'refs/heads/work/1.8.0-beta5' && steps.version.outputs.tag == 'v1.8.0-Beta5' && steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.package.outputs.file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.0-beta5" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
+          test -s "$PACKAGE"
+          test -s build/LeviMusic-Bridge-1.8.0-Beta5.apk
+          if gh release view v1.8.0-Beta5 >/dev/null 2>&1; then
+            echo 'Beta5 already exists; refusing overwrite'; exit 1
+          fi
+          gh release create v1.8.0-Beta5 "$PACKAGE" build/LeviMusic-Bridge-1.8.0-Beta5.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.0 Beta5" --notes-file release-notes/v1.8.0-Beta5.md

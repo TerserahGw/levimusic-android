@@ -503,6 +503,22 @@ int main(){
     assert(std::hypot(ringBass.x1-ringBass.x0,ringBass.y1-ringBass.y0)>std::hypot(ringQuiet.x1-ringQuiet.x0,ringQuiet.y1-ringQuiet.y0));
     const auto trace=lm_lyrics_visualizer::segment(8,0,measured);
     assert(trace.y1>trace.y0&&lm_lyrics_visualizer::segments(8)==23);
+    // Exercise the real tessellation callback, not only the visualizer math.
+    lyricAnimationStyle=0;lyricLayoutMode=7;lyricTrackingMode=2;experimentalBeats=true;audioWave=true;
+    GlyphMesh visualNote;visualNote.width=12;visualNote.pixels.push_back({0,0,0,255});
+    const std::array<GlyphMesh,1> visualNotes{visualNote};
+    for(int visualStyle=7;visualStyle<=8;++visualStyle){
+        scene=Scene{};pose.time=nowMs();
+        publishVisualSignal(measured);publishSpectrum(.8f,.3f,.2f,.4f,120.f,.8f,uint64_t(visualStyle));
+        publish("♫",0,5000,1000,true,{},visualNotes,0,{},"visualizer fixture",true,2,visualStyle);
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(!scene.panels.empty()&&scene.panels.front().visualSegments==lm_lyrics_visualizer::segments(visualStyle));
+        assert(declared==int((1+lm_lyrics_visualizer::segments(visualStyle))*4));
+        audioSpectrumReady=false;pose.time=nowMs();
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.panels.front().visualSegments==0&&declared==4);
+    }
+    experimentalBeats=false;lyricLayoutMode=0;lyricTrackingMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
