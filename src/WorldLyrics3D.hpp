@@ -68,6 +68,7 @@ inline std::atomic<int> lyricFocusMode{0},lyricFocusStrength{65};
 inline std::atomic<bool> lyricEnvironment{false},lyricAroundPlayer{true};
 inline std::atomic<int> lyricFxColorMode{0},lyricFxDirection{0},lyricFxSpeed{100},lyricFxColorA{1},lyricFxColorB{3};
 inline std::atomic<int> lyricFxIntensity{60},lyricFxQuality{1};
+inline std::atomic<int> lyricTypography{0},lyricOutlineStrength{70};
 inline std::atomic<bool> lyricFxGlow{false},lyricFxSplit{false},lyricFxParticles{false},lyricFxTrail{false},lyricFxSmoothColor{true};
 inline std::array<std::atomic<uint32_t>,3> lyricCoverColors{0xff435372U,0xff39425aU,0xffa7bbefU};
 inline std::atomic<int> lyricPalette{0}; // 0 auto-per-song, 1..9 named palettes
@@ -1092,7 +1093,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }else scene.filteredPlayer=view.position;
     scene.lastFrame=now;
     scene.lastPlayer=view.position;
-    const bool beats=experimentalBeats.load()&&now-beatUpdated.load()<1200;
+    const bool beats=experimentalBeats.load()&&playing&&now-beatUpdated.load()<700;
     const float beat=beats?std::clamp(beatStrength.load(),0.f,1.f):0.f;
     const bool spectrum=beats&&playing&&audioSpectrumReady.load();
     const float reactProfile=audioProfile.load()==0?.55f:audioProfile.load()==2?1.35f:1.f;
@@ -1282,6 +1283,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     constexpr size_t quadBudget=32000;
     size_t count=0;
     int currentPart=-1;
+    const int typography=lyricTypography.load();
+    const float outlineStrength=float(lyricOutlineStrength.load())*.01f;
     for(auto& panel:scene.panels){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
@@ -1293,7 +1296,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     std::min<unsigned>(pixel.group,63),animationSpeed);
         };
         for(const auto& pixel:panel.pixels)if(visiblePixel(pixel))++visible;
-        for(const auto& pixel:panel.outline)if(visiblePixel(pixel))++visible;
+        if(typography!=3)for(const auto& pixel:panel.outline)if(visiblePixel(pixel))++visible;
         if(!visible||visible>quadBudget-count)return;
         panel.drawSelected=true;
         count+=visible;
@@ -1387,7 +1390,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int focusMode=lyricFocusMode.load();
         const float emphasis=float(lyricFocusStrength.load())*.01f;
         const bool activePanel=scene.words.empty()?panel.partIndex==currentPart:panel.sourceWord==newestWord;
-        if(!leaving&&panel.experienceStage==0&&focusMode==2&&activePanel)scale*=1.f+.045f*emphasis;
+        if(!leaving&&(panel.experienceStage==0||panel.experienceStage==4)&&focusMode==2&&activePanel)scale*=1.f+.045f*emphasis;
         if(panel.experienceStage==2){
             const auto m=lm_lyrics_experience::instrumental(panel.experienceStyle,panel.animationAge*.001f,panel.partIndex,.8f);
             if(spectrum&&!leaving&&audioWave.load()){
@@ -1425,7 +1428,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         for(int pass=0;pass<2;++pass){
             const bool outline=pass==0;
-            const auto origin=anchor-cam+up*(lift-panel.glyphCenterY*scale)+panel.facing*(outline?0.f:.001f);
+            if(outline&&typography==3)continue;
+            const Vec3 shadowShift=outline&&typography==1?right*(scale*.8f)-up*(scale*1.1f):Vec3{};
+            const auto origin=anchor-cam+up*(lift-panel.glyphCenterY*scale)+panel.facing*(outline?0.f:.001f)+shadowShift;
             const auto& pixels=outline?panel.outline:panel.pixels;
             for(size_t pixelIndex=0;pixelIndex<pixels.size();++pixelIndex){
                 const auto& p=pixels[pixelIndex];
@@ -1457,7 +1462,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const auto group=groups[std::min<size_t>(p.group,groups.size()-1)];
                 if(group.alpha<=0.f)continue;
                 float focused=1.f;
-                if(!leaving&&focusMode&&panel.experienceStage==0&&!panel.reading){
+                if(!leaving&&focusMode&&(panel.experienceStage==0||panel.experienceStage==4)&&!panel.reading){
                     int active=scene.words.empty()?currentPart:newestWord;
                     int word=scene.words.empty()?panel.partIndex:(scene.displayWords==1?panel.sourceWord:lm_timing::sourceWordIndex(panel.wordBase+int(p.word),scene.displayWords,int(scene.words.size())));
                     if(active>=0&&word>=0){
@@ -1467,7 +1472,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     }
                 }
                 if(!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
-                const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f*focused;
+                const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f*focused*(outline&&typography!=0?outlineStrength:1.f);
                 const Vec3 location=origin+right*(p.x*scale)+up*(p.y*scale+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-panel.facing*.003f;
@@ -1483,7 +1488,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                         emit(location+panel.trailDelta*trailGain+panel.facing*.001f,lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.20f),opacity*fxStrength*.65f,1.15f);
                     }
                 }
-                tessColor(tess,outline?0.f:tint[0],outline?0.f:tint[1],outline?0.f:tint[2],opacity);
+                const auto ink=outline?(typography==2?lm_lyrics_fx::mix(tint,{.35f,.18f,.80f},.48f):lm_lyrics_fx::Color{0.f,0.f,0.f}):tint;
+                tessColor(tess,ink[0],ink[1],ink[2],opacity);
                 quad(location+(!outline&&(panel.fxMask&(lm_lyrics_fx::Glow|lm_lyrics_fx::Trail))?panel.facing*.004f:Vec3{}));
             }
         }

@@ -551,6 +551,21 @@ int main(){
         }
         assert(near&&far&&maxX-minX>1.5f);
     }
+    // Validate the native render path, not only the world-space helper.
+    pose.position={100.f,65.f,200.f};pose.time=nowMs();cam={100.f,67.f,195.f};ptr(rp,profile->camera,cam);
+    lyricAroundPlayer=true;otherHeightTenths=0;otherVerticalRangeTenths=4;otherDistanceTenths=18;
+    lyricTrackingMode=1;lyricAnimationStyle=0;
+    for(int m:{1,2,3,6}){
+        lyricLayoutMode=m;scene=Scene{};pose.time=nowMs();
+        publish("ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT",0,5000,1500,false,{}, {},0,{},"spatial fixture");
+        renderHook(renderer.data(),screen.data(),nullptr);
+        bool near=false,far=false;for(const auto& p:scene.panels){
+            assert(p.playerSpatial);const auto d=p.anchor-pose.position;
+            near|=d.z<-.1f;far|=d.z>.1f;assert(d.y>.30f&&d.y<.81f);
+        }
+        assert(near&&far);
+    }
+    lyricLayoutMode=0;lyricTrackingMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
