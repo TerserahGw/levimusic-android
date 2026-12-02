@@ -419,7 +419,8 @@ struct Scene{
     float cueClock=0.f;
     int64_t lastFrame=0,previousFadeStart=0,previousUntil=0;
     int previousStagger=0;
-    int animationStyle=-1;
+    int animationStyle=-1,layoutMode=-1,layoutSpacing=-1;
+    bool layoutDepth=false,layoutThirdPerson=false;
     bool wasPlaying=false;
     float frameMs=16.7f;
     float reactiveBass=0.f,reactiveMid=0.f,reactiveTreble=0.f,reactiveOnset=0.f;
@@ -764,7 +765,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int64_t sampleAge=std::clamp<int64_t>(now-sampledAt,0,1200);
     const float observed=float(sampledPosition)+(playing?float(sampleAge):0.f);
     float position=observed;
-    const bool newCue=scene.serial!=serial||hardReset;
+    const bool thirdView=magnitude2(cam-(view.position+Vec3{0,1.6f,0}))>6.25f;
+    const int chosenLayout=experienceStage==1&&lyricIntroPlacement.load()==0?7:lyricLayoutMode.load();
+    const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||
+        (chosenLayout&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView)));
+    const bool newCue=scene.serial!=serial||hardReset||relayout;
     const bool changedStyle=scene.animationStyle!=int(animationStyle);
     // Never revive an outgoing cue after its effect is disabled or style changes.
     if(changedStyle||(!classic&&(!lyricExitAnimation.load()||!lyricSmoothTransition.load()))||
@@ -783,7 +788,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     scene.animationStyle=int(animationStyle);scene.wasPlaying=playing;
     if(newCue){
-        if(hardReset||(!classic&&(changedStyle||!lyricSmoothTransition.load()||!lyricExitAnimation.load()))){scene.previous.clear();scene.previousUntil=0;}
+        if(hardReset||relayout||(!classic&&(changedStyle||!lyricSmoothTransition.load()||!lyricExitAnimation.load()))){scene.previous.clear();scene.previousUntil=0;}
         else if(scene.serial!=serial){
             int latest=-1;
             for(size_t i=0;i<scene.words.size();++i)
@@ -799,7 +804,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             scene.previous=std::move(scene.panels);
         }
         scene.panels.clear();
-        const bool thirdPerson=magnitude2(cam-(view.position+Vec3{0,1.6f,0}))>6.25f;
+        const bool thirdPerson=thirdView;
         const std::string display=meshes?text:latinDisplay(text);
         scene.words=std::move(words);
         const auto parts=meshes?unicodeParts(display,scene.words):
@@ -814,7 +819,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         scene.displayWords=wordIndex+1;
         const int fontPercent=std::clamp(thirdPerson?otherFontPercent.load():
             lyricFontPercent.load(),60,200);
-        const int advancedMode=experienceStage==1&&lyricIntroPlacement.load()==0?7:lyricLayoutMode.load();
+        const int advancedMode=chosenLayout;
+        scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;
         float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
         if(advancedMode&&lyricAntiOverlap.load()&&meshes)for(const auto& mesh:*meshes)
             step=std::max(step,std::min(2.0f,mesh.width*mesh.scale*float(fontPercent)*.01f+.15f));
@@ -824,7 +830,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto basis=cameraBasis(view,cam);
         const float configuredDistance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
         const float camDistance=thirdPerson?std::sqrt(magnitude2(view.position+Vec3{0,1.6f,0}-cam)):0.f;
-        const float visibleDistance=thirdPerson?std::clamp(camDistance*.75f,1.6f,5.f):std::clamp(configuredDistance,1.4f,3.1f);
+        const float visibleDistance=thirdPerson?std::clamp(std::min(configuredDistance,camDistance*.78f),1.4f,4.f):std::clamp(configuredDistance,1.4f,3.1f);
         std::vector<float> widths,heights,centers; widths.reserve(parts.size());heights.reserve(parts.size());centers.reserve(parts.size());
         for(size_t i=0;i<parts.size();++i){
             const bool raster=meshes&&i<meshes->size()&&!(*meshes)[i].pixels.empty();
@@ -862,7 +868,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             return layoutAnchor(candidate,right,index,parts.size(),step,columns);
         };
         Vec3 base{};float best=-1.f;
-        const size_t placementAttempts=lyricAntiOverlap.load()?40U:1U;
+        const size_t placementAttempts=!advancedMode&&lyricAntiOverlap.load()?40U:1U;
         for(size_t attempt=0;attempt<placementAttempts&&!parts.empty();++attempt){
             Vec3 candidate=lyricAnchor(view,cam,serial*733+attempt*137,thirdPerson);
             Vec3 facing=normalized(cam-candidate);
@@ -926,7 +932,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.right=advancedMode?basis.right:normalized({panel.facing.z,0,-panel.facing.x});
             panel.pixels=raster?(*meshes)[i].pixels:glyphs(parts[i]);
             if(raster)panel.outline=(*meshes)[i].outline;
-            panel.born=scene.words.empty()?now+int64_t(i)*spacing:now;
+            panel.born=scene.words.empty()?now+int64_t(i)*spacing-(relayout?int64_t(std::max(0.f,observed-float(start))):0):now;
             panel.revealPosition=start+(scene.words.empty()?int(i)*(typing?std::min(std::max(spacing,210),std::max(55,duration/int(std::max<size_t>(1,parts.size())))):spacing):0);
             scene.panels.push_back(std::move(panel));
         }

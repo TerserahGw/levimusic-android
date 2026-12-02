@@ -4,44 +4,71 @@
 #include <vector>
 namespace lm_lyrics_layout {
 struct Slot{float x=0,y=0,z=0,scale=1;};
-// The complete page is packed in normalized angular coordinates. Use the
-// actual measured glyph dimensions, with headroom for entry/beat motion.
+inline constexpr float motionHeadroom=1.45f;
+inline constexpr float safeX=.49f,safeY=.33f;
+// Distinct angular templates. Fit glyphs to the topology, never flatten the
+// topology to a common grid. Real pages contain at most eight primary words.
 inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={}){
  const int n=int(widths.size());std::vector<Slot> out(widths.size());if(!n)return out;
  gap=std::clamp(gap,.025f,.10f);
- const float maxW=.94f,maxH=.60f;
- const bool vertical=mode==4;
- const int cols=vertical?1:mode==5?std::min(3,n):mode==3?std::min(4,n):mode==7?std::min(3,n):std::min(4,n);
- const int rows=(n+cols-1)/cols;
- const float pitch=std::min(.24f,maxH/float(rows));
- const float curvature=mode==3?.024f:mode==1||mode==2||mode==6?.017f:0.f;
- const float curve=std::min(curvature,pitch*.12f);
- const float motion=1.30f;
  auto h=[&](int i){return heights.size()==widths.size()?std::max(.035f,heights[size_t(i)]):.12f;};
  auto w=[&](int i){return std::max(.045f,widths[size_t(i)]);};
- float maxHeight=0.f;for(int i=0;i<n;++i)maxHeight=std::max(maxHeight,h(i));
- const float availableY=std::max(.002f,pitch-2.f*curve-std::min(.025f,pitch*.18f));
- const float scaleY=std::min(1.f,availableY/(maxHeight*motion));
- for(int row=0;row<rows;++row){
-  const int start=row*cols,end=std::min(n,start+cols),count=end-start;
-  float widthSum=0;for(int i=start;i<end;++i)widthSum+=w(i);
-  const float scale=std::min(scaleY,std::max(.002f,(maxW-gap*float(count-1))/(motion*widthSum)));
-  float x=-(widthSum*scale*motion+gap*float(count-1))*.5f;
-  for(int i=start;i<end;++i){
-   const float width=w(i)*scale*motion,u=x+width*.5f;
-   float y=(float(rows-1)*.5f-float(row))*pitch,z=0.f;
-   if(mode==3)y-=curve*std::abs(u)/.5f;
-   if(mode==5)y-=.19f;
-   if(mode==1||mode==6)y+=curve*std::sin(float(i)*2.39996f);
-   if(mode==2)y+=curve*std::cos(float(i)*1.7f);
-   if(smartDepth&&(mode==1||mode==2||mode==3||mode==6))z=.10f*std::sin(float(i)*1.9f);
-   out[size_t(i)]={vertical?0.f:u,y,z,scale};x+=width+gap;
+ constexpr float pi=3.14159265359f;
+ for(int i=0;i<n;++i){
+  Slot s;const float f=n==1?0.f:2.f*float(i)/float(n-1)-1.f;
+  if(n<=8){
+   switch(mode){
+   case 1:{ // Scatter: irregular alternating islands, not aligned rows.
+    constexpr float xy[8][2]={{-.30f,.17f},{.24f,.22f},{-.08f,-.05f},{.35f,-.14f},{-.35f,-.20f},{.06f,.12f},{.13f,-.25f},{-.35f,.015f}};
+    s.x=xy[i][0];s.y=xy[i][1];s.z=.06f*std::sin(float(i)*2.39996f);break;}
+   case 2:{ // Visible elliptical orbit; near/far depth is real world depth.
+    const float a=pi*.5f-2.f*pi*float(i)/float(n);
+    s.x=.35f*std::cos(a);s.y=.235f*std::sin(a);s.z=.16f*std::sin(a);break;}
+   case 3:{ // Pronounced curved arch, second arc for a long page.
+    const int first=n<=5?n:(n+1)/2,row=i>=first?1:0,at=row?i-first:i,count=row?n-first:first;
+    const float u=count==1?0.f:2.f*float(at)/float(count-1)-1.f;
+    s.x=.35f*u;s.y=(n<=5?.16f:row?-.10f:.21f)-.16f*u*u;s.z=.12f*u*u;break;}
+   case 4:s.x=0;s.y=-.25f*f;break;
+   case 5:{ // Ground: a low, perspective-staggered strip.
+    const int cols=std::min(4,n),row=i/cols,at=i%cols,count=std::min(cols,n-row*cols);
+    const float u=count==1?0.f:2.f*float(at)/float(count-1)-1.f;
+    s.x=.35f*u;s.y=-.22f+float(row)*.16f+.025f*u*u;s.z=.17f*float(row);break;}
+   case 6:{ // Cinematic: asymmetric diagonal arrangement with depth.
+    constexpr float xy[8][2]={{-.32f,.20f},{-.09f,.12f},{.25f,.035f},{.34f,-.19f},{-.29f,-.10f},{.05f,-.23f},{.33f,.22f},{-.07f,.27f}};
+    s.x=xy[i][0];s.y=xy[i][1];s.z=.14f*std::sin(float(i)*1.4f);s.scale=(i%3==0?1.f:.87f);break;}
+   default:{const int cols=std::min(3,n),rows=(n+cols-1)/cols,row=i/cols,at=i%cols,count=std::min(cols,n-row*cols);
+    s.x=count==1?0.f:.35f*(2.f*float(at)/float(count-1)-1.f);
+    s.y=rows==1?0.f:.22f*(1.f-2.f*float(row)/float(rows-1));break;}
+   }
+  }else{ // Bounded dense fallback for host tests / future callers.
+   const int cols=mode==4?1:mode==5?4:mode==7?3:5,rows=(n+cols-1)/cols,row=i/cols,at=i%cols,count=std::min(cols,n-row*cols);
+   const float u=count==1?0.f:2.f*float(at)/float(count-1)-1.f;
+   s.x=.35f*u;s.y=rows==1?0.f:.25f*(1.f-2.f*float(row)/float(rows-1));
+   const float variation=std::min(.035f,.10f/float(rows));
+   if(mode==1||mode==6)s.y+=variation*std::sin(float(i)*2.4f);
+   if(mode==2||mode==3)s.y-=variation*u*u;
+   if(mode==5)s.y-=.035f;
+   if(mode==2||mode==3||mode==6)s.z=.10f*std::sin(float(i)*1.9f);
   }
+  if(n==1&&mode!=1&&mode!=5&&mode!=6)s.x=0;
+  if(!smartDepth)s.z=0;
+  const float sx=(safeX-std::abs(s.x))*2.f/(motionHeadroom*w(i));
+  const float sy=(safeY-std::abs(s.y))*2.f/(motionHeadroom*h(i));
+  s.scale=std::max(.0001f,std::min({s.scale,sx,sy}));out[size_t(i)]=s;
  }
- float minY=1.f,maxY=-1.f;
- for(int i=0;i<n;++i){const auto s=out[size_t(i)];const float extent=h(i)*s.scale*motion*.5f;minY=std::min(minY,s.y-extent);maxY=std::max(maxY,s.y+extent);}
- float shift=0;if(maxY>.33f)shift=.33f-maxY;if(minY+shift<-.33f)shift=-.33f-minY;
- for(auto& s:out)s.y+=shift;
+ // Pairwise monotonic reduction: every solved pair stays solved because
+ // subsequent passes can only shrink extents. No positional clamping or pile-up.
+ for(int i=0;i<n;++i)for(int j=0;j<i;++j){
+  auto& a=out[size_t(i)];auto& b=out[size_t(j)];
+  const float dx=std::abs(a.x-b.x),dy=std::abs(a.y-b.y);
+  const float ex=.5f*motionHeadroom*(w(i)*a.scale+w(j)*b.scale);
+  const float ey=.5f*motionHeadroom*(h(i)*a.scale+h(j)*b.scale);
+  const float gx=std::min(gap,dx*.27f),gy=std::min(gap,dy*.27f);
+  const float factor=std::clamp(std::max((dx-gx)/ex,(dy-gy)/ey),.0001f,1.f);
+  a.scale*=factor;b.scale*=factor;
+ }
+ // A vertical stack uses one common scale, so apparent line spacing stays even.
+ if(mode==4){float scale=1.f;for(const auto& s:out)scale=std::min(scale,s.scale);for(auto& s:out)s.scale=scale;}
  return out;
 }
 }
