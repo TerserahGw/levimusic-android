@@ -157,6 +157,11 @@ int main(){
     std::string rejoined;for(const auto& part:wrapped)rejoined+=part;
     assert(rejoined=="あいうえおかきくけこさしすせそ");
     assert(unicodeParts("夜に駆ける",japanese).size()==4);
+    assert(unicodeParts("夜に駆ける",{},1).size()==5);
+    assert(unicodeParts("one two three four",{},3,2,false)==std::vector<std::string>({"one two","three four"}));
+    assert(unicodeParts("one two, three four",{},3,4,true)==std::vector<std::string>({"one two,","three four"}));
+    assert(unicodeParts("夜に駆ける",japanese,1,4,true).size()==4); // real token boundaries win
+    assert(unicodeParts("مرحبا",{},1,4,true).size()==1);
     std::array<uint8_t,49> mask{};mask[24]=255;
     auto crisp=rasterMesh(mask,7,7,4,1);
     assert(crisp.pixels.size()==1&&crisp.outline.size()==24);
@@ -582,6 +587,17 @@ int main(){
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(scene.layeredMotion&&!scene.panels.empty());
     lyricV2Motion=false;lyricV2Echo=false;
+    lyricV2Next=true;
+    auto preview=std::make_shared<std::vector<GlyphMesh>>();
+    GlyphMesh previewMesh;previewMesh.width=12;previewMesh.pixels=glyphs("NEXT");preview->push_back(previewMesh);
+    scene=Scene{};pose.time=nowMs();
+    publish("CURRENT",0,3000,1600,false,{}, {},0,{},"preview fixture",false,0,0,preview,3000);
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(!scene.panels.empty()&&scene.words.empty());
+    lyricV2Next=false;
+    publish("CURRENT",0,3000,1600,false,{}, {},0,{},"preview fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(!currentNextMeshes);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

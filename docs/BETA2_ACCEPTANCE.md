@@ -1,17 +1,15 @@
 # 1.8.1 Beta2 acceptance gate
 
-Publication is deliberately disabled. This branch is not a finished prerelease.
+Public release remains disabled while combined changes are validated.
 
-Implemented for validation:
-- independent world radius 0.8–4.0 blocks (default 1.5), actual anchor bound in four surrounding layouts
-- optional layered entrance/idle/exit, independent durations/strength, previous-cue hold
-- text-only impact pulse, shake, glow, RGB split, echo and dissolve geometry, dynamic word emphasis/rotation
-- cue-boundary energy-based director and six motion presets
-- legacy preset format kept unchanged; no native camera binding changes
+Implemented in source (not yet device-certified):
+- world radius 0.8–4.0 blocks, default 1.5; adjustable 360-degree world anchors
+- independent entrance/idle/exit duration and intensity, six presets, legacy preset preservation
+- dynamic text-only impact, echo, RGB split, glow, pulse, shake, rotation and dissolve geometry
+- line-only word/phrase grouping and East Asian character grouping; real provider token boundaries take precedence
+- next-line world preview with opacity/distance controls, previous opacity, extra lifetime and persistent previous groups
+- separate bounded 6-entry / 120,000-pixel raster cache and preview budget
+- first-person placement variation and front/rear viewer-side adaptation
+- cue-boundary director response and optional features, no native camera changes
 
-Still required before publication:
-- next-line preview with independent raster cache and no fabricated timestamps
-- configurable word/character grouping and phrase grouping without breaking provider timing or Unicode shaping
-- full lifetime/persistence behavior, spatial distribution refinements for all views
-- bounded multi-cue glyph cache and performance tests, preset integration
-- regression testing of combined features and on-device visual checks
+Before publication: verify current CI, combined behavior, and actual on-device rendering/lyrics synchronization/performance. Additional refinements may be needed: timed grouping across several different source timestamps (intentionally preserved as individual tokens), true per-word emphasis inside a multi-word raster panel, full preset styling, and visual verification of preview layout and dissolve. These are not represented as complete.

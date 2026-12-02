@@ -260,9 +260,9 @@ std::string fromJava(JNIEnv* env, jstring value) {
 // font fallback (including complex shaping) before we turn coverage into quads.
 bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                         std::span<const lm_timing::WordCue> words,
-                        std::vector<lm_world3d::GlyphMesh>& result){
+                        std::vector<lm_world3d::GlyphMesh>& result,int characters=3,int groupWords=1,bool phrase=false){
     result.clear();
-    const auto parts=lm_world3d::unicodeParts(line,words);
+    const auto parts=lm_world3d::unicodeParts(line,words,characters,groupWords,phrase);
     if(parts.empty())return false;
     jclass paintClass=env->FindClass("android/graphics/Paint");
     jclass faceClass=env->FindClass("android/graphics/Typeface");
@@ -2392,7 +2392,16 @@ inline bool showSettingRow(const SettingRow& row){
     if(k=="lyricAroundPlayer"&&lm_world3d::lyricLayoutMode.load()==0)return false;
     return true;
 }
-constexpr std::array<SettingRow,135> quickSettings{{
+constexpr std::array<SettingRow,144> quickSettings{{
+    {"lyricV2Words","Words per group",13,1,4,false},
+    {"lyricV2Chars","East Asian characters per group",13,1,6,false},
+    {"lyricV2Phrase","Phrase grouping (line timing)",13,0,1,true},
+    {"lyricV2Next","Next line preview",13,0,1,true},
+    {"lyricV2PreviewOpacity","Next line opacity (%)",13,10,60,false},
+    {"lyricV2PreviewDistance","Next line distance (0.1 block)",13,12,40,false},
+    {"lyricV2PreviousOpacity","Previous lyric opacity (%)",13,0,100,false},
+    {"lyricV2Lifetime","Extra lyric lifetime (ms)",13,0,1800,false},
+    {"lyricV2Persistent","Persistent previous groups",13,0,1,true},
     {"lyricV2Radius","World placement radius (0.1 block)",12,8,40,false},
     {"lyricV2Motion","Independent animations",9,0,1,true},
     {"lyricV2Entrance","Entrance animation",9,0,5,false},
@@ -2690,11 +2699,13 @@ class LeviMusic {
     std::thread drawWorker_;
     std::mutex mu_;
     std::mutex paintMu_;
-    std::string rasterLine_;
-    int rasterFont_=-1;
-    std::vector<lm_timing::WordCue> rasterWords_;
-    bool rasterValid_=false;
-    std::vector<lm_world3d::GlyphMesh> rasterMeshes_;
+    struct RasterCacheEntry{
+        std::string text;uint32_t style=0;std::vector<lm_timing::WordCue> words;
+        std::shared_ptr<const std::vector<lm_world3d::GlyphMesh>> meshes;
+        size_t pixels=0;
+    };
+    std::deque<RasterCacheEntry> rasterCache_; // protected by paintMu_
+    size_t rasterCachePixels_=0;
     std::condition_variable cv_;
     std::deque<Job> jobs_;
     struct LyricRequest {
@@ -3148,6 +3159,15 @@ public:
             .config("lyricOutlineStrength","3D Shadow / outline intensity",pl::modmenu::ConfigType::SliderInt,remembered("lyricOutlineStrength","70"),"0","100")
             .config("lyricAroundPlayer","Third person: surrounding world layout",pl::modmenu::ConfigType::Toggle,remembered("lyricAroundPlayer","true"))
             .config("lyricV2Radius","3D World placement radius (0.1 block)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Radius","15"), "8", "40")
+            .config("lyricV2Words","3D Words per group",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Words","1"), "1", "4")
+            .config("lyricV2Chars","3D East Asian characters per group",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Chars","3"), "1", "6")
+            .config("lyricV2Phrase","3D Phrase grouping (line timing)",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Phrase","false"))
+            .config("lyricV2Next","3D Next line preview",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Next","false"))
+            .config("lyricV2PreviewOpacity","3D Next line opacity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2PreviewOpacity","28"), "10", "60")
+            .config("lyricV2PreviewDistance","3D Next line distance (0.1 block)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2PreviewDistance","22"), "12", "40")
+            .config("lyricV2PreviousOpacity","3D Previous lyric opacity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2PreviousOpacity","100"), "0", "100")
+            .config("lyricV2Lifetime","3D Extra lyric lifetime (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Lifetime","0"), "0", "1800")
+            .config("lyricV2Persistent","3D Persistent previous groups",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Persistent","false"))
             .config("lyricV2Motion","3D Independent animations",pl::modmenu::ConfigType::Toggle,remembered("lyricV2Motion","false"))
             .config("lyricV2Entrance","3D Entrance animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Entrance","1"), "0", "5")
             .config("lyricV2Idle","3D Idle animation",pl::modmenu::ConfigType::SliderInt,remembered("lyricV2Idle","1"), "0", "4")
@@ -3708,10 +3728,12 @@ private:
             auto eligible=[](const SettingRow& row){const std::string_view key=row.key;
                 return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14)
                     &&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2");};
-            if(k=="lyricPresetDelete"){persistSetting(slot,"");paint();return;}
+            if(k=="lyricPresetDelete"){persistSetting(slot,"");persistSetting(slot+"_v2","");paint();return;}
             if(k=="lyricPresetSave"){
                 std::string values="2";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
-                persistSetting(slot,values);paint();return;
+                persistSetting(slot,values);
+                std::string extended="1";for(const auto& row:quickSettings)if(std::string_view(row.key).starts_with("lyricV2")&&std::string_view(row.key)!="lyricV2Preset")extended+=","+std::to_string(quickValue(row));
+                persistSetting(slot+"_v2",extended);paint();return;
             }
             std::string values=remembered(slot.c_str(),"");const bool oldPreset=values.starts_with("1,");if(!oldPreset&&!values.starts_with("2,"))return;
             std::vector<std::pair<std::string,int>> parsed;
@@ -3725,6 +3747,18 @@ private:
                 pos=end==std::string::npos?values.size():end+1;
             }
             if(pos!=values.size())return;
+            const auto extended=remembered((slot+"_v2").c_str(),"");
+            if(extended.starts_with("1,")){
+                size_t extPos=2;std::vector<std::pair<std::string,int>> extra;bool valid=true;
+                for(const auto& row:quickSettings)if(std::string_view(row.key).starts_with("lyricV2")&&std::string_view(row.key)!="lyricV2Preset"){
+                    const auto end=extended.find(',',extPos);
+                    try{auto token=extended.substr(extPos,end==std::string::npos?end:end-extPos);size_t used=0;int n=std::stoi(token,&used);
+                        if(used!=token.size()||n<row.low||n>row.high){valid=false;break;}extra.emplace_back(row.key,n);}
+                    catch(...){valid=false;break;}
+                    extPos=end==std::string::npos?extended.size():end+1;
+                }
+                if(valid&&extPos==extended.size())parsed.insert(parsed.end(),extra.begin(),extra.end());
+            }
             for(const auto& [key,n]:parsed)setConfig(key,std::to_string(n));
             paint();return;
         }
@@ -3741,6 +3775,9 @@ private:
             static constexpr const char* keys[10]={"lyricV2Entrance","lyricV2Idle","lyricV2Exit","lyricV2EntranceStrength","lyricV2IdleStrength","lyricV2ExitStrength","lyricV2Echo","lyricV2Glitch","lyricV2Glow","lyricV2Pulse"};
             setConfig("lyricV2Motion","true");
             for(int i=0;i<10;++i)setConfig(keys[i],std::to_string(values[preset-1][i]));
+            setConfig("lyricV2Chars",preset==4?"2":"3");setConfig("lyricV2WordSize",preset==5?"0":"45");
+            setConfig("lyricV2Rotation",preset==5?"0":"30");setConfig("lyricV2Shake",preset==1||preset==3?"30":"0");
+            setConfig("lyricV2Next",preset==2||preset==5?"true":"false");
             return;
         }
         if(k=="lyricIntensityPreset"){
@@ -3865,6 +3902,24 @@ private:
             try{lm_world3d::lyricTypography=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="lyricOutlineStrength") {
             try{lm_world3d::lyricOutlineStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Words") {
+            try{lm_world3d::lyricV2Words=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="lyricV2Chars") {
+            try{lm_world3d::lyricV2Chars=std::clamp(std::stoi(std::string(v)),1,6);}catch(...){}
+        } else if(k=="lyricV2Phrase") {
+            lm_world3d::lyricV2Phrase=v=="true"||v=="1";
+        } else if(k=="lyricV2Next") {
+            lm_world3d::lyricV2Next=v=="true"||v=="1";
+        } else if(k=="lyricV2PreviewOpacity") {
+            try{lm_world3d::lyricV2PreviewOpacity=std::clamp(std::stoi(std::string(v)),10,60);}catch(...){}
+        } else if(k=="lyricV2PreviewDistance") {
+            try{lm_world3d::lyricV2PreviewDistance=std::clamp(std::stoi(std::string(v)),12,40);}catch(...){}
+        } else if(k=="lyricV2PreviousOpacity") {
+            try{lm_world3d::lyricV2PreviousOpacity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Lifetime") {
+            try{lm_world3d::lyricV2Lifetime=std::clamp(std::stoi(std::string(v)),0,1800);}catch(...){}
+        } else if(k=="lyricV2Persistent") {
+            lm_world3d::lyricV2Persistent=v=="true"||v=="1";
         } else if(k=="lyricV2Radius") {
             try{lm_world3d::lyricV2Radius=std::clamp(std::stoi(std::string(v)),8,40);}catch(...){}
         } else if(k=="lyricV2Motion") {
@@ -4195,6 +4250,15 @@ private:
         if(k=="lyricPreview")return lm_world3d::lyricPreviewUntil.load()>lm_world3d::nowMs();
         if(k=="lyricTypography")return lm_world3d::lyricTypography;
         if(k=="lyricOutlineStrength")return lm_world3d::lyricOutlineStrength;
+        if(k=="lyricV2Words")return lm_world3d::lyricV2Words;
+        if(k=="lyricV2Chars")return lm_world3d::lyricV2Chars;
+        if(k=="lyricV2Phrase")return lm_world3d::lyricV2Phrase;
+        if(k=="lyricV2Next")return lm_world3d::lyricV2Next;
+        if(k=="lyricV2PreviewOpacity")return lm_world3d::lyricV2PreviewOpacity;
+        if(k=="lyricV2PreviewDistance")return lm_world3d::lyricV2PreviewDistance;
+        if(k=="lyricV2PreviousOpacity")return lm_world3d::lyricV2PreviousOpacity;
+        if(k=="lyricV2Lifetime")return lm_world3d::lyricV2Lifetime;
+        if(k=="lyricV2Persistent")return lm_world3d::lyricV2Persistent;
         if(k=="lyricV2Radius")return lm_world3d::lyricV2Radius;
         if(k=="lyricV2Motion")return lm_world3d::lyricV2Motion;
         if(k=="lyricV2Entrance")return lm_world3d::lyricV2Entrance;
@@ -4954,31 +5018,51 @@ private:
                 wordCues=nullptr;instrumental=false;
             }
             const int font=worldFont_.load();
-            if(worldLine!=rasterLine_||font!=rasterFont_||
-               rasterWords_.size()!=(wordCues?wordCues->size():0)||
-               (wordCues&&!std::equal(rasterWords_.begin(),rasterWords_.end(),wordCues->begin(),
-                   [](const auto& a,const auto& b){return a.startMs==b.startMs&&a.endMs==b.endMs&&a.text==b.text;}))){
-                rasterLine_=worldLine;rasterFont_=font;
-                rasterWords_=wordCues?*wordCues:std::vector<lm_timing::WordCue>{};
-                rasterMeshes_.clear();rasterValid_=false;
-                if(!worldLine.empty()){
-                    EnvScope scope(vm_);
-                    if(scope)rasterValid_=rasterizeWorldText(scope.env,worldLine,font,
-                        wordCues?std::span<const lm_timing::WordCue>(*wordCues):
-                                 std::span<const lm_timing::WordCue>{},rasterMeshes_);
+            const int characters=lm_world3d::lyricV2Chars.load(),groupWords=lm_world3d::lyricV2Words.load();
+            const bool phrase=lm_world3d::lyricV2Phrase.load();
+            const auto style=lm_world3d::compositionStyle(font,characters,groupWords,phrase);
+            auto cachedRaster=[&](const std::string& line,const std::vector<lm_timing::WordCue>* cues)
+                ->std::shared_ptr<const std::vector<lm_world3d::GlyphMesh>>{
+                if(line.empty())return {};
+                const auto same=[&](const RasterCacheEntry& e){
+                    return e.text==line&&e.style==style&&e.words.size()==(cues?cues->size():0)&&
+                        (!cues||std::equal(e.words.begin(),e.words.end(),cues->begin(),[](const auto& a,const auto& b){
+                            return a.startMs==b.startMs&&a.endMs==b.endMs&&a.text==b.text;}));
+                };
+                auto hit=std::find_if(rasterCache_.begin(),rasterCache_.end(),same);
+                if(hit!=rasterCache_.end()){
+                    auto entry=std::move(*hit);rasterCache_.erase(hit);rasterCache_.push_back(std::move(entry));
+                    return rasterCache_.back().meshes;
                 }
-            }
-            if(!rasterValid_){
-                if(std::any_of(worldLine.begin(),worldLine.end(),
-                    [](unsigned char ch){return ch>=128;}))worldLine.clear();
+                std::vector<lm_world3d::GlyphMesh> generated;
+                EnvScope scope(vm_);
+                if(!scope||!rasterizeWorldText(scope.env,line,font,
+                    cues?std::span<const lm_timing::WordCue>(*cues):std::span<const lm_timing::WordCue>{},
+                    generated,characters,groupWords,phrase))return {};
+                size_t pixels=0;for(const auto& m:generated)pixels+=m.pixels.size()+m.outline.size();
+                auto result=std::make_shared<const std::vector<lm_world3d::GlyphMesh>>(std::move(generated));
+                if(pixels<=120000){
+                    while(!rasterCache_.empty()&&(rasterCache_.size()>=6||rasterCachePixels_+pixels>120000)){
+                        rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();
+                    }
+                    rasterCache_.push_back({line,style,cues?*cues:std::vector<lm_timing::WordCue>{},result,pixels});
+                    rasterCachePixels_+=pixels;
+                }
+                return result;
+            };
+            auto current=cachedRaster(worldLine,wordCues);
+            if(!current&&std::any_of(worldLine.begin(),worldLine.end(),[](unsigned char ch){return ch>=128;}))worldLine.clear();
+            std::shared_ptr<const std::vector<lm_world3d::GlyphMesh>> upcoming;
+            int nextStart=0;
+            if(lyricsOn_&&lm_world3d::lyricV2Next.load()&&experienceStage==0&&worldIndex>=0&&worldIndex+1<int(timedLyrics.size())){
+                const auto& next=timedLyrics[size_t(worldIndex+1)];
+                if(next.ms>elapsed&&next.ms-elapsed<=2600){nextStart=next.ms;upcoming=cachedRaster(next.line,&next.words);}
             }
             lm_world3d::publish((lyricsOn_||experienceStage==4)?worldLine:std::string{},
                                  cueStart,cueEnd,worldPosition,worldPlaying,
-                                 wordCues?std::span<const lm_timing::WordCue>(*wordCues):
-                                          std::span<const lm_timing::WordCue>{},
-                                 rasterValid_?std::span<const lm_world3d::GlyphMesh>(rasterMeshes_):
-                                              std::span<const lm_world3d::GlyphMesh>{},
-                                 uint32_t(font)*2U,{},worldTrack,instrumental,experienceStage,experienceStyle);
+                                 wordCues?std::span<const lm_timing::WordCue>(*wordCues):std::span<const lm_timing::WordCue>{},
+                                 current?std::span<const lm_world3d::GlyphMesh>(*current):std::span<const lm_world3d::GlyphMesh>{},
+                                 style,{},worldTrack,instrumental,experienceStage,experienceStyle,std::move(upcoming),nextStart);
         }
         else if(lm_world3d::installed)
             lm_world3d::publish("");
