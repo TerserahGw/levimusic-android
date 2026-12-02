@@ -64,6 +64,8 @@ inline std::atomic<int> lyricIntroStyle{0},lyricIntroSeconds{3},lyricIntroPlacem
 inline std::atomic<int64_t> lyricPreviewUntil{0};
 inline std::atomic<int> lyricLayoutMode{0},lyricTrackingMode{0},lyricSpacing{65},lyricTrackingSmoothness{75},lyricIntensityPreset{5};
 inline std::atomic<bool> lyricAntiOverlap{true},lyricSmartDepth{true};
+inline std::atomic<int> lyricFocusMode{0},lyricFocusStrength{65};
+inline std::atomic<bool> lyricEnvironment{false},lyricAroundPlayer{true};
 inline std::atomic<int> lyricFxColorMode{0},lyricFxDirection{0},lyricFxSpeed{100},lyricFxColorA{1},lyricFxColorB{3};
 inline std::atomic<int> lyricFxIntensity{60},lyricFxQuality{1};
 inline std::atomic<bool> lyricFxGlow{false},lyricFxSplit{false},lyricFxParticles{false},lyricFxTrail{false},lyricFxSmoothColor{true};
@@ -420,7 +422,8 @@ struct Scene{
     int64_t lastFrame=0,previousFadeStart=0,previousUntil=0;
     int previousStagger=0;
     int animationStyle=-1,layoutMode=-1,layoutSpacing=-1;
-    bool layoutDepth=false,layoutThirdPerson=false;
+    bool layoutDepth=false,layoutThirdPerson=false,layoutAroundPlayer=true;
+    float waterVisual=0.f,caveVisual=0.f;
     bool wasPlaying=false;
     float frameMs=16.7f;
     float reactiveBass=0.f,reactiveMid=0.f,reactiveTreble=0.f,reactiveOnset=0.f;
@@ -788,7 +791,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool thirdView=magnitude2(cam-(view.position+Vec3{0,1.6f,0}))>6.25f;
     const int chosenLayout=experienceStage==1&&lyricIntroPlacement.load()==0?7:lyricLayoutMode.load();
     const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||
-        (chosenLayout&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView)));
+        (chosenLayout&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.layoutAroundPlayer!=lyricAroundPlayer.load())));
     const bool newCue=scene.serial!=serial||hardReset||relayout;
     const bool changedStyle=scene.animationStyle!=int(animationStyle);
     // Never revive an outgoing cue after its effect is disabled or style changes.
@@ -840,7 +843,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int fontPercent=std::clamp(thirdPerson?otherFontPercent.load():
             lyricFontPercent.load(),60,200);
         const int advancedMode=chosenLayout;
-        scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;
+        scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;scene.layoutAroundPlayer=lyricAroundPlayer.load();
         float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
         if(advancedMode&&lyricAntiOverlap.load()&&meshes)for(const auto& mesh:*meshes)
             step=std::max(step,std::min(2.0f,mesh.width*mesh.scale*float(fontPercent)*.01f+.15f));
@@ -875,7 +878,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         // Scatter / Orbit / Arc / Cinematic use a player-centred semicircle
         // in third person; Ground/Stack/Front preserve their readable pattern.
-        const bool playerArc=thirdPerson&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6);
+        const bool playerArc=thirdPerson&&lyricAroundPlayer.load()&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6);
         std::vector<Vec3> advancedPositions;
         if(advancedMode){
             advancedPositions.reserve(slots.size());
@@ -1063,6 +1066,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(spectrum&&audioWave.load()){std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(lock)scene.lastVisualSignal=audioVisualSignal;}
     else scene.lastVisualSignal={};
     const auto& liveSignal=scene.lastVisualSignal;
+    const auto environment=lyricEnvironment.load()&&lm_immersive::supported.load()?lm_immersive::current():lm_immersive::Environment::Open;
+    const float envWeight=1.f-std::exp(-dt/380.f);
+    scene.waterVisual+=((environment==lm_immersive::Environment::Underwater?1.f:0.f)-scene.waterVisual)*envWeight;
+    scene.caveVisual+=((environment==lm_immersive::Environment::Cave?1.f:0.f)-scene.caveVisual)*envWeight;
     const uint64_t pulse=beatPulseSerial.load();
     bool freshPulse=beats&&pulse!=scene.lastBeatPulse&&now-beatPulseTime.load()<240;
     if(pulse!=scene.lastBeatPulse&&!freshPulse)scene.lastBeatPulse=pulse;
@@ -1189,7 +1196,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         panel.animationAge=std::max(0.f,position-panel.appearedPosition);
     const int fxMode=lyricFxColorMode.load(),fxDir=lyricFxDirection.load(),fxQuality=lyricFxQuality.load();
     const float fxStrength=float(std::clamp(lyricFxIntensity.load(),0,100))*.01f;
-    const float glowGain=audioGlow.load()?1.f+.55f*rb:1.f;
+    const float glowGain=(audioGlow.load()?1.f+.55f*rb:1.f)*(1.f+.25f*scene.caveVisual);
     const float splitGain=audioSplit.load()?1.f+.6f*ro:1.f;
     const float trailGain=audioTrail.load()?1.f+.7f*rm:1.f;
     const float particleGain=audioParticles.load()?1.f+.7f*rt:1.f;
@@ -1309,6 +1316,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                   +panel.entryStrength*.055f*pulseFade;
         else lift=motion.lift;
         lift=(lift+beatLift)*layoutMotion;
+        if(!leaving&&playing)lift+=scene.waterVisual*.035f*std::sin(t*1.3f+panel.partIndex*.62f);
+        const int focusMode=lyricFocusMode.load();
+        const float emphasis=float(lyricFocusStrength.load())*.01f;
+        const bool activePanel=scene.words.empty()?panel.partIndex==currentPart:panel.sourceWord==newestWord;
+        if(!leaving&&panel.experienceStage==0&&focusMode==2&&activePanel)scale*=1.f+.045f*emphasis;
         if(panel.experienceStage==2){
             const auto m=lm_lyrics_experience::instrumental(panel.experienceStyle,panel.animationAge*.001f,panel.partIndex,.8f);
             if(spectrum&&!leaving&&audioWave.load()){
@@ -1377,7 +1389,18 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     exitDelay(panel,scene.previousStagger),1):1.f;
                 const auto group=groups[std::min<size_t>(p.group,groups.size()-1)];
                 if(group.alpha<=0.f)continue;
-                const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f;
+                float focused=1.f;
+                if(!leaving&&focusMode&&panel.experienceStage==0&&!panel.reading){
+                    int active=scene.words.empty()?currentPart:newestWord;
+                    int word=scene.words.empty()?panel.partIndex:(scene.displayWords==1?panel.sourceWord:lm_timing::sourceWordIndex(panel.wordBase+int(p.word),scene.displayWords,int(scene.words.size())));
+                    if(active>=0&&word>=0){
+                        int diff=std::abs(active-word);
+                        float target=focusMode==4?(diff<=1?1.f:.10f):focusMode==3?(word<active?std::max(.30f,1.f-.23f*float(diff)):1.f):(diff==0?1.f:.54f);
+                        focused=1.f+(target-1.f)*emphasis;
+                    }
+                }
+                if(!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
+                const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f*focused;
                 const Vec3 location=origin+right*(p.x*scale)+up*(p.y*scale+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-panel.facing*.003f;

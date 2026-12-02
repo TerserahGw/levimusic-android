@@ -2387,9 +2387,11 @@ inline bool showSettingRow(const SettingRow& row){
     if(row.page==14&&k!="lyricBeats"&&!lm_world3d::experimentalBeats.load())return false;
     if((k=="lyricIntroStyle"||k=="lyricIntroArtist"||k=="lyricIntroSeconds"||k=="lyricIntroPlacement")&&!lm_world3d::lyricIntro.load())return false;
     if(k=="lyricEndingStyle"&&!lm_world3d::lyricEnding.load())return false;
+    if(k=="lyricFocusStrength"&&!lm_world3d::lyricFocusMode.load())return false;
+    if(k=="lyricAroundPlayer"&&lm_world3d::lyricLayoutMode.load()==0)return false;
     return true;
 }
-constexpr std::array<SettingRow,104> quickSettings{{
+constexpr std::array<SettingRow,108> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
@@ -2430,6 +2432,10 @@ constexpr std::array<SettingRow,104> quickSettings{{
     {"lyricTransitionMs","Transition duration (ms)",13,250,1200,false},
     {"lyricPreview","Preview (8 seconds, idle)",13,0,1,true},
     {"lyricLayoutMode","Layout",12,0,7,false},
+    {"lyricAroundPlayer","Third person: 180 degree player arc",12,0,1,true},
+    {"lyricFocusMode","Lyrics focus",13,0,4,false},
+    {"lyricFocusStrength","Focus strength (%)",13,0,100,false},
+    {"lyricEnvironment","Environmental lyrics",13,0,1,true},
     {"lyricTrackingMode","Tracking mode",12,0,4,false},
     {"lyricSpacing","Adaptive spacing (%)",12,0,100,false},
     {"lyricTrackingSmoothness","Tracking smoothness (%)",12,0,100,false},
@@ -3105,6 +3111,10 @@ public:
             .config("lyricEndingStyle","3D Ending style",pl::modmenu::ConfigType::SliderInt,remembered("lyricEndingStyle","0"),"0","3")
             .config("lyricTransitionMs","3D Transition duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTransitionMs","620"),"250","1200")
             .config("lyricIntensityPreset","3D Intensity preset",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntensityPreset","5"),"0","5")
+            .config("lyricAroundPlayer","Third person: 180 degree player arc",pl::modmenu::ConfigType::Toggle,remembered("lyricAroundPlayer","true"))
+            .config("lyricFocusMode","3D Focus Mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusMode","0"),"0","4")
+            .config("lyricFocusStrength","3D Focus Strength",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusStrength","65"),"0","100")
+            .config("lyricEnvironment","Environmental Lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyricEnvironment","false"))
             .config("lyricLayoutMode","3D Layout",pl::modmenu::ConfigType::SliderInt,remembered("lyricLayoutMode","0"),"0","7")
             .config("lyricTrackingMode","3D Tracking mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingMode","0"),"0","4")
             .config("lyricSpacing","3D Adaptive spacing (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricSpacing","65"),"0","100")
@@ -3198,7 +3208,7 @@ public:
             }).registerModule();
         if(!ok){restoringSettings_=false;return false;}
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
-        lm_immersive::request(immersiveSound_);
+        lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
         lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
         restoringSettings_=false;
         static std::once_flag registered;
@@ -3709,7 +3719,7 @@ private:
             lm_immersive::request(false);
 #else
             immersiveSound_=v=="true"||v=="1";
-            lm_immersive::request(immersiveSound_);
+            lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
             lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
 #endif
         } else if(k=="immersiveMode") {
@@ -3750,6 +3760,15 @@ private:
             try{lm_world3d::lyricEndingStyle=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="lyricTransitionMs") {
             try{lm_world3d::lyricTransitionMs=std::clamp(std::stoi(std::string(v)),250,1200);}catch(...){}
+        } else if(k=="lyricAroundPlayer") {
+            lm_world3d::lyricAroundPlayer=v=="true"||v=="1";
+        } else if(k=="lyricFocusMode") {
+            try{lm_world3d::lyricFocusMode=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricFocusStrength") {
+            try{lm_world3d::lyricFocusStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricEnvironment") {
+            lm_world3d::lyricEnvironment=v=="true"||v=="1";
+            lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
         } else if(k=="lyricLayoutMode") {
             try{lm_world3d::lyricLayoutMode=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
         } else if(k=="lyricTrackingMode") {
@@ -4027,6 +4046,10 @@ private:
         if(k=="lyricEndingStyle")return lm_world3d::lyricEndingStyle;
         if(k=="lyricTransitionMs")return lm_world3d::lyricTransitionMs;
         if(k=="lyricPreview")return lm_world3d::lyricPreviewUntil.load()>lm_world3d::nowMs();
+        if(k=="lyricAroundPlayer")return lm_world3d::lyricAroundPlayer;
+        if(k=="lyricFocusMode")return lm_world3d::lyricFocusMode;
+        if(k=="lyricFocusStrength")return lm_world3d::lyricFocusStrength;
+        if(k=="lyricEnvironment")return lm_world3d::lyricEnvironment;
         if(k=="lyricLayoutMode")return lm_world3d::lyricLayoutMode;
         if(k=="lyricTrackingMode")return lm_world3d::lyricTrackingMode;
         if(k=="lyricSpacing")return lm_world3d::lyricSpacing;
@@ -4921,6 +4944,7 @@ private:
                         else if(settingKey=="lyricIntroPlacement")displayValue=std::array<const char*,2>{"Center","Follow layout"}[size_t(std::clamp(value,0,1))];
                         else if(settingKey=="lyricInstrumentStyle")displayValue=std::array<const char*,9>{"Auto","Orbit","Floating","Waveform","Pulse","Stardust","Minimal","Spectrum ring","PCM waveform"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricEndingStyle")displayValue=std::array<const char*,4>{"Fade","Float","Shrink","Stardust"}[size_t(std::clamp(value,0,3))];
+                        else if(settingKey=="lyricFocusMode")displayValue=std::array<const char*,5>{"Default","Active Word","Spotlight","Progressive","Minimal"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,8>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View"}[size_t(std::clamp(value,0,7))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
