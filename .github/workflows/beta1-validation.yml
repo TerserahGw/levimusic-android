@@ -1,12 +1,12 @@
-name: LeviMusic 1.8.0 Stable validation and release
+name: LeviMusic 1.8.1 Beta1 validation and prerelease
 on:
   push:
-    branches: ['release/1.8.0-stable']
+    branches: ['work/1.8.1-beta1']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: stable180-validation-${{ github.ref }}
+  group: beta181-validation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -28,9 +28,9 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/release/1.8.0-stable ]]; then
-            [[ "$channel" == stable && "$(cat VERSION)" == 1.8.0 ]] || exit 1
-            version=1.8.0
+          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta1 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 1 ]] || exit 1
+            version=1.8.1
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
             [[ "$channel" == stable && "$(cat VERSION)" == 1.7.5 ]] || exit 1
@@ -146,6 +146,8 @@ jobs:
         run: |
           IFS='.' read -r major minor patch <<< "$VERSION"
           code=$((major*10000 + minor*100 + patch))
+          # Same signed versionCode as Stable permits a normal in-place rollback.
+          if [[ "$DISPLAY_VERSION" == 1.8.1-Beta1 ]]; then code=10800; fi
           # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
           if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
           # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
@@ -415,22 +417,22 @@ jobs:
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 
-      - name: Require permanent APK signing for Stable
-        if: github.ref == 'refs/heads/release/1.8.0-stable' && steps.signing.outputs.enabled != 'true'
+      - name: Require permanent APK signing for Beta1
+        if: github.ref == 'refs/heads/work/1.8.1-beta1' && steps.signing.outputs.enabled != 'true'
         run: exit 1
 
-      - name: Publish validated Stable release
-        if: success() && github.ref == 'refs/heads/release/1.8.0-stable' && steps.version.outputs.tag == 'v1.8.0' && steps.signing.outputs.enabled == 'true'
+      - name: Publish validated Beta1 prerelease
+        if: success() && github.ref == 'refs/heads/work/1.8.1-beta1' && steps.version.outputs.tag == 'v1.8.1-Beta1' && steps.signing.outputs.enabled == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ steps.package.outputs.file }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/1.8.0-stable" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.1-beta1" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
           test -s "$PACKAGE"
-          test -s build/LeviMusic-Bridge-1.8.0.apk
-          if gh release view v1.8.0 >/dev/null 2>&1; then
-            echo 'Stable already exists; refusing overwrite'; exit 1
+          test -s build/LeviMusic-Bridge-1.8.1-Beta1.apk
+          if gh release view v1.8.1-Beta1 >/dev/null 2>&1; then
+            echo 'Beta1 already exists; refusing overwrite'; exit 1
           fi
-          gh release create v1.8.0 "$PACKAGE" build/LeviMusic-Bridge-1.8.0.apk --target "$GITHUB_SHA" --latest --title "LeviMusic - Aurelis Online v1.8.0 Stable" --notes-file release-notes/v1.8.0.md
+          gh release create v1.8.1-Beta1 "$PACKAGE" build/LeviMusic-Bridge-1.8.1-Beta1.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.1 Beta1" --notes-file release-notes/v1.8.1-Beta1.md

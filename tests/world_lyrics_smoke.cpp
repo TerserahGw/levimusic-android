@@ -149,6 +149,11 @@ int main(){
     assert(scriptParts[2]=="한국어"&&scriptParts[3]=="مرحبا"&&scriptParts[4]=="Привет");
     auto wrapped=splitUnicodeLyric("あいうえおかきくけこさしすせそ");
     assert(wrapped.size()==5);
+    const auto punct=splitUnicodeLyric("君の名前、忘れない。");
+    assert(punct.size()>1);std::string restored;for(const auto& part:punct)restored+=part;
+    assert(restored=="君の名前、忘れない。");
+    assert(lm_lyrics_glyphs::independentRun("君、名前。"));
+    assert(!lm_lyrics_glyphs::independentRun("が"));
     std::string rejoined;for(const auto& part:wrapped)rejoined+=part;
     assert(rejoined=="あいうえおかきくけこさしすせそ");
     assert(unicodeParts("夜に駆ける",japanese).size()==4);

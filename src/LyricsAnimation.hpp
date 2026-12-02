@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cmath>
 namespace lm_lyrics_animation {
-enum class Style : int { Classic=0, Edit=1, Karaoke=2, Cinematic=3, Typewriter=4, Wave=5 };
-inline constexpr int maxStyle=5;
+enum class Style : int { Classic=0, Edit=1, Karaoke=2, Cinematic=3, Typewriter=4, Wave=5, Impact=6, Elastic=7, Drift=8 };
+inline constexpr int maxStyle=8;
 inline Style styleFromInt(int value) {
     return static_cast<Style>(std::clamp(value,0,maxStyle));
 }
@@ -40,6 +40,26 @@ inline Motion sample(Style style,float ageMs,int part,int speedPercent,
         case Style::Wave:
             m.alpha=.03f+.97f*smooth(age/100.f);
             break;
+        case Style::Impact: {
+            const float p=unit(age/440.f);
+            m.scale=1.f+strength*(-.65f*(1.f-smooth(p))+.42f*std::sin(p*3.14159265f));
+            m.alpha=.10f+.90f*smooth(age/125.f);
+            m.tilt=.11f*strength*std::sin(p*9.f)*(1.f-p);
+            break;
+        }
+        case Style::Elastic: {
+            const float p=unit(age/780.f);
+            m.scale=1.f-.55f*strength*std::exp(-5.f*p)*std::cos(p*12.f)*(1.f-p);
+            m.lift=-.28f*strength*std::exp(-4.f*p)*std::cos(p*10.f)*(1.f-p);
+            m.alpha=.12f+.88f*smooth(age/180.f);
+            break;
+        }
+        case Style::Drift: {
+            const float p=smooth(age/650.f);
+            m.alpha=.10f+.90f*p;m.lift=-.23f*strength*(1.f-p);
+            if(idle)m.lift+=.07f*strength*std::sin(phase*.8f);
+            break;
+        }
         case Style::Cinematic: {
             const float p=smooth(age/1050.f);
             m.scale=1.f-.35f*strength*(1.f-p);

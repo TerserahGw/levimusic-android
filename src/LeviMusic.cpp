@@ -1201,7 +1201,7 @@ std::vector<Lyric> parseLrc(const std::string& raw) {
                         const auto last=word.find_last_not_of(" \t\r\n");
                         word=word.substr(first,last-first+1);
                     }else word.clear();
-                    if(!word.empty())words.push_back({marker,marker+400,std::move(word)});
+                    if(!word.empty())words.push_back({marker,marker,std::move(word)});
                 }
                 at=next==std::string::npos?body.size():next;
             }
@@ -2397,7 +2397,7 @@ constexpr std::array<SettingRow,114> quickSettings{{
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
     {"lyricTrailFollow","Legacy tracking: follow and rise",12,0,1,true},
-    {"lyricAnimationStyle","3D animation style",9,0,5,false},
+    {"lyricAnimationStyle","3D animation style",9,0,8,false},
     {"lyricAnimationSpeed","Animation speed (%)",9,50,200,false},
     {"lyricMotionStrength","Motion strength (%)",9,0,100,false},
     {"lyricIdleMotion","Idle motion (new styles)",9,0,1,true},
@@ -3147,7 +3147,7 @@ public:
             .config("lyricFxTrail","3D Motion trail",pl::modmenu::ConfigType::Toggle,remembered("lyricFxTrail","false"))
             .config("lyricFxIntensity","3D Effects intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxIntensity","60"),"0","100")
             .config("lyricFxQuality","3D Effect quality (0-2)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxQuality","1"),"0","2")
-            .config("lyricAnimationStyle","3D Animation (0 Classic / 1 Edit / 2 Karaoke / 3 Cinematic / 4 Typewriter / 5 Wave)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationStyle","0"),"0","5")
+            .config("lyricAnimationStyle","3D Animation (0 Classic / 1 Edit / 2 Karaoke / 3 Cinematic / 4 Typewriter / 5 Wave / 6 Impact / 7 Elastic / 8 Drift)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationStyle","0"),"0","8")
             .config("lyricAnimationSpeed","3D Animation Speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationSpeed","100"),"50","200")
             .config("lyricMotionStrength","3D Motion Strength (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricMotionStrength","60"),"0","100")
             .config("lyricIdleMotion","3D Idle Motion (new styles)",pl::modmenu::ConfigType::Toggle,remembered("lyricIdleMotion","true"))
@@ -4791,19 +4791,21 @@ private:
                     cueStart=item.ms;
                     cueEnd=i+1<timedLyrics.size()?timedLyrics[i+1].ms:
                         (total>item.ms?total:item.ms+3500);
-                    if(item.endMs>item.ms)cueEnd=std::min(cueEnd,item.endMs);
+                    int lastStart=-1,lastEnd=-1;
+                    for(const auto& word:item.words)if(word.endMs>lastEnd){lastStart=word.startMs;lastEnd=word.endMs;}
+                    // LRC line-only timing is not evidence of an instrumental break.
+                    // An explicit final end is used only with an upcoming cue.
+                    const int explicitEnd=i+1<timedLyrics.size()?item.endMs:0;
+                    cueEnd=lm_lyrics_experience::vocalEnd(item.ms,cueEnd,explicitEnd,lastStart,lastEnd);
                 }
             }
             // During a real instrumental gap, replace the expired vocal line
             // with a gentle musical interlude instead of leaving stale words.
             int interludeStart=-1,interludeEnd=-1;
             if(worldIndex>=0){
-                const auto& item=timedLyrics[size_t(worldIndex)];
                 interludeEnd=worldIndex+1<int(timedLyrics.size())?
                     timedLyrics[size_t(worldIndex+1)].ms:(total>0?total:cueEnd);
-                if(!item.words.empty())interludeStart=std::max(item.ms,item.words.back().endMs);
-                else interludeStart=std::min(interludeEnd,item.ms+std::clamp(
-                    1100+int(lm_timing::utf8Length(item.line))*75,1500,5200));
+                interludeStart=std::min(interludeEnd,cueEnd);
             }else if(!timedLyrics.empty()){
                 interludeStart=0;interludeEnd=timedLyrics.front().ms;
             }
@@ -4824,7 +4826,7 @@ private:
                 wordCues=nullptr;cueStart=0;cueEnd=introEnd;instrumental=false;
             }
             if(lm_world3d::lyricEnding.load()&&!worldTrack.empty()&&total>0&&elapsed>=total-1400&&worldIndex>=0&&
-               (instrumental||(!timedLyrics[size_t(worldIndex)].words.empty()&&elapsed>=timedLyrics[size_t(worldIndex)].words.back().endMs))){
+               (instrumental||elapsed>=cueEnd)){
                 experienceStage=3;experienceStyle=lm_world3d::lyricEndingStyle.load();
                 worldLine="♪";wordCues=nullptr;cueStart=std::max(0,total-1400);cueEnd=total;instrumental=false;
             }
@@ -4993,7 +4995,7 @@ private:
                         icon("chevron-right",row.x+row.w-35*u,row.y+8*u,16*u);
                         const std::string_view settingKey=item.key;
                         std::string displayValue=std::to_string(value);
-                        if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,6>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave"}[size_t(std::clamp(value,0,5))];
+                        if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,9>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave","Impact","Elastic","Drift"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricIntensityPreset")displayValue=std::array<const char*,6>{"Chill","Normal","Hype","Dreamy","Minimal","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="audioProfile")displayValue=std::array<const char*,4>{"Soft","Balanced","Intense","Auto Director"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricIntroStyle")displayValue=std::array<const char*,3>{"Cinematic","Minimal","Typewriter"}[size_t(std::clamp(value,0,2))];

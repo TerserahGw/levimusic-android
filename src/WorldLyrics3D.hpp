@@ -395,7 +395,9 @@ struct Panel{
     int wordCount=1;
     int wordBase=0;
     int sourceWord=-1;
-    bool reading=false,drawSelected=false;
+    bool reading=false,drawSelected=false,progressiveScript=false;
+    unsigned lastGlyphGroup=0;
+    float glyphRevealWindow=0.f;
     unsigned fxMask=0,fxStride=1,exitFxMask=0,exitFxStride=1;
     size_t exitFxParticles=0;
     size_t fxParticles=0,visualSegments=0;
@@ -476,21 +478,19 @@ inline std::vector<std::string> splitUnicodeLyric(std::string_view text){
         if(at==text.size())break;
         const size_t end=text.find(' ',at);
         const size_t limit=end==text.npos?text.size():end;
-        bool cjk=true;
-        for(size_t j=at;j<limit;){
-            const unsigned char a=text[j++];
-            if(a<0xe0||a>=0xf0||j+1>=limit){cjk=false;break;}
-            const unsigned char b=text[j++],c=text[j++];
-            const unsigned cp=((a&15)<<12)|((b&63)<<6)|(c&63);
-            if(!((cp>=0x3040&&cp<=0x30ff)||(cp>=0x3400&&cp<=0x9fff))){cjk=false;break;}
+        if(!lm_lyrics_glyphs::safeEastAsianRun(text.substr(at,limit-at))){
+            parts.emplace_back(text.substr(at,limit-at));at=limit;continue;
         }
-        if(!cjk){parts.emplace_back(text.substr(at,limit-at));at=limit;continue;}
+        // Keep punctuation attached to a neighboring group; split only
+        // complete code points, never combining or contextual scripts.
         while(at<limit&&parts.size()<32){
-            const size_t begin=at;
-            for(size_t count=0;count<3U&&at<limit;++count){
-                ++at;
-                while(at<limit&&(static_cast<unsigned char>(text[at])&0xC0)==0x80)++at;
+            const size_t begin=at;unsigned count=0;
+            while(at<limit){
+                size_t next=at;const auto cp=lm_lyrics_glyphs::nextCodePoint(text,next);
+                if(count>=3&&!lm_lyrics_glyphs::punctuation(cp))break;
+                at=next;if(lm_lyrics_glyphs::eastAsian(cp))++count;
             }
+            if(parts.size()==31)at=limit;
             parts.emplace_back(text.substr(begin,at-begin));
         }
     }
@@ -528,8 +528,8 @@ inline float timedWordAlpha(const Panel& panel,std::span<const lm_timing::WordCu
     if(position<float(word.startMs))return 0.f;
     const float entry=std::max(.03f,smoothstep((position-float(word.startMs))/160.f));
     float trail=1.f;
-    if(index+4<int(words.size())&&newestWord-index>=4)
-        trail=1.f-smoothstep((position-float(words[size_t(index+4)].startMs))/380.f);
+    if(index+4<int(words.size())&&newestWord-index>=4&&position>=float(word.endMs))
+        trail=1.f-smoothstep((position-float(std::max(word.endMs,words[size_t(index+4)].startMs)))/380.f);
     return entry*(position<float(word.endMs)?1.f:.84f)*trail;
 }
 inline float cueProgress(float position,int start,int end){
@@ -900,6 +900,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             advancedPositions.reserve(slots.size());
             for(size_t i=0;i<slots.size();++i){
                 auto& s=slots[i];const float z=visibleDistance*(1.f+s.z);
+                 if(!thirdPerson&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6)){
+                     const float spread=std::clamp(float(chosenArc)/60.f,.70f,1.18f);
+                     s.x=std::clamp(s.x*spread,-.43f,.43f);
+                 }
                 // The default height is torso-level in world coordinates,
                 // not eye-level or a fraction of the camera pitch.
                 const float bodyHeight=.55f+float(chosenHeight)*.1f;
@@ -910,6 +914,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     const size_t count=std::min(size_t(pageSize),slots.size()-first);
                     point=spatialLyricAnchor(view,advancedMode,i-first,count,serial+first*17,radius,bodyHeight,
                         std::clamp(float(chosenRange)*.1f,0.f,.65f),float(chosenArc));
+                     // Start each page toward the viewing side, whether the
+                     // camera is behind or in front of the avatar. Rotate the
+                     // entire topology, preserving its 360-degree coverage.
+                     const Vec3 firstPoint=spatialLyricAnchor(view,advancedMode,0,count,serial+first*17,radius,bodyHeight,
+                         std::clamp(float(chosenRange)*.1f,0.f,.65f),float(chosenArc));
+                     const Vec3 delta=point-view.position,firstDelta=firstPoint-view.position;
+                     const Vec3 cameraDelta=cam-view.position;
+                     const float a=std::atan2(cameraDelta.x,cameraDelta.z)-std::atan2(firstDelta.x,firstDelta.z)
+                         +(float((layoutSeed+first*17)%101)/100.f-.5f)*1.7f;
+                     point=view.position+Vec3{delta.x*std::cos(a)+delta.z*std::sin(a),delta.y,-delta.x*std::sin(a)+delta.z*std::cos(a)};
                     // A farther word must not be enlarged simply because it is behind the avatar.
                     s.scale=std::clamp(s.scale,.32f,1.f);
                 }else if(thirdPerson){
@@ -994,6 +1008,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.cueStart=start;panel.cueEnd=end;
             panel.fontPercent=fontPercent;
             panel.letters=lm_timing::utf8Length(parts[i]);
+            panel.progressiveScript=lm_lyrics_glyphs::containsEastAsian(parts[i]);
             panel.wordCount=int(std::count(parts[i].begin(),parts[i].end(),' '))+1;
             const size_t partAt=display.find(parts[i],partCursor);
             if(partAt!=display.npos){
@@ -1026,8 +1041,29 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.right=advancedMode?basis.right:normalized({panel.facing.z,0,-panel.facing.x});
             panel.pixels=raster?(*meshes)[i].pixels:glyphs(parts[i]);
             if(raster)panel.outline=(*meshes)[i].outline;
+            if(panel.progressiveScript){
+                for(const auto& pixel:panel.pixels)panel.lastGlyphGroup=std::max(panel.lastGlyphGroup,unsigned(pixel.group));
+                panel.glyphRevealWindow=std::min(300.f,float(std::max(1,end-start))*.35f);
+                if(panel.sourceWord>=0&&size_t(panel.sourceWord)<scene.words.size()){
+                    const auto& word=scene.words[size_t(panel.sourceWord)];
+                    panel.glyphRevealWindow=std::min(300.f,float(std::max(1,word.endMs-word.startMs))*.50f);
+                }
+            }
             panel.born=scene.words.empty()?now+int64_t(i)*spacing-(relayout?int64_t(std::max(0.f,observed-float(start))):0):now;
             panel.revealPosition=start+(scene.words.empty()?int(i)*(typing?std::min(std::max(spacing,210),std::max(55,duration/int(std::max<size_t>(1,parts.size())))):spacing):0);
+            if(panel.progressiveScript){
+                if(scene.words.empty()){
+                    // Distribute line-only text visually over the available
+                    // time; never fabricate word timestamps.
+                    const int available=std::max(0,end-start-180);
+                    panel.revealPosition=start+int(float(available)*.72f*float(i)/float(std::max<size_t>(1,parts.size()-1)));
+                }else if(scene.words.size()==1&&parts.size()>1){
+                    const auto& word=scene.words.front();
+                    const int available=std::max(0,std::min(end,word.endMs)-word.startMs-100);
+                    panel.revealPosition=word.startMs+int(float(available)*.72f*float(i)/float(parts.size()-1));
+                }else if(panel.sourceWord>=0&&size_t(panel.sourceWord)<scene.words.size())panel.revealPosition=scene.words[size_t(panel.sourceWord)].startMs;
+                panel.born=now;
+            }
             scene.panels.push_back(std::move(panel));
         }
         // Original script stays primary; romanization is a smaller subtitle.
@@ -1186,7 +1222,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     for(auto& panel:scene.panels)if(!panel.appeared&&
         (panel.sourceWord<0||(size_t(panel.sourceWord)<scene.words.size()&&
             position>=float(scene.words[size_t(panel.sourceWord)].startMs)))&&
-        (classic?shouldReveal(now,panel.born,false,freshPulse):
+        (panel.progressiveScript?position>=float(panel.revealPosition):classic?shouldReveal(now,panel.born,false,freshPulse):
             (position>=float(panel.revealPosition)&&
              shouldReveal(now,scene.words.empty()?std::min(now,panel.born):panel.born,
                           false,freshPulse)))){
@@ -1236,14 +1272,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     // Each dense cue uses bounded pages: preserve timestamp order and fade the old page
     // before the next page starts. No independently clamped positions or stacked pages.
-    int activePage=0;float nextPageAt=1e12f;
+    int activePage=0;
     for(const auto& panel:scene.panels)if(panel.layoutMode&&panel.appeared&&!panel.reading)activePage=std::max(activePage,panel.layoutPage);
-    for(const auto& panel:scene.panels)if(panel.layoutMode&&panel.layoutPage==activePage+1&&!panel.reading){
-        const float due=panel.sourceWord>=0&&size_t(panel.sourceWord)<scene.words.size()?float(scene.words[size_t(panel.sourceWord)].startMs):float(panel.revealPosition);
-        nextPageAt=std::min(nextPageAt,due);
-    }
-    auto pageOpacity=[&](const Panel& p){if(!p.layoutMode)return 1.f;if(p.layoutPage!=activePage)return 0.f;
-        return nextPageAt<1e11f?smoothstep((nextPageAt-position)/160.f):1.f;};
+    // Keep the previous page visible until the next page actually reveals.
+    auto pageOpacity=[&](const Panel& p){return !p.layoutMode||p.layoutPage==activePage?1.f:0.f;};
     const bool fading=now<scene.previousUntil&&!scene.previous.empty()&&(classic||lyricExitAnimation.load());
     if(scene.panels.empty()&&!fading)return;
     const float activeFade=(!classic&&!lyricExitAnimation.load())?(position<float(end)?1.f:0.f):cueFade(position,start,end);
@@ -1287,6 +1319,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     for(auto& panel:scene.panels){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
+    auto glyphMotion=[&](const Panel& panel,unsigned group){
+        if(panel.progressiveScript&&panel.lastGlyphGroup){
+            const float delay=panel.glyphRevealWindow*float(group)/float(panel.lastGlyphGroup);
+            const float age=panel.animationAge-delay;
+            if(group&&age<0.f)return lm_lyrics_animation::GroupMotion{0.f,0.f};
+            return lm_lyrics_animation::GroupMotion{.15f+.85f*smoothstep(age/85.f),0.f};
+        }
+        return lm_lyrics_animation::groupMotion(panelStyle(panel),panel.animationAge,group,animationSpeed,motionStrength,idleMotion);
+    };
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
@@ -1294,8 +1335,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         size_t visible=0;
         auto visiblePixel=[&](const Pixel& pixel){
             return (leaving?exitAlpha(panel,pixel.word):timedAlpha(panel,pixel.word))>0.f&&
-                lm_lyrics_animation::groupVisible(panelStyle(panel),panel.animationAge,
-                    std::min<unsigned>(pixel.group,63),animationSpeed);
+                glyphMotion(panel,std::min<unsigned>(pixel.group,63)).alpha>0.f;
         };
         for(const auto& pixel:panel.pixels)if(visiblePixel(pixel))++visible;
         if(typography!=3)for(const auto& pixel:panel.outline)if(visiblePixel(pixel))++visible;
@@ -1331,7 +1371,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             unsigned mask=leaving?(panel.exitFxMask&wantedFx):wantedFx;
             size_t samples=0;
             for(size_t i=0;i<panel.pixels.size();++i){const auto& p=panel.pixels[i];
-                if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&(leaving?exitAlpha(panel,p.word):timedAlpha(panel,p.word))>0.f&&lm_lyrics_animation::groupVisible(panelStyle(panel),panel.animationAge,std::min<unsigned>(p.group,63),animationSpeed))++samples;
+                if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&(leaving?exitAlpha(panel,p.word):timedAlpha(panel,p.word))>0.f&&glyphMotion(panel,std::min<unsigned>(p.group,63)).alpha>0.f)++samples;
             }
             const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==2?12:7)*fxStrength*particleGain+.5f)):0;
             const auto plan=lm_lyrics_fx::plan(mask,samples,desiredParticles,room);
@@ -1424,9 +1464,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
         };
         std::array<lm_lyrics_animation::GroupMotion,64> groups{};
-        if(panelStyle(panel)==lm_lyrics_animation::Style::Typewriter||panelStyle(panel)==lm_lyrics_animation::Style::Wave){
+        if(panel.progressiveScript||panelStyle(panel)==lm_lyrics_animation::Style::Typewriter||panelStyle(panel)==lm_lyrics_animation::Style::Wave){
             const size_t limit=groups.size();
-            for(size_t i=0;i<limit;++i)groups[i]=lm_lyrics_animation::groupMotion(panelStyle(panel),panel.animationAge,unsigned(i),animationSpeed,motionStrength,idleMotion);
+            for(size_t i=0;i<limit;++i)groups[i]=glyphMotion(panel,unsigned(i));
         }
         for(int pass=0;pass<2;++pass){
             const bool outline=pass==0;

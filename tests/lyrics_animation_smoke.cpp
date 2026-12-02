@@ -4,7 +4,7 @@
 int main(){
     using namespace lm_lyrics_animation;
     assert(styleFromInt(-1)==Style::Classic);
-    assert(styleFromInt(99)==Style::Wave);
+    assert(styleFromInt(99)==Style::Drift);
     const auto classic=sample(Style::Classic,250,0,100,60,true);
     assert(classic.scale==1.f&&classic.lift==0.f&&classic.tilt==0.f&&classic.alpha==1.f);
     for(int s=0;s<=maxStyle;++s)for(int age=-100;age<=2000;age+=10){

@@ -6,23 +6,53 @@
 #include <string_view>
 #include <vector>
 namespace lm_lyrics_glyphs {
+// Strict UTF-8 decoding for visual segmentation; invalid or shaped runs
+// remain intact rather than producing malformed substrings.
+inline uint32_t nextCodePoint(std::string_view s,size_t& i){
+    const auto a=static_cast<unsigned char>(s[i++]);
+    if(a<0x80)return a;
+    unsigned n=a>=0xF0&&a<=0xF4?3U:a>=0xE0&&a<=0xEF?2U:a>=0xC2&&a<=0xDF?1U:0U;
+    if(!n||i+n>s.size())return 0xFFFFFFFFU;
+    uint32_t cp=a&((1U<<(6U-n))-1U);
+    for(unsigned j=0;j<n;++j){const auto b=static_cast<unsigned char>(s[i++]);if((b&0xC0)!=0x80)return 0xFFFFFFFFU;cp=(cp<<6)|(b&63);}
+    if(cp>0x10FFFF||(cp>=0xD800&&cp<=0xDFFF)||cp<(n==1?0x80U:n==2?0x800U:0x10000U))return 0xFFFFFFFFU;
+    return cp;
+}
+inline bool eastAsian(uint32_t cp){
+    return (cp>=0x3041&&cp<=0x3096)||(cp>=0x30A1&&cp<=0x30FA)||
+           (cp>=0x3400&&cp<=0x9FFF)||(cp>=0xF900&&cp<=0xFAFF)||
+           (cp>=0xAC00&&cp<=0xD7A3)||(cp>=0x20000&&cp<=0x323AF)||
+           cp==0x3005||cp==0x30FC||cp==0x3006;
+}
+inline bool punctuation(uint32_t cp){
+    return (cp>=0x3000&&cp<=0x303F)||(cp>=0xFF01&&cp<=0xFF0F)||
+           (cp>=0xFF1A&&cp<=0xFF20)||(cp>=0xFF3B&&cp<=0xFF40)||
+           (cp>=0xFF5B&&cp<=0xFF65)||cp==0x30FB||cp==0x2026||cp==0x2014||
+           (cp>=0x21&&cp<=0x2F)||(cp>=0x3A&&cp<=0x40)||(cp>=0x5B&&cp<=0x60)||(cp>=0x7B&&cp<=0x7E);
+}
+inline bool containsEastAsian(std::string_view s){
+    for(size_t i=0;i<s.size();)if(eastAsian(nextCodePoint(s,i)))return true;
+    return false;
+}
+inline bool safeEastAsianRun(std::string_view s){
+    bool found=false;
+    for(size_t i=0;i<s.size();){
+        const auto cp=nextCodePoint(s,i);
+        if(eastAsian(cp))found=true;
+        else if(!punctuation(cp))return false;
+    }
+    return found;
+}
 // Only independent, left-to-right scripts are eligible for column mapping.
 // Preserve joined/combining/emoji/ligature runs as a single shaped group.
 inline bool independentRun(std::string_view text){
     if(text.empty()||text.find("fi")!=text.npos||text.find("fl")!=text.npos||
        text.find("ff")!=text.npos)return false;
     for(size_t i=0;i<text.size();){
-        const unsigned char c=text[i++];
-        uint32_t cp=c;
-        if(c>=128){
-            if(c<0xE0||c>=0xF0||i+1>=text.size())return false;
-            const unsigned char b=text[i++],d=text[i++];
-            if((b&0xC0)!=0x80||(d&0xC0)!=0x80)return false;
-            cp=(uint32_t(c&15)<<12)|(uint32_t(b&63)<<6)|(d&63);
-        }
-        if(!((cp>=0x20&&cp<=0x7e)||(cp>=0x3041&&cp<=0x3096)||
-            (cp>=0x30A1&&cp<=0x30FA)||(cp>=0x3400&&cp<=0x9FFF)||
-            (cp>=0xAC00&&cp<=0xD7A3)))return false;
+        const auto cp=nextCodePoint(text,i);
+        // Paint.getTextWidths is indexed by UTF-16 code units. Supplementary
+        // characters are segmented as intact panels, not as surrogate glyphs.
+        if(!((cp>=0x20&&cp<=0x7e)||(cp<=0xFFFF&&(eastAsian(cp)||punctuation(cp)))))return false;
     }
     return true;
 }
