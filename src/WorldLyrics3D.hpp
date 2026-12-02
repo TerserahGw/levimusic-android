@@ -149,7 +149,24 @@ inline std::atomic<int64_t> lastPlayerTick{0};
 inline std::atomic<uintptr_t> lastPlayerWorld{0};
 inline std::string currentLine,currentReading;
 struct Pixel{float x,y;uint8_t word=0,coverage=255,group=0;};
-struct GlyphMesh{std::vector<Pixel> pixels,outline;float width=0,scale=.011f;};
+struct GlyphMesh{std::vector<Pixel> pixels,outline;float width=0,scale=.011f;int firstWord=-1,wordCount=0;};
+// Join independently rasterized tokens. A common pixel scale preserves
+// contours and every pixel carries its original local word index.
+inline GlyphMesh joinTimedMeshes(std::span<const GlyphMesh> tokens,int firstWord,bool spaced){
+    GlyphMesh out;
+    if(tokens.empty())return out;
+    out.scale=tokens.front().scale;out.firstWord=firstWord;out.wordCount=int(tokens.size());
+    const float gap=spaced?.035f/std::max(.0001f,out.scale):0.f;
+    for(const auto& token:tokens){if(std::abs(token.scale-out.scale)>.00001f)return {};out.width+=token.width;}
+    out.width+=gap*float(tokens.size()-1);
+    float cursor=-out.width*.5f;
+    for(size_t i=0;i<tokens.size();++i){
+        const auto& token=tokens[i];const float shift=cursor+token.width*.5f;
+        auto append=[&](auto& target,const auto& source){for(auto px:source){px.x+=shift;px.word=uint8_t(i);target.push_back(px);}};
+        append(out.pixels,token.pixels);append(out.outline,token.outline);cursor+=token.width+gap;
+    }
+    return out;
+}
 inline std::shared_ptr<const std::vector<GlyphMesh>> currentMeshes,currentNextMeshes;
 inline int currentNextStart=0;
 inline uint32_t currentStyle=0;
@@ -428,6 +445,8 @@ struct Panel{
     int wordCount=1;
     int wordBase=0;
     int sourceWord=-1;
+    bool explicitWordMap=false;
+    std::array<float,4> wordCenters{};
     bool reading=false,drawSelected=false,progressiveScript=false;
     unsigned lastGlyphGroup=0;
     float glyphRevealWindow=0.f;
@@ -461,7 +480,7 @@ struct Scene{
     bool layoutDepth=false,layoutThirdPerson=false,layoutAroundPlayer=true;
     int layoutDistance=-1,layoutFont=-1,layoutHeight=-1,layoutArc=-1,layoutRange=-1,layoutRadius=-1,viewSide=-1;
     int currentPage=0;float pageChangedAt=0.f;
-    bool layeredMotion=false;int directorClass=1;
+    bool layeredMotion=false,directorActive=false;int directorClass=1;
     float waterVisual=0.f,caveVisual=0.f;
     bool wasPlaying=false;
     float frameMs=16.7f;
@@ -532,8 +551,38 @@ inline std::vector<std::string> splitUnicodeLyric(std::string_view text,int char
     }
     return parts;
 }
+struct TimedGroup{int first=0;std::vector<std::string> tokens;std::string text;bool spaced=false;};
+inline std::vector<TimedGroup> timedGroups(std::string_view text,std::span<const lm_timing::WordCue> words,int groupWords,bool phrase){
+    if(words.size()<2||words.size()>32||(groupWords<=1&&!phrase))return {};
+    const std::vector<lm_timing::WordCue> cues(words.begin(),words.end());
+    const auto ends=lm_timing::alignedTokenEnds(text,cues);
+    if(ends.size()!=words.size())return {};
+    const int limit=std::clamp(phrase?std::max(groupWords,3):groupWords,1,4);
+    std::vector<TimedGroup> groups;size_t cursor=0;
+    for(size_t i=0;i<ends.size();++i){
+        if(ends[i]<=cursor||ends[i]>text.size())return {};
+        const auto raw=text.substr(cursor,ends[i]-cursor);cursor=ends[i];
+        const size_t a=raw.find_first_not_of(" \t"),b=raw.find_last_not_of(" \t");
+        if(a==raw.npos)return {};
+        const std::string token(raw.substr(a,b-a+1));
+        const bool spaced=a>0;
+        const bool cjk=lm_lyrics_glyphs::containsEastAsian(token);
+        const bool sameScript=!groups.empty()&&lm_lyrics_glyphs::containsEastAsian(groups.back().tokens.front())==cjk;
+        // Mixed raster scales and contextual shaping stay in separate meshes.
+        const bool canJoin=!groups.empty()&&sameScript&&groups.back().tokens.size()<size_t(limit)&&
+            lm_lyrics_glyphs::independentRun(token)&&lm_lyrics_glyphs::independentRun(groups.back().text)&&
+            (!phrase||words[i].startMs-words[i-1].endMs<300)&&
+            std::string_view(",.!?;:").find(groups.back().text.back())==std::string_view::npos&&
+            (groups.back().tokens.size()==1||groups.back().spaced==spaced);
+        if(!canJoin)groups.push_back({int(i),{token},token,false});
+        else{auto& g=groups.back();g.spaced=spaced;if(spaced)g.text+=' ';g.text+=token;g.tokens.push_back(token);}
+    }
+    return groups;
+}
 inline std::vector<std::string> unicodeParts(std::string_view text,
                                              std::span<const lm_timing::WordCue> words,int characters=3,int groupWords=1,bool phrase=false){
+    const auto groups=timedGroups(text,words,groupWords,phrase);
+    if(!groups.empty()){std::vector<std::string> parts;for(const auto& group:groups)parts.push_back(group.text);return parts;}
     if(text.find(' ')==text.npos&&words.size()>1&&words.size()<=32){
         std::vector<lm_timing::WordCue> cues(words.begin(),words.end());
         const auto ends=lm_timing::alignedTokenEnds(text,cues);
@@ -574,11 +623,14 @@ inline uint32_t compositionStyle(int font,int characters,int words,bool phrase){
     return uint32_t(font)*2U|(uint32_t(std::clamp(characters,1,6))<<8)|(uint32_t(std::clamp(words,1,4))<<12)|(phrase?1U<<16:0U);
 }
 inline float smoothstep(float t){t=std::clamp(t,0.f,1.f);return t*t*(3.f-2.f*t);}
+inline int panelWordIndex(const Panel& panel,int displayWords,int sourceCount,uint8_t localWord){
+    if(panel.explicitWordMap)return panel.sourceWord+std::min(int(localWord),panel.wordCount-1);
+    return displayWords==1?panel.sourceWord:lm_timing::sourceWordIndex(panel.wordBase+int(localWord),displayWords,sourceCount);
+}
 inline float timedWordAlpha(const Panel& panel,std::span<const lm_timing::WordCue> words,
                             int displayWords,float position,int newestWord,uint8_t localWord){
     if(words.empty())return 1.f;
-    const int index=displayWords==1?panel.sourceWord:
-        lm_timing::sourceWordIndex(panel.wordBase+int(localWord),displayWords,int(words.size()));
+    const int index=panelWordIndex(panel,displayWords,int(words.size()),localWord);
     if(index<0)return 1.f;
     if(size_t(index)>=words.size())return 0.f;
     const auto& word=words[size_t(index)];
@@ -892,6 +944,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     scene.animationStyle=int(animationStyle);scene.layeredMotion=layered;scene.wasPlaying=playing;
     if(newCue){
         scene.directorClass=lm_lyrics_animation::directorBand(scene.directorEnergy);
+        scene.directorActive=lyricV2Director.load()&&experimentalBeats.load()&&now-beatUpdated.load()<700;
         if(hardReset||relayout||(!classic&&(changedStyle||!lyricSmoothTransition.load()||!lyricExitAnimation.load()))){scene.previous.clear();scene.previousUntil=0;}
         else if(scene.serial!=serial){
             int latest=-1;
@@ -1095,6 +1148,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     int(i*scene.words.size()/parts.size()));
             }
             const bool raster=meshes&&i<meshes->size()&&!(*meshes)[i].pixels.empty();
+            if(raster&&(*meshes)[i].firstWord>=0){panel.explicitWordMap=true;panel.sourceWord=(*meshes)[i].firstWord;panel.wordCount=(*meshes)[i].wordCount;}
             panel.pixelScale=raster?(*meshes)[i].scale:.011f;
             panel.width=(raster?(*meshes)[i].width:
                 float(panel.letters)*6.f)*panel.pixelScale*float(fontPercent)*.01f;
@@ -1109,6 +1163,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.right=advancedMode?basis.right:normalized({panel.facing.z,0,-panel.facing.x});
             panel.pixels=raster?(*meshes)[i].pixels:glyphs(parts[i]);
             if(raster)panel.outline=(*meshes)[i].outline;
+            if(panel.explicitWordMap){
+                std::array<float,4> left{1e9f,1e9f,1e9f,1e9f},right{-1e9f,-1e9f,-1e9f,-1e9f};
+                for(const auto& px:panel.pixels){const size_t w=std::min<size_t>(3,px.word);left[w]=std::min(left[w],px.x);right[w]=std::max(right[w],px.x);}
+                for(size_t w=0;w<4;++w)if(left[w]<=right[w])panel.wordCenters[w]=(left[w]+right[w])*.5f;
+            }
             if(panel.progressiveScript){
                 for(const auto& pixel:panel.pixels)panel.lastGlyphGroup=std::max(panel.lastGlyphGroup,unsigned(pixel.group));
                 panel.glyphRevealWindow=std::min(300.f,float(std::max(1,end-start))*.35f);
@@ -1348,7 +1407,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto pageOpacity=[&](const Panel& p){
         if(!p.layoutMode||p.layoutPage==activePage)return 1.f;
         // Protect a still-singing timed token even across a layout page boundary.
-        if(p.sourceWord>=0&&size_t(p.sourceWord)<scene.words.size()&&position<float(scene.words[size_t(p.sourceWord)].endMs))return 1.f;
+        const int lastWord=p.explicitWordMap?p.sourceWord+p.wordCount-1:p.sourceWord;
+        if(lastWord>=0&&size_t(lastWord)<scene.words.size()&&position<float(scene.words[size_t(lastWord)].endMs))return 1.f;
         if(lyricV2Persistent.load()&&p.layoutPage==activePage-1){
             const float life=float(std::max(250,lyricV2Lifetime.load()));
             return .45f*(1.f-smoothstep((position-scene.pageChangedAt)/life));
@@ -1370,7 +1430,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int animationSpeed=lyricAnimationSpeed.load();
     const int motionStrength=selectedProfile==3&&beats?std::clamp(int(float(lyricMotionStrength.load())*(.65f+.35f*scene.directorEnergy)),0,100):lyricMotionStrength.load();
     const bool idleMotion=lyricIdleMotion.load();
-    const bool direct=layered&&lyricV2Director.load()&&beats;
+    const bool direct=layered&&scene.directorActive&&lyricV2Director.load();
     const int entryStyle=direct?(scene.directorClass==0?0:scene.directorClass==2?1:2):lyricV2Entrance.load();
     const int idleStyle=direct?(scene.directorClass==0?1:scene.directorClass==2?4:3):lyricV2Idle.load();
     auto layeredSample=[&](const Panel& panel){return lm_lyrics_animation::layered(entryStyle,idleStyle,panel.animationAge,lyricV2EntranceMs.load(),lyricV2IdleMs.load(),lyricV2EntranceStrength.load(),lyricV2IdleStrength.load(),panel.partIndex,beat);};
@@ -1392,6 +1452,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const unsigned wantedFx=(lyricFxGlow.load()?unsigned(lm_lyrics_fx::Glow):0U)|(lyricFxSplit.load()?unsigned(lm_lyrics_fx::Split):0U)|(lyricFxTrail.load()?unsigned(lm_lyrics_fx::Trail):0U);
     const bool particles=lyricFxParticles.load();
     const bool impactFx=lyricV2Echo.load()||lyricV2Glitch.load()||lyricV2Glow.load();
+    const float impactBeatAge=float(now-beatPulseTime.load());
+    const float impactBeat=beats&&impactBeatAge>=0.f&&impactBeatAge<300.f?std::clamp(beat,0.f,1.f)*(1.f-smoothstep(impactBeatAge/300.f)):0.f;
     ColorGuard guard(colors);
     // Admit whole panels, not partial glyphs. Active panels take priority over
     // outgoing ones. The same selection is used for the count and emission.
@@ -1404,6 +1466,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
     auto glyphMotion=[&](const Panel& panel,unsigned group){
+        if(panel.explicitWordMap&&panel.wordCount>1)return lm_lyrics_animation::GroupMotion{}; // real word timestamps drive grouped reveal
         if(layered&&entryStyle==5&&!panel.progressiveScript){
             const float window=float(std::clamp(lyricV2EntranceMs.load(),100,1600));
             const float limit=float(std::max<size_t>(1,std::min<size_t>(63,panel.letters?panel.letters-1:0)));
@@ -1460,7 +1523,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             else panel.trailDelta=panel.right*(-.075f-.055f*fxStrength)+Vec3{0,-.065f,0}; // stylized echo when stationary
             }
             unsigned mask=leaving?(panel.exitFxMask&wantedFx):wantedFx;
-            if(!leaving&&panel.animationAge<380.f){if(lyricV2Echo.load())mask|=lm_lyrics_fx::Echo;if(lyricV2Glitch.load())mask|=lm_lyrics_fx::Split;if(lyricV2Glow.load())mask|=lm_lyrics_fx::Glow;}
+            if(!leaving&&(panel.animationAge<380.f||impactBeat>.15f)){if(lyricV2Echo.load())mask|=lm_lyrics_fx::Echo;if(lyricV2Glitch.load())mask|=lm_lyrics_fx::Split;if(lyricV2Glow.load())mask|=lm_lyrics_fx::Glow;}
             size_t samples=0;
             for(size_t i=0;i<panel.pixels.size();++i){const auto& p=panel.pixels[i];
                 if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&(leaving?exitAlpha(panel,p.word):timedAlpha(panel,p.word))>0.f&&glyphMotion(panel,std::min<unsigned>(p.group,63)).alpha>0.f)++samples;
@@ -1519,7 +1582,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(audioPulse.load())scale*=1.f+std::min(.22f,strength*(.14f*(spectrum?rb:beat)+.16f*pulse*(spectrum?ro:beat)));
             if(audioBounce.load())beatLift=std::min(.16f,.18f*strength*pulse*(spectrum?ro:beat));
         }
-        const float impact=1.f-smoothstep(panel.animationAge/300.f);
+        const float impact=std::max(1.f-smoothstep(panel.animationAge/300.f),impactBeat);
         if(!leaving&&!panel.reading){
             const float energy=std::max(impact*.65f,beats?std::clamp(ro,0.f,1.f):0.f);
             scale*=1.f+.14f*float(lyricV2Pulse.load())*.01f*energy;
@@ -1542,9 +1605,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(!leaving&&playing)lift+=scene.waterVisual*.035f*std::sin(t*1.3f+panel.partIndex*.62f);
         const int focusMode=lyricFocusMode.load();
         const float emphasis=float(lyricFocusStrength.load())*.01f;
-        const bool activePanel=scene.words.empty()?panel.partIndex==currentPart:panel.sourceWord==newestWord;
+        const bool activePanel=scene.words.empty()?panel.partIndex==currentPart:(newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1));
         if(!leaving&&(panel.experienceStage==0||panel.experienceStage==4)&&focusMode==2&&activePanel)scale*=1.f+.045f*emphasis;
-        if(!leaving&&!panel.reading&&activePanel&&panel.experienceStage==0)scale*=1.f+.12f*float(lyricV2WordSize.load())*.01f;
+        if(!leaving&&!panel.reading&&activePanel&&panel.experienceStage==0&&(!panel.explicitWordMap||panel.wordCount==1))scale*=1.f+.12f*float(lyricV2WordSize.load())*.01f;
         if(panel.experienceStage==2){
             const auto m=lm_lyrics_experience::instrumental(panel.experienceStyle,panel.animationAge*.001f,panel.partIndex,.8f);
             if(spectrum&&!leaving&&audioWave.load()){
@@ -1600,7 +1663,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     tint=lm_lyrics_fx::color(fxMode,tint,coordinate,fxPhase,startColor,endColor,scene.coverColors);
                 }
                 if(!leaving&&!panel.reading&&animationStyle==lm_lyrics_animation::Style::Karaoke&&!scene.words.empty()){
-                    const int wi=scene.displayWords==1?panel.sourceWord:lm_timing::sourceWordIndex(panel.wordBase+int(p.word),scene.displayWords,int(scene.words.size()));
+                    const int wi=panelWordIndex(panel,scene.displayWords,int(scene.words.size()),p.word);
                     if(wi>=0&&size_t(wi)<scene.words.size()){
                         const auto& word=scene.words[size_t(wi)];
                         const float weight=lm_lyrics_animation::karaokeWeight(position,word.startMs,word.endMs);
@@ -1619,7 +1682,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 float focused=1.f;
                 if(!leaving&&focusMode&&(panel.experienceStage==0||panel.experienceStage==4)&&!panel.reading){
                     int active=scene.words.empty()?currentPart:newestWord;
-                    int word=scene.words.empty()?panel.partIndex:(scene.displayWords==1?panel.sourceWord:lm_timing::sourceWordIndex(panel.wordBase+int(p.word),scene.displayWords,int(scene.words.size())));
+                    int word=scene.words.empty()?panel.partIndex:(panelWordIndex(panel,scene.displayWords,int(scene.words.size()),p.word));
                     if(active>=0&&word>=0){
                         int diff=std::abs(active-word);
                         float target=focusMode==4?(diff<=1?1.f:.10f):focusMode==3?(word<active?std::max(.30f,1.f-.23f*float(diff)):1.f):(diff==0?1.f:.54f);
@@ -1628,18 +1691,21 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }
                 if(!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
                 const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f*focused*(outline&&typography!=0?outlineStrength:1.f);
-                Vec3 location=origin+right*(p.x*scale)+up*(p.y*scale+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
+                const bool emphasizeWord=!leaving&&panel.explicitWordMap&&panel.wordCount>1&&panelWordIndex(panel,scene.displayWords,int(scene.words.size()),p.word)==newestWord;
+                const float wordScale=emphasizeWord?1.f+.12f*float(lyricV2WordSize.load())*.01f:1.f;
+                const float centerX=panel.wordCenters[std::min<size_t>(3,p.word)];
+                Vec3 location=origin+right*((centerX+(p.x-centerX)*wordScale)*scale)+up*(p.y*scale*wordScale+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
                 if(layered&&leaving&&lyricV2Exit.load()==3){const float disperse=exitProgress*exitProgress*.25f*float(lyricV2ExitStrength.load())*.01f;const float seed=float(pixelIndex%127)*2.39996f;location=location+right*(std::sin(seed)*disperse)+up*(std::cos(seed)*disperse);}
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-panel.facing*.003f;
                     auto emit=[&](Vec3 at,lm_lyrics_fx::Color color,float a,float size=1.f){
-                        tessColor(tess,color[0],color[1],color[2],std::clamp(a,0.f,1.f));quad(at,size);
+                        tessColor(tess,color[0],color[1],color[2],std::clamp(a,0.f,1.f));quad(at,size*wordScale);
                     };
                     if(panel.fxMask&lm_lyrics_fx::Echo)emit(location+right*(p.x*scale*.16f*impact)+up*(p.y*scale*.16f*impact)-panel.facing*.004f,tint,opacity*fxStrength*.45f*impact,1.25f);
-                    if(panel.fxMask&lm_lyrics_fx::Glow)emit(location+panel.facing*.002f-right*(scale*1.2f)+up*(scale*1.2f),lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.35f),opacity*fxStrength*.70f*glowGain,3.4f);
+                    if(panel.fxMask&lm_lyrics_fx::Glow)emit(location+panel.facing*.002f-right*(scale*1.2f)+up*(scale*1.2f),lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.35f),opacity*fxStrength*.70f*glowGain*(lyricFxGlow.load()?1.f:impact),3.4f);
                     if(panel.fxMask&lm_lyrics_fx::Split){
-                        emit(behind-right*(.035f+.035f*fxStrength*splitGain),{1.f,.18f,.34f},opacity*fxStrength*.70f);
-                        emit(behind+right*(.035f+.035f*fxStrength*splitGain),{.15f,.90f,1.f},opacity*fxStrength*.70f);
+                        emit(behind-right*(.035f+.035f*fxStrength*splitGain),{1.f,.18f,.34f},opacity*fxStrength*.70f*(lyricFxSplit.load()?1.f:impact));
+                        emit(behind+right*(.035f+.035f*fxStrength*splitGain),{.15f,.90f,1.f},opacity*fxStrength*.70f*(lyricFxSplit.load()?1.f:impact));
                     }
                     if(panel.fxMask&lm_lyrics_fx::Trail){
                         emit(location+panel.trailDelta*trailGain+panel.facing*.001f,lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.20f),opacity*fxStrength*.65f,1.15f);
@@ -1647,7 +1713,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }
                 const auto ink=outline?(typography==2?lm_lyrics_fx::mix(tint,{.35f,.18f,.80f},.48f):lm_lyrics_fx::Color{0.f,0.f,0.f}):tint;
                 tessColor(tess,ink[0],ink[1],ink[2],opacity);
-                quad(location+(!outline&&(panel.fxMask&(lm_lyrics_fx::Glow|lm_lyrics_fx::Trail))?panel.facing*.004f:Vec3{}));
+                quad(location+(!outline&&(panel.fxMask&(lm_lyrics_fx::Glow|lm_lyrics_fx::Trail))?panel.facing*.004f:Vec3{}),wordScale);
             }
         }
         if(panel.visualSegments){

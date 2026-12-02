@@ -160,8 +160,20 @@ int main(){
     assert(unicodeParts("夜に駆ける",{},1).size()==5);
     assert(unicodeParts("one two three four",{},3,2,false)==std::vector<std::string>({"one two","three four"}));
     assert(unicodeParts("one two, three four",{},3,4,true)==std::vector<std::string>({"one two,","three four"}));
-    assert(unicodeParts("夜に駆ける",japanese,1,4,true).size()==4); // real token boundaries win
+    assert(!timedGroups("夜に駆ける",japanese,4,true).empty()); // exact token grouping retains authentic source indices
     assert(unicodeParts("مرحبا",{},1,4,true).size()==1);
+    const std::vector<lm_timing::WordCue> groupCues{{100,400,"one"},{400,800,"two"},{800,1200,"three"}};
+    const auto groupPlan=timedGroups("one two three",groupCues,2,false);
+    assert(groupPlan.size()==2&&groupPlan[0].first==0&&groupPlan[0].tokens.size()==2&&groupPlan[1].first==2);
+    const auto jpPlan=timedGroups("夜に駆ける",japanese,2,false);
+    assert(jpPlan.size()==2&&jpPlan[0].tokens.size()==2);
+    std::array<GlyphMesh,2> sourceMeshes;
+    for(auto& mesh:sourceMeshes){mesh.width=10;mesh.pixels.push_back({0,0,0,255});}
+    const auto joined=joinTimedMeshes(sourceMeshes,0,true);
+    assert(joined.pixels.size()==2&&joined.pixels[0].word==0&&joined.pixels[1].word==1&&joined.width>20);
+    Panel grouped;grouped.explicitWordMap=true;grouped.sourceWord=0;grouped.wordCount=2;
+    assert(timedWordAlpha(grouped,groupCues,3,300,0,0)>0&&timedWordAlpha(grouped,groupCues,3,300,0,1)==0);
+    assert(timedWordAlpha(grouped,groupCues,3,650,1,1)>0);
     std::array<uint8_t,49> mask{};mask[24]=255;
     auto crisp=rasterMesh(mask,7,7,4,1);
     assert(crisp.pixels.size()==1&&crisp.outline.size()==24);

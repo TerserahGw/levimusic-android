@@ -262,7 +262,9 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                         std::span<const lm_timing::WordCue> words,
                         std::vector<lm_world3d::GlyphMesh>& result,int characters=3,int groupWords=1,bool phrase=false){
     result.clear();
-    const auto parts=lm_world3d::unicodeParts(line,words,characters,groupWords,phrase);
+    const auto timedGroups=lm_world3d::timedGroups(line,words,groupWords,phrase);
+    auto parts=lm_world3d::unicodeParts(line,words,characters,groupWords,phrase);
+    if(!timedGroups.empty()){parts.clear();for(const auto& g:timedGroups)for(const auto& token:g.tokens)parts.push_back(token);}
     if(parts.empty())return false;
     jclass paintClass=env->FindClass("android/graphics/Paint");
     jclass faceClass=env->FindClass("android/graphics/Typeface");
@@ -403,6 +405,14 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     env->DeleteLocalRef(paintClass);
     if(clearException(env,"world font cleanup"))ok=false;
     if(!ok||result.size()!=parts.size())result.clear();
+    if(!result.empty()&&!timedGroups.empty()){
+        std::vector<lm_world3d::GlyphMesh> merged;size_t at=0;
+        for(const auto& group:timedGroups){
+            auto mesh=lm_world3d::joinTimedMeshes(std::span<const lm_world3d::GlyphMesh>(result).subspan(at,group.tokens.size()),group.first,group.spaced);
+            if(mesh.pixels.empty()){result.clear();return false;}merged.push_back(std::move(mesh));at+=group.tokens.size();
+        }
+        result=std::move(merged);
+    }
     return !result.empty();
 }
 
