@@ -529,6 +529,14 @@ int main(){
         assert(scene.panels.front().visualSegments==0&&declared==4);
     }
     experimentalBeats=false;lyricLayoutMode=0;lyricTrackingMode=0;
+    // Third-person lyrics occupy the camera-facing world hemisphere, not a fixed screen plane.
+    Pose arcPose{};arcPose.position={0,64,0};
+    Vec3 arcCam{0,66,-5};const auto arcBasis=cameraBasis(arcPose,arcCam);
+    const auto left=thirdPersonArc(arcPose,arcCam,arcBasis,-.35f,-.055f,3.f,1.2f);
+    const auto mid=thirdPersonArc(arcPose,arcCam,arcBasis,0.f,-.055f,3.f,1.2f);
+    const auto rightArc=thirdPersonArc(arcPose,arcCam,arcBasis,.35f,-.055f,3.f,1.2f);
+    assert(std::abs(left.x-rightArc.x)>2.f&&mid.z<-.9f);
+    for(auto point:{left,mid,rightArc}){auto q=cameraLocal(arcBasis,point-arcCam);assert(q.z>0&&std::abs(q.y/q.z+.055f)<.01f);}
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

@@ -694,6 +694,26 @@ inline CameraBasis cameraBasis(Pose view,Vec3 cam){
 }
 inline Vec3 cameraLocal(CameraBasis b,Vec3 p){return {dot(p,b.right),dot(p,b.up),dot(p,b.forward)};}
 inline Vec3 cameraWorld(CameraBasis b,Vec3 p){return b.right*p.x+b.up*p.y+b.forward*p.z;}
+// Camera-facing semicircle in WORLD XZ around the player. The camera-plane
+// height is solved separately so pitch does not send words above the screen.
+inline Vec3 thirdPersonArc(Pose view,Vec3 cam,CameraBasis b,float x,float y,float distance,float radius){
+    Vec3 toward=cam-view.position;toward.y=0.f;
+    if(magnitude2(toward)<.01f)toward=b.forward*(-1.f),toward.y=0.f;
+    if(magnitude2(toward)<.01f)toward={0,0,1};
+    toward=normalized(toward);Vec3 side=normalized(cross(toward,Vec3{0,1,0}));
+    if(dot(side,b.right)<0.f)side=side*(-1.f);
+    const float a=std::clamp(x/.35f,-1.f,1.f)*1.570796327f;
+    radius=std::clamp(radius,.35f,std::max(.35f,std::hypot(cam.x-view.position.x,cam.z-view.position.z)*.45f));
+    Vec3 p=view.position+(toward*std::cos(a)+side*std::sin(a))*radius;
+    p.y=view.position.y+1.15f;
+    // Solve dot(p-cam, up) / dot(p-cam, forward) == target vertical angle.
+    const float denom=b.up.y-y*b.forward.y;
+    if(std::abs(denom)>.15f)p.y+=std::clamp((y*dot(p-cam,b.forward)-dot(p-cam,b.up))/denom,-2.0f,2.0f);
+    auto local=cameraLocal(b,p-cam);
+    if(local.z<.55f||std::abs(local.x)>local.z*.49f||std::abs(local.y)>local.z*.33f)
+        return cam+cameraWorld(b,{std::clamp(x,-.38f,.38f)*distance,std::clamp(y,-.28f,.23f)*distance,distance});
+    return p;
+}
 inline float trackingYaw(Pose view,Vec3 cam){
     const auto offset=view.position+Vec3{0,1.6f,0}-cam;
     if(magnitude2(offset)<=6.25f||offset.x*offset.x+offset.z*offset.z<.0001f)return view.yaw;
@@ -853,9 +873,45 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const auto packed=lm_lyrics_layout::pack(advancedMode,page,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load(),pageHeights);
             slots.insert(slots.end(),packed.begin(),packed.end());
         }
+        // Scatter / Orbit / Arc / Cinematic use a player-centred semicircle
+        // in third person; Ground/Stack/Front preserve their readable pattern.
+        const bool playerArc=thirdPerson&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6);
+        std::vector<Vec3> advancedPositions;
+        if(advancedMode){
+            advancedPositions.reserve(slots.size());
+            for(size_t i=0;i<slots.size();++i){
+                auto& s=slots[i];const float z=visibleDistance*(1.f+s.z);
+                const float y=thirdPerson?std::clamp(s.y*.80f-.055f,-.30f,.23f):s.y;
+                float x=s.x;
+                if(playerArc&&(advancedMode==1||advancedMode==6))x=std::clamp(x+.055f*std::sin(float(serial%31)*.73f),-.35f,.35f);
+                const float radius=std::clamp(camDistance*.30f,.65f,1.65f)*(1.f+s.z);
+                Vec3 point=playerArc?thirdPersonArc(view,cam,basis,x,y,z,radius):
+                    cam+cameraWorld(basis,{x*z,y*z,z});
+                auto loc=cameraLocal(basis,point-cam);
+                const float depth=std::max(.55f,loc.z);
+                s.z=depth/visibleDistance-1.f;
+                s.x=loc.x/depth;s.y=loc.y/depth;
+                s.scale=std::min({s.scale,std::max(.001f,(.49f-std::abs(s.x))*2.f/(lm_lyrics_layout::motionHeadroom*std::max(.045f,widths[i]))),
+                    std::max(.001f,(.33f-std::abs(s.y))*2.f/(lm_lyrics_layout::motionHeadroom*std::max(.035f,heights[i])))});
+                advancedPositions.push_back(point);
+            }
+            // Refit measured glyph bounds after projecting the actual world arc.
+            for(size_t i=0;i<slots.size();++i)for(size_t j=(i/size_t(pageSize))*size_t(pageSize);j<i;++j){
+                auto& a=slots[i];auto& b=slots[j];
+                const float dx=std::abs(a.x-b.x),dy=std::abs(a.y-b.y);
+                const float ex=.5f*lm_lyrics_layout::motionHeadroom*(widths[i]*a.scale+widths[j]*b.scale);
+                const float ey=.5f*lm_lyrics_layout::motionHeadroom*(heights[i]*a.scale+heights[j]*b.scale);
+                const float factor=std::clamp(std::max((dx-std::min(.025f,dx*.20f))/std::max(.0001f,ex),(dy-std::min(.018f,dy*.20f))/std::max(.0001f,ey)),.001f,1.f);
+                a.scale*=factor;b.scale*=factor;
+            }
+            if(advancedMode==4)for(size_t first=0;first<slots.size();first+=size_t(pageSize)){
+                const size_t last=std::min(slots.size(),first+size_t(pageSize));float common=1.f;
+                for(size_t i=first;i<last;++i)common=std::min(common,slots[i].scale);
+                for(size_t i=first;i<last;++i)slots[i].scale=common;
+            }
+        }
         auto place=[&](Vec3 candidate,Vec3 right,size_t index){
-            if(advancedMode){const auto s=slots[index];const float z=visibleDistance*(1.f+s.z);
-                return cam+cameraWorld(basis,{s.x*z,s.y*z,z});}
+            if(advancedMode)return advancedPositions[index];
             if(thirdPerson)return mode==0?orbitAnchor(view,candidate,index,parts.size()):
                 scatteredAnchor(view,candidate,index,parts.size(),mode,layoutSeed);
             if(mode==1)return firstFanAnchor(view,candidate,index,parts.size());
