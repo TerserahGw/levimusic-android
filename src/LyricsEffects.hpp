@@ -1,0 +1,64 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstddef>
+namespace lm_lyrics_fx {
+using Color=std::array<float,3>;
+inline constexpr Color white{1,1,1};
+inline constexpr std::array<Color,9> customColors{{
+    {1,1,1},{.96f,.56f,.81f},{.61f,.53f,1},{.36f,.82f,1},
+    {.42f,1,.77f},{1,.77f,.36f},{1,.43f,.43f},{.72f,.8f,1},{.88f,.95f,.56f}}};
+inline Color mix(Color a,Color b,float t){
+    t=std::clamp(t,0.f,1.f);
+    for(size_t i=0;i<3;++i)a[i]+=(b[i]-a[i])*t;
+    return a;
+}
+inline Color fromArgb(uint32_t v){
+    return {float((v>>16)&255)/255.f,float((v>>8)&255)/255.f,float(v&255)/255.f};
+}
+inline Color colorChoice(int i){return customColors[size_t(std::clamp(i,0,8))];}
+inline float gradient(float x,float y,float width,int direction){
+    const float horizontal=std::clamp(x/std::max(width,1.f)+.5f,0.f,1.f);
+    const float vertical=std::clamp(.5f-y/40.f,0.f,1.f);
+    return direction==1?vertical:direction==2?(horizontal+vertical)*.5f:horizontal;
+}
+inline Color rainbow(float h){
+    h-=std::floor(h);
+    auto channel=[&](float offset){
+        float v=h+offset;v-=std::floor(v);
+        return .34f+.66f*std::clamp(std::abs(v*6.f-3.f)-1.f,0.f,1.f);
+    };
+    return {channel(0),channel(2.f/3.f),channel(1.f/3.f)};
+}
+inline Color color(int mode,Color legacy,float coordinate,float phase,Color a,Color b,
+                   const std::array<Color,3>& cover){
+    switch(mode){
+        case 1:return a;
+        case 2:return mix(a,b,coordinate);
+        case 3:return rainbow(coordinate*.66f+phase);
+        case 4:return coordinate<.5f?mix(cover[0],cover[1],coordinate*2.f):mix(cover[1],cover[2],coordinate*2.f-1.f);
+        case 5:return mix(a,b,coordinate);
+        default:return legacy;
+    }
+}
+enum Mask:unsigned { Glow=1, Split=2, Trail=4 };
+struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
+inline size_t budget(int quality,float frameMs){
+    size_t n=quality==0?1600:quality==2?12000:6000;
+    if(frameMs>40.f)n/=4;else if(frameMs>25.f)n/=2;
+    return n;
+}
+// One optional pass at a time; never reserve against base geometry.
+inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){
+    Plan p;
+    auto add=[&](unsigned mask,size_t cost){
+        if((wanted&mask)&&cost>0&&cost<=room-p.quads){p.mask|=mask;p.quads+=cost;}
+    };
+    add(Glow,samples);add(Split,samples*2);add(Trail,samples);
+    p.particles=std::min(particles,room-p.quads);p.quads+=p.particles;
+    return p;
+}
+inline bool samplePixel(size_t index,unsigned stride){return index%std::max(1U,stride)==0;}
+}

@@ -385,7 +385,9 @@ int main(){
         publish("HELLO",1000,5000,1200,false,{}, {},0,{},"track A");
         renderHook(renderer.data(),screen.data(),nullptr);
         assert(scene.explicitEpoch!=epoch&&scene.previous.empty());
-        publish("♪",2000,5000,2000,false,{}, {},0,{},"track A",true);
+        GlyphMesh noteMesh;noteMesh.width=12;noteMesh.pixels.push_back({0,0,0,255});
+        const std::array<GlyphMesh,1> noteMeshes{noteMesh};
+        publish("♪",2000,5000,2000,false,{},noteMeshes,0,{},"track A",true);
         renderHook(renderer.data(),screen.data(),nullptr);
         assert(!scene.previous.empty());
         assert(scene.explicitEpoch!=epoch); // normal instrumental boundary is not a seek
@@ -425,6 +427,16 @@ int main(){
     std::vector<uint8_t> raster(40*8,255);
     auto indexedRaster=rasterMesh(raster,40,8,8,2,ends);
     assert(std::any_of(indexedRaster.pixels.begin(),indexedRaster.pixels.end(),[](const Pixel& p){return p.group==2;}));
+    // All effects combined must preserve the tessellator vertex-count contract.
+    lyricFxGlow=true;lyricFxSplit=true;lyricFxParticles=true;lyricFxTrail=true;lyricFxColorMode=2;
+    scene=Scene{};pose.time=nowMs();
+    publish("EFFECTS",0,5000,1000,false,{}, {},0,{},"fx fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(!scene.panels.empty()&&scene.panels.front().fxMask!=0&&scene.panels.front().fxParticles>0);
+    assert(declared<=32000*4);
+    lyricFxGlow=false;lyricFxSplit=false;lyricFxParticles=false;lyricFxTrail=false;lyricFxColorMode=0;
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(scene.panels.front().fxMask==0&&scene.panels.front().fxParticles==0);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

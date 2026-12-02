@@ -2368,7 +2368,7 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,63> quickSettings{{
+constexpr std::array<SettingRow,75> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
@@ -2399,6 +2399,18 @@ constexpr std::array<SettingRow,63> quickSettings{{
     {"lyricsPreset","3D lyrics preset (0-5)",8,0,5,false},
     {"worldFont","3D font: Minecraft Style / Smooth",8,0,1,false},
     {"lyricPalette","3D color: Auto (0) / curated themes (1-9)",8,0,9,false},
+    {"lyricFxColorMode","Color mode (0-5)",10,0,5,false},
+    {"lyricFxDirection","Gradient direction (0-2)",10,0,2,false},
+    {"lyricFxSpeed","Color transition speed (%)",10,50,200,false},
+    {"lyricFxColorA","Custom color A (0-8)",10,0,8,false},
+    {"lyricFxColorB","Custom color B (0-8)",10,0,8,false},
+    {"lyricFxSmoothColor","Smooth album color change",10,0,1,true},
+    {"lyricFxGlow","Simulated glow",10,0,1,true},
+    {"lyricFxSplit","RGB split",10,0,1,true},
+    {"lyricFxParticles","Sparkle particles",10,0,1,true},
+    {"lyricFxTrail","Motion trail",10,0,1,true},
+    {"lyricFxIntensity","Effects intensity (%)",10,0,100,false},
+    {"lyricFxQuality","Effect quality (0-2)",10,0,2,false},
     {"hudSize","Compact HUD size (%)",3,55,125,false},
     {"hudX","Compact HUD horizontal (%)",3,0,100,false},
     {"hudY","Compact HUD vertical (%)",3,0,100,false},
@@ -2445,7 +2457,7 @@ inline Rect settingsCategoryRow(const UI& l,int index){
     const float u=l.m;const Rect side=settingsSidebar(l);
     // All current categories always fit; on shorter surfaces the rows compact
     // themselves instead of disappearing below the panel.
-    const float step=std::max(18*u,std::min(38*u,(side.h-12*u)/10.f));
+    const float step=std::max(18*u,std::min(38*u,(side.h-12*u)/11.f));
     return {side.x+6*u,side.y+6*u+index*step,side.w-12*u,step-5*u};
 }
 inline Rect settingsContent(const UI& l){
@@ -3033,6 +3045,18 @@ public:
             .config("otherFontSize","Other Cameras Font Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("otherFontSize","140"),"60","200")
             .config("otherArcSpread","Other Cameras Line Arc (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("otherArcSpread","220"),"60","330")
             .config("otherPlacement","Other Cameras Layout (0 arc / 1 ring / 2 scattered ring)",pl::modmenu::ConfigType::SliderInt,remembered("otherPlacement","2"),"0","2")
+            .config("lyricFxColorMode","3D Color mode (0-5)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorMode","0"),"0","5")
+            .config("lyricFxDirection","3D Gradient direction (0-2)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxDirection","0"),"0","2")
+            .config("lyricFxSpeed","3D Color transition speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxSpeed","100"),"50","200")
+            .config("lyricFxColorA","3D Custom color A (0-8)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorA","1"),"0","8")
+            .config("lyricFxColorB","3D Custom color B (0-8)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorB","3"),"0","8")
+            .config("lyricFxSmoothColor","3D Smooth album color change",pl::modmenu::ConfigType::Toggle,remembered("lyricFxSmoothColor","true"))
+            .config("lyricFxGlow","3D Simulated glow",pl::modmenu::ConfigType::Toggle,remembered("lyricFxGlow","false"))
+            .config("lyricFxSplit","3D RGB split",pl::modmenu::ConfigType::Toggle,remembered("lyricFxSplit","false"))
+            .config("lyricFxParticles","3D Sparkle particles",pl::modmenu::ConfigType::Toggle,remembered("lyricFxParticles","false"))
+            .config("lyricFxTrail","3D Motion trail",pl::modmenu::ConfigType::Toggle,remembered("lyricFxTrail","false"))
+            .config("lyricFxIntensity","3D Effects intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxIntensity","60"),"0","100")
+            .config("lyricFxQuality","3D Effect quality (0-2)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxQuality","1"),"0","2")
             .config("lyricAnimationStyle","3D Animation (0 Classic / 1 Edit / 2 Karaoke / 3 Cinematic / 4 Typewriter / 5 Wave)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationStyle","0"),"0","5")
             .config("lyricAnimationSpeed","3D Animation Speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationSpeed","100"),"50","200")
             .config("lyricMotionStrength","3D Motion Strength (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricMotionStrength","60"),"0","100")
@@ -3597,6 +3621,30 @@ private:
             lm_world3d::lyricExitAnimation=v=="true"||v=="1";
         } else if(k=="lyricSmoothTransition") {
             lm_world3d::lyricSmoothTransition=v=="true"||v=="1";
+        } else if(k=="lyricFxColorMode") {
+            try{lm_world3d::lyricFxColorMode=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+        } else if(k=="lyricFxDirection") {
+            try{lm_world3d::lyricFxDirection=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="lyricFxSpeed") {
+            try{lm_world3d::lyricFxSpeed=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="lyricFxColorA") {
+            try{lm_world3d::lyricFxColorA=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
+        } else if(k=="lyricFxColorB") {
+            try{lm_world3d::lyricFxColorB=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
+        } else if(k=="lyricFxSmoothColor") {
+            lm_world3d::lyricFxSmoothColor=v=="true"||v=="1";
+        } else if(k=="lyricFxGlow") {
+            lm_world3d::lyricFxGlow=v=="true"||v=="1";
+        } else if(k=="lyricFxSplit") {
+            lm_world3d::lyricFxSplit=v=="true"||v=="1";
+        } else if(k=="lyricFxParticles") {
+            lm_world3d::lyricFxParticles=v=="true"||v=="1";
+        } else if(k=="lyricFxTrail") {
+            lm_world3d::lyricFxTrail=v=="true"||v=="1";
+        } else if(k=="lyricFxIntensity") {
+            try{lm_world3d::lyricFxIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFxQuality") {
+            try{lm_world3d::lyricFxQuality=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
         } else if(k=="lyricPalette") {
             try{lm_world3d::lyricPalette=std::clamp(std::stoi(std::string(v)),0,9);}catch(...){}
         } else if(k=="lyricDistance") {
@@ -3791,6 +3839,18 @@ private:
         if(k=="lyricIdleMotion")return lm_world3d::lyricIdleMotion;
         if(k=="lyricExitAnimation")return lm_world3d::lyricExitAnimation;
         if(k=="lyricSmoothTransition")return lm_world3d::lyricSmoothTransition;
+        if(k=="lyricFxColorMode")return lm_world3d::lyricFxColorMode;
+        if(k=="lyricFxDirection")return lm_world3d::lyricFxDirection;
+        if(k=="lyricFxSpeed")return lm_world3d::lyricFxSpeed;
+        if(k=="lyricFxColorA")return lm_world3d::lyricFxColorA;
+        if(k=="lyricFxColorB")return lm_world3d::lyricFxColorB;
+        if(k=="lyricFxSmoothColor")return lm_world3d::lyricFxSmoothColor;
+        if(k=="lyricFxGlow")return lm_world3d::lyricFxGlow;
+        if(k=="lyricFxSplit")return lm_world3d::lyricFxSplit;
+        if(k=="lyricFxParticles")return lm_world3d::lyricFxParticles;
+        if(k=="lyricFxTrail")return lm_world3d::lyricFxTrail;
+        if(k=="lyricFxIntensity")return lm_world3d::lyricFxIntensity;
+        if(k=="lyricFxQuality")return lm_world3d::lyricFxQuality;
         if(k=="lyricPalette")return lm_world3d::lyricPalette;
         if(k=="worldTextScript")return worldTextScript_;
         if(k=="hudSize")return hudSize_;
@@ -4005,7 +4065,7 @@ private:
                 pl::modmenu::requestOpenMenu();
             }else{
                 bool category=false;
-                for(int page=0;page<10;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
+                for(int page=0;page<11;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
                     std::lock_guard lock(mu_);settingsPage_=page;settingsScroll_=0;
                     bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();
                     category=true;break;
@@ -4436,6 +4496,7 @@ private:
         const uint32_t ambientPrimary=paletteColor(ambientPalette[0]);
         const uint32_t ambientSecondary=paletteColor(ambientPalette[1]);
         const uint32_t ambientAccent=paletteColor(ambientPalette[2]);
+        lm_world3d::lyricCoverColors[0]=ambientPrimary;lm_world3d::lyricCoverColors[1]=ambientSecondary;lm_world3d::lyricCoverColors[2]=ambientAccent;
         const uint32_t ambientDeep=mixColor(ambientPrimary,0xFF080A0FU,.72f);
         const uint32_t ambientPanel=mixColor(ambientSecondary,0xFF11141AU,.66f,239);
         const uint32_t ambientCard=mixColor(ambientPrimary,0xFF171A20U,.72f,224);
@@ -4573,14 +4634,14 @@ private:
             text(l.outer.x+34*u,l.outer.y+52*u,"Changes are saved automatically",9.2f*u,C_DIM,48);
             box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
-            static constexpr const char* tabs[]={"LYRICS","FIRST PERSON","OTHER CAMERAS","UI & HUD","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D LYRICS","3D ANIMATION"};
+            static constexpr const char* tabs[]={"LYRICS","FIRST PERSON","OTHER CAMERAS","UI & HUD","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D LYRICS","3D ANIMATION","3D VISUALS"};
             const Rect sidebar=settingsSidebar(l);
             const Rect content=settingsContent(l);
             box(sidebar,ambientPanel,14.f);
             box(content,ambientPanel,14.f);
             text(sidebar.x+10*u,sidebar.y-9*u,"CATEGORY",8.8f*u,C_DIM,12);
             text(content.x+10*u,content.y-9*u,tabs[settingsPage],8.8f*u,C_MINT,22);
-            for(int n=0;n<10;++n){
+            for(int n=0;n<11;++n){
                 Rect tab=settingsCategoryRow(l,n);const bool active=n==settingsPage;
                 box(tab,active?withAlpha(ambientAccent,180):withAlpha(ambientCard,205),9.f);
                 if(active)box({tab.x,tab.y+5*u,3*u,tab.h-10*u},ambientSoft,2.f);
