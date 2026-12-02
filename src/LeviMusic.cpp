@@ -2350,15 +2350,17 @@ struct UI {
     bool ok()const{return w>0&&h>0;}
 };
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
-constexpr std::array<SettingRow,61> quickSettings{{
+constexpr std::array<SettingRow,63> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
     {"lyricTrailFollow","Follow player and rise",8,0,1,true},
-    {"lyricAnimationStyle","3D animation style",8,0,3,false},
+    {"lyricAnimationStyle","3D animation style",8,0,5,false},
     {"lyricAnimationSpeed","Animation speed (%)",8,50,200,false},
     {"lyricMotionStrength","Motion strength (%)",8,0,100,false},
     {"lyricIdleMotion","Idle motion (new styles)",8,0,1,true},
+    {"lyricExitAnimation","Exit animation (new styles)",8,0,1,true},
+    {"lyricSmoothTransition","Smooth transitions (new styles)",8,0,1,true},
     {"romanizeLyrics","Romanized subtitles",0,0,1,true},
     {"hud","Show compact player HUD",3,0,1,true},
     {"hudLyrics","Show HUD lyrics",3,0,1,true},
@@ -3012,10 +3014,12 @@ public:
             .config("otherFontSize","Other Cameras Font Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("otherFontSize","140"),"60","200")
             .config("otherArcSpread","Other Cameras Line Arc (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("otherArcSpread","220"),"60","330")
             .config("otherPlacement","Other Cameras Layout (0 arc / 1 ring / 2 scattered ring)",pl::modmenu::ConfigType::SliderInt,remembered("otherPlacement","2"),"0","2")
-            .config("lyricAnimationStyle","3D Animation (0 Classic / 1 Edit / 2 Karaoke / 3 Cinematic)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationStyle","0"),"0","3")
+            .config("lyricAnimationStyle","3D Animation (0 Classic / 1 Edit / 2 Karaoke / 3 Cinematic / 4 Typewriter / 5 Wave)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationStyle","0"),"0","5")
             .config("lyricAnimationSpeed","3D Animation Speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationSpeed","100"),"50","200")
             .config("lyricMotionStrength","3D Motion Strength (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricMotionStrength","60"),"0","100")
             .config("lyricIdleMotion","3D Idle Motion (new styles)",pl::modmenu::ConfigType::Toggle,remembered("lyricIdleMotion","true"))
+            .config("lyricExitAnimation","3D Exit Animation",pl::modmenu::ConfigType::Toggle,remembered("lyricExitAnimation","true"))
+            .config("lyricSmoothTransition","3D Smooth Transition",pl::modmenu::ConfigType::Toggle,remembered("lyricSmoothTransition","true"))
             .config("lyricTrailFollow","3D Lyrics Follow Player and Rise",pl::modmenu::ConfigType::Toggle,remembered("lyricTrailFollow","true"))
             .config("lyricBeats","Experimental 3D Lyrics Beats (Bridge audio)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
             .config("romanizeLyrics","Romanize lyrics (Latin pronunciation)",pl::modmenu::ConfigType::Toggle,remembered("romanizeLyrics","true"))
@@ -3570,6 +3574,10 @@ private:
             try{lm_world3d::lyricMotionStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="lyricIdleMotion") {
             lm_world3d::lyricIdleMotion=v=="true"||v=="1";
+        } else if(k=="lyricExitAnimation") {
+            lm_world3d::lyricExitAnimation=v=="true"||v=="1";
+        } else if(k=="lyricSmoothTransition") {
+            lm_world3d::lyricSmoothTransition=v=="true"||v=="1";
         } else if(k=="lyricPalette") {
             try{lm_world3d::lyricPalette=std::clamp(std::stoi(std::string(v)),0,9);}catch(...){}
         } else if(k=="lyricDistance") {
@@ -3761,6 +3769,8 @@ private:
         if(k=="lyricAnimationSpeed")return lm_world3d::lyricAnimationSpeed;
         if(k=="lyricMotionStrength")return lm_world3d::lyricMotionStrength;
         if(k=="lyricIdleMotion")return lm_world3d::lyricIdleMotion;
+        if(k=="lyricExitAnimation")return lm_world3d::lyricExitAnimation;
+        if(k=="lyricSmoothTransition")return lm_world3d::lyricSmoothTransition;
         if(k=="lyricPalette")return lm_world3d::lyricPalette;
         if(k=="worldTextScript")return worldTextScript_;
         if(k=="hudSize")return hudSize_;
@@ -4338,7 +4348,7 @@ private:
             pl::modmenu::HudSnapElements|pl::modmenu::HudSnapScreenCenter;
         pl::modmenu::submitHudEditorElements(MODULE,
             std::span<const pl::modmenu::HudEditorElement>(&hudElement,1));
-        std::string title,artist,info,query,lyric,coverImage,coverUrl;
+        std::string title,artist,info,query,lyric,coverImage,coverUrl,worldTrack;
         std::vector<Track> tracks,queueTracks;
         std::vector<std::string> playlistNames;
         std::string localFolder;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
@@ -4354,7 +4364,7 @@ private:
         {
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
-            coverImage=coverImageId_;coverUrl=coverUrl_;
+            coverImage=coverImageId_;coverUrl=coverUrl_;worldTrack=lyricTrackKey_;
             if(open_&&!modernMenu_&&!webVisible_){if(rightTab_==0||(rightTab_==3&&libraryMode_==2))tracks=results_;if(rightTab_==1)queueTracks=queueTracks_;if(rightTab_==3&&libraryMode_==1)playlistNames=visibleLibrary(playlistNames_,localFolder_);localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
@@ -4443,8 +4453,9 @@ private:
             }else if(!timedLyrics.empty()){
                 interludeStart=0;interludeEnd=timedLyrics.front().ms;
             }
-            if(interludeStart>=0&&interludeEnd-interludeStart>900&&
-               elapsed>=interludeStart&&elapsed<interludeEnd){
+            const bool instrumental=interludeStart>=0&&interludeEnd-interludeStart>900&&
+               elapsed>=interludeStart&&elapsed<interludeEnd;
+            if(instrumental){
                 static constexpr std::array<std::string_view,4> interludes{
                     "♪   ♫   ♪","♬   ·   ♩","♫   ♪   ♫","♩   ♬   ♪"};
                 worldLine=std::string(interludes[size_t(std::max(0,interludeStart)/1400)%interludes.size()]);
@@ -4474,7 +4485,7 @@ private:
                                           std::span<const lm_timing::WordCue>{},
                                  rasterValid_?std::span<const lm_world3d::GlyphMesh>(rasterMeshes_):
                                               std::span<const lm_world3d::GlyphMesh>{},
-                                 uint32_t(font)*2U);
+                                 uint32_t(font)*2U,{},worldTrack,instrumental);
         }
         else if(lm_world3d::installed)
             lm_world3d::publish("");
@@ -4604,7 +4615,7 @@ private:
                         icon("chevron-left",row.x+row.w-76*u,row.y+8*u,16*u);
                         icon("chevron-right",row.x+row.w-35*u,row.y+8*u,16*u);
                         const std::string displayValue=std::string_view(item.key)=="lyricAnimationStyle"?
-                            std::array<const char*,4>{"Classic","Edit","Karaoke","Cinematic"}[size_t(std::clamp(value,0,3))]:std::to_string(value);
+                            std::array<const char*,6>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave"}[size_t(std::clamp(value,0,5))]:std::to_string(value);
                         text(left,row.y+row.h*.36f,displayValue,9.8f*u,C_DIM,12);
                     }
                     ++categoryIndex;

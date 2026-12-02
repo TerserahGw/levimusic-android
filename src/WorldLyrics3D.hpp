@@ -50,7 +50,7 @@ inline std::atomic<int> otherArcSpread{220};
 inline std::atomic<int> firstPlacement{0},otherPlacement{2};
 inline std::atomic<bool> lyricTrailFollow{true},experimentalBeats{false};
 inline std::atomic<int> lyricAnimationStyle{0},lyricAnimationSpeed{100},lyricMotionStrength{60};
-inline std::atomic<bool> lyricIdleMotion{true};
+inline std::atomic<bool> lyricIdleMotion{true},lyricExitAnimation{true},lyricSmoothTransition{true};
 inline std::atomic<int> lyricPalette{0}; // 0 auto-per-song, 1..9 named palettes
 inline std::atomic<uint64_t> paletteSeed{1};
 inline void setPaletteSeed(std::string_view value){
@@ -74,12 +74,15 @@ inline Pose pose;
 inline std::atomic<int64_t> lastPlayerTick{0};
 inline std::atomic<uintptr_t> lastPlayerWorld{0};
 inline std::string currentLine,currentReading;
-struct Pixel{float x,y;uint8_t word=0,coverage=255;};
+struct Pixel{float x,y;uint8_t word=0,coverage=255,group=0;};
 struct GlyphMesh{std::vector<Pixel> pixels,outline;float width=0,scale=.011f;};
 inline std::shared_ptr<const std::vector<GlyphMesh>> currentMeshes;
 inline uint32_t currentStyle=0;
 inline std::vector<lm_timing::WordCue> currentWords;
 inline uint64_t lyricSerial=0;
+inline std::string currentTrack;
+inline bool currentInstrumental=false;
+inline uint64_t timelineEpoch=0;
 using TickFn=void(*)(void*);
 using RenderFn=void(*)(void*,void*,void*);
 using TessBegin=void(*)(void*,void*,int,int,int);
@@ -223,7 +226,7 @@ inline std::vector<Pixel> glyphs(std::string_view text){
             if(slice[k]==' '){++word;continue;}
             auto map=bitmap(slice[k]);
             for(int y=0;y<7;++y)for(int x=0;x<5;++x)
-                if(map[y][x]=='#')result.push_back({left+float(k*6+x),float(row?-8:2)+float(6-y),word});
+                if(map[y][x]=='#')result.push_back({left+float(k*6+x),float(row?-8:2)+float(6-y),word,255,uint8_t(row*32+k)});
         }
         text.remove_prefix(n);
         while(!text.empty()&&text.front()==' ')text.remove_prefix(1);
@@ -271,16 +274,24 @@ inline GlyphMesh rasterMesh(std::span<const uint8_t> alpha,int width,int height,
 inline void publish(std::string_view value,int start=0,int end=0,int position=0,
                     bool playing=false,std::span<const lm_timing::WordCue> words={},
                     std::span<const GlyphMesh> meshes={},uint32_t style=0,
-                    std::string_view reading={}){
+                    std::string_view reading={},std::string_view track={},bool instrumental=false){
+    std::lock_guard lock(lyricsMutex);
     const int previousStart=cueStartMs.load();
+    const int64_t stamp=nowMs();
+    const float predicted=float(cuePositionMs.load())+(cuePlaying.load()?float(std::clamp<int64_t>(stamp-cueSampleAt.load(),0,1200)):0.f);
+    const bool changedTrack=currentTrack!=track;
+    const bool changedInstrumental=currentInstrumental!=instrumental;
+    const bool jump=cueSampleAt.load()!=0&&lm_lyrics_animation::discontinuity(predicted,float(position));
+    if(changedTrack||changedInstrumental||jump)++timelineEpoch;
+    currentTrack=track;currentInstrumental=instrumental;
     cueStartMs=std::max(0,start);cueEndMs=std::max(start+1,end);
     cuePositionMs=std::max(0,position);cuePlaying=playing;
-    cueSampleAt=nowMs();
-    std::lock_guard lock(lyricsMutex);
+    cueSampleAt=stamp;
     auto bounded=value.substr(0,512);
     auto boundedReading=reading.substr(0,512);
     if(currentLine==bounded&&currentReading==boundedReading&&previousStart==std::max(0,start)&&
-       currentWords.size()==words.size()&&currentStyle==style)return;
+       currentWords.size()==words.size()&&currentStyle==style&&!changedTrack&&!changedInstrumental&&!jump&&
+       std::equal(currentWords.begin(),currentWords.end(),words.begin(),[](const auto& a,const auto& b){return a.startMs==b.startMs&&a.endMs==b.endMs&&a.text==b.text;}))return;
     currentLine=bounded;
     currentReading=boundedReading;
     currentWords.assign(words.begin(),words.end());
@@ -322,7 +333,7 @@ struct Panel{
     std::vector<float> transitionWords;
     int64_t born=0;
     int64_t appeared=0;
-    float appearedPosition=0.f;
+    float appearedPosition=0.f,animationAge=0.f;
     float entryStrength=0.f;
     int partIndex=0,partCount=1;
     int cueStart=0,cueEnd=1;
@@ -338,7 +349,7 @@ struct Panel{
     float width=0;
 };
 struct Scene{
-    uint64_t serial=0,generation=0;
+    uint64_t serial=0,generation=0,timelineEpoch=0;
     uintptr_t world=0,player=0,renderer=0;
     Vec3 origin{};
     Vec3 lastPlayer{};
@@ -613,9 +624,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     {std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
     if(!view.world||!view.time||now-view.time>1500)return;
     std::string text,reading;std::vector<lm_timing::WordCue> words;
-    std::shared_ptr<const std::vector<GlyphMesh>> meshes;uint64_t serial;
+    std::shared_ptr<const std::vector<GlyphMesh>> meshes;uint64_t serial,epoch;
+    int start,end,sampledPosition;int64_t sampledAt;bool playing;
     {std::unique_lock lock(lyricsMutex,std::try_to_lock);if(!lock)return;
-     text=currentLine;reading=currentReading;words=currentWords;meshes=currentMeshes;serial=lyricSerial;}
+     text=currentLine;reading=currentReading;words=currentWords;meshes=currentMeshes;serial=lyricSerial;epoch=timelineEpoch;
+     start=cueStartMs.load();end=cueEndMs.load();sampledPosition=cuePositionMs.load();sampledAt=cueSampleAt.load();playing=cuePlaying.load();}
     if(text.empty())renderStage=2;
     auto* rp=read<void*>(renderer,profile->rendererPlayer);
     auto* tess=read<void*>(ctx,profile->tessellator);
@@ -630,14 +643,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool reset=scene.generation!=gen||scene.world!=view.world||scene.player!=view.player
         ||scene.renderer!=reinterpret_cast<uintptr_t>(rp)||now-scene.lastFrame>1500
         ||(!scene.panels.empty()&&magnitude2(cam-scene.panels.front().anchor)>1024.f);
-    const int start=cueStartMs.load(),end=cueEndMs.load();
-    const bool playing=cuePlaying.load();
-    const int64_t sampleAge=std::clamp<int64_t>(now-cueSampleAt.load(),0,1200);
-    const float observed=float(cuePositionMs.load())+(playing?float(sampleAge):0.f);
+    const auto animationStyle=lm_lyrics_animation::styleFromInt(lyricAnimationStyle.load());
+    const bool classic=animationStyle==lm_lyrics_animation::Style::Classic;
+    const bool hardReset=reset||(!classic&&scene.timelineEpoch!=epoch);
+    const int64_t sampleAge=std::clamp<int64_t>(now-sampledAt,0,1200);
+    const float observed=float(sampledPosition)+(playing?float(sampleAge):0.f);
     float position=observed;
-    const bool newCue=scene.serial!=serial||reset;
+    const bool newCue=scene.serial!=serial||hardReset;
     if(newCue){
-        if(reset){scene.previous.clear();scene.previousUntil=0;}
+        if(hardReset||(!classic&&!lyricSmoothTransition.load())){scene.previous.clear();scene.previousUntil=0;}
         else if(scene.serial!=serial){
             int latest=-1;
             for(size_t i=0;i<scene.words.size();++i)
@@ -772,7 +786,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         scene.lastPlayer=view.position;
         if(reset)scene.filteredPlayer=view.position;
         scene.cueClock=observed;
-        scene.serial=serial;scene.generation=gen;scene.world=view.world;
+        scene.serial=serial;scene.generation=gen;scene.timelineEpoch=epoch;scene.world=view.world;
         scene.player=view.player;scene.renderer=reinterpret_cast<uintptr_t>(rp);
         if(!scene.previous.empty()){
             const int firstWordDelay=scene.words.empty()?0:
@@ -872,9 +886,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         panel.entryStrength=freshPulse?std::clamp(beat,.48f,1.f):0.f;
         if(freshPulse){scene.lastBeatPulse=pulse;freshPulse=false;}
     }
-    const bool fading=now<scene.previousUntil&&!scene.previous.empty();
+    const bool fading=now<scene.previousUntil&&!scene.previous.empty()&&(classic||lyricExitAnimation.load());
     if(scene.panels.empty()&&!fading)return;
-    const float activeFade=cueFade(position,start,end);
+    const float activeFade=(!classic&&!lyricExitAnimation.load())?(position<float(end)?1.f:0.f):cueFade(position,start,end);
     if(activeFade<=0.f)for(auto& panel:scene.panels)panel.visibleAlpha=0.f;
     auto timedAlpha=[&](const Panel& panel,uint8_t localWord){
         if(panel.reading)return 1.f;
@@ -884,7 +898,6 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         return panel.transitionWords.empty()?1.f:
             panel.transitionWords[std::min<size_t>(word,panel.transitionWords.size()-1)];
     };
-    const auto animationStyle=lm_lyrics_animation::styleFromInt(lyricAnimationStyle.load());
     const int animationSpeed=lyricAnimationSpeed.load(),motionStrength=lyricMotionStrength.load();
     const bool idleMotion=lyricIdleMotion.load();
     ColorGuard guard(colors);
@@ -920,7 +933,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float t=entryAge*.001f;
         float tilt=.005f*std::sin(t*.95f+panel.partIndex*.27f);
         const auto motion=lm_lyrics_animation::sample(animationStyle,
-            std::max(0.f,position-panel.appearedPosition),panel.partIndex,
+            panel.animationAge,panel.partIndex,
             animationSpeed,motionStrength,idleMotion);
         if(animationStyle!=lm_lyrics_animation::Style::Classic){
             scale=baseScale*motion.scale;tilt=motion.tilt;
@@ -939,6 +952,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             auto tr=tl+right*(scale*.98f),bl=tl-up*(scale*.98f),br=tr-up*(scale*.98f);
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
         };
+        std::array<lm_lyrics_animation::GroupMotion,64> groups{};
+        if(animationStyle==lm_lyrics_animation::Style::Typewriter||animationStyle==lm_lyrics_animation::Style::Wave){
+            for(size_t i=0;i<groups.size();++i)groups[i]=lm_lyrics_animation::groupMotion(animationStyle,panel.animationAge,unsigned(i),animationSpeed,motionStrength,idleMotion);
+        }
         for(int pass=0;pass<2;++pass){
             const bool outline=pass==0;
             const auto origin=anchor-cam+up*lift+panel.facing*(outline?0.f:.001f);
@@ -958,9 +975,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }
                 const float wordAlpha=leaving?transitionFade(now,scene.previousFadeStart,
                     panel.partIndex*scene.previousStagger+int(p.word)*65,1):1.f;
+                const auto group=groups[std::min<size_t>(p.group,groups.size()-1)];
                 tessColor(tess,outline?0.f:tint[0],outline?0.f:tint[1],outline?0.f:tint[2],
-                          alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*float(p.coverage)/255.f);
-                quad(origin+right*(p.x*scale)+up*(p.y*scale));
+                          alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f);
+                quad(origin+right*(p.x*scale)+up*(p.y*scale+group.lift));
             }
         }
     };
@@ -969,6 +987,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             draw(panel,panel.transitionAlpha,0.f,true);
     }
     for(auto& panel:scene.panels)if(panel.appeared){
+        panel.animationAge=std::max(0.f,position-panel.appearedPosition);
         const float appear=animationStyle==lm_lyrics_animation::Style::Classic?
             std::max(.03f,smoothstep(float(now-panel.appeared)/350.f)):
             lm_lyrics_animation::sample(animationStyle,std::max(0.f,position-panel.appearedPosition),
