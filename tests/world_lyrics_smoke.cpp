@@ -474,8 +474,9 @@ int main(){
     lyricLayoutMode=4;scene=Scene{};pose.time=nowMs();
     publish("ONE TWO THREE FOUR",0,5000,900,false,{}, {},0,{},"stack fixture");
     renderHook(renderer.data(),screen.data(),nullptr);
-    assert(std::abs(scene.panels[0].anchor.x-scene.panels[1].anchor.x)<.001f);
-    assert(std::abs(scene.panels[0].anchor.z-scene.panels[1].anchor.z)<.001f);
+    assert(std::abs(scene.panels[0].cameraLocal.x-scene.panels[1].cameraLocal.x)<.001f);
+    assert(std::abs(scene.panels[0].cameraLocal.z-scene.panels[1].cameraLocal.z)<.001f);
+    assert(scene.panels[0].cameraLocal.y>scene.panels[1].cameraLocal.y);
     lyricLayoutMode=7;lyricTrackingMode=3;scene=Scene{};pose.time=nowMs();
     publish("ANCHOR TEST",0,5000,1000,false,{}, {},0,{},"tracking fixture");
     renderHook(renderer.data(),screen.data(),nullptr);
