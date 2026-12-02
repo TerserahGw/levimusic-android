@@ -404,7 +404,7 @@ struct Panel{
     int layoutMode=0,experienceStage=0,experienceStyle=0,layoutPage=0;
     Vec3 cameraLocal{},spawnUp{0,1,0};
     float glyphCenterY=0.f;
-    bool cameraLocalValid=false;
+    bool cameraLocalValid=false,playerSpatial=false;
     int64_t trailStamp=0;
     bool trailReady=false;
     float visibleAlpha=0.f,transitionAlpha=0.f;
@@ -423,7 +423,7 @@ struct Scene{
     int previousStagger=0;
     int animationStyle=-1,layoutMode=-1,layoutSpacing=-1;
     bool layoutDepth=false,layoutThirdPerson=false,layoutAroundPlayer=true;
-    int layoutDistance=-1,layoutFont=-1;
+    int layoutDistance=-1,layoutFont=-1,layoutHeight=-1,layoutArc=-1,layoutRange=-1;
     float waterVisual=0.f,caveVisual=0.f;
     bool wasPlaying=false;
     float frameMs=16.7f;
@@ -718,6 +718,20 @@ inline Vec3 thirdPersonArc(Pose view,Vec3 cam,CameraBasis b,float x,float y,floa
         return cam+cameraWorld(b,{std::clamp(x,-.38f,.38f)*distance,std::clamp(y,-.28f,.23f)*distance,distance});
     return p;
 }
+// Genuine player-space placement. Never project a far-side word onto the
+// near-side screen plane. A new cue rotates the world sector deterministically.
+inline Vec3 spatialLyricAnchor(Pose view,int mode,size_t index,size_t count,uint64_t seed,float radius,float height,float range,float arc){
+    constexpr float tau=6.28318530718f,deg=.01745329252f;
+    const float phase=float((seed*2654435761ULL)%3600ULL)*.1f*deg;
+    const float u=count>1?float(index)/float(count-1):.5f;
+    float angle=phase,radial=1.f,dy=0.f;
+    if(mode==2){angle+=tau*float(index)/float(std::max<size_t>(1,count));dy=.36f*range*std::sin(angle);}
+    else if(mode==3){angle+=(u-.5f)*std::clamp(arc,180.f,330.f)*deg;dy=range*(.25f-.5f*std::abs(2.f*u-1.f));}
+    else if(mode==6){angle+=(u-.5f)*std::clamp(arc,200.f,330.f)*deg;radial=.87f+.20f*float(index%3)/2.f;dy=(.5f-u)*range;}
+    else {angle+=float(index)*2.39996323f;radial=.86f+.22f*(.5f+.5f*std::sin(float(index)*1.73f+phase));dy=.48f*range*std::sin(float(index)*2.1f+phase);}
+    const float d=std::clamp(radius*radial,1.15f,4.4f);
+    return view.position+Vec3{-std::sin(angle)*d,height+dy,std::cos(angle)*d};
+}
 inline float trackingYaw(Pose view,Vec3 cam){
     const auto offset=view.position+Vec3{0,1.6f,0}-cam;
     if(magnitude2(offset)<=6.25f||offset.x*offset.x+offset.z*offset.z<.0001f)return view.yaw;
@@ -793,8 +807,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int chosenLayout=experienceStage==1&&lyricIntroPlacement.load()==0?7:lyricLayoutMode.load();
     const int chosenDistance=thirdView?otherDistanceTenths.load():lyricDistanceTenths.load();
     const int chosenFont=thirdView?otherFontPercent.load():lyricFontPercent.load();
+    const int chosenHeight=thirdView?otherHeightTenths.load():lyricHeightTenths.load();
+    const int chosenArc=thirdView?otherArcSpread.load():lyricScatterFov.load();
+    const int chosenRange=thirdView?otherVerticalRangeTenths.load():lyricVerticalRangeTenths.load();
     const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||
-        (chosenLayout&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont)));;
+        (chosenLayout&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange)));;
     const bool newCue=scene.serial!=serial||hardReset||relayout;
     const bool changedStyle=scene.animationStyle!=int(animationStyle);
     // Never revive an outgoing cue after its effect is disabled or style changes.
@@ -846,7 +863,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int fontPercent=std::clamp(thirdPerson?otherFontPercent.load():
             lyricFontPercent.load(),60,200);
         const int advancedMode=chosenLayout;
-        scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;scene.layoutAroundPlayer=lyricAroundPlayer.load();scene.layoutDistance=chosenDistance;scene.layoutFont=chosenFont;
+        scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;scene.layoutAroundPlayer=lyricAroundPlayer.load();scene.layoutDistance=chosenDistance;scene.layoutFont=chosenFont;scene.layoutHeight=chosenHeight;scene.layoutArc=chosenArc;scene.layoutRange=chosenRange;
         float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
         if(advancedMode&&lyricAntiOverlap.load()&&meshes)for(const auto& mesh:*meshes)
             step=std::max(step,std::min(2.0f,mesh.width*mesh.scale*float(fontPercent)*.01f+.15f));
@@ -879,36 +896,54 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const auto packed=lm_lyrics_layout::pack(advancedMode,page,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load(),pageHeights);
             slots.insert(slots.end(),packed.begin(),packed.end());
         }
-        // Scatter / Orbit / Arc / Cinematic use a player-centred semicircle
-        // in third person; Ground/Stack/Front preserve their readable pattern.
+        // Scatter / Orbit / Arc / Cinematic now occupy actual world sectors,
+        // including the far side of the player. Ground/Stack/Front stay readable.
         const bool playerArc=thirdPerson&&lyricAroundPlayer.load()&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6);
         std::vector<Vec3> advancedPositions;
         if(advancedMode){
             advancedPositions.reserve(slots.size());
             for(size_t i=0;i<slots.size();++i){
                 auto& s=slots[i];const float z=visibleDistance*(1.f+s.z);
-                const float y=thirdPerson?std::clamp(s.y*.80f-.055f,-.30f,.23f):s.y;
-                float x=s.x;
-                if(playerArc&&(advancedMode==1||advancedMode==6))x=std::clamp(x+.055f*std::sin(float(serial%31)*.73f),-.35f,.35f);
-                const float radius=std::clamp(camDistance*.30f,.65f,1.65f)*(1.f+s.z);
-                Vec3 point=playerArc?thirdPersonArc(view,cam,basis,x,y,z,radius):
-                    cam+cameraWorld(basis,{x*z,y*z,z});
+                // The default height is torso-level in world coordinates,
+                // not eye-level or a fraction of the camera pitch.
+                const float bodyHeight=.55f+float(chosenHeight)*.1f;
+                const float radius=std::clamp(configuredDistance,1.35f,3.8f);
+                Vec3 point;
+                if(playerArc){
+                    const size_t first=i/size_t(pageSize)*size_t(pageSize);
+                    const size_t count=std::min(size_t(pageSize),slots.size()-first);
+                    point=spatialLyricAnchor(view,advancedMode,i-first,count,serial+first*17,radius,bodyHeight,
+                        std::clamp(float(chosenRange)*.1f,0.f,.65f),float(chosenArc));
+                    // A farther word must not be enlarged simply because it is behind the avatar.
+                    s.scale=std::clamp(s.scale,.32f,1.f);
+                }else if(thirdPerson){
+                    const Vec3 torso=view.position+Vec3{0,bodyHeight,0};
+                    auto center=cameraLocal(basis,torso-cam);
+                    const float depth=std::max(1.1f,center.z*.88f)*(1.f+s.z*.45f);
+                    const float y=std::clamp(center.y/std::max(.55f,center.z)+s.y*.57f,-.42f,.16f);
+                    point=cam+cameraWorld(basis,{s.x*depth,y*depth,depth});
+                    if(advancedMode==5)point.y=std::min(point.y,view.position.y+.16f+float(chosenHeight)*.1f);
+                }else point=cam+cameraWorld(basis,{s.x*z,s.y*z,z});
                 auto loc=cameraLocal(basis,point-cam);
                 const float depth=std::max(.55f,loc.z);
                 s.z=depth/visibleDistance-1.f;
                 s.x=loc.x/depth;s.y=loc.y/depth;
-                s.scale=std::min({s.scale,std::max(.001f,(.49f-std::abs(s.x))*2.f/(lm_lyrics_layout::motionHeadroom*std::max(.045f,widths[i]))),
-                    std::max(.001f,(.33f-std::abs(s.y))*2.f/(lm_lyrics_layout::motionHeadroom*std::max(.035f,heights[i])))});
+                // Offscreen spatial words keep their real position and size;
+                // rotating the camera can reveal them instead of teleporting them.
+                if(!playerArc)s.scale=std::min({s.scale,std::max(.001f,(.49f-std::abs(s.x))*2.f/(lm_lyrics_layout::motionHeadroom*std::max(.045f,widths[i]))),
+                    std::max(.001f,(.43f-std::abs(s.y))*2.f/(lm_lyrics_layout::motionHeadroom*std::max(.035f,heights[i])))});
                 advancedPositions.push_back(point);
             }
             // Refit measured glyph bounds after projecting the actual world arc.
             for(size_t i=0;i<slots.size();++i)for(size_t j=(i/size_t(pageSize))*size_t(pageSize);j<i;++j){
                 auto& a=slots[i];auto& b=slots[j];
+                if(playerArc&&(cameraLocal(basis,advancedPositions[i]-cam).z<.55f||cameraLocal(basis,advancedPositions[j]-cam).z<.55f))continue;
                 const float dx=std::abs(a.x-b.x),dy=std::abs(a.y-b.y);
                 const float ex=.5f*lm_lyrics_layout::motionHeadroom*(widths[i]*a.scale+widths[j]*b.scale);
                 const float ey=.5f*lm_lyrics_layout::motionHeadroom*(heights[i]*a.scale+heights[j]*b.scale);
                 const float factor=std::clamp(std::max((dx-std::min(.025f,dx*.20f))/std::max(.0001f,ex),(dy-std::min(.018f,dy*.20f))/std::max(.0001f,ey)),.001f,1.f);
                 a.scale*=factor;b.scale*=factor;
+                if(playerArc){a.scale=std::max(.20f,a.scale);b.scale=std::max(.20f,b.scale);}
             }
             if(advancedMode==4)for(size_t first=0;first<slots.size();first+=size_t(pageSize)){
                 const size_t last=std::min(slots.size(),first+size_t(pageSize));float common=1.f;
@@ -986,7 +1021,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 float(panel.letters)*6.f)*panel.pixelScale*float(fontPercent)*.01f;
             if(panel.width>2.25f){panel.pixelScale*=2.25f/panel.width;panel.width=2.25f;}
             panel.anchor=place(base,right,i);
-            if(advancedMode){const float s=slots[i].scale*(1.f+slots[i].z);panel.pixelScale*=s;panel.width*=s;panel.glyphCenterY=centers[i];}
+            if(advancedMode){const float s=slots[i].scale*(playerArc?1.f:std::clamp(1.f+slots[i].z,.45f,2.4f));panel.pixelScale*=s;panel.width*=s;panel.glyphCenterY=centers[i];}
+            panel.playerSpatial=playerArc;
             panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=advancedMode?basis.up:Vec3{0,1,0};
             panel.visualAnchor=panel.anchor;
             panel.spawnPlayer=view.position;
@@ -1008,6 +1044,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const Panel basePanel=scene.panels[parent];
                 Panel panel;
                 panel.reading=true;panel.partIndex=basePanel.partIndex;
+                panel.playerSpatial=basePanel.playerSpatial;
                 panel.layoutMode=basePanel.layoutMode;panel.layoutPage=basePanel.layoutPage;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
                 panel.partCount=basePanel.partCount;panel.cueStart=start;panel.cueEnd=end;
                 panel.fontPercent=std::max(42,fontPercent*62/100);
@@ -1093,6 +1130,24 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const auto tracking=lm_lyrics_placement::tracking(lyricTrackingMode.load());
     const auto liveBasis=cameraBasis(view,cam);
     auto follow=[&](std::vector<Panel>& panels){for(auto& panel:panels){
+        if(panel.playerSpatial){
+            using lm_lyrics_placement::Tracking;
+            Vec3 target=panel.anchor;
+            if(tracking!=Tracking::World&&(tracking!=Tracking::Legacy||lyricTrailFollow.load())){
+                const Vec3 origin=tracking==Tracking::Elastic?scene.filteredPlayer:view.position;
+                target=panel.anchor+(origin-panel.spawnPlayer);
+                // Camera-follow rotates the *world ring* around the player in yaw,
+                // not pitch. The body-relative height never drifts upwards.
+                if(tracking==Tracking::Camera){
+                    const float a=(trackingYaw(view,cam)-panel.spawnYaw)*.01745329252f;
+                    const Vec3 d=panel.anchor-panel.spawnPlayer;
+                    target=origin+Vec3{d.x*std::cos(a)+d.z*std::sin(a),d.y,-d.x*std::sin(a)+d.z*std::cos(a)};
+                }
+            }
+            const float w=lm_lyrics_placement::followWeight(dt,lyricTrackingSmoothness.load(),tracking==Tracking::Elastic);
+            panel.visualAnchor=tracking==Tracking::World?target:panel.visualAnchor+(target-panel.visualAnchor)*w;
+            panel.visualLift=0.f;panel.facing=liveBasis.forward*(-1.f);panel.right=liveBasis.right;panel.spawnUp=liveBasis.up;continue;
+        }
         if(tracking!=lm_lyrics_placement::Tracking::Legacy){
             using lm_lyrics_placement::Tracking;
             if(tracking==Tracking::World){panel.visualAnchor=panel.anchor;panel.visualLift=0.f;continue;}

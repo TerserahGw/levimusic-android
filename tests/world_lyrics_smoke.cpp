@@ -537,6 +537,20 @@ int main(){
     const auto rightArc=thirdPersonArc(arcPose,arcCam,arcBasis,.35f,-.055f,3.f,1.2f);
     assert(std::abs(left.x-rightArc.x)>2.f&&mid.z<-.9f);
     for(auto point:{left,mid,rightArc}){auto q=cameraLocal(arcBasis,point-arcCam);assert(q.z>0&&std::abs(q.y/q.z+.055f)<.01f);}
+    // A spatial mode MUST occupy both sides of the player and remain near
+    // body height even if camera pitch or distance changes.
+    for(int m:{1,2,3,6}){
+        bool near=false,far=false;float minX=10.f,maxX=-10.f;
+        for(size_t i=0;i<8;++i){
+            auto p=spatialLyricAnchor(arcPose,m,i,8,123,1.8f,.55f,.4f,240.f);
+            auto delta=p-arcPose.position;
+            near|=delta.z<-.10f;far|=delta.z>.10f;
+            minX=std::min(minX,delta.x);maxX=std::max(maxX,delta.x);
+            assert(delta.y>=.30f&&delta.y<=.80f);
+            assert(std::hypot(delta.x,delta.z)>1.1f);
+        }
+        assert(near&&far&&maxX-minX>1.5f);
+    }
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
