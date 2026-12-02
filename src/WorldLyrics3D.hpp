@@ -4,6 +4,7 @@
 #include "WorldLyricsBindings.hpp"
 #include "WordTiming.hpp"
 #include "LyricsAnimation.hpp"
+#include "LyricsGlyphGroups.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include <pl/memory/Hook.hpp>
 #include <pl/memory/Signature.hpp>
@@ -238,7 +239,7 @@ inline std::vector<Pixel> glyphs(std::string_view text){
 // Build two separate silhouettes: colored glyph coverage and an outer contour.
 // The dark contour only occupies empty cells beside a glyph, never each pixel.
 inline GlyphMesh rasterMesh(std::span<const uint8_t> alpha,int width,int height,
-                           int baseline,int step=2){
+                           int baseline,int step=2,std::span<const float> groupEnds={}){
     GlyphMesh mesh;
     if(width<=0||height<=0||step<=0||alpha.size()!=size_t(width)*size_t(height))return mesh;
     const int cols=(width+step-1)/step,rows=(height+step-1)/step;
@@ -253,7 +254,8 @@ inline GlyphMesh rasterMesh(std::span<const uint8_t> alpha,int width,int height,
         cells[size_t(cy)*size_t(cols)+size_t(cx)]=uint8_t(sum/std::max(n,1));
     }
     auto pixel=[&](int x,int y,uint8_t coverage){
-        return Pixel{float(x)-float(cols)*.5f,float(baseline)/float(step)-float(y),0,coverage};
+        return Pixel{float(x)-float(cols)*.5f,float(baseline)/float(step)-float(y),0,coverage,
+            lm_lyrics_glyphs::groupAt(float(x*step)+float(step)*.5f,groupEnds)};
     };
     for(int y=0;y<rows;++y)for(int x=0;x<cols;++x){
         const auto at=size_t(y)*size_t(cols)+size_t(x);
@@ -285,7 +287,7 @@ inline void publish(std::string_view value,int start=0,int end=0,int position=0,
     const bool changedInstrumental=currentInstrumental!=instrumental;
     const bool jump=cueSampleAt.load()!=0&&lm_lyrics_animation::discontinuity(predicted,float(position));
     const uint64_t seek=requestedSeek.load(std::memory_order_relaxed);
-    const bool explicitChange=changedTrack||changedInstrumental||seek!=seenSeek;
+    const bool explicitChange=changedTrack||seek!=seenSeek;
     seenSeek=seek;
     if(explicitChange)++explicitEpoch;
     if(explicitChange||jump)++timelineEpoch;
@@ -296,7 +298,7 @@ inline void publish(std::string_view value,int start=0,int end=0,int position=0,
     auto bounded=value.substr(0,512);
     auto boundedReading=reading.substr(0,512);
     if(currentLine==bounded&&currentReading==boundedReading&&previousStart==std::max(0,start)&&
-       currentWords.size()==words.size()&&currentStyle==style&&!explicitChange&&!jump&&
+       currentWords.size()==words.size()&&currentStyle==style&&!explicitChange&&!changedInstrumental&&!jump&&
        std::equal(currentWords.begin(),currentWords.end(),words.begin(),[](const auto& a,const auto& b){return a.startMs==b.startMs&&a.endMs==b.endMs&&a.text==b.text;}))return;
     currentLine=bounded;
     currentReading=boundedReading;
@@ -655,6 +657,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         ||(!scene.panels.empty()&&magnitude2(cam-scene.panels.front().anchor)>1024.f);
     const auto animationStyle=lm_lyrics_animation::styleFromInt(lyricAnimationStyle.load());
     const bool classic=animationStyle==lm_lyrics_animation::Style::Classic;
+    const bool typing=animationStyle==lm_lyrics_animation::Style::Typewriter;
     const bool hardReset=reset||scene.explicitEpoch!=explicitChangeEpoch||(!classic&&scene.timelineEpoch!=epoch);
     const int64_t sampleAge=std::clamp<int64_t>(now-sampledAt,0,1200);
     const float observed=float(sampledPosition)+(playing?float(sampleAge):0.f);
@@ -784,7 +787,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.pixels=raster?(*meshes)[i].pixels:glyphs(parts[i]);
             if(raster)panel.outline=(*meshes)[i].outline;
             panel.born=scene.words.empty()?now+int64_t(i)*spacing:now;
-            panel.revealPosition=start+(scene.words.empty()?int(i)*spacing:0);
+            panel.revealPosition=start+(scene.words.empty()?int(i)*(typing?std::min(std::max(spacing,210),std::max(55,duration/int(std::max<size_t>(1,parts.size())))):spacing):0);
             scene.panels.push_back(std::move(panel));
         }
         // Original script stays primary; romanization is a smaller subtitle.
@@ -1047,7 +1050,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     for(auto& panel:scene.panels)if(panel.appeared){
         panel.animationAge=std::max(0.f,position-panel.appearedPosition);
-        const float appear=animationStyle==lm_lyrics_animation::Style::Classic?
+        const float appear=typing?1.f:animationStyle==lm_lyrics_animation::Style::Classic?
             std::max(.03f,smoothstep(float(now-panel.appeared)/350.f)):
             lm_lyrics_animation::sample(animationStyle,std::max(0.f,position-panel.appearedPosition),
                 panel.partIndex,animationSpeed,motionStrength,idleMotion).alpha;

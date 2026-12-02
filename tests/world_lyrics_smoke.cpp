@@ -387,7 +387,12 @@ int main(){
         assert(scene.explicitEpoch!=epoch&&scene.previous.empty());
         publish("♪",2000,5000,2000,false,{}, {},0,{},"track A",true);
         renderHook(renderer.data(),screen.data(),nullptr);
-        assert(scene.previous.empty());
+        assert(!scene.previous.empty());
+        assert(scene.explicitEpoch!=epoch); // normal instrumental boundary is not a seek
+        const auto instrumentalEpoch=scene.explicitEpoch;
+        publish("VOCAL",2200,5000,2200,false,{}, {},0,{},"track A",false);
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.explicitEpoch==instrumentalEpoch&&!scene.previous.empty());
         publish("NEW",3000,6000,3000,false,{}, {},0,{},"track B");
         renderHook(renderer.data(),screen.data(),nullptr);
         assert(scene.previous.empty());
@@ -413,6 +418,13 @@ int main(){
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(scene.previous.empty());
     lyricAnimationStyle=0;
+    const std::array<float,3> widths{10.f,10.f,10.f};
+    const auto ends=lm_lyrics_glyphs::boundaries(widths,8.f);
+    assert(ends.size()==2&&lm_lyrics_glyphs::groupAt(9.f,ends)==0&&lm_lyrics_glyphs::groupAt(24.f,ends)==1);
+    assert(lm_lyrics_glyphs::independentRun("夜に駆")&&!lm_lyrics_glyphs::independentRun("fi")&&!lm_lyrics_glyphs::independentRun("á"));
+    std::vector<uint8_t> raster(40*8,255);
+    auto indexedRaster=rasterMesh(raster,40,8,8,2,ends);
+    assert(std::any_of(indexedRaster.pixels.begin(),indexedRaster.pixels.end(),[](const Pixel& p){return p.group==2;}));
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

@@ -280,6 +280,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
         "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;");
     auto setColor=env->GetMethodID(paintClass,"setColor","(I)V");
     auto measure=env->GetMethodID(paintClass,"measureText","(Ljava/lang/String;)F");
+    auto textWidths=env->GetMethodID(paintClass,"getTextWidths","(Ljava/lang/String;[F)I");
     auto faceCreate=env->GetStaticMethodID(faceClass,"create",
         "(Ljava/lang/String;I)Landroid/graphics/Typeface;");
     auto bitmapCreate=env->GetStaticMethodID(bitmapClass,"createBitmap",
@@ -292,7 +293,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     auto configField=env->GetStaticFieldID(configClass,"ARGB_8888",
         "Landroid/graphics/Bitmap$Config;");
     if(clearException(env,"world font methods")||!paintCtor||!setSize||!setScale||!setSkew||!setBold||!setFace||!setColor||
-       !measure||!faceCreate||!bitmapCreate||!getPixels||!recycle||
+       !measure||!textWidths||!faceCreate||!bitmapCreate||!getPixels||!recycle||
        !canvasCtor||!draw||!configField)return false;
     jobject config=env->GetStaticObjectField(configClass,configField);
     const bool minecraft=font==0;
@@ -357,7 +358,24 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                     std::vector<uint8_t> alpha(rgba.size());
                     for(size_t i=0;i<rgba.size();++i)alpha[i]=uint8_t(uint32_t(rgba[i])>>24);
                     const int sampleStep=minecraft?(complex?4:2):(complex?1:2);
-                    mesh=lm_world3d::rasterMesh(alpha,width,height,80,sampleStep);
+                    std::vector<float> ends;
+                    if(lm_lyrics_glyphs::independentRun(part)){
+                        const jsize length=env->GetStringLength(text);
+                        if(length>1&&length<=64){
+                            jfloatArray advances=env->NewFloatArray(length);
+                            if(advances){
+                                const jint count=env->CallIntMethod(paint,textWidths,text,advances);
+                                if(!clearException(env,"glyph advances")&&count==length){
+                                    std::vector<float> widths(static_cast<size_t>(length));
+                                    env->GetFloatArrayRegion(advances,0,length,widths.data());
+                                    if(!clearException(env,"glyph advance array"))
+                                        ends=lm_lyrics_glyphs::boundaries(widths,8.f);
+                                }
+                                env->DeleteLocalRef(advances);
+                            }else clearException(env,"glyph advance allocation");
+                        }
+                    }
+                    mesh=lm_world3d::rasterMesh(alpha,width,height,80,sampleStep,ends);
                     if(minecraft&&complex)mesh.outline.clear();
                     mesh.scale*=2.f/3.f; // keep world size while increasing raster density
                     if(mesh.pixels.empty())ok=false;

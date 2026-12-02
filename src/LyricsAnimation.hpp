@@ -35,6 +35,8 @@ inline Motion sample(Style style,float ageMs,int part,int speedPercent,
             m.scale=1.f+.20f*strength*std::sin(unit(age/420.f)*3.14159265f);
             break;
         case Style::Typewriter:
+            m.alpha=1.f;
+            break;
         case Style::Wave:
             m.alpha=.03f+.97f*smooth(age/100.f);
             break;
@@ -58,7 +60,7 @@ inline GroupMotion groupMotion(Style style,float ageMs,unsigned group,
                                int speedPercent,int strengthPercent,bool idle){
     const float age=std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f;
     const float strength=float(std::clamp(strengthPercent,0,100))*.01f;
-    const float phase=age-float(group)*85.f;
+    const float phase=age-float(group)*(style==Style::Typewriter?125.f:85.f);
     if(style==Style::Typewriter)return {phase>=0.f?1.f:0.f,0.f};
     if(style==Style::Wave){
         const float entry=phase<0.f?0.f:.15f+.85f*smooth(phase/220.f);
@@ -69,7 +71,7 @@ inline GroupMotion groupMotion(Style style,float ageMs,unsigned group,
 }
 inline bool groupVisible(Style style,float ageMs,unsigned group,int speedPercent){
     if(style!=Style::Typewriter&&style!=Style::Wave)return true;
-    return std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f>=float(group)*85.f;
+    return std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f>=float(group)*(style==Style::Typewriter?125.f:85.f);
 }
 inline bool discontinuity(float predicted,float observed){
     return std::abs(predicted-observed)>900.f;
