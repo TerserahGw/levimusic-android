@@ -673,6 +673,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int64_t pausedDelta=std::max<int64_t>(0,now-scene.lastFrame);
         scene.previousFadeStart+=pausedDelta;scene.previousUntil+=pausedDelta;
     }
+    if(changedStyle&&!newCue&&!classic)for(auto& panel:scene.panels){
+        if(panel.appeared){panel.appearedPosition=observed;panel.animationAge=0.f;}
+    }
     scene.animationStyle=int(animationStyle);scene.wasPlaying=playing;
     if(newCue){
         if(hardReset||(!classic&&(changedStyle||!lyricSmoothTransition.load()||!lyricExitAnimation.load()))){scene.previous.clear();scene.previousUntil=0;}
@@ -930,6 +933,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     };
     const int animationSpeed=lyricAnimationSpeed.load(),motionStrength=lyricMotionStrength.load();
     const bool idleMotion=lyricIdleMotion.load();
+    for(auto& panel:scene.panels)if(panel.appeared)
+        panel.animationAge=std::max(0.f,position-panel.appearedPosition);
     ColorGuard guard(colors);
     // Admit whole panels, not partial glyphs. Active panels take priority over
     // outgoing ones. The same selection is used for the count and emission.
@@ -941,7 +946,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto reservePanel=[&](Panel& panel,bool leaving){
         size_t visible=0;
         auto visiblePixel=[&](const Pixel& pixel){
-            return (leaving?exitAlpha(panel,pixel.word):timedAlpha(panel,pixel.word))>0.f;
+            return (leaving?exitAlpha(panel,pixel.word):timedAlpha(panel,pixel.word))>0.f&&
+                lm_lyrics_animation::groupVisible(animationStyle,panel.animationAge,
+                    std::min<unsigned>(pixel.group,63),animationSpeed);
         };
         for(const auto& pixel:panel.pixels)if(visiblePixel(pixel))++visible;
         for(const auto& pixel:panel.outline)if(visiblePixel(pixel))++visible;
@@ -980,11 +987,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         const Vec3 right=panel.right*std::cos(tilt)+Vec3{0,1,0}*std::sin(tilt);
         const Vec3 up=Vec3{0,1,0}*std::cos(tilt)-panel.right*std::sin(tilt);
-        Vec3 anchor=panel.visualAnchor;
+        Vec3 anchor=panel.visualAnchor+panel.right*motion.lateral;
         if(animationStyle==lm_lyrics_animation::Style::Classic)
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
                   +panel.entryStrength*.055f*pulseFade;
         else lift=motion.lift;
+        if(!classic&&leaving){
+            const float exit=1.f-transitionFade(now,scene.previousFadeStart,panel.partIndex*scene.previousStagger,1);
+            if(animationStyle==lm_lyrics_animation::Style::Edit)lift+=.28f*exit;
+            if(animationStyle==lm_lyrics_animation::Style::Cinematic)lift+=.32f*exit;
+        }
         if(lyricTrailFollow.load()){
             lift+=panel.visualLift;
         }
@@ -994,7 +1006,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         };
         std::array<lm_lyrics_animation::GroupMotion,64> groups{};
         if(animationStyle==lm_lyrics_animation::Style::Typewriter||animationStyle==lm_lyrics_animation::Style::Wave){
-            const size_t limit=std::min(groups.size(),std::max<size_t>(1,panel.letters+1));
+            const size_t limit=groups.size();
             for(size_t i=0;i<limit;++i)groups[i]=lm_lyrics_animation::groupMotion(animationStyle,panel.animationAge,unsigned(i),animationSpeed,motionStrength,idleMotion);
         }
         for(int pass=0;pass<2;++pass){
@@ -1011,12 +1023,18 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     if(wi>=0&&size_t(wi)<scene.words.size()){
                         const auto& word=scene.words[size_t(wi)];
                         const float weight=lm_lyrics_animation::karaokeWeight(position,word.startMs,word.endMs);
-                        for(auto& channel:tint)channel*=.58f+.42f*weight;
+                        if(weight>=.99f)tint={.62f,.92f,1.f};
+                        else tint={.29f,.32f,.40f};
                     }
+                }
+                if(!leaving&&!panel.reading&&animationStyle==lm_lyrics_animation::Style::Karaoke&&scene.words.empty()){
+                    if(panel.partIndex==currentPart)tint={.62f,.92f,1.f};
+                    else tint={.29f,.32f,.40f};
                 }
                 const float wordAlpha=leaving?transitionFade(now,scene.previousFadeStart,
                     panel.partIndex*scene.previousStagger+int(p.word)*65,1):1.f;
                 const auto group=groups[std::min<size_t>(p.group,groups.size()-1)];
+                if(group.alpha<=0.f)continue;
                 tessColor(tess,outline?0.f:tint[0],outline?0.f:tint[1],outline?0.f:tint[2],
                           alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f);
                 quad(origin+right*(p.x*scale)+up*(p.y*scale+group.lift));

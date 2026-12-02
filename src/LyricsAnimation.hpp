@@ -8,7 +8,7 @@ inline constexpr int maxStyle=5;
 inline Style styleFromInt(int value) {
     return static_cast<Style>(std::clamp(value,0,maxStyle));
 }
-struct Motion { float scale=1.f, lift=0.f, tilt=0.f, alpha=1.f; };
+struct Motion { float scale=1.f, lift=0.f, tilt=0.f, alpha=1.f, lateral=0.f; };
 inline float unit(float x) { return std::clamp(x,0.f,1.f); }
 inline float smooth(float x) { x=unit(x);return x*x*(3.f-2.f*x); }
 // These transforms never change the source cue or word timestamps.
@@ -21,28 +21,31 @@ inline Motion sample(Style style,float ageMs,int part,int speedPercent,
     switch(style) {
         case Style::Classic: break; // original renderer path is retained
         case Style::Edit: {
-            const float p=unit(age/330.f);
+            const float p=unit(age/580.f);
             const float ease=1.f-(1.f-p)*(1.f-p)*(1.f-p);
-            m.scale=1.f+strength*(-.32f*(1.f-ease)+.20f*std::sin(p*3.14159265f));
-            m.lift=-.10f*strength*(1.f-ease);
-            m.tilt=(part%2==0?1.f:-1.f)*.08f*strength*(1.f-ease);
-            m.alpha=.03f+.97f*smooth(age/160.f);
+            m.scale=1.f+strength*(-.72f*(1.f-ease)+.54f*std::sin(p*3.14159265f));
+            m.lift=-.42f*strength*(1.f-ease);
+            m.tilt=(part%2==0?1.f:-1.f)*.38f*strength*(1.f-ease);
+            m.lateral=(part%2==0?-1.f:1.f)*.20f*strength*(1.f-ease);
+            m.alpha=.12f+.88f*smooth(age/230.f);
             break;
         }
         case Style::Karaoke:
-            m.alpha=.03f+.97f*smooth(age/120.f);
+            m.alpha=.55f+.45f*smooth(age/180.f);
+            m.scale=1.f+.20f*strength*std::sin(unit(age/420.f)*3.14159265f);
             break;
         case Style::Typewriter:
         case Style::Wave:
             m.alpha=.03f+.97f*smooth(age/100.f);
             break;
         case Style::Cinematic: {
-            const float p=smooth(age/700.f);
-            m.scale=1.f-.13f*strength*(1.f-p);
-            m.lift=-.10f*strength*(1.f-p);
-            m.alpha=.03f+.97f*p;
-            if(idle){m.lift+=.025f*strength*std::sin(phase*1.1f);
-                m.tilt=.009f*strength*std::sin(phase*.8f);}
+            const float p=smooth(age/1050.f);
+            m.scale=1.f-.35f*strength*(1.f-p);
+            m.lift=-.40f*strength*(1.f-p);
+            m.lateral=(part%2==0?-1.f:1.f)*.28f*strength*(1.f-p);
+            m.alpha=.10f+.90f*p;
+            if(idle){m.lift+=.11f*strength*std::sin(phase*1.1f);
+                m.tilt=.025f*strength*std::sin(phase*.8f);}
             break;
         }
     }
@@ -55,14 +58,18 @@ inline GroupMotion groupMotion(Style style,float ageMs,unsigned group,
                                int speedPercent,int strengthPercent,bool idle){
     const float age=std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f;
     const float strength=float(std::clamp(strengthPercent,0,100))*.01f;
-    const float phase=age-float(group)*60.f;
-    if(style==Style::Typewriter)return {smooth(phase/65.f),0.f};
+    const float phase=age-float(group)*85.f;
+    if(style==Style::Typewriter)return {phase>=0.f?1.f:0.f,0.f};
     if(style==Style::Wave){
-        const float entry=smooth(phase/130.f);
-        const float wave=idle?std::sin(age*.006f-float(group)*.8f)*.045f*strength:0.f;
-        return {entry,(-.06f*(1.f-entry)*strength+wave)*entry};
+        const float entry=phase<0.f?0.f:.15f+.85f*smooth(phase/220.f);
+        const float wave=idle?std::sin(age*.006f-float(group)*.95f)*.20f*strength:0.f;
+        return {entry,(-.22f*(1.f-entry)*strength+wave)*entry};
     }
     return {};
+}
+inline bool groupVisible(Style style,float ageMs,unsigned group,int speedPercent){
+    if(style!=Style::Typewriter&&style!=Style::Wave)return true;
+    return std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f>=float(group)*85.f;
 }
 inline bool discontinuity(float predicted,float observed){
     return std::abs(predicted-observed)>900.f;

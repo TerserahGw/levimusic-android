@@ -2355,12 +2355,12 @@ constexpr std::array<SettingRow,63> quickSettings{{
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
     {"lyricTrailFollow","Follow player and rise",8,0,1,true},
-    {"lyricAnimationStyle","3D animation style",8,0,5,false},
-    {"lyricAnimationSpeed","Animation speed (%)",8,50,200,false},
-    {"lyricMotionStrength","Motion strength (%)",8,0,100,false},
-    {"lyricIdleMotion","Idle motion (new styles)",8,0,1,true},
-    {"lyricExitAnimation","Exit animation (new styles)",8,0,1,true},
-    {"lyricSmoothTransition","Smooth transitions (new styles)",8,0,1,true},
+    {"lyricAnimationStyle","3D animation style",9,0,5,false},
+    {"lyricAnimationSpeed","Animation speed (%)",9,50,200,false},
+    {"lyricMotionStrength","Motion strength (%)",9,0,100,false},
+    {"lyricIdleMotion","Idle motion (new styles)",9,0,1,true},
+    {"lyricExitAnimation","Exit animation (new styles)",9,0,1,true},
+    {"lyricSmoothTransition","Smooth transitions (new styles)",9,0,1,true},
     {"romanizeLyrics","Romanized subtitles",0,0,1,true},
     {"hud","Show compact player HUD",3,0,1,true},
     {"hudLyrics","Show HUD lyrics",3,0,1,true},
@@ -2408,7 +2408,7 @@ constexpr std::array<SettingRow,63> quickSettings{{
     {"eqBand9","EQ 16000 Hz (dB)",7,-12,12,false},
     {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
     {"ambientReactive","Reactive ambient [Bridge / Media3]",4,0,1,true},
-    {"lyricBeats","3D Lyrics Beats (Bridge audio)",8,0,1,true},
+    {"lyricBeats","3D Lyrics Beats (Bridge audio)",9,0,1,true},
     {"crossfade","Crossfade [Bridge / Embedded]",4,0,1,true},
     {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
     {"immersiveSound","Immersive Sound [Bridge / Media3]",4,0,1,true},
@@ -2427,7 +2427,7 @@ inline Rect settingsCategoryRow(const UI& l,int index){
     const float u=l.m;const Rect side=settingsSidebar(l);
     // All current categories always fit; on shorter surfaces the rows compact
     // themselves instead of disappearing below the panel.
-    const float step=std::max(18*u,std::min(38*u,(side.h-12*u)/9.f));
+    const float step=std::max(18*u,std::min(38*u,(side.h-12*u)/10.f));
     return {side.x+6*u,side.y+6*u+index*step,side.w-12*u,step-5*u};
 }
 inline Rect settingsContent(const UI& l){
@@ -3987,7 +3987,7 @@ private:
                 pl::modmenu::requestOpenMenu();
             }else{
                 bool category=false;
-                for(int page=0;page<9;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
+                for(int page=0;page<10;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
                     std::lock_guard lock(mu_);settingsPage_=page;settingsScroll_=0;
                     bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();
                     category=true;break;
@@ -4555,14 +4555,14 @@ private:
             text(l.outer.x+34*u,l.outer.y+52*u,"Changes are saved automatically",9.2f*u,C_DIM,48);
             box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
-            static constexpr const char* tabs[]={"LYRICS","FIRST PERSON","OTHER CAMERAS","UI & HUD","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D LYRICS"};
+            static constexpr const char* tabs[]={"LYRICS","FIRST PERSON","OTHER CAMERAS","UI & HUD","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D LYRICS","3D ANIMATION"};
             const Rect sidebar=settingsSidebar(l);
             const Rect content=settingsContent(l);
             box(sidebar,ambientPanel,14.f);
             box(content,ambientPanel,14.f);
             text(sidebar.x+10*u,sidebar.y-9*u,"CATEGORY",8.8f*u,C_DIM,12);
             text(content.x+10*u,content.y-9*u,tabs[settingsPage],8.8f*u,C_MINT,22);
-            for(int n=0;n<9;++n){
+            for(int n=0;n<10;++n){
                 Rect tab=settingsCategoryRow(l,n);const bool active=n==settingsPage;
                 box(tab,active?withAlpha(ambientAccent,180):withAlpha(ambientCard,205),9.f);
                 if(active)box({tab.x,tab.y+5*u,3*u,tab.h-10*u},ambientSoft,2.f);

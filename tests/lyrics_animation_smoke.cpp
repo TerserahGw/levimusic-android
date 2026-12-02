@@ -20,6 +20,14 @@ int main(){
     assert(sample(Style::Cinematic,1000,0,100,60,false).tilt==0.f);
     assert(groupMotion(Style::Typewriter,0,1,100,60,true).alpha==0.f);
     assert(groupMotion(Style::Typewriter,200,1,100,60,true).alpha==1.f);
+    assert(groupMotion(Style::Typewriter,0,0,100,60,true).alpha==1.f);
+    assert(groupMotion(Style::Typewriter,50,1,100,60,true).alpha==0.f);
+    assert(sample(Style::Edit,0,0,100,60,true).scale<.65f);
+    assert(sample(Style::Edit,250,0,100,60,true).scale>1.15f);
+    assert(sample(Style::Cinematic,0,0,100,60,true).lift<-.2f);
+    assert(std::abs(groupMotion(Style::Wave,900,0,100,60,true).lift)>.05f);
+    for(int s=0;s<=maxStyle;++s)for(int age=0;age<1000;age+=7)for(unsigned g=0;g<12;++g)
+        assert(groupVisible(styleFromInt(s),float(age),g,100)==(groupMotion(styleFromInt(s),float(age),g,100,60,true).alpha>0.f));
     assert(groupMotion(Style::Wave,1000,1,100,0,true).lift==0.f);
     assert(discontinuity(1000,3000)&&!discontinuity(1000,1100));
     assert(karaokeWeight(99,100,200)==0.f);
