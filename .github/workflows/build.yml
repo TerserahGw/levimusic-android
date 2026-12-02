@@ -13,6 +13,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  sync-180-notes:
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[sync-180-notes]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update published v1.8.0 notes without replacing assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit v1.8.0 --notes-file release-notes/v1.8.0.md
+
   sync-english-notes:
     if: contains(github.event.head_commit.message, '[sync-english-notes]')
     runs-on: ubuntu-latest
@@ -43,7 +54,7 @@ jobs:
           done
 
   build-and-release:
-    if: ${{ !contains(github.event.head_commit.message, '[sync-english-notes]') && !contains(github.event.head_commit.message, '[cleanup-recent-betas]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[sync-english-notes]') && !contains(github.event.head_commit.message, '[cleanup-recent-betas]') && !contains(github.event.head_commit.message, '[sync-180-notes]') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code and version tags
