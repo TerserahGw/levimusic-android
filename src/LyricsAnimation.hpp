@@ -132,6 +132,20 @@ inline Motion layeredExit(int style,float progress,int strength,int part){
     return m;
 }
 inline int directorBand(float energy){return energy<.28f?0:energy>.68f?2:1;}
+inline int directorBand(float energy,int previous){
+    // Hysteresis keeps near-threshold phrases from flipping styles.
+    if(previous==0&&energy<.34f)return 0;
+    if(previous==2&&energy>.59f)return 2;
+    return directorBand(energy);
+}
+struct Direction{int entrance,idle,exit,entranceMs,idleMs;float impact;};
+inline Direction direction(int band,int stage){
+    if(stage==3)return {0,1,3,700,3000,.15f};
+    if(stage==2)return {0,band==2?4:2,1,500,1500,.55f};
+    if(band==0)return {0,1,1,650,2800,.25f};
+    if(band==2)return {1,4,2,300,1100,1.f};
+    return {2,3,0,480,1900,.55f};
+}
 inline bool discontinuity(float predicted,float observed){
     return std::abs(predicted-observed)>900.f;
 }

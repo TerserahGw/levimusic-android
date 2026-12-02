@@ -3788,6 +3788,25 @@ private:
             setConfig("lyricV2Chars",preset==4?"2":"3");setConfig("lyricV2WordSize",preset==5?"0":"45");
             setConfig("lyricV2Rotation",preset==5?"0":"30");setConfig("lyricV2Shake",preset==1||preset==3?"30":"0");
             setConfig("lyricV2Next",preset==2||preset==5?"true":"false");
+            // Apply complete, reproducible looks instead of inheriting the previous preset.
+            static constexpr int looks[6][12]={
+                {6,3,75,1,2,3,1,1,0,350,1100,420}, // Kinetic Edit
+                {3,4,45,1,1,3,0,0,1,650,2800,900}, // Dreamscape
+                {2,3,90,2,2,6,1,1,1,280,1000,620}, // Neon Impact
+                {1,2,40,1,1,7,1,0,0,450,2300,800}, // Japanese Aesthetic
+                {7,1,0,3,0,0,0,0,0,500,2200,500}, // Minimal Cinema
+                {3,2,55,0,3,4,1,0,1,480,1400,650}  // Rhythm Flow
+            };
+            static constexpr const char* lookKeys[12]={"lyricLayoutMode","lyricFxColorMode","lyricFxIntensity","lyricTypography","lyricFxColorA","lyricFxColorB","lyricV2Persistent","lyricV2Phrase","lyricFxTrail","lyricV2EntranceMs","lyricV2IdleMs","lyricV2ExitMs"};
+            for(int i=0;i<12;++i)setConfig(lookKeys[i],std::to_string(looks[preset-1][i]));
+            setConfig("lyricFxGlow",preset==2||preset==3||preset==4?"true":"false");
+            setConfig("lyricFxSplit",preset==3?"true":"false");
+            setConfig("lyricFxParticles",preset==3?"true":"false");
+            setConfig("lyricV2Words",preset==1||preset==6?"2":"1");
+            setConfig("lyricV2Lifetime",preset==2?"900":"0");
+            setConfig("lyricV2HoldMs","0");setConfig("lyricV2Director","false");
+            setConfig("lyricV2PreviousOpacity","100");
+            lm_world3d::lyricV2Preset=preset;persistSetting(k,std::to_string(preset));
             return;
         }
         if(k=="lyricIntensityPreset"){

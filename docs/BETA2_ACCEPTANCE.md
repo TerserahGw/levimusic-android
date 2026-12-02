@@ -1,15 +1,5 @@
-# 1.8.1 Beta2 acceptance gate
+# Beta2 release acceptance
 
-Public release remains disabled while combined changes are validated.
+Source implementation covers the planned independent motion, grouping, composition, lyric-only impact, Director, six presets, spatial radius, and cache features. Release workflow requires all automated regression tests, Android build and permanent signing. The final combined renderer test checks actual vertex accounting. No native camera hook changes.
 
-Implemented in source (not yet device-certified):
-- world radius 0.8–4.0 blocks, default 1.5; adjustable 360-degree world anchors
-- independent entrance/idle/exit duration and intensity, six presets, legacy preset preservation
-- dynamic text-only impact, echo, RGB split, glow, pulse, shake, rotation and dissolve geometry
-- line-only and aligned word-timed grouping, with per-token pixel mapping and authentic source times; East Asian character grouping
-- next-line world preview with opacity/distance controls, previous opacity, extra lifetime and persistent previous groups
-- separate bounded 6-entry / 120,000-pixel raster cache and preview budget
-- first-person placement variation and front/rear viewer-side adaptation
-- cue-boundary director response and optional features, no native camera changes
-
-Before publication: verify current CI, combined behavior, and actual on-device rendering/lyrics synchronization/performance. Additional refinements may be needed for mixed-script/unaligned source tokens (intentionally fall back to separate groups), full preset styling, and device visual verification of preview layout and dissolve. No release is authorized by this validation branch until acceptance is complete.
+Known limitations: grouping only joins reliably aligned compatible raster tokens; otherwise uses safe original segmentation. Radius is the maximum horizontal anchor radius for advanced surrounding layouts, not the width of glyphs or a bound on world-anchored text after player movement. Visual quality, sync against actual vocals and frame rate still require physical-device checks. This is a prerelease.

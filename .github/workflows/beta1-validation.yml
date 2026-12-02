@@ -1,4 +1,4 @@
-name: LeviMusic 1.8.1 Beta2 validation (publication disabled)
+name: LeviMusic 1.8.1 Beta2 validation and prerelease
 on:
   push:
     branches: ['work/1.8.1-beta2']
@@ -417,9 +417,22 @@ jobs:
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 
-      - name: Require permanent APK signing for Beta1
+      - name: Require permanent APK signing for Beta2
         if: github.ref == 'refs/heads/work/1.8.1-beta2' && steps.signing.outputs.enabled != 'true'
         run: exit 1
 
-      - name: Hold publication until all Beta2 acceptance criteria are complete
-        run: echo "Validation-only build. Public release intentionally disabled."
+      - name: Publish Beta2 only after all automated checks and signing
+        if: success() && github.ref == 'refs/heads/work/1.8.1-beta2' && steps.version.outputs.tag == 'v1.8.1-Beta2' && steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.package.outputs.file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.1-beta2" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
+          test -s "$PACKAGE"
+          test -s build/LeviMusic-Bridge-1.8.1-Beta2.apk
+          if gh release view v1.8.1-Beta2 >/dev/null 2>&1; then
+            echo 'Beta2 already exists; refusing overwrite'; exit 1
+          fi
+          gh release create v1.8.1-Beta2 "$PACKAGE" build/LeviMusic-Bridge-1.8.1-Beta2.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.1 Beta2" --notes-file release-notes/v1.8.1-Beta2.md

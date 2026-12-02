@@ -35,6 +35,8 @@ int main(){
     }
     for(int style=0;style<5;++style){auto m=layeredExit(style,1.f,100,0);assert(m.alpha==0.f&&m.scale>0.f);}
     assert(directorBand(.1f)==0&&directorBand(.5f)==1&&directorBand(.9f)==2);
+    assert(directorBand(.31f,0)==0&&directorBand(.62f,2)==2);
+    assert(direction(2,0).entrance==1&&direction(0,3).exit==3&&direction(2,2).idle==4);
     assert(discontinuity(1000,3000)&&!discontinuity(1000,1100));
     assert(karaokeWeight(99,100,200)==0.f);
     assert(karaokeWeight(100,100,200)==1.f);

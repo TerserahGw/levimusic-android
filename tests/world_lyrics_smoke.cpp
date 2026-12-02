@@ -610,6 +610,20 @@ int main(){
     publish("CURRENT",0,3000,1600,false,{}, {},0,{},"preview fixture");
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(!currentNextMeshes);
+    // Check full grouped render and preview together; fixture asserts the
+    // tessellator's declared and emitted vertex counts on every draw.
+    lyricV2Motion=true;lyricV2Entrance=2;lyricV2Echo=true;lyricV2Glitch=true;
+    lyricV2WordSize=80;lyricV2Next=true;lyricV2Persistent=true;
+    const std::vector<lm_timing::WordCue> combined{{0,400,"one"},{400,800,"two"}};
+    std::array<GlyphMesh,2> combinedTokens;
+    for(auto& m:combinedTokens){m.width=18;m.pixels=glyphs("ONE");}
+    const std::array<GlyphMesh,1> combinedMesh{joinTimedMeshes(combinedTokens,0,true)};
+    scene=Scene{};pose.time=nowMs();
+    publish("one two",0,2000,450,false,combined,combinedMesh,compositionStyle(0,3,2,false),{},"combined fixture",false,0,0,preview,2000);
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(scene.panels.size()==1&&scene.panels.front().explicitWordMap&&scene.panels.front().wordCount==2);
+    assert(declared<=32000*4);
+    lyricV2Motion=false;lyricV2Echo=false;lyricV2Glitch=false;lyricV2WordSize=0;lyricV2Next=false;lyricV2Persistent=false;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
