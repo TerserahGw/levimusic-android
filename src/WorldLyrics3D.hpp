@@ -54,7 +54,7 @@ inline std::atomic<int> lyricHeightTenths{0};
 inline std::atomic<int> lyricVerticalRangeTenths{2},lyricFontPercent{115};
 inline std::atomic<int> otherDistanceTenths{18},otherHeightTenths{0};
 inline std::atomic<int> otherVerticalRangeTenths{4},otherFontPercent{140};
-inline std::atomic<int> otherArcSpread{220};
+inline std::atomic<int> otherArcSpread{360};
 inline std::atomic<int> firstPlacement{0},otherPlacement{2};
 inline std::atomic<bool> lyricTrailFollow{true},experimentalBeats{false};
 inline std::atomic<int> lyricAnimationStyle{0},lyricAnimationSpeed{100},lyricMotionStrength{60};
@@ -429,6 +429,7 @@ struct Scene{
     bool wasPlaying=false;
     float frameMs=16.7f;
     float reactiveBass=0.f,reactiveMid=0.f,reactiveTreble=0.f,reactiveOnset=0.f;
+    float directorEnergy=.35f;
     lm_lyrics_visualizer::Signal lastVisualSignal{};
     std::array<lm_lyrics_fx::Color,3> coverColors{{{.5f,.6f,.9f},{.5f,.6f,.9f},{.7f,.8f,1.f}}};
     std::vector<Panel> panels,previous;
@@ -722,16 +723,9 @@ inline Vec3 thirdPersonArc(Pose view,Vec3 cam,CameraBasis b,float x,float y,floa
 // Genuine player-space placement. Never project a far-side word onto the
 // near-side screen plane. A new cue rotates the world sector deterministically.
 inline Vec3 spatialLyricAnchor(Pose view,int mode,size_t index,size_t count,uint64_t seed,float radius,float height,float range,float arc){
-    constexpr float tau=6.28318530718f,deg=.01745329252f;
-    const float phase=float((seed*2654435761ULL)%3600ULL)*.1f*deg;
-    const float u=count>1?float(index)/float(count-1):.5f;
-    float angle=phase,radial=1.f,dy=0.f;
-    if(mode==2){angle+=tau*float(index)/float(std::max<size_t>(1,count));dy=.36f*range*std::sin(angle);}
-    else if(mode==3){angle+=(u-.5f)*std::clamp(arc,180.f,330.f)*deg;dy=range*(.25f-.5f*std::abs(2.f*u-1.f));}
-    else if(mode==6){angle+=(u-.5f)*std::clamp(arc,200.f,330.f)*deg;radial=.87f+.20f*float(index%3)/2.f;dy=(.5f-u)*range;}
-    else {angle+=float(index)*2.39996323f;radial=.86f+.22f*(.5f+.5f*std::sin(float(index)*1.73f+phase));dy=.48f*range*std::sin(float(index)*2.1f+phase);}
-    const float d=std::clamp(radius*radial,1.15f,4.4f);
-    return view.position+Vec3{-std::sin(angle)*d,height+dy,std::cos(angle)*d};
+    const auto slot=lm_lyrics_placement::spatialSlot(lm_lyrics_placement::layout(mode),index,count,seed,arc);
+    const float d=std::clamp(radius*slot.radial,1.15f,4.4f);
+    return view.position+Vec3{-std::sin(slot.angle)*d,height+range*slot.vertical,std::cos(slot.angle)*d};
 }
 inline float trackingYaw(Pose view,Vec3 cam){
     const auto offset=view.position+Vec3{0,1.6f,0}-cam;
@@ -801,7 +795,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool classic=animationStyle==lm_lyrics_animation::Style::Classic;
     const bool typing=animationStyle==lm_lyrics_animation::Style::Typewriter;
     const bool hardReset=reset||scene.explicitEpoch!=explicitChangeEpoch||(!classic&&scene.timelineEpoch!=epoch);
-    if(hardReset){scene.lastVisualSignal={};scene.reactiveBass=scene.reactiveMid=scene.reactiveTreble=scene.reactiveOnset=0.f;scene.lastBeatPulse=beatPulseSerial.load();}
+    if(hardReset){scene.lastVisualSignal={};scene.reactiveBass=scene.reactiveMid=scene.reactiveTreble=scene.reactiveOnset=0.f;scene.lastBeatPulse=beatPulseSerial.load();scene.directorEnergy=.35f;}
     const int64_t sampleAge=std::clamp<int64_t>(now-sampledAt,0,1200);
     const float observed=float(sampledPosition)+(playing?float(sampleAge):0.f);
     float position=observed;
@@ -937,7 +931,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 advancedPositions.push_back(point);
             }
             // Refit measured glyph bounds after projecting the actual world arc.
-            for(size_t i=0;i<slots.size();++i)for(size_t j=(i/size_t(pageSize))*size_t(pageSize);j<i;++j){
+            if(lyricAntiOverlap.load())for(size_t i=0;i<slots.size();++i)for(size_t j=(i/size_t(pageSize))*size_t(pageSize);j<i;++j){
                 auto& a=slots[i];auto& b=slots[j];
                 if(playerArc&&(cameraLocal(basis,advancedPositions[i]-cam).z<.55f||cameraLocal(basis,advancedPositions[j]-cam).z<.55f))continue;
                 const float dx=std::abs(a.x-b.x),dy=std::abs(a.y-b.y);
@@ -1097,7 +1091,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool beats=experimentalBeats.load()&&playing&&now-beatUpdated.load()<700;
     const float beat=beats?std::clamp(beatStrength.load(),0.f,1.f):0.f;
     const bool spectrum=beats&&playing&&audioSpectrumReady.load();
-    const float reactProfile=audioProfile.load()==0?.55f:audioProfile.load()==2?1.35f:1.f;
+    const int selectedProfile=audioProfile.load();
+    const float energy=spectrum?std::clamp(.46f*audioBass.load()+.29f*audioMid.load()+.15f*audioTreble.load()+.10f*audioOnset.load(),0.f,1.f):beats?beat:.35f;
+    scene.directorEnergy+=(energy-scene.directorEnergy)*(1.f-std::exp(-dt/(energy>scene.directorEnergy?420.f:1100.f)));
+    const float reactProfile=selectedProfile==0?.55f:selectedProfile==2?1.35f:selectedProfile==3?.55f+.80f*scene.directorEnergy:1.f;
     const float reactiveWeight=1.f-std::exp(-dt/85.f);
     auto response=[&](float& current,float value){current+=(value-current)*reactiveWeight;};
     response(scene.reactiveBass,spectrum?std::clamp(audioBass.load()*float(audioBassSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
@@ -1259,7 +1256,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         return panel.transitionWords.empty()?1.f:
             panel.transitionWords[std::min<size_t>(word,panel.transitionWords.size()-1)];
     };
-    const int animationSpeed=lyricAnimationSpeed.load(),motionStrength=lyricMotionStrength.load();
+    const int animationSpeed=lyricAnimationSpeed.load();
+    const int motionStrength=selectedProfile==3&&beats?std::clamp(int(float(lyricMotionStrength.load())*(.65f+.35f*scene.directorEnergy)),0,100):lyricMotionStrength.load();
     const bool idleMotion=lyricIdleMotion.load();
     for(auto& panel:scene.panels)if(panel.appeared)
         panel.animationAge=std::max(0.f,position-panel.appearedPosition);

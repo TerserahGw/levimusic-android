@@ -555,6 +555,7 @@ int main(){
     pose.position={100.f,65.f,200.f};pose.time=nowMs();cam={100.f,67.f,195.f};ptr(rp,profile->camera,cam);
     lyricAroundPlayer=true;otherHeightTenths=0;otherVerticalRangeTenths=4;otherDistanceTenths=18;
     lyricTrackingMode=1;lyricAnimationStyle=0;
+    otherArcSpread=360;
     for(int m:{1,2,3,6}){
         lyricLayoutMode=m;scene=Scene{};pose.time=nowMs();
         publish("ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT",0,5000,1500,false,{}, {},0,{},"spatial fixture");

@@ -2418,7 +2418,7 @@ constexpr std::array<SettingRow,114> quickSettings{{
     {"otherHeight","Spawn height (0.1 block)",2,0,40,false},
     {"otherVerticalRange","Vertical range (0.1 block)",2,0,15,false},
     {"otherFontSize","Text size (%)",2,60,200,false},
-    {"otherArcSpread","Line arc (degrees)",2,60,330,false},
+    {"otherArcSpread","Line arc (degrees)",2,60,360,false},
     {"otherPlacement","Legacy layout: arc / ring / scatter",2,0,2,false},
     {"lyricsPreset","Camera layout preset",12,0,5,false},
     {"lyricIntensityPreset","Intensity preset",11,0,5,false},
@@ -2490,7 +2490,7 @@ constexpr std::array<SettingRow,114> quickSettings{{
     {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
     {"ambientReactive","Reactive ambient [Bridge / Media3]",4,0,1,true},
     {"lyricBeats","Audio Reactive (Bridge / Media3)",14,0,1,true},
-    {"audioProfile","Reactive profile",14,0,2,false},
+    {"audioProfile","Reactive profile",14,0,3,false},
     {"audioBassSensitivity","Bass sensitivity (%)",14,0,100,false},
     {"audioMidSensitivity","Mid sensitivity (%)",14,0,100,false},
     {"audioTrebleSensitivity","Treble sensitivity (%)",14,0,100,false},
@@ -3110,7 +3110,7 @@ public:
             .config("otherHeight","Other Cameras Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherHeight","0"),"0","40")
             .config("otherVerticalRange","Other Cameras Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherVerticalRange","4"),"0","15")
             .config("otherFontSize","Other Cameras Font Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("otherFontSize","140"),"60","200")
-            .config("otherArcSpread","Other Cameras Line Arc (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("otherArcSpread","220"),"60","330")
+            .config("otherArcSpread","Other Cameras Line Arc (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("otherArcSpread","360"),"60","360")
             .config("otherPlacement","Other Cameras Layout (0 arc / 1 ring / 2 scattered ring)",pl::modmenu::ConfigType::SliderInt,remembered("otherPlacement","2"),"0","2")
             .config("lyricIntro","3D Song introduction",pl::modmenu::ConfigType::Toggle,remembered("lyricIntro","false"))
             .config("lyricIntroArtist","3D Show artist",pl::modmenu::ConfigType::Toggle,remembered("lyricIntroArtist","true"))
@@ -3155,7 +3155,7 @@ public:
             .config("lyricSmoothTransition","3D Smooth Transition",pl::modmenu::ConfigType::Toggle,remembered("lyricSmoothTransition","true"))
             .config("lyricTrailFollow","3D Lyrics Follow Player and Rise",pl::modmenu::ConfigType::Toggle,remembered("lyricTrailFollow","true"))
             .config("lyricBeats","3D Audio Reactive (Bridge / Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
-            .config("audioProfile","3D Reactive profile",pl::modmenu::ConfigType::SliderInt,remembered("audioProfile","1"),"0","2")
+            .config("audioProfile","3D Reactive profile",pl::modmenu::ConfigType::SliderInt,remembered("audioProfile","1"),"0","3")
             .config("audioBassSensitivity","3D Bass sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioBassSensitivity","75"),"0","100")
             .config("audioMidSensitivity","3D Mid sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioMidSensitivity","50"),"0","100")
             .config("audioTrebleSensitivity","3D Treble sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioTrebleSensitivity","65"),"0","100")
@@ -3870,7 +3870,7 @@ private:
         } else if(k=="lyricTrailFollow") {
             lm_world3d::lyricTrailFollow=v=="true"||v=="1";
         } else if(k=="audioProfile") {
-            try{lm_world3d::audioProfile=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+            try{lm_world3d::audioProfile=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="audioBassSensitivity") {
             try{lm_world3d::audioBassSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="audioMidSensitivity") {
@@ -3913,7 +3913,7 @@ private:
         } else if(k=="otherFontSize") {
             try{lm_world3d::otherFontPercent=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
         } else if(k=="otherArcSpread") {
-            try{lm_world3d::otherArcSpread=std::clamp(std::stoi(std::string(v)),60,330);}catch(...){}
+            try{lm_world3d::otherArcSpread=std::clamp(std::stoi(std::string(v)),60,360);}catch(...){}
         } else if(k=="otherPlacement") {
             try{lm_world3d::otherPlacement=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
         } else if(k=="embeddedBrowser") {
@@ -4995,7 +4995,7 @@ private:
                         std::string displayValue=std::to_string(value);
                         if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,6>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricIntensityPreset")displayValue=std::array<const char*,6>{"Chill","Normal","Hype","Dreamy","Minimal","Custom"}[size_t(std::clamp(value,0,5))];
-                        else if(settingKey=="audioProfile")displayValue=std::array<const char*,3>{"Soft","Balanced","Intense"}[size_t(std::clamp(value,0,2))];
+                        else if(settingKey=="audioProfile")displayValue=std::array<const char*,4>{"Soft","Balanced","Intense","Auto Director"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricIntroStyle")displayValue=std::array<const char*,3>{"Cinematic","Minimal","Typewriter"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricIntroPlacement")displayValue=std::array<const char*,2>{"Center","Follow layout"}[size_t(std::clamp(value,0,1))];
                         else if(settingKey=="lyricInstrumentStyle")displayValue=std::array<const char*,9>{"Auto","Orbit","Floating","Waveform","Pulse","Stardust","Minimal","Spectrum ring","PCM waveform"}[size_t(std::clamp(value,0,8))];

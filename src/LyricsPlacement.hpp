@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 namespace lm_lyrics_placement {
 enum class Layout:int { Legacy=0,Scatter=1,Orbit=2,Arc=3,Stack=4,Ground=5,Cinematic=6,Front=7 };
 enum class Tracking:int { Legacy=0,Player=1,Camera=2,World=3,Elastic=4 };
@@ -27,6 +28,41 @@ inline Offset offset(Layout mode,int index,int count,float spacing,float fov,uin
     }
     if(!depth)o.depth=0.f;
     return o;
+}
+// World placement uses one deterministic sector per word; full rings never
+// duplicate the first and last angle. Each layout has its own topology.
+struct SpatialSlot {float angle=0.f,radial=1.f,vertical=0.f;};
+inline SpatialSlot spatialSlot(Layout mode,size_t index,size_t count,uint64_t seed,float spread){
+    constexpr float tau=6.28318530718f,deg=.01745329252f;
+    const size_t n=std::max<size_t>(1,count),i=std::min(index,n-1);
+    const float phase=float((seed*2654435761ULL)%3600ULL)*.1f*deg;
+    const float sweep=std::clamp(spread,60.f,360.f)*deg;
+    const float u=n==1?.5f:float(i)/float(n-1);
+    // Half-open full circle and closed partial arc, with a cue-rotated origin.
+    auto angle=[&](float at){return phase+(sweep>=tau-.001f?(at/float(n)-.5f)*tau:(n==1?0.f:at/float(n-1)-.5f)*sweep);};
+    SpatialSlot s{angle(float(i)),1.f,0.f};
+    switch(mode){
+        case Layout::Scatter:{
+            // Zigzag through sectors instead of laying consecutive words in a row.
+            const size_t k=i%2?n-1-i/2:i/2;
+            const float jitter=.12f*std::sin(float(i)*2.4f+phase);
+            s.angle=angle(std::clamp(float(k)+jitter,0.f,float(n-1)));
+            s.radial=.80f+.38f*(.5f+.5f*std::sin(float(i)*1.73f+phase));
+            s.vertical=.46f*std::sin(float(i)*2.1f+phase);break;
+        }
+        case Layout::Orbit: // even, level ring
+            s.vertical=.06f*std::sin(s.angle);break;
+        case Layout::Arc: // ordered arch with a raised center
+            s.vertical=.45f-.90f*(2.f*u-1.f)*(2.f*u-1.f);break;
+        case Layout::Cinematic:{
+            // Two alternating depth lanes with an asymmetrical flowing height.
+            s.radial=i%2?.79f:1.18f;
+            s.vertical=.32f*std::sin(float(i)*1.6f+phase)+.12f*(.5f-u);
+            break;
+        }
+        default:break;
+    }
+    return s;
 }
 inline float followWeight(float dt,int smoothness,bool elastic){
     const float tau=70.f+float(std::clamp(smoothness,0,100))*(elastic?5.f:2.2f);
