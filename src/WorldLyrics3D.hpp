@@ -1063,8 +1063,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     response(scene.reactiveTreble,spectrum?std::clamp(audioTreble.load()*float(audioTrebleSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
     response(scene.reactiveOnset,spectrum?audioOnset.load():0.f);
     const float rb=scene.reactiveBass,rm=scene.reactiveMid,rt=scene.reactiveTreble,ro=scene.reactiveOnset;
-    if(spectrum&&audioWave.load()){std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(lock)scene.lastVisualSignal=audioVisualSignal;}
-    else scene.lastVisualSignal={};
+    if(spectrum&&audioWave.load()){
+        std::unique_lock lock(audioVisualMutex,std::try_to_lock);
+        if(lock){
+            if(!audioVisualSignal.valid||!scene.lastVisualSignal.valid)scene.lastVisualSignal=audioVisualSignal;
+            else {
+                const float blend=1.f-std::exp(-dt/65.f);
+                for(size_t i=0;i<scene.lastVisualSignal.bands.size();++i)scene.lastVisualSignal.bands[i]+=(audioVisualSignal.bands[i]-scene.lastVisualSignal.bands[i])*blend;
+                for(size_t i=0;i<scene.lastVisualSignal.trace.size();++i)scene.lastVisualSignal.trace[i]+=(audioVisualSignal.trace[i]-scene.lastVisualSignal.trace[i])*blend;
+            }
+        }
+    }else scene.lastVisualSignal={};
     const auto& liveSignal=scene.lastVisualSignal;
     const auto environment=lyricEnvironment.load()&&lm_immersive::supported.load()?lm_immersive::current():lm_immersive::Environment::Open;
     const float envWeight=1.f-std::exp(-dt/380.f);

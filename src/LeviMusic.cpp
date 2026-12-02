@@ -2391,7 +2391,7 @@ inline bool showSettingRow(const SettingRow& row){
     if(k=="lyricAroundPlayer"&&lm_world3d::lyricLayoutMode.load()==0)return false;
     return true;
 }
-constexpr std::array<SettingRow,108> quickSettings{{
+constexpr std::array<SettingRow,112> quickSettings{{
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
@@ -2421,6 +2421,10 @@ constexpr std::array<SettingRow,108> quickSettings{{
     {"otherPlacement","Legacy layout: arc / ring / scatter",2,0,2,false},
     {"lyricsPreset","Camera layout preset",12,0,5,false},
     {"lyricIntensityPreset","Intensity preset",11,0,5,false},
+    {"lyricPresetSlot","Custom preset slot",11,1,3,false},
+    {"lyricPresetSave","Save current 3D settings",11,0,1,true},
+    {"lyricPresetApply","Apply saved 3D settings",11,0,1,true},
+    {"lyricPresetDelete","Delete saved 3D settings",11,0,1,true},
     {"lyricIntro","Song introduction",13,0,1,true},
     {"lyricIntroArtist","Show artist",13,0,1,true},
     {"lyricIntroStyle","Introduction style",13,0,2,false},
@@ -2766,6 +2770,7 @@ class LeviMusic {
     std::map<std::string,std::string> savedSettings_;
     std::map<std::string,std::vector<Track>> localPlaylists_;
     bool restoringSettings_=false;
+    std::atomic<int> lyricPresetSlot_{1};
 #if defined(LEVI_STANDALONE)
     std::atomic<bool> useBridge_{false},lyricsBelow_{false},floatingLyrics_{false};
 #else
@@ -3110,6 +3115,7 @@ public:
             .config("lyricEnding","3D Song ending",pl::modmenu::ConfigType::Toggle,remembered("lyricEnding","false"))
             .config("lyricEndingStyle","3D Ending style",pl::modmenu::ConfigType::SliderInt,remembered("lyricEndingStyle","0"),"0","3")
             .config("lyricTransitionMs","3D Transition duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTransitionMs","620"),"250","1200")
+            .config("lyricPresetSlot","3D Custom preset slot",pl::modmenu::ConfigType::SliderInt,remembered("lyricPresetSlot","1"),"1","3")
             .config("lyricIntensityPreset","3D Intensity preset",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntensityPreset","5"),"0","5")
             .config("lyricAroundPlayer","Third person: 180 degree player arc",pl::modmenu::ConfigType::Toggle,remembered("lyricAroundPlayer","true"))
             .config("lyricFocusMode","3D Focus Mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusMode","0"),"0","4")
@@ -3638,6 +3644,35 @@ private:
                 std::ofstream f(path,std::ios::trunc);f<<offset;applyLyricOffsetLocked();
             }catch(...){}return;
         }
+        if(k=="lyricPresetSlot"){
+            try{lyricPresetSlot_=std::clamp(std::stoi(std::string(v)),1,3);persistSetting(k,std::to_string(lyricPresetSlot_.load()));}catch(...){}return;
+        }
+        if(k=="lyricPresetSave"||k=="lyricPresetApply"||k=="lyricPresetDelete"){
+            if(restoringSettings_||(v!="true"&&v!="1"))return;
+            const auto slot=std::string("custom3d_")+std::to_string(lyricPresetSlot_.load());
+            // A fixed ordered whitelist: no engine, token, HUD or playback settings.
+            auto eligible=[](const SettingRow& row){const std::string_view key=row.key;
+                return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14)
+                    &&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset";};
+            if(k=="lyricPresetDelete"){persistSetting(slot,"");paint();return;}
+            if(k=="lyricPresetSave"){
+                std::string values="1";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
+                persistSetting(slot,values);paint();return;
+            }
+            std::string values=remembered(slot,"");if(!values.starts_with("1,"))return;
+            std::vector<std::pair<std::string,int>> parsed;
+            size_t pos=2;
+            for(const auto& row:quickSettings)if(eligible(row)){
+                size_t end=values.find(',',pos);
+                try{const auto token=values.substr(pos,end==std::string::npos?end:end-pos);size_t used=0;int n=std::stoi(token,&used);
+                    if(used!=token.size()||n<row.low||n>row.high)return;parsed.emplace_back(row.key,n);
+                }catch(...){return;}
+                pos=end==std::string::npos?values.size():end+1;
+            }
+            if(pos!=values.size())return;
+            for(const auto& [key,n]:parsed)setConfig(key,std::to_string(n));
+            paint();return;
+        }
         if(k=="lyricPreview"){
             lm_world3d::lyricPreviewUntil=(v=="true"||v=="1")?lm_world3d::nowMs()+8000:0;
             return;
@@ -4035,6 +4070,8 @@ private:
         if(k=="lyricIdleMotion")return lm_world3d::lyricIdleMotion;
         if(k=="lyricExitAnimation")return lm_world3d::lyricExitAnimation;
         if(k=="lyricSmoothTransition")return lm_world3d::lyricSmoothTransition;
+        if(k=="lyricPresetSlot")return lyricPresetSlot_;
+        if(k=="lyricPresetSave"||k=="lyricPresetApply"||k=="lyricPresetDelete")return 0;
         if(k=="lyricIntensityPreset")return lm_world3d::lyricIntensityPreset;
         if(k=="lyricIntro")return lm_world3d::lyricIntro;
         if(k=="lyricIntroArtist")return lm_world3d::lyricIntroArtist;
