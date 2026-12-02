@@ -2089,6 +2089,7 @@ class HybridPlayer {
     std::string bands_;
     bool playing_=false,dsp_=false,norm_=false,meter_=false;
     float intensity_=0;
+    bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0;uint64_t beats_=0;
     std::string cmd(const std::string& body){return engine_.call("playback",body);}
     static const char* yes(bool v){return v?"true":"false";}
 public:
@@ -2100,6 +2101,8 @@ public:
     bool ready()const{return embedded_&&(state_=="ready"||state_=="paused");}
     bool dsp()const{return embedded_&&dsp_;}
     float intensity()const{return embedded_?intensity_:0.f;}
+    bool spectrumAvailable()const{return embedded_&&playing_&&spectrumAvailable_;}
+    void publishSpectrum()const{lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_);}
     const std::string& backend()const{return backend_;}
     void poll(JNIEnv* e){
         if(!embedded_)return;
@@ -2109,6 +2112,8 @@ public:
         backend_=optString(e,j,"backend");playing_=optString(e,j,"playing")=="true";dsp_=optString(e,j,"dsp")=="true";
         try{pos_=std::max(0,std::stoi(optString(e,j,"position")));dur_=std::max(0,std::stoi(optString(e,j,"duration")));}catch(...){}
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
+        spectrumAvailable_=optString(e,j,"spectrumAvailable")=="true";
+        if(spectrumAvailable_)try{bass_=std::stof(optString(e,j,"bass"));mid_=std::stof(optString(e,j,"mid"));treble_=std::stof(optString(e,j,"treble"));onset_=std::stof(optString(e,j,"onset"));bpm_=std::stof(optString(e,j,"bpm"));confidence_=std::stof(optString(e,j,"confidence"));beats_=std::stoull(optString(e,j,"beatCount"));}catch(...){spectrumAvailable_=false;}
         e->DeleteLocalRef(j);
     }
     bool startEmbedded(JNIEnv* e,const std::string& id,int vol,int resume,bool media3,bool fade,int sec,bool norm,bool meter,const std::string& localPath={}){
@@ -5849,6 +5854,10 @@ private:
                             }
                         }catch(...){}
                         if(available)lm_world3d::beatUpdated=lm_world3d::nowMs();
+                        lm_world3d::audioSpectrumReady=false;
+                        if(available&&optString(env,root,"spectrumAvailable")=="true")try{
+                            lm_world3d::publishSpectrum(std::stof(optString(env,root,"bass")),std::stof(optString(env,root,"mid")),std::stof(optString(env,root,"treble")),std::stof(optString(env,root,"onset")),std::stof(optString(env,root,"bpm")),std::stof(optString(env,root,"confidence")),std::stoull(optString(env,root,"beatCount")));
+                        }catch(...){}
                         env->DeleteLocalRef(root);
                     }
                 }
@@ -6249,8 +6258,10 @@ private:
             }
             player.poll(env);embeddedDsp_=player.dsp();ambientLevel_=ambientReactive_?player.intensity():0.f;
             if(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load()&&player.dsp()){
-                lm_world3d::publishAudioEnvelope(player.intensity());
-            }else if(!useBridge_.load()){lm_world3d::beatState=lm_world3d::experimentalBeats.load()?2:0;}
+                if(player.spectrumAvailable())player.publishSpectrum();
+                else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());
+                else{lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=2;}
+            }else if(!useBridge_.load()){lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=lm_world3d::experimentalBeats.load()?2:0;}
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
             if(!pendingTrack.id.empty()&&(player.ready()||player.failed())){
                 Track tr=std::move(pendingTrack);pendingTrack={};embeddedLoading_=false;

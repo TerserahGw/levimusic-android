@@ -12,6 +12,10 @@ final class ImmersiveAudioProcessor extends BaseAudioProcessor {
     private volatile int environment;
     private volatile boolean normalize,meter;
     private volatile float intensity;
+    private final PcmSpectrum spectrum=new PcmSpectrum();
+    private volatile boolean reactiveMeter;
+    void setReactive(boolean value){reactiveMeter=value;}
+    PcmSpectrum.Frame spectrum(){return spectrum.frame();}
     private volatile String bands=AudioTuning.preset(0);
     private final AudioTuning tuning=new AudioTuning();
     private float waterCoefficient;
@@ -30,23 +34,24 @@ final class ImmersiveAudioProcessor extends BaseAudioProcessor {
     }
     @Override protected void onFlush(){
         rate=Math.max(8000,inputAudioFormat.sampleRate);channels=Math.max(1,inputAudioFormat.channelCount);
-        tuning.reset(rate,channels);waterCoefficient=1f-(float)Math.exp(-2*Math.PI*850/rate);
+        spectrum.reset(rate);tuning.reset(rate,channels);waterCoefficient=1f-(float)Math.exp(-2*Math.PI*850/rate);
         ring=Math.max(4096,(int)(rate*.58f));delay=new float[ring*channels];low=new float[channels];roomLow=new float[channels];
         d1=(int)(rate*.037f);d2=(int)(rate*.083f);d3=(int)(rate*.157f);d4=(int)(rate*.281f);d5=(int)(rate*.443f);
         frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=targetGain=1;
     }
-    @Override protected void onReset(){delay=low=roomLow=new float[0];frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=targetGain=1;}
+    @Override protected void onReset(){spectrum.reset(rate);delay=low=roomLow=new float[0];frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=targetGain=1;}
     private float tap(int n,int c){int at=frame-n;if(at<0)at+=ring;return delay[at*channels+c];}
     private static float clamp(float v,float lo,float hi){return Math.max(lo,Math.min(hi,v));}
     @Override public void queueInput(ByteBuffer input){
         int bytes=input.remaining()&~1;ByteBuffer out=replaceOutputBuffer(bytes);
         if(ring==0||delay.length==0){while(input.remaining()>=2)out.putShort(input.getShort());out.flip();return;}
         tuning.configure(bands);boolean eq=tuning.active();
-        int mode=environment;boolean norm=normalize,measure=norm||meter;
+        int mode=environment;boolean norm=normalize,measure=norm||meter,analyze=meter||reactiveMeter;
         // Time constants are independent of sample rate and channel count.
         float smooth=1f/(rate*.50f),gainStep=1f/(rate*.65f),targetCave=mode==1?1:0,targetWater=mode==2?1:0;
         for(int i=0;i<bytes/2;i++){
             short raw=input.getShort();float dry=tuning.sample(raw/32768f,ch);
+            if(analyze&&ch==0)spectrum.sample(raw/32768f);
             if(measure){sum+=dry*dry;if(++count>=rate*channels/10){
                 float rms=(float)Math.sqrt(sum/count);energy=energy*.94f+rms*rms*.06f;
                 if(norm)targetGain=energy>.00004f?clamp(.125f/(float)Math.sqrt(energy),.50f,1.6f):1f;

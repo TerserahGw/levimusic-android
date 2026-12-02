@@ -74,12 +74,23 @@ inline void setPaletteSeed(std::string_view value){
     for(unsigned char ch:value){hash^=ch;hash*=1099511628211ULL;}
     paletteSeed=hash?hash:1;
 }
-inline std::atomic<float> beatStrength{0.f};
+inline std::atomic<float> beatStrength{0.f},audioBass{0.f},audioMid{0.f},audioTreble{0.f},audioOnset{0.f},audioBpm{0.f},audioConfidence{0.f};
+inline std::atomic<bool> audioSpectrumReady{false};
+inline std::atomic<int> audioProfile{1},audioBassSensitivity{75},audioMidSensitivity{50},audioTrebleSensitivity{65},audioBeatStrength{70};
+inline std::atomic<bool> audioPulse{true},audioGlow{true},audioBounce{true},audioSplit{false},audioParticles{true},audioTrail{false},audioWave{true};
 inline std::atomic<int64_t> beatUpdated{0};
 inline std::atomic<uint64_t> beatPulseSerial{0};
 inline std::atomic<int64_t> beatPulseTime{0};
 inline std::atomic<int> beatState{0}; // 0 off, 1 needs permission, 2 waiting for audio, 3 receiving audio
+inline void publishSpectrum(float bass,float mid,float treble,float onset,float bpm,float confidence,uint64_t count){
+    audioBass=std::clamp(bass,0.f,1.f);audioMid=std::clamp(mid,0.f,1.f);audioTreble=std::clamp(treble,0.f,1.f);
+    audioOnset=std::clamp(onset,0.f,1.f);audioBpm=std::clamp(bpm,0.f,240.f);audioConfidence=std::clamp(confidence,0.f,1.f);
+    audioSpectrumReady=true;beatStrength=std::max({audioBass.load(),audioMid.load(),audioTreble.load(),audioOnset.load()});
+    if(count!=beatPulseSerial.load()){beatPulseSerial=count;beatPulseTime=nowMs();}
+    beatUpdated=nowMs();beatState=3;
+}
 inline void publishAudioEnvelope(float level){
+    audioSpectrumReady=false;
     static float average=.05f,previous=0.f;static int64_t lastPulse=0;
     const auto now=nowMs();level=std::clamp(level,0.f,1.f);
     average=.94f*average+.06f*level;

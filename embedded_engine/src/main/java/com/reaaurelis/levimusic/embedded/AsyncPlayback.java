@@ -20,6 +20,7 @@ final class AsyncPlayback {
         boolean playing();int position();int duration();String name();
         default void effects(int env,boolean norm,boolean meter){}
         default float intensity(){return 0;}
+        default PcmSpectrum.Frame spectrum(){return PcmSpectrum.Frame.EMPTY;}
         default void equalizer(String bands){}
     }
     private static final class Platform implements Backend {
@@ -73,10 +74,14 @@ final class AsyncPlayback {
         try{
             Backend p=current;
             if(p!=null&&state.equals("ready")){lastPosition=p.position();lastDuration=p.duration();}
+            PcmSpectrum.Frame spectrum=p==null?PcmSpectrum.Frame.EMPTY:p.spectrum();
+            boolean reactive=p!=null&&p.playing()&&meter&&spectrum.fresh();
             snapshot=new JSONObject().put("state",state).put("id",id)
                 .put("position",p==null?lastPosition:p.position()).put("duration",p==null?lastDuration:p.duration())
                 .put("playing",p!=null&&p.playing()&&state.equals("ready"))
                 .put("backend",backend).put("intensity",p==null?0:p.intensity())
+                .put("spectrumAvailable",reactive).put("bass",reactive?spectrum.bass:0).put("mid",reactive?spectrum.mid:0).put("treble",reactive?spectrum.treble:0)
+                .put("onset",reactive?spectrum.onset:0).put("beatCount",reactive?spectrum.beatCount:0).put("bpm",reactive?spectrum.bpm:0).put("confidence",reactive?spectrum.confidence:0)
                 .put("dsp",p!=null&&"Media3".equals(p.name())).toString();
         }catch(Exception|LinkageError e){snapshot="{\"state\":\"error\"}";}
     }

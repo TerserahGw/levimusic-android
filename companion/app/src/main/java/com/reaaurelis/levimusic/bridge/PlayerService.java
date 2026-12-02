@@ -228,6 +228,8 @@ public final class PlayerService extends MediaSessionService {
         if(current!=null&&current.beatEnabled==enabled)return;
         if(current!=null)current.handler.post(()->{
             current.beatEnabled=enabled;
+            current.immersiveProcessor.setReactive(enabled);
+            if(current.incomingProcessor!=null)current.incomingProcessor.setReactive(enabled);
             if(!enabled)current.releaseBeat();
         });
     }
@@ -235,11 +237,16 @@ public final class PlayerService extends MediaSessionService {
         PlayerService current=active;
         boolean permitted=context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
         JSONObject result=new JSONObject();
+        PcmSpectrum.Frame pcm=current==null?PcmSpectrum.Frame.EMPTY:current.immersiveProcessor.spectrum();
+        boolean pcmReady=current!=null&&current.playing&&current.beatEnabled&&pcm.fresh();
         try{result.put("enabled",current!=null&&current.beatEnabled)
-            .put("available",current!=null&&current.beatCaptured&&current.playing&&permitted)
-            .put("permissionRequired",!permitted)
-            .put("strength",current==null?0:current.beatValue)
-            .put("beatCount",current==null?0:current.beatCount)
+            .put("available",pcmReady||(current!=null&&current.beatCaptured&&current.playing&&permitted))
+            .put("permissionRequired",!pcmReady&&!permitted)
+            .put("strength",pcmReady?Math.max(pcm.energy,pcm.onset):current==null?0:current.beatValue)
+            .put("beatCount",pcmReady?pcm.beatCount:current==null?0:current.beatCount)
+            .put("spectrumAvailable",pcmReady)
+            .put("bass",pcmReady?pcm.bass:0).put("mid",pcmReady?pcm.mid:0).put("treble",pcmReady?pcm.treble:0)
+            .put("onset",pcmReady?pcm.onset:0).put("bpm",pcmReady?pcm.bpm:0).put("confidence",pcmReady?pcm.confidence:0)
             .put("rawLevel",current==null?0:current.beatRaw)
             .put("reason",!permitted?"grant RECORD_AUDIO in LeviMusic Settings":
                 current==null?"open LeviMusic player":
@@ -256,6 +263,8 @@ public final class PlayerService extends MediaSessionService {
         }
     }
     private void captureBeat(){
+        immersiveProcessor.setReactive(beatEnabled);
+        if(beatEnabled&&player!=null&&player.isPlaying()&&immersiveProcessor.spectrum().fresh()){beatCaptured=true;return;}
         if(!beatEnabled||player==null||!player.isPlaying()
             ||checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             beatValue=0f;beatCaptured=false;return;
@@ -696,7 +705,7 @@ public final class PlayerService extends MediaSessionService {
                 handler.post(()->{
                     if(player==null||ticket!=stageSerial||(!fadeEnabled&&!MusicCatalog.isPlaylistQueue()&&!stageManual))return;
                     try{
-                        incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);incomingProcessor.setOptions(normalizeEnabled,ambientEnabled);incomingProcessor.setEqualizer(equalizerBands);
+                        incomingProcessor=new ImmersiveAudioProcessor();incomingProcessor.setEnvironment(immersiveEnvironment);incomingProcessor.setOptions(normalizeEnabled,ambientEnabled);incomingProcessor.setReactive(beatEnabled);incomingProcessor.setEqualizer(equalizerBands);
                         incoming=makePlayer(incomingProcessor,false);
                         ExoPlayer prepared=incoming;prepared.setVolume(0f);
                         MediaMetadata.Builder meta=new MediaMetadata.Builder().setTitle(target.title).setArtist(target.artist);
