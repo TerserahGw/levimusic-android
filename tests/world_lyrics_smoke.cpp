@@ -392,6 +392,26 @@ int main(){
         renderHook(renderer.data(),screen.data(),nullptr);
         assert(scene.previous.empty());
     }
+    // A paused transition remains frozen, and toggling effects cannot revive it.
+    lyricAnimationStyle=int(lm_lyrics_animation::Style::Cinematic);
+    lyricExitAnimation=true;lyricSmoothTransition=true;
+    scene=Scene{};pose.time=nowMs();
+    publish("ONE",1000,5000,1200,false,{}, {},0,{},"pause fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    publish("TWO",1300,5000,1300,false,{}, {},0,{},"pause fixture");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(!scene.previous.empty());
+    const auto fadeAt=scene.previousFadeStart;
+    scene.lastFrame=nowMs()-200;
+    pose.time=nowMs();
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(scene.previousFadeStart>=fadeAt+190);
+    lyricExitAnimation=false;
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(scene.previous.empty());
+    lyricExitAnimation=true;
+    renderHook(renderer.data(),screen.data(),nullptr);
+    assert(scene.previous.empty());
     lyricAnimationStyle=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));

@@ -338,6 +338,7 @@ struct Panel{
     std::vector<Pixel> outline;
     std::vector<float> transitionWords;
     int64_t born=0;
+    int revealPosition=0;
     int64_t appeared=0;
     float appearedPosition=0.f,animationAge=0.f;
     float entryStrength=0.f;
@@ -364,6 +365,8 @@ struct Scene{
     float cueClock=0.f;
     int64_t lastFrame=0,previousFadeStart=0,previousUntil=0;
     int previousStagger=0;
+    int animationStyle=-1;
+    bool wasPlaying=false;
     std::vector<Panel> panels,previous;
     std::vector<lm_timing::WordCue> words;
     int displayWords=0;
@@ -453,6 +456,7 @@ inline float timedWordAlpha(const Panel& panel,std::span<const lm_timing::WordCu
     const int index=displayWords==1?panel.sourceWord:
         lm_timing::sourceWordIndex(panel.wordBase+int(localWord),displayWords,int(words.size()));
     if(index<0)return 1.f;
+    if(size_t(index)>=words.size())return 0.f;
     const auto& word=words[size_t(index)];
     if(position<float(word.startMs))return 0.f;
     const float entry=std::max(.03f,smoothstep((position-float(word.startMs))/160.f));
@@ -656,8 +660,22 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float observed=float(sampledPosition)+(playing?float(sampleAge):0.f);
     float position=observed;
     const bool newCue=scene.serial!=serial||hardReset;
+    const bool changedStyle=scene.animationStyle!=int(animationStyle);
+    // Never revive an outgoing cue after its effect is disabled or style changes.
+    if(changedStyle||(!classic&&(!lyricExitAnimation.load()||!lyricSmoothTransition.load()))||
+       (!classic&&scene.previousUntil>0&&now>=scene.previousUntil&&scene.wasPlaying)) {
+        scene.previous.clear();scene.previousUntil=0;
+    }
+    // For the new styles, freeze the outgoing transition while paused. Classic
+    // deliberately keeps the established wall-clock behavior.
+    if(!classic&&!newCue&&!changedStyle&&!scene.previous.empty()&&
+       !scene.wasPlaying&&scene.lastFrame>0){
+        const int64_t pausedDelta=std::max<int64_t>(0,now-scene.lastFrame);
+        scene.previousFadeStart+=pausedDelta;scene.previousUntil+=pausedDelta;
+    }
+    scene.animationStyle=int(animationStyle);scene.wasPlaying=playing;
     if(newCue){
-        if(hardReset||(!classic&&!lyricSmoothTransition.load())){scene.previous.clear();scene.previousUntil=0;}
+        if(hardReset||(!classic&&(changedStyle||!lyricSmoothTransition.load()||!lyricExitAnimation.load()))){scene.previous.clear();scene.previousUntil=0;}
         else if(scene.serial!=serial){
             int latest=-1;
             for(size_t i=0;i<scene.words.size();++i)
@@ -763,6 +781,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.pixels=raster?(*meshes)[i].pixels:glyphs(parts[i]);
             if(raster)panel.outline=(*meshes)[i].outline;
             panel.born=scene.words.empty()?now+int64_t(i)*spacing:now;
+            panel.revealPosition=start+(scene.words.empty()?int(i)*spacing:0);
             scene.panels.push_back(std::move(panel));
         }
         // Original script stays primary; romanization is a smaller subtitle.
@@ -785,6 +804,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.visualAnchor=panel.anchor;panel.spawnPlayer=view.position;
                 panel.facing=basePanel.facing;panel.right=basePanel.right;
                 panel.pixels=glyphs(readings[i]);panel.born=basePanel.born;
+                panel.revealPosition=basePanel.revealPosition;
                 scene.panels.push_back(std::move(panel));
             }
         }
@@ -847,8 +867,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     // the new cue's follow target to an outgoing panel made it snap toward the
     // player immediately before disappearing.
     for(auto& panel:scene.panels)if(!panel.appeared&&
-        (panel.sourceWord<0||position>=float(scene.words[static_cast<size_t>(panel.sourceWord)].startMs))&&
-        shouldReveal(now,panel.born,beats&&scene.words.empty(),freshPulse)){
+        (panel.sourceWord<0||(size_t(panel.sourceWord)<scene.words.size()&&
+            position>=float(scene.words[size_t(panel.sourceWord)].startMs)))&&
+        (classic?shouldReveal(now,panel.born,beats&&scene.words.empty(),freshPulse):
+            (position>=float(panel.revealPosition)&&
+             shouldReveal(now,scene.words.empty()?std::min(now,panel.born):panel.born,
+                          beats&&scene.words.empty(),freshPulse)))){
         if(panel.sourceWord>=0){
             // A timed word chooses its own world anchor at its actual timestamp.
             // Already revealed words retain their anchor and orientation.
