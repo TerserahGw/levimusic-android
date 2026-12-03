@@ -18,7 +18,9 @@ int main(){
     assert(z>20&&z<32);
     assert(length(p-b.forward*z)<=z*std::tan(11.f*.0174532925f)+.001f);
  }
- assert(perspective(V{0,.4f,0},V{},V{},V{0,0,1},1,0)==0);
+ const float low=lowPosture(V{0,-3,31.8f},V{0,.4f,0},0);
+ assert(low>.9f&&lowPosture(V{0,4.3f,0},V{0,1.6f,0},0)==0);
+ assert(perspective(V{0,.4f,0},V{},V{},V{0,0,1},low,0)==0);
  assert(perspective(V{0,.4f,-5},V{},V{},V{0,0,1},1,0)==1);
  assert(perspective(V{0,.4f,5},V{},V{},V{0,0,1},1,0)==2);
  auto s=safeLocal(V{8,50,-1},3,64,.1f,.1f);

@@ -680,7 +680,7 @@ int main(){
         scene=Scene{};lyricLayoutMode=2;lyricTrackingMode=1;
         pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
         const bool glide=std::hypot(motion.x,motion.z)>20;
-        lyricV5Glide=glide?2:1;
+        lyricV5Glide=0; // automatic posture inference, not manual override
         publish("FLIGHT VISIBILITY TEST",0,12000,1800,false,{}, {},0,{},"flight beta5 fixture",false);
         const auto base=pose.position;const auto stamp=nowMs();
         for(int i=0;i<40;++i){
@@ -692,6 +692,8 @@ int main(){
         assert(scene.movementBlend>.35f&&!scene.panels.empty());
         assert(scene.perspective==(side==0?0:side<0?1:2));
         assert(scene.forwardSpan>=4.f&&scene.forwardSpan<=64.01f);
+        if(glide)assert(scene.lowPosture>.40f);
+        if(std::abs(motion.y)>std::hypot(motion.x,motion.z))assert(scene.verticalFlight&&scene.flightForward.y*motion.y>0.f);
         Pose corrected=pose;corrected.position.y-=1.15f*scene.lowPosture;
         const auto b=cameraBasis(corrected,cam,side?1:0);
         bool visible=false;
@@ -699,6 +701,7 @@ int main(){
             auto loc=cameraLocal(b,p.visualAnchor-cam);
             visible|=loc.z>.5f&&std::abs(loc.x/loc.z)<.50f&&std::abs(loc.y/loc.z)<.35f;
             assert(std::isfinite(loc.z)&&p.motionScale>0.f);
+            if(side==0&&scene.verticalFlight)assert(loc.y*motion.y>0.f);
         }
         assert(visible&&declared<=32000*4);
     }

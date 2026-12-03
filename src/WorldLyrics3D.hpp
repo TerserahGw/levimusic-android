@@ -1040,8 +1040,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     scene.animationStyle=int(animationStyle);scene.layeredMotion=layered;scene.wasPlaying=playing;
     if(newCue){
-        scene.directorClass=lm_lyrics_animation::directorBand(scene.directorEnergy,scene.directorClass);
-        scene.directorActive=lyricV2Director.load()&&experimentalBeats.load()&&now-beatUpdated.load()<700;
+        const float retainedClock=scene.cueClock,retainedPageChangedAt=scene.pageChangedAt;
+        const int retainedPage=scene.currentPage;
+        if(!relayout){
+            scene.directorClass=lm_lyrics_animation::directorBand(scene.directorEnergy,scene.directorClass);
+            scene.directorActive=lyricV2Director.load()&&experimentalBeats.load()&&now-beatUpdated.load()<700;
+        }
         if(hardReset||relayout||(!classic&&(changedStyle||!lyricSmoothTransition.load()||!lyricExitAnimation.load()))){scene.previous.clear();scene.previousUntil=0;}
         else if(scene.serial!=serial){
             int latest=-1;
@@ -1337,7 +1341,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         scene.origin=view.position;
         scene.lastPlayer=view.position;
         if(reset)scene.filteredPlayer=view.position;
-        scene.cueClock=observed;
+        scene.cueClock=relayout?retainedClock:observed;
+        if(relayout){scene.currentPage=retainedPage;scene.pageChangedAt=retainedPageChangedAt;}
         scene.serial=serial;scene.generation=gen;scene.timelineEpoch=epoch;scene.explicitEpoch=explicitChangeEpoch;scene.world=view.world;
         scene.player=view.player;scene.renderer=reinterpret_cast<uintptr_t>(rp);
         if(!scene.previous.empty()){
@@ -1414,7 +1419,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     Vec3 smoothRight=normalized(cross(scene.smoothGaze,Vec3{0,1,0}));
     if(magnitude2(cross(scene.smoothGaze,Vec3{0,1,0}))<.0001f)smoothRight=rawBasis.right;
     const CameraBasis liveBasis=adaptive>.012f?CameraBasis{scene.smoothGaze,smoothRight,normalized(cross(smoothRight,scene.smoothGaze))}:rawBasis;
-    scene.flightForward=lm_flight::travelDirection(velocity,liveBasis.forward,scene.flightForward,dt,stability);
+    Vec3 trajectory=velocity;
+    if(!lyricV5Vertical.load()&&lm_flight::vertical(velocity))trajectory={velocity.x,0.f,velocity.z};
+    scene.flightForward=lm_flight::travelDirection(trajectory,liveBasis.forward,scene.flightForward,dt,stability);
     const float nearDistance=float(lyricV4Near.load())*.1f;
     const float desiredDistance=lyricV5Dynamic.load()?lm_flight::distance(speed,lyricV5Time.load(),lyricV5Max.load(),nearDistance):lm_lyrics_motion::forwardDistance(speed,lyricV4TravelTime.load(),lyricV4Distance.load(),nearDistance);
     if(reset||scene.forwardSpan<=0.f)scene.forwardSpan=desiredDistance;
@@ -1453,7 +1460,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const int rows=(inPage+1)/2,row=localIndex/2;
                 const float side=localIndex%2?1.f:-1.f;
                 const float x=side*(.25f+.13f*std::abs(slot.x))*depth;
-                const float y=((rows==1?0.f:.22f-.44f*float(row)/float(rows-1))-(panel.reading?.065f:0.f))*depth;
+                const float y=std::clamp((rows==1?0.f:.22f-.44f*float(row)/float(rows-1))-(panel.reading?.065f:0.f)+screenHeight,-.24f,.24f)*depth;
                 fast=cam+cameraWorld(liveBasis,{x,y,depth});
             }else{
                 const Vec3 pathOrigin=thirdView?center:cam;
@@ -1498,6 +1505,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     desired=panel.approach.update(cam,desired,liveBasis.forward,nearDistance,dt,revealed,changed||!revealed);
                 }
                 auto desiredLocal=cameraLocal(liveBasis,desired-cam);
+                if(!scene.verticalFlight&&dot(pathDirection,liveBasis.forward)<.15f){
+                    const float fallbackDepth=std::clamp(forwardDistance*.38f,nearDistance,12.f);
+                    desiredLocal={slot.x*fallbackDepth,slot.y*fallbackDepth*.70f,fallbackDepth};
+                }
                 const float heightBias=screenHeight-.035f*scene.lowPosture;
                 desiredLocal=lm_flight::safeLocal(desiredLocal,nearDistance,80.f,.04f,.04f,heightBias);
                 fast=cam+cameraWorld(liveBasis,desiredLocal);
@@ -1874,7 +1885,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     tessBegin(tess,nullptr,1,int(count*4),0);
     auto draw=[&](const Panel& panel,float alpha,float lift,bool leaving=false){
         if(alpha<=0.f)return;
-        const float baseScale=panel.pixelScale*float(panel.fontPercent)*.01f*panel.motionScale*panel.motionFit;
+        float baseScale=panel.pixelScale*float(panel.fontPercent)*.01f*panel.motionScale*panel.motionFit;
+        if(guardFlight&&panel.motionSlotValid&&lyricV5Scale.load()){
+            const float depth=std::max(.8f,dot(panel.visualAnchor-cam,rawBasis.forward));
+            const float maxFactor=std::min(.70f*depth/std::max(.001f,panel.width),.32f*depth/std::max(.001f,panel.motionHeight));
+            baseScale=std::min(baseScale,panel.pixelScale*float(panel.fontPercent)*.01f*maxFactor);
+        }
         const float entryAge=leaving?panel.exitEntryAge:std::max(0.f,float(now-panel.appeared));
         const float pulseFade=1.f-smoothstep(entryAge/340.f);
         const float enter=smoothstep(entryAge/270.f);
@@ -2032,7 +2048,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             }
         }
         if(panel.visualSegments){
-            const Vec3 center=anchor-cam+up*lift+panel.facing*.006f;
+            const Vec3 center=guardFlight?panel.visualAnchor-cam+panel.facing*.006f:anchor-cam+up*lift+panel.facing*.006f;
             const float visualDepth=std::max(.8f,dot(panel.visualAnchor-cam,rawBasis.forward));
             const float size=adaptive>.012f&&lyricV5Scale.load()?std::clamp(visualDepth*.16f,.40f,4.f):std::clamp(std::sqrt(magnitude2(panel.visualAnchor-cam))*.36f,.40f,1.2f);
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
