@@ -1034,7 +1034,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float distance=std::sqrt(magnitude2(cam-(view.position+Vec3{0,1.6f,0})));
         if(distance>2.5f)detectedView=dot(cam-view.position,Vec3{-std::sin(yawRadians),0,std::cos(yawRadians)})>0.f?2:1;
     }
-    if(reset||scene.perspective<0){scene.perspective=detectedView;scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
+    if(reset||scene.perspective<0||!adaptiveAllowed||(adaptive<.015f&&targetBlend==0.f&&scene.transitionEnvelope<.02f)){scene.perspective=detectedView;scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
     else if(detectedView!=scene.perspective){
         if(scene.perspectiveCandidate!=detectedView){scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
         scene.perspectiveHold+=frameDelta;
@@ -1609,7 +1609,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             else if(!outgoing)panel.apparentScale+=(wanted-panel.apparentScale)*lm_lyrics_motion::response(dt,160.f);
             panel.motionScale=1.f+(panel.apparentScale-1.f)*panel.flightWeight;
             panel.motionFit=1.f;
-            panel.visualLift*=1.f-adaptive;
+            panel.visualLift*=std::exp(-dt*.01f*adaptive);
             panel.facing=rawBasis.forward*(-1.f);panel.right=rawBasis.right;panel.spawnUp=rawBasis.up;
             continue;
         }
@@ -1723,7 +1723,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const Vec3 target{local.x/local.z,local.y/local.z,local.z};
         const float envelope=std::max(scene.transitionEnvelope,panel.recovering?.45f:0.f);
         if(panel.motionSlotValid&&panel.appeared&&envelope>.015f){
-            const Vec3 corrected=panel.continuity.update(target,dt,envelope,cameraReset||!panel.continuity.known);
+            const Vec3 filtered=panel.continuity.update(target,dt,envelope,cameraReset||!panel.continuity.known);
+            const Vec3 corrected=lm_lyrics_motion::mix(target,filtered,smoothstep(envelope*4.f));
             panel.visualAnchor=cam+cameraWorld(rawBasis,{corrected.x*corrected.z,corrected.y*corrected.z,corrected.z});
         }else panel.continuity.record(target);
         float scale=panel.motionScale*panel.motionFit;

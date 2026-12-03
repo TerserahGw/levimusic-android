@@ -3792,8 +3792,8 @@ private:
             const auto slot=std::string("custom3d_")+std::to_string(lyricPresetSlot_.load());
             // A fixed ordered whitelist: no engine, token, HUD or playback settings.
             auto eligible=[](const SettingRow& row){const std::string_view key=row.key;
-                return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14)
-                    &&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2")&&!key.starts_with("lyricV3")&&!key.starts_with("lyricV4")&&!key.starts_with("lyricV5");};
+                return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14||row.page==16)
+                    &&key!="lyricFlightVerticalDamping"&&key!="lyricFlightTurnDamping"&&key!="lyricFlightDepthDamping"&&key!="lyricElytraBoost"&&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2")&&!key.starts_with("lyricV3")&&!key.starts_with("lyricV4")&&!key.starts_with("lyricV5");};
             if(k=="lyricPresetDelete"){persistSetting(slot,"");persistSetting(slot+"_v2","");paint();return;}
             if(k=="lyricPresetSave"){
                 std::string values="2";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
@@ -5135,6 +5135,7 @@ private:
     // Measure proportional glyph advances at a fixed reference size. Cache
     // per string; no bitmap/image registration or JNI call per render frame.
     float hudWidth(const std::string& value,float size){
+        if(value.empty())return 0.f;
         auto it=hudTextMetrics_.find(value);if(it!=hudTextMetrics_.end())return it->second*size;
         float em=lm_hud_layout::fallbackWidth(value);
         EnvScope scope(vm_);auto* env=scope.env;
@@ -5144,9 +5145,11 @@ private:
                 if(ctor&&sz&&measure&&!env->ExceptionCheck()){auto paint=env->NewObject(pc,ctor,3);auto str=toJava(env,value);
                     if(paint&&str&&!env->ExceptionCheck()){env->CallVoidMethod(paint,sz,48.f);const float w=env->CallFloatMethod(paint,measure,str);if(!env->ExceptionCheck()&&std::isfinite(w)&&w>0.f)em=w/48.f;}}
             }
-            if(env->ExceptionCheck())env->ExceptionClear();env->PopLocalFrame(nullptr);
+            if(env->ExceptionCheck())env->ExceptionClear();
+            env->PopLocalFrame(nullptr);
         }
-        if(hudTextMetrics_.size()>=256)hudTextMetrics_.clear();hudTextMetrics_.emplace(value,em);return em*size;
+        if(hudTextMetrics_.size()>=512)hudTextMetrics_.clear();
+        hudTextMetrics_.emplace(value,em);return em*size;
     }
     void paint(){
         std::lock_guard paintLock(paintMu_);
@@ -5593,13 +5596,14 @@ private:
                         const float emphasis=hudLyricEmphasis_.load()*.01f;
                         const float sizeFactor=hudLyricSize_.load()*.01f;
                         const float motionScale=motion==2?.85f+.15f*phase:motion==3?.95f+.05f*phase:motion==4?.93f+.07f*phase:1.f;
-                        float size=14.4f*u*sizeFactor*motionScale;
+                        const float nominalSize=14.4f*u*sizeFactor;
+                        float size=nominalSize*motionScale;
                         const float padding=std::max(2.f,7.f*u*hudLyricPadding_.load()*.01f);
                         const float maxWidth=std::max(30.f,l.w*hudLyricWidth_.load()*.01f-2.f*padding);
                         const std::string full=lm_hud_layout::truncate(item.line,size_t(hudLyricMaxChars_.load()));
                         const std::string reading=readingEnabled?lm_hud_layout::truncate(item.romanized,size_t(hudLyricMaxChars_.load())):std::string{};
                         auto measure=[&](const std::string& s){return hudWidth(s,1.f);};
-                        auto rows=lm_hud_layout::wrap(full,maxWidth/size,hudLyricWrap_.load()?2:1,measure);
+                        auto rows=lm_hud_layout::wrap(full,maxWidth/nominalSize,hudLyricWrap_.load()?2:1,measure);
                         const float readRatio=hudLyricReadingSize_.load()*.01f;
                         float widthEm=0.f;for(const auto& row:rows)widthEm=std::max(widthEm,measure(row.text));
                         widthEm=std::max(widthEm,measure(reading)*readRatio);
@@ -5617,17 +5621,26 @@ private:
                         alpha*=hudLyricOpacity_.load()*.01f;
                         if(hudLyricBackdrop_>0)box({left-padding,y-padding*.5f,blockWidth+2.f*padding,height+padding},uint32_t(std::clamp(alpha,0.f,1.f)*hudLyricBackdrop_.load()*2.55f)<<24,hudLyricCorner_.load()*.14f);
                         const std::string revealed=lm_timing::revealedText(item.line,item.words,elapsed);
+                        const size_t shown=lm_timing::revealedCount(item.words,elapsed);
+                        const float wordBlend=shown?lm_world3d::smoothstep(float(elapsed-item.words[shown-1].startMs)/std::max(1.f,hudLyricTransition_.load()*.67f)):1.f;
+                        const std::string prior=shown?lm_timing::revealedText(item.line,item.words,item.words[shown-1].startMs-1):std::string{};
                         // Stable full-line layout: timed prefix is drawn on top
                         // of the same dimmed line, without re-centering each word.
                         for(size_t ri=0;ri<rows.size();++ri){
                             const auto& row=rows[ri];const float rw=hudWidth(row.text,size);
                             const float x=left+(blockWidth-rw)*.5f*float(alignment);
                             const float yy=y+size+float(ri)*step;
-                            if(motion==4&&!item.words.empty()){
+                            if(item.words.empty()){outlineText(x,yy,row.text,size,alpha);continue;}
+                            auto prefixFor=[&](const std::string& source){return row.text.substr(0,lm_hud_layout::safePrefix(row.text,source.size()>row.offset?source.size()-row.offset:0));};
+                            const auto prefix=prefixFor(revealed),old=prefixFor(prior);
+                            if(motion==4){
                                 outlineText(x,yy,row.text,size,alpha*(1.f-.55f*emphasis));
-                                const size_t n=revealed.size()>row.offset?std::min(row.text.size(),revealed.size()-row.offset):0;
-                                if(n){const auto prefix=row.text.substr(0,n);outlineText(x,yy,prefix,size,alpha,0xFFFFFFU);}
-                            }else outlineText(x,yy,row.text,size,alpha);
+                                if(!prefix.empty())outlineText(x,yy,prefix,size,alpha*wordBlend,0xFFFFFFU);
+                                if(!old.empty()&&wordBlend<1.f)outlineText(x,yy,old,size,alpha*(1.f-wordBlend),0xFFFFFFU);
+                            }else{
+                                if(!old.empty()&&wordBlend<1.f)outlineText(x,yy,old,size,alpha*(1.f-wordBlend));
+                                if(!prefix.empty())outlineText(x,yy,prefix,size,alpha*wordBlend);
+                            }
                         }
                         if(readingEnabled){const float rw=hudWidth(reading,readSize);outlineText(left+(blockWidth-rw)*.5f*float(alignment),y+size+float(rows.size()-1)*step+gap,reading,readSize,alpha*.78f);}
                     };

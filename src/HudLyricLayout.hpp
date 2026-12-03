@@ -11,12 +11,17 @@ inline float fallbackWidth(const std::string& s){float w=0;for(size_t i=0;i<s.si
 struct Row{std::string text;size_t offset=0;};
 template<class Measure> inline std::vector<Row> wrap(const std::string& text,float width,int lines,Measure measure){
     if(lines<2||measure(text)<=width||text.empty())return {{text,0}};
-    size_t cut=0,space=0;for(size_t i=0;i<text.size();i=next(text,i)){size_t end=next(text,i);if(measure(text.substr(0,end))>width)break;cut=end;if(text[i]==' ')space=i;}
-    if(space>0)cut=space;if(!cut)cut=next(text,0);
+    std::vector<size_t> ends{0};for(size_t i=0;i<text.size();) {i=next(text,i);ends.push_back(i);}
+    size_t lo=0,hi=ends.size()-1;
+    while(lo<hi){size_t mid=(lo+hi+1)/2;if(measure(text.substr(0,ends[mid]))<=width)lo=mid;else hi=mid-1;}
+    size_t cut=ends[lo];const auto space=text.rfind(' ',cut);
+    if(space!=std::string::npos&&space>0)cut=space;
+    if(!cut)cut=next(text,0);
     size_t start=cut;while(start<text.size()&&text[start]==' ')++start;
     if(start>=text.size())return {{text,0}};
     return {{text.substr(0,cut),0},{text.substr(start),start}};
 }
+inline size_t safePrefix(const std::string& s,size_t n){n=std::min(n,s.size());while(n>0&&n<s.size()&&(static_cast<unsigned char>(s[n])&0xc0)==0x80)--n;return n;}
 inline float alignedLeft(float anchor,float width,int alignment,float screen,float margin){
     return std::clamp(anchor-width*.5f*float(std::clamp(alignment,0,2)),margin,std::max(margin,screen-margin-width));
 }
