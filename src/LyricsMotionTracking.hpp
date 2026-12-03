@@ -205,13 +205,29 @@ template<class V> struct FlightStabilizer {
         // large deliberate changes instead of snapping to the new target.
         const float angular=std::hypot(target.x-center.value.x,target.y-center.value.y);
         const float settle=(200.f+300.f*strength)/(1.f+std::min(1.4f,angular*9.f));
-        const float depthSettle=(235.f+300.f*strength)/(1.f+std::min(1.5f,std::abs(target.z-center.value.z)/7.f));
+        const float depthSettle=(245.f+340.f*strength)/(1.f+std::min(1.5f,std::abs(target.z-center.value.z)/7.f));
         springAxis(center.value.x,center.velocity.x,target.x,dt,settle);
-        springAxis(center.value.y,center.velocity.y,target.y,dt,settle);
+        springAxis(center.value.y,center.velocity.y,target.y,dt,settle*(1.f+.22f*strength));
         springAxis(center.value.z,center.velocity.z,target.z,dt,depthSettle);
         return center.value;
     }
 };
+// Continuous camera-plane transform during transitions between placement
+// solvers. Angular coordinates avoid world translation at high speeds.
+template<class V> struct AnchorContinuity {
+    V value{};bool known=false;
+    V update(V target,float dt,float weight,bool reset){
+        if(!known||reset){value=target;known=true;return value;}
+        const float k=response(dt,75.f+180.f*std::clamp(weight,0.f,1.f));
+        value=mix(value,target,k);
+        return value;
+    }
+    void record(V target){value=target;known=true;}
+};
+inline float transitionWeight(float current,float previous,float old,float dt){
+    const float impulse=std::clamp(std::abs(current-previous)*14.f,0.f,1.f);
+    return std::max(impulse,old*std::exp(-std::clamp(dt,0.f,200.f)/330.f));
+}
 // Shared parallax shift in angular space. Keep the whole packed page
 // together and avoid independent per-word visibility corrections.
 template<class V> inline V cameraParallax(V smoothed,V forward,V right,V up){

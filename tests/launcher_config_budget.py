@@ -63,3 +63,14 @@ assert 'if(k=="hudPanelOpacity")' in source and 'allSettings.set("hudPanelOpacit
 assert 'if(k=="lyricFlightPreset")' in source and 'allSettings.set("lyricFlightPreset"' in ui and "lyricFlightPreset" not in keys
 assert 'if(k=="hudLyricReadingGap")' in source and 'allSettings.set("hudLyricReadingGap"' in ui and "hudLyricReadingGap" not in keys
 assert 'if(k=="hudLyricMotion")' in source and 'allSettings.set("hudLyricMotion"' in ui and "hudLyricMotion" not in keys
+
+# Beta3 internal controls retain native registration budget.
+assert 'if(k=="lyricFlightVerticalDamping")' in source and 'allSettings.set("lyricFlightVerticalDamping"' in ui and "lyricFlightVerticalDamping" not in keys
+assert 'if(k=="lyricFlightTurnDamping")' in source and 'allSettings.set("lyricFlightTurnDamping"' in ui and "lyricFlightTurnDamping" not in keys
+assert 'if(k=="lyricFlightDepthDamping")' in source and 'allSettings.set("lyricFlightDepthDamping"' in ui and "lyricFlightDepthDamping" not in keys
+assert 'if(k=="lyricElytraBoost")' in source and 'allSettings.set("lyricElytraBoost"' in ui and "lyricElytraBoost" not in keys
+assert 'if(k=="hudLyricWidth")' in source and 'allSettings.set("hudLyricWidth"' in ui and "hudLyricWidth" not in keys
+assert 'if(k=="hudLyricPadding")' in source and 'allSettings.set("hudLyricPadding"' in ui and "hudLyricPadding" not in keys
+assert 'if(k=="hudLyricWrap")' in source and 'allSettings.set("hudLyricWrap"' in ui and "hudLyricWrap" not in keys
+assert 'if(k=="hudLyricExitMs")' in source and 'allSettings.set("hudLyricExitMs"' in ui and "hudLyricExitMs" not in keys
+assert 'if(k=="hudLyricEmphasis")' in source and 'allSettings.set("hudLyricEmphasis"' in ui and "hudLyricEmphasis" not in keys

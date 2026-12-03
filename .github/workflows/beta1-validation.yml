@@ -1,12 +1,12 @@
-name: LeviMusic 1.8.2 Beta2 build and prerelease
+name: LeviMusic 1.8.2 Beta3 build and prerelease
 on:
   push:
-    branches: ['work/1.8.2-beta2']
+    branches: ['work/1.8.2-beta3']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: beta1822-release-${{ github.ref }}
+  group: beta1823-release-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -28,8 +28,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/work/1.8.2-beta2 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.2 && "$(cat BETA_ITERATION)" == 2 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/work/1.8.2-beta3 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.2 && "$(cat BETA_ITERATION)" == 3 ]] || exit 1
             version=1.8.2
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
@@ -91,6 +91,11 @@ jobs:
 
       - name: Verify launcher module registration budget
         run: python3 tests/launcher_config_budget.py
+
+      - name: Verify HUD lyric layout
+        run: |
+          g++ -std=c++20 -Wall -Wextra tests/hud_lyric_layout_smoke.cpp -o /tmp/levimusic-hud-smoke
+          /tmp/levimusic-hud-smoke
 
       - name: Verify adaptive movement tracking math
         run: |
@@ -165,7 +170,7 @@ jobs:
           IFS='.' read -r major minor patch <<< "$VERSION"
           code=$((major*10000 + minor*100 + patch))
           # Same signed versionCode as Stable permits a normal in-place rollback.
-          if [[ "$DISPLAY_VERSION" == 1.8.2-Beta2 ]]; then code=10801; fi
+          if [[ "$DISPLAY_VERSION" == 1.8.2-Beta3 ]]; then code=10801; fi
           # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
           if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
           # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
@@ -443,8 +448,8 @@ jobs:
           path: build/LeviMusic-Bridge-${{ steps.version.outputs.display_version }}.apk
           if-no-files-found: error
 
-      - name: Publish 1.8.2 Beta2 after all validations
-        if: github.ref == 'refs/heads/work/1.8.2-beta2'
+      - name: Publish 1.8.2 Beta3 after all validations
+        if: github.ref == 'refs/heads/work/1.8.2-beta3'
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ steps.package.outputs.file }}
@@ -453,10 +458,10 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SIGNED" == true ]]
-          [[ "${{ steps.version.outputs.tag }}" == v1.8.2-Beta2 ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.2-beta2" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          [[ -s "$PACKAGE" && -s build/LeviMusic-Bridge-1.8.2-Beta2.apk ]]
-          if gh release view v1.8.2-Beta2 >/dev/null 2>&1; then
+          [[ "${{ steps.version.outputs.tag }}" == v1.8.2-Beta3 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.2-beta3" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ -s "$PACKAGE" && -s build/LeviMusic-Bridge-1.8.2-Beta3.apk ]]
+          if gh release view v1.8.2-Beta3 >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite automatically"; exit 1
           fi
-          gh release create v1.8.2-Beta2 "$PACKAGE" build/LeviMusic-Bridge-1.8.2-Beta2.apk --target "$GITHUB_SHA" --title "LeviMusic - Aurelis Online v1.8.2 Beta2" --notes-file release-notes/v1.8.2-Beta2.md --prerelease --latest=false
+          gh release create v1.8.2-Beta3 "$PACKAGE" build/LeviMusic-Bridge-1.8.2-Beta3.apk --target "$GITHUB_SHA" --title "LeviMusic - Aurelis Online v1.8.2 Beta3" --notes-file release-notes/v1.8.2-Beta3.md --prerelease --latest=false

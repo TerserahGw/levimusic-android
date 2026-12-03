@@ -82,5 +82,7 @@ int main(){
  TrajectoryPredictor<V> path;path.update({0,0,20},1000,16,.8f,true);
  for(int i=1;i<20;++i){auto v=path.update({float(i)*.4f,-float(i)*.2f,20},1000+50*i,16,.8f,false);assert(std::isfinite(v.x)&&length(v)<40.f);}
  auto stop=path.update({},3000,16,.8f,true);assert(length(stop)==0.f);
+ AnchorContinuity<V> continuity;continuity.record({0,0,3});auto next=continuity.update({.3f,-.2f,18},16,1,false);assert(next.x>0&&next.x<.03f&&next.z<5.f);for(int i=0;i<100;++i)next=continuity.update({.3f,-.2f,18},16,.5f,false);assert(length(next-V{.3f,-.2f,18})<.01f);
+ assert(transitionWeight(.2f,0,0,16)>.9f&&transitionWeight(.2f,.2f,1,16)<1.f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }

@@ -4,6 +4,7 @@
 #include <pl/Input.hpp>
 #include "LucideIcons.hpp"
 #include "WorldLyrics3D.hpp"
+#include "HudLyricLayout.hpp"
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
 #include "OreUIPalette.hpp"
@@ -2410,7 +2411,7 @@ inline bool showSettingRow(const SettingRow& row){
     if((k.starts_with("lyricV3")||k.starts_with("lyricV4")||k.starts_with("lyricV5"))&&k!="lyricV3Enabled"&&!lm_world3d::lyricV3Enabled.load())return false;
     return true;
 }
-constexpr std::array<SettingRow,196> quickSettings{{
+constexpr std::array<SettingRow,205> quickSettings{{
     {"lyricV2Words","Words per group",13,1,4,false},
     {"lyricV2Chars","East Asian characters per group",13,1,6,false},
     {"lyricV2Phrase","Phrase grouping (line timing)",13,0,1,true},
@@ -2421,34 +2422,34 @@ constexpr std::array<SettingRow,196> quickSettings{{
     {"lyricV2Lifetime","Extra lyric lifetime (ms)",13,0,1800,false},
     {"lyricV2Persistent","Persistent previous groups",13,0,1,true},
     {"lyricV2Radius","World placement radius (0.1 block)",12,8,40,false},
-    {"lyricV3Enabled","Adaptive high-speed placement",12,0,1,true},
-    {"lyricV3Mode","Movement adaptation mode",12,0,3,false},
-    {"lyricV3Sensitivity","Movement sensitivity (%)",12,0,100,false},
-    {"lyricV3Lag","Maximum follow lag (0.1 block)",12,1,10,false},
-    {"lyricV3Prediction","Velocity prediction",12,0,1,true},
-    {"lyricV3Lead","Prediction lead (ms)",12,0,75,false},
-    {"lyricV3Readability","Adaptive readability",12,0,1,true},
-    {"lyricV3Budget","Adaptive effect budget",12,0,1,true},
-    {"lyricV3Compact","High-speed composition (%)",12,0,100,false},
-    {"lyricV4Style","Movement spawn style",12,0,3,false},
-    {"lyricV4Forward","Forward spawn distance",12,0,1,true},
-    {"lyricV4TravelTime","Forward look-ahead (0.1 sec)",12,1,8,false},
-    {"lyricV4Distance","Maximum forward distance (blocks)",12,6,24,false},
-    {"lyricV4Near","Minimum readable distance (0.1 block)",12,15,50,false},
-    {"lyricV4Spread","Flight spread (%)",12,100,300,false},
-    {"lyricV4Stability","Motion stability (%)",12,0,100,false},
-    {"lyricV5Cone","Dynamic cone placement",12,0,1,true},
-    {"lyricV5Vertical","Vertical motion adaptation",12,0,1,true},
-    {"lyricV5Glide","Glide posture (0 Auto / 1 Standing / 2 Low)",12,0,2,false},
-    {"lyricV5Dynamic","Dynamic forward distance",12,0,1,true},
-    {"lyricV5Time","Flight look-ahead (0.1 sec)",12,3,12,false},
-    {"lyricV5Max","Flight maximum distance (blocks)",12,12,64,false},
-    {"lyricV5Angle","Cone full angle (degrees)",12,10,36,false},
-    {"lyricV5Depth","Cone depth variation (%)",12,0,100,false},
-    {"lyricV5Height","Flight screen height offset (%)",12,-15,15,false},
-    {"lyricV5Guardian","Visibility guardian",12,0,1,true},
-    {"lyricV5Scale","Dynamic text scaling",12,0,1,true},
-    {"lyricV5Debug","Flight debug log",12,0,1,true},
+    {"lyricV3Enabled","Adaptive high-speed placement",16,0,1,true},
+    {"lyricV3Mode","Movement adaptation mode",16,0,3,false},
+    {"lyricV3Sensitivity","Movement sensitivity (%)",16,0,100,false},
+    {"lyricV3Lag","Maximum follow lag (0.1 block)",16,1,10,false},
+    {"lyricV3Prediction","Velocity prediction",16,0,1,true},
+    {"lyricV3Lead","Prediction lead (ms)",16,0,75,false},
+    {"lyricV3Readability","Adaptive readability",16,0,1,true},
+    {"lyricV3Budget","Adaptive effect budget",16,0,1,true},
+    {"lyricV3Compact","High-speed composition (%)",16,0,100,false},
+    {"lyricV4Style","Movement spawn style",16,0,3,false},
+    {"lyricV4Forward","Forward spawn distance",16,0,1,true},
+    {"lyricV4TravelTime","Forward look-ahead (0.1 sec)",16,1,8,false},
+    {"lyricV4Distance","Maximum forward distance (blocks)",16,6,24,false},
+    {"lyricV4Near","Minimum readable distance (0.1 block)",16,15,50,false},
+    {"lyricV4Spread","Flight spread (%)",16,100,300,false},
+    {"lyricV4Stability","Motion stability (%)",16,0,100,false},
+    {"lyricV5Cone","Dynamic cone placement",16,0,1,true},
+    {"lyricV5Vertical","Vertical motion adaptation",16,0,1,true},
+    {"lyricV5Glide","Glide posture (0 Auto / 1 Standing / 2 Low)",16,0,2,false},
+    {"lyricV5Dynamic","Dynamic forward distance",16,0,1,true},
+    {"lyricV5Time","Flight look-ahead (0.1 sec)",16,3,12,false},
+    {"lyricV5Max","Flight maximum distance (blocks)",16,12,64,false},
+    {"lyricV5Angle","Cone full angle (degrees)",16,10,36,false},
+    {"lyricV5Depth","Cone depth variation (%)",16,0,100,false},
+    {"lyricV5Height","Flight screen height offset (%)",16,-15,15,false},
+    {"lyricV5Guardian","Visibility guardian",16,0,1,true},
+    {"lyricV5Scale","Dynamic text scaling",16,0,1,true},
+    {"lyricV5Debug","Flight debug log",16,0,1,true},
     {"lyricV2Motion","Independent animations",9,0,1,true},
     {"lyricV2Entrance","Entrance animation",9,0,5,false},
     {"lyricV2Idle","Idle animation",9,0,4,false},
@@ -2481,32 +2482,41 @@ constexpr std::array<SettingRow,196> quickSettings{{
     {"lyricSmoothTransition","Smooth transitions (new styles)",9,0,1,true},
     {"romanizeLyrics","Romanized subtitles",0,0,1,true},
     {"hud","Show compact player HUD",3,0,1,true},
-    {"hudLyrics","Show HUD lyrics",3,0,1,true},
-    {"lyricFlightStabilizer","Flight stabilizer (%)",12,0,100,false},
-    {"lyricFlightPreset","Stabilizer: Custom / Responsive / Balanced / Cinematic",12,0,3,false},
-    {"hudLyricReadingGap","Romanized line spacing (%)",3,60,200,false},
-    {"hudLyricMotion","HUD animation: Fade / Slide / Scale / Smooth",3,0,3,false},
-    {"hudLyricRomanized","HUD romanized line",3,0,1,true},
-    {"hudLyricReadingSize","Romanized size (%)",3,40,100,false},
-    {"hudLyricTransition","Lyric transition (ms)",3,0,1000,false},
-    {"hudLyricSlide","Lyric slide distance (%)",3,0,100,false},
-    {"hudLyricMaxChars","Lyric maximum characters",3,20,100,false},
-    {"hudLyricCorner","Lyric background rounding (%)",3,0,100,false},
+    {"hudLyrics","Show HUD lyrics",15,0,1,true},
+    {"lyricFlightVerticalDamping","Vertical damping (%)",16,0,100,false},
+    {"lyricFlightTurnDamping","Turn damping (%)",16,0,100,false},
+    {"lyricFlightDepthDamping","Depth damping (%)",16,0,100,false},
+    {"lyricElytraBoost","High-speed / Elytra boost (%)",16,0,100,false},
+    {"hudLyricWidth","Maximum lyric width (%)",15,30,100,false},
+    {"hudLyricPadding","Lyric horizontal padding (%)",15,0,200,false},
+    {"hudLyricWrap","Lyric wrapping: Fit / Two lines",15,0,1,false},
+    {"hudLyricExitMs","Lyric exit duration (ms)",15,0,1500,false},
+    {"hudLyricEmphasis","Active word emphasis (%)",15,0,100,false},
+    {"lyricFlightStabilizer","Flight stabilizer (%)",16,0,100,false},
+    {"lyricFlightPreset","Stabilizer: Custom / Responsive / Balanced / Cinematic",16,0,3,false},
+    {"hudLyricReadingGap","Romanized line spacing (%)",15,60,200,false},
+    {"hudLyricMotion","HUD animation: Fade / Slide / Scale / Smooth / Float",15,0,4,false},
+    {"hudLyricRomanized","HUD romanized line",15,0,1,true},
+    {"hudLyricReadingSize","Romanized size (%)",15,40,100,false},
+    {"hudLyricTransition","Lyric transition (ms)",15,0,1000,false},
+    {"hudLyricSlide","Lyric slide distance (%)",15,0,100,false},
+    {"hudLyricMaxChars","Lyric maximum characters",15,20,100,false},
+    {"hudLyricCorner","Lyric background rounding (%)",15,0,100,false},
     {"hudShowEqualizer","HUD equalizer",3,0,1,true},
     {"hudPanelOpacity","HUD panel opacity (%)",3,0,100,false},
-    {"hudLyricFree","Independent lyric position",3,0,1,true},
-    {"hudLyricX","Lyric horizontal (%)",3,0,100,false},
-    {"hudLyricY","Lyric vertical (%)",3,0,100,false},
-    {"hudLyricSize","Lyric text size (%)",3,60,200,false},
-    {"hudLyricOpacity","Lyric opacity (%)",3,10,100,false},
-    {"hudLyricAlign","Lyric alignment: Left / Center / Right",3,0,2,false},
-    {"hudLyricColor","Lyric color: White / Aqua / Gold / Rose",3,0,3,false},
-    {"hudLyricBackdrop","Lyric background (%)",3,0,100,false},
-    {"hudLyricOutline","Lyric outline (%)",3,0,100,false},
+    {"hudLyricFree","Independent lyric position",15,0,1,true},
+    {"hudLyricX","Lyric horizontal (%)",15,0,100,false},
+    {"hudLyricY","Lyric vertical (%)",15,0,100,false},
+    {"hudLyricSize","Lyric text size (%)",15,60,200,false},
+    {"hudLyricOpacity","Lyric opacity (%)",15,10,100,false},
+    {"hudLyricAlign","Lyric alignment: Left / Center / Right",15,0,2,false},
+    {"hudLyricColor","Lyric color: White / Aqua / Gold / Rose",15,0,3,false},
+    {"hudLyricBackdrop","Lyric background (%)",15,0,100,false},
+    {"hudLyricOutline","Lyric outline (%)",15,0,100,false},
     {"hudShowCover","HUD cover artwork",3,0,1,true},
     {"hudShowArtist","HUD artist name",3,0,1,true},
     {"hudShowProgress","HUD progress bar",3,0,1,true},
-    {"hudLyricPosition","HUD lyric: Up L / Up R / Lower L / Lower R",3,0,3,false},
+    {"hudLyricPosition","HUD lyric: Up L / Up R / Lower L / Lower R",15,0,3,false},
     {"animation","Smooth animation",3,0,1,true},
     {"lyricDistance","Distance (0.1 block)",1,12,60,false},
     {"lyricHeight","Spawn height (0.1 block)",1,0,30,false},
@@ -2616,11 +2626,16 @@ inline Rect settingsSidebar(const UI& l){
     const float u=l.m;
     return {l.outer.x+20*u,l.outer.y+82*u,std::min(158*u,l.outer.w*.25f),l.outer.h-130*u};
 }
+inline constexpr const char* settingsTopNames[]={"PLAYBACK","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","VISUAL EFFECTS","MUSIC HUD","ADVANCED"};
+inline constexpr int settingsSubPages[7][6]={{4,7,-1,-1,-1,-1},{15,0,-1,-1,-1,-1},{8,12,1,2,9,13},{16,-1,-1,-1,-1,-1},{10,14,11,-1,-1,-1},{3,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1}};
+inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION"};
+inline int settingsGroupFor(int page){for(int g=0;g<7;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
+inline int settingsSidebarPage(int current,int row){if(row<7)return settingsSubPages[row][0];if(row<13)return settingsSubPages[settingsGroupFor(current)][row-7];return -1;}
 inline Rect settingsCategoryRow(const UI& l,int index){
     const float u=l.m;const Rect side=settingsSidebar(l);
     // All current categories always fit; on shorter surfaces the rows compact
     // themselves instead of disappearing below the panel.
-    const float step=std::max(10*u,std::min(36*u,(side.h-12*u)/15.f));
+    const float step=std::max(10*u,std::min(36*u,(side.h-12*u)/13.f));
     return {side.x+6*u,side.y+6*u+index*step,side.w-12*u,step-5*u};
 }
 inline Rect settingsContent(const UI& l){
@@ -2845,7 +2860,7 @@ class LeviMusic {
     jclass webClass_=nullptr;
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
-    bool settingsOpen_=false;int settingsPage_=0,settingsScroll_=0;
+    bool settingsOpen_=false;int settingsPage_=4,settingsScroll_=0;
     std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{true};
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false};
     std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
@@ -2871,6 +2886,8 @@ class LeviMusic {
     std::atomic<int> hudLyricX_{50},hudLyricY_{78},hudLyricSize_{100},hudLyricOpacity_{100},hudLyricAlign_{1},hudLyricColor_{0},hudLyricBackdrop_{0},hudLyricOutline_{100};
     std::atomic<bool> hudLyricRomanized_{true},hudShowEqualizer_{true};
     std::atomic<int> hudLyricReadingGap_{100},hudLyricMotion_{3};
+    std::atomic<int> hudLyricWidth_{85},hudLyricPadding_{70},hudLyricWrap_{1},hudLyricExitMs_{420},hudLyricEmphasis_{75};
+    std::map<std::string,float> hudTextMetrics_;
     std::atomic<int> hudLyricReadingSize_{70},hudLyricTransition_{270},hudLyricSlide_{20},hudLyricMaxChars_{70},hudLyricCorner_{50},hudPanelOpacity_{100};
     std::atomic<bool> animation_{true};
     std::atomic<bool> browserEnabled_{false},worldLyrics3D_{true},romanizeLyrics_{true};
@@ -4251,7 +4268,25 @@ private:
         } else if(k=="hudLyricReadingGap") {
             try{hudLyricReadingGap_=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
         } else if(k=="hudLyricMotion") {
-            try{hudLyricMotion_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+            try{hudLyricMotion_=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricFlightVerticalDamping") {
+            try{lm_world3d::lyricFlightVerticalDamping=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFlightTurnDamping") {
+            try{lm_world3d::lyricFlightTurnDamping=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFlightDepthDamping") {
+            try{lm_world3d::lyricFlightDepthDamping=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricElytraBoost") {
+            try{lm_world3d::lyricElytraBoost=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudLyricWidth") {
+            try{hudLyricWidth_=std::clamp(std::stoi(std::string(v)),30,100);}catch(...){}
+        } else if(k=="hudLyricPadding") {
+            try{hudLyricPadding_=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="hudLyricWrap") {
+            try{hudLyricWrap_=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="hudLyricExitMs") {
+            try{hudLyricExitMs_=std::clamp(std::stoi(std::string(v)),0,1500);}catch(...){}
+        } else if(k=="hudLyricEmphasis") {
+            try{hudLyricEmphasis_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="hudLyricPosition") {
             try{hudLyricPosition_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="hudSize") {
@@ -4411,6 +4446,15 @@ private:
         if(k=="lyricFlightPreset")return lm_world3d::lyricFlightPreset.load();
         if(k=="hudLyricReadingGap")return hudLyricReadingGap_;
         if(k=="hudLyricMotion")return hudLyricMotion_;
+        if(k=="lyricFlightVerticalDamping")return lm_world3d::lyricFlightVerticalDamping.load();
+        if(k=="lyricFlightTurnDamping")return lm_world3d::lyricFlightTurnDamping.load();
+        if(k=="lyricFlightDepthDamping")return lm_world3d::lyricFlightDepthDamping.load();
+        if(k=="lyricElytraBoost")return lm_world3d::lyricElytraBoost.load();
+        if(k=="hudLyricWidth")return hudLyricWidth_;
+        if(k=="hudLyricPadding")return hudLyricPadding_;
+        if(k=="hudLyricWrap")return hudLyricWrap_;
+        if(k=="hudLyricExitMs")return hudLyricExitMs_;
+        if(k=="hudLyricEmphasis")return hudLyricEmphasis_;
         if(k=="hudLyricPosition")return hudLyricPosition_;
         if(k=="lyricDistance")return lm_world3d::lyricDistanceTenths;
         if(k=="lyricHeight")return lm_world3d::lyricHeightTenths;
@@ -4740,7 +4784,8 @@ private:
                 pl::modmenu::requestOpenMenu();
             }else{
                 bool category=false;
-                for(int page=0;page<15;++page)if(settingsCategoryRow(l,page).contains(e.x,e.y)){
+                for(int row=0;row<13;++row)if(settingsCategoryRow(l,row).contains(e.x,e.y)){
+                    const int page=settingsSidebarPage(settingsPage,row);if(page<0)continue;
                     std::lock_guard lock(mu_);settingsPage_=page;settingsScroll_=0;
                     bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();
                     category=true;break;
@@ -4788,7 +4833,7 @@ private:
             {std::lock_guard lock(mu_);open_=false;typing_=false;panelToggled_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
         }else if(l.settings.contains(e.x,e.y)){
-            {std::lock_guard lock(mu_);settingsOpen_=true;settingsPage_=0;settingsScroll_=0;
+            {std::lock_guard lock(mu_);settingsOpen_=true;settingsPage_=4;settingsScroll_=0;
                 typing_=false;contentChanged_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
@@ -5087,6 +5132,22 @@ private:
         if(action==11){setConfig("hud",hud_?"false":"true");return true;}
         return false;
     }
+    // Measure proportional glyph advances at a fixed reference size. Cache
+    // per string; no bitmap/image registration or JNI call per render frame.
+    float hudWidth(const std::string& value,float size){
+        auto it=hudTextMetrics_.find(value);if(it!=hudTextMetrics_.end())return it->second*size;
+        float em=lm_hud_layout::fallbackWidth(value);
+        EnvScope scope(vm_);auto* env=scope.env;
+        if(env&&env->PushLocalFrame(12)==0){
+            jclass pc=env->FindClass("android/graphics/Paint");
+            if(pc){auto ctor=env->GetMethodID(pc,"<init>","(I)V");auto sz=env->GetMethodID(pc,"setTextSize","(F)V");auto measure=env->GetMethodID(pc,"measureText","(Ljava/lang/String;)F");
+                if(ctor&&sz&&measure&&!env->ExceptionCheck()){auto paint=env->NewObject(pc,ctor,3);auto str=toJava(env,value);
+                    if(paint&&str&&!env->ExceptionCheck()){env->CallVoidMethod(paint,sz,48.f);const float w=env->CallFloatMethod(paint,measure,str);if(!env->ExceptionCheck()&&std::isfinite(w)&&w>0.f)em=w/48.f;}}
+            }
+            if(env->ExceptionCheck())env->ExceptionClear();env->PopLocalFrame(nullptr);
+        }
+        if(hudTextMetrics_.size()>=256)hudTextMetrics_.clear();hudTextMetrics_.emplace(value,em);return em*size;
+    }
     void paint(){
         std::lock_guard paintLock(paintMu_);
         if(!enabled_)return;
@@ -5317,21 +5378,21 @@ private:
             c.imageId="levimusic.icon."+name;
             out.push_back(std::move(c));
         };
-        auto outlineText=[&](float x,float y,std::string value,float size,float alpha){
+        auto outlineText=[&](float x,float y,std::string value,float size,float alpha,uint32_t overrideColor=0U){
             uint32_t textAlpha=static_cast<uint32_t>(std::round(255.f*std::clamp(alpha,0.f,1.f)));
             uint32_t border=(textAlpha<<24)|0x00000000U;
             constexpr uint32_t lyricColors[]={0xFFFFFFU,0x9CEEFFU,0xFFDC91U,0xFFAFD7U};
-            uint32_t white=(textAlpha<<24)|lyricColors[hudLyricColor_.load()];
+            uint32_t white=(textAlpha<<24)|(overrideColor?overrideColor:lyricColors[hudLyricColor_.load()]);
             const float d=std::max(.5f,size*.11f)*hudLyricOutline_.load()*.01f;
             const int limit=hudLyricMaxChars_.load();
-            const std::string visible=shorten(value,limit);
+            const std::string visible=lm_hud_layout::truncate(value,size_t(limit));
             if(d>.01f)for(int dy=-1;dy<=1;dy++){
                 for(int dx=-1;dx<=1;dx++){
                     if(dx==0&&dy==0)continue;
-                    text(x+dx*d,y+dy*d,visible,size,border,limit);
+                    text(x+dx*d,y+dy*d,visible,size,border,visible.size());
                 }
             }
-            text(x,y,visible,size,white,limit);
+            text(x,y,visible,size,white,visible.size());
         };
         auto equalizer=[&](float x,float y,float width,float height){
             for(int i=0;i<4;i++){
@@ -5354,18 +5415,19 @@ private:
             text(l.outer.x+34*u,l.outer.y+52*u,"Changes are saved automatically",9.2f*u,C_DIM,48);
             box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
-            static constexpr const char* tabs[]={"LYRICS","FIRST PERSON","OTHER CAMERAS","UI & HUD","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D LYRICS","3D ANIMATION","3D VISUALS","3D PRESETS","3D PLACEMENT","3D STUDIO","AUDIO REACTIVE"};
+            
             const Rect sidebar=settingsSidebar(l);
             const Rect content=settingsContent(l);
             box(sidebar,ambientPanel,14.f);
             box(content,ambientPanel,14.f);
             text(sidebar.x+10*u,sidebar.y-9*u,"CATEGORY",8.8f*u,C_DIM,12);
-            text(content.x+10*u,content.y-9*u,tabs[settingsPage],8.8f*u,C_MINT,22);
-            for(int n=0;n<15;++n){
-                Rect tab=settingsCategoryRow(l,n);const bool active=n==settingsPage;
+            text(content.x+10*u,content.y-9*u,settingsPageNames[settingsPage],8.8f*u,C_MINT,22);
+            for(int n=0;n<13;++n){
+                const int target=settingsSidebarPage(settingsPage,n);if(target<0)continue;
+                Rect tab=settingsCategoryRow(l,n);const bool active=n<7?settingsGroupFor(settingsPage)==n:target==settingsPage;
                 box(tab,active?withAlpha(ambientAccent,180):withAlpha(ambientCard,205),9.f);
                 if(active)box({tab.x,tab.y+5*u,3*u,tab.h-10*u},ambientSoft,2.f);
-                text(tab.x+11*u,tab.y+tab.h*.61f,tabs[n],9.8f*u,
+                text(tab.x+11*u,tab.y+tab.h*.61f,n<7?settingsTopNames[n]:settingsPageNames[target],9.2f*u,
                      active?C_TEXT:C_DIM,20);
             }
             static constexpr const char* keyLabels[]={"Open + Search","Focus Search","Next Song",
@@ -5524,64 +5586,50 @@ private:
                     auto drawLyric=[&](int index,float alpha){
                         const Lyric& item=timedLyrics[static_cast<size_t>(index)];
                         if(item.line.empty()||alpha<=0.f)return;
-                        const int hudPosition=hudLyricPosition_.load();
-                        const bool below=hudPosition>=2;
-                        const bool alignRight=(hudPosition&1)!=0;
-                        float subtitleY=below?l.mini.y+l.mini.h+18*u:l.mini.y-10*u;
-                        float subtitleX=l.mini.x+3*u;
-                        const bool independent=hudLyricFree_.load();
-                        const float sizeFactor=hudLyricSize_.load()*.01f;
-                        const int motion=hudLyricMotion_.load();
+                        const bool independent=hudLyricFree_.load(),readingEnabled=romanizeLyrics_&&hudLyricRomanized_&&!item.romanized.empty();
+                        const int pos=hudLyricPosition_.load(),motion=hudLyricMotion_.load();
+                        const int alignment=independent?hudLyricAlign_.load():((pos&1)?2:0);
                         const float phase=lm_world3d::smoothstep(std::clamp(alpha,0.f,1.f));
-                        const float motionScale=motion==2?.85f+.15f*phase:motion==3?.95f+.05f*phase:1.f;
-                        const float readingGap=15*u*sizeFactor*hudLyricReadingGap_.load()*.01f;
+                        const float emphasis=hudLyricEmphasis_.load()*.01f;
+                        const float sizeFactor=hudLyricSize_.load()*.01f;
+                        const float motionScale=motion==2?.85f+.15f*phase:motion==3?.95f+.05f*phase:motion==4?.93f+.07f*phase:1.f;
+                        float size=14.4f*u*sizeFactor*motionScale;
+                        const float padding=std::max(2.f,7.f*u*hudLyricPadding_.load()*.01f);
+                        const float maxWidth=std::max(30.f,l.w*hudLyricWidth_.load()*.01f-2.f*padding);
+                        const std::string full=lm_hud_layout::truncate(item.line,size_t(hudLyricMaxChars_.load()));
+                        const std::string reading=readingEnabled?lm_hud_layout::truncate(item.romanized,size_t(hudLyricMaxChars_.load())):std::string{};
+                        auto measure=[&](const std::string& s){return hudWidth(s,1.f);};
+                        auto rows=lm_hud_layout::wrap(full,maxWidth/size,hudLyricWrap_.load()?2:1,measure);
+                        const float readRatio=hudLyricReadingSize_.load()*.01f;
+                        float widthEm=0.f;for(const auto& row:rows)widthEm=std::max(widthEm,measure(row.text));
+                        widthEm=std::max(widthEm,measure(reading)*readRatio);
+                        size=std::min(size,maxWidth/std::max(.01f,widthEm));
+                        const float readSize=size*readRatio,step=size*1.24f;
+                        const float gap=size*hudLyricReadingGap_.load()*.0104f;
+                        const float blockWidth=widthEm*size;
+                        const float height=size*1.45f+step*float(rows.size()-1)+(readingEnabled?gap:0.f);
+                        float anchor=independent?l.w*hudLyricX_.load()*.01f:(alignment==2?l.mini.x+l.mini.w-3*u:l.mini.x+3*u);
+                        float y=independent?l.h*hudLyricY_.load()*.01f:(pos>=2?l.mini.y+l.mini.h+18*u:l.mini.y-height-3*u);
+                        if(!independent&&floatingLyrics_&&!worldLyrics3D_){const uint32_t seed=uint32_t(item.ms)*2654435761U;anchor=l.w*(.18f+float(seed%1000)*.00047f);y=l.h*(.32f+float((seed>>7)%1000)*.00040f);}
+                        if(motion==1||motion==3||motion==4)y+=(index==active?1.f:-1.f)*(1.f-phase)*hudLyricSlide_.load()*.10f*u;
+                        y=std::clamp(y,4*u,std::max(4*u,l.h-height-4*u));
+                        const float left=lm_hud_layout::alignedLeft(anchor,blockWidth,alignment,l.w,padding+3*u);
                         alpha*=hudLyricOpacity_.load()*.01f;
-                        const bool readingEnabled=romanizeLyrics_&&hudLyricRomanized_&&!item.romanized.empty();
-                        if(independent){subtitleX=l.w*hudLyricX_.load()*.01f;subtitleY=std::clamp(l.h*hudLyricY_.load()*.01f,24*u,std::max(24*u,l.h-32*u*sizeFactor));}
-                        if(!independent&&floatingLyrics_ && !worldLyrics3D_){
-                            // Client-only 2D fallback, per-line location (not 3D world text).
-                            // True world-space rendering needs version-specific camera hooks.
-                            const uint32_t seed=static_cast<uint32_t>(item.ms)*2654435761U+0x9E3779B9U;
-                            const float px=static_cast<float>(((seed^(seed>>13))*1274126177U)%1000U)/1000.f;
-                            const float py=static_cast<float>(((seed>>7)*747796405U)%1000U)/1000.f;
-                            subtitleX=std::clamp(l.w*(.18f+px*.47f),18*u,l.w*.67f);
-                            subtitleY=std::clamp(l.h*(.32f+py*.40f),44*u,l.h-36*u);
+                        if(hudLyricBackdrop_>0)box({left-padding,y-padding*.5f,blockWidth+2.f*padding,height+padding},uint32_t(std::clamp(alpha,0.f,1.f)*hudLyricBackdrop_.load()*2.55f)<<24,hudLyricCorner_.load()*.14f);
+                        const std::string revealed=lm_timing::revealedText(item.line,item.words,elapsed);
+                        // Stable full-line layout: timed prefix is drawn on top
+                        // of the same dimmed line, without re-centering each word.
+                        for(size_t ri=0;ri<rows.size();++ri){
+                            const auto& row=rows[ri];const float rw=hudWidth(row.text,size);
+                            const float x=left+(blockWidth-rw)*.5f*float(alignment);
+                            const float yy=y+size+float(ri)*step;
+                            if(motion==4&&!item.words.empty()){
+                                outlineText(x,yy,row.text,size,alpha*(1.f-.55f*emphasis));
+                                const size_t n=revealed.size()>row.offset?std::min(row.text.size(),revealed.size()-row.offset):0;
+                                if(n){const auto prefix=row.text.substr(0,n);outlineText(x,yy,prefix,size,alpha,0xFFFFFFU);}
+                            }else outlineText(x,yy,row.text,size,alpha);
                         }
-                        if(motion==1||motion==3)subtitleY+=(1.f-phase)*hudLyricSlide_.load()*.10f*u;
-                        if(subtitleY>23*u&&subtitleY<l.h-10*u){
-                            const std::string visible=lm_timing::revealedText(item.line,item.words,elapsed);
-                            if(visible.empty())return;
-                            const size_t shown=lm_timing::revealedCount(item.words,elapsed);
-                            const bool entering=!item.words.empty()&&shown>0;
-                            const float blend=entering?lm_world3d::smoothstep(
-                                float(elapsed-item.words[shown-1].startMs)/std::max(1.f,hudLyricTransition_.load()*.67f)):1.f;
-                            const std::string prior=entering?lm_timing::revealedText(
-                                item.line,item.words,item.words[shown-1].startMs-1):std::string{};
-                            const float lyricSize=((floatingLyrics_ && !worldLyrics3D_)?15.8f:14.4f)*u*sizeFactor*motionScale;
-                            auto alignedX=[&](std::string_view value,float size){
-                                if(independent){const float width=std::min(l.w-8*u,float(lm_timing::utf8Length(shorten(std::string(value),hudLyricMaxChars_.load())))*size*.56f);
-                                    return std::clamp(subtitleX-width*.5f*float(hudLyricAlign_.load()),4*u,std::max(4*u,l.w-width-4*u));}
-                                if(!alignRight||(floatingLyrics_&&!worldLyrics3D_))return subtitleX;
-                                const std::string drawn=shorten(std::string(value),hudLyricMaxChars_.load());
-                                const float width=float(lm_timing::utf8Length(drawn))*size*.56f;
-                                return std::max(3*u,l.mini.x+l.mini.w-3*u-width);
-                            };
-                            if(hudLyricBackdrop_>0){const float width=std::min(l.w-8*u,float(lm_timing::utf8Length(shorten(visible,hudLyricMaxChars_.load())))*lyricSize*.56f);
-                                const float x=alignedX(visible,lyricSize);box({std::max(0.f,x-5*u),subtitleY-lyricSize-3*u,std::min(l.w-x+5*u,width+10*u),lyricSize*1.4f+(readingEnabled?readingGap:0.f)},uint32_t(std::clamp(alpha,0.f,1.f)*hudLyricBackdrop_.load()*2.55f)<<24,hudLyricCorner_.load()*.14f);}
-                            if(!prior.empty()&&blend<1.f)
-                                outlineText(alignedX(prior,lyricSize),subtitleY,prior,lyricSize,alpha*(1.f-blend));
-                            outlineText(alignedX(visible,lyricSize),subtitleY,visible,lyricSize,alpha*blend);
-                            if(readingEnabled&&subtitleY+readingGap<l.h-10*u){
-                                const std::string priorReading=!prior.empty()?lm_timing::revealedText(
-                                    item.romanized,item.words,item.words[shown-1].startMs-1):std::string{};
-                                const std::string reading=lm_timing::revealedText(item.romanized,item.words,elapsed);
-                                if(!priorReading.empty()&&blend<1.f)
-                                    outlineText(alignedX(priorReading,lyricSize*hudLyricReadingSize_.load()*.01f),subtitleY+readingGap,
-                                        priorReading,lyricSize*hudLyricReadingSize_.load()*.01f,alpha*.78f*(1.f-blend));
-                                outlineText(alignedX(reading,lyricSize*hudLyricReadingSize_.load()*.01f),subtitleY+readingGap,
-                                    reading,lyricSize*hudLyricReadingSize_.load()*.01f,alpha*.78f*blend);
-                            }
-                        }
+                        if(readingEnabled){const float rw=hudWidth(reading,readSize);outlineText(left+(blockWidth-rw)*.5f*float(alignment),y+size+float(rows.size()-1)*step+gap,reading,readSize,alpha*.78f);}
                     };
                     const Lyric& item=timedLyrics[static_cast<size_t>(active)];
                     int end=active+1<static_cast<int>(timedLyrics.size())
@@ -5589,7 +5637,7 @@ private:
                            :(total>item.ms?total:INT32_MAX);
                     if(item.endMs>item.ms)end=std::min(end,item.endMs);
                     const float transition=std::max(1.f,float(hudLyricTransition_.load()));
-                    const float exitDuration=std::min(1200.f,transition*2.3f);
+                    const float exitDuration=std::max(1.f,float(hudLyricExitMs_.load()));
                     if(active>0 && elapsed-item.ms<exitDuration && elapsed>=item.ms)
                         drawLyric(active-1,1.f-lm_world3d::smoothstep((elapsed-item.ms)/exitDuration));
                     if(end==INT32_MAX || elapsed<end+exitDuration) {
