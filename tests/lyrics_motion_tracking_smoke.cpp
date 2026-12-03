@@ -24,5 +24,26 @@ int main(){
  m.observe({1000,0,1000},2050);assert(m.discontinuity&&m.speed==0&&length(m.velocity)==0);
  m.observe({1000,0,1000},3000);assert(m.discontinuity&&m.speed==0);
  assert(effectFraction(1)==.25f&&visualMotion(1)<.23f);
+ assert(forwardDistance(40,4,24,3.f)==18.f);
+ assert(forwardDistance(100,8,24,3.f)==24.f);
+ ApproachAnchor<V> anchor;
+ auto z=anchor.update({},V{0,0,18},V{0,0,1},3.f,16,true,false);
+ assert(z.z==18.f);
+ for(int i=1;i<10;++i){z=anchor.update({0,0,float(i)},V{0,0,18.f+float(i)},V{0,0,1},3.f,16,true,false);}
+ assert(z.z==18.f); // fixed world anchor, not a follower
+ for(int i=10;i<45;++i){z=anchor.update({0,0,float(i)},V{0,0,18.f+float(i)},V{0,0,1},3.f,16,true,false);}
+ assert(z.z>44.f&&z.z<62.f);
+ VisualPlayer<V> visual;V old{};
+ for(int i=0;i<100;++i){
+     const float cam=float(i)*.64f;const float tick=std::floor(float(i)*16.f/50.f)*2.f;
+     auto player=visual.update({0,0,cam},{0,0,tick},{0,0,cam-tick},16,i==0,.75f);
+     const auto local=player-V{0,0,cam};
+     assert(length(local)<.01f);old=local;
+ }
+ assert(length(old)<.01f);
+ V offset{};for(int i=0;i<100;++i){offset=softFollow(offset,V{0,0,18},16,.75f,.3f);}
+ assert(std::abs(offset.z-18.f)<.1f);
+ auto direction=flightDirection(V{0,0,40},V{0,0,1},V{0,0,1},16,.75f);
+ assert(direction.z>.99f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }

@@ -10,7 +10,7 @@ keys = re.findall(r'\.config\("([^"]+)"', block)
 assert len(keys) == len(set(keys)), "Duplicate launcher config key"
 assert len(keys) <= 128, f"Preloader rejects {len(keys)} configs (limit 128)"
 assert len(keys) == 118, f"Expected Beta1-compatible registration; got {len(keys)}"
-assert not any(k.startswith(("lyricV2","lyricV3")) for k in keys)
+assert not any(k.startswith(("lyricV2","lyricV3","lyricV4")) for k in keys)
 ui = Path("webui/index.html").read_text()
 rows = re.findall(r'\{"(lyricV2[^"]+)"\s*,', source)
 assert len(set(rows)) == 30, f"Missing internal Beta2 controls: {len(set(rows))}"
@@ -22,3 +22,8 @@ assert len(motion) == 9
 for key in motion:
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui
 print(f"Launcher configs: {len(keys)}/128; {len(set(rows))} Beta2 and {len(motion)} Beta3 internal controls preserved")
+flight = set(re.findall(r'\{"(lyricV4[^"]+)"\s*,', source))
+assert len(flight) == 7
+for key in flight:
+    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui
+print(f"Beta4 flight settings: {len(flight)}; native registry unchanged")

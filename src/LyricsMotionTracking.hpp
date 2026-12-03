@@ -58,6 +58,64 @@ template<class V> inline V follow(V current,V target,float weight,float maxLag){
     const V next=current+(target-current)*std::clamp(weight,0.f,1.f);
     return target+limit(next-target,std::clamp(maxLag,.1f,1.f));
 }
+// Work in camera-relative coordinates so the rendered camera translation
+// is applied once, not added again as a second follow correction.
+inline float response(float dt,float tau){return 1.f-std::exp(-std::clamp(dt,0.f,200.f)/std::max(1.f,tau));}
+template<class V> inline V mix(V a,V b,float x){return a+(b-a)*std::clamp(x,0.f,1.f);}
+template<class V> inline V softFollow(V value,V target,float dt,float stability,float lag){
+    const float error=length(target-value);
+    const float tau=35.f+75.f*std::clamp(stability,0.f,1.f);
+    // A soft knee increases correction speed, instead of snapping a panel
+    // onto a hard sphere every time its target passes the lag threshold.
+    const float gain=1.f+std::min(5.f,error/std::max(.1f,lag));
+    return mix(value,target,response(dt,tau/gain));
+}
+template<class V> inline V unit(V value,V fallback){float n=length(value);return n>.0001f?value*(1.f/n):fallback;}
+template<class V> inline float projection(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+template<class V> struct VisualPlayer {
+    V offset{};bool valid=false;
+    V update(V camera,V measured,V prediction,float dt,bool reset,float stability){
+        const V target=measured+prediction-camera;
+        if(!valid||reset||length(target-offset)>8.f){offset=target;valid=true;}
+        else offset=mix(offset,target,response(dt,45.f+85.f*std::clamp(stability,0.f,1.f)));
+        return camera+offset;
+    }
+};
+inline float forwardDistance(float speed,int tenths,int maximum,float nearDistance){
+    const float cap=float(std::clamp(maximum,6,24));
+    return std::clamp(std::max(nearDistance+1.f,2.f+std::max(0.f,speed)*float(std::clamp(tenths,1,8))*.1f),nearDistance,cap);
+}
+template<class V> inline V flightDirection(V velocity,V gaze,V old,float dt,float stability){
+    const V forward=unit(gaze,V{0,0,1});
+    const V travel=unit(velocity,forward);
+    // Keep forward travel direction when it is visible; looking sideways or
+    // backwards must not send the composition offscreen.
+    const float alignment=projection(travel,forward);
+    const float amount=.82f*std::clamp((alignment-.20f)/.65f,0.f,1.f);
+    const V desired=unit(mix(forward,travel,amount),forward);
+    return unit(mix(old,desired,response(dt,55.f+100.f*stability)),desired);
+}
+template<class V> struct ApproachAnchor{
+    V world{};bool valid=false;
+    V update(V origin,V desired,V forward,float nearDistance,float dt,bool latch,bool reseed){
+        if(!valid||reseed){world=desired;valid=latch;return world;}
+        // The anchor is stationary while the player approaches. At the near
+        // plane it begins moving forward smoothly, preserving the vocal.
+        const float depth=projection(world-origin,forward);
+        const float safe=nearDistance+.65f;
+        const float correction=std::max(0.f,safe-depth);
+        if(correction>0.f)world=world+forward*(correction*response(dt,22.f));
+        const V delta=world-origin;
+        const V lateral=delta-forward*projection(delta,forward);
+        const float allowed=std::max(1.2f,projection(delta,forward)*.44f);
+        if(length(lateral)>allowed)
+            world=world-(lateral-limit(lateral,allowed))*response(dt,95.f);
+        // Sharp turns or passed anchors smoothly approach a new readable
+        // target rather than teleporting/restarting the cue.
+        if(depth<0.f||length(delta)>30.f)world=mix(world,desired,response(dt,65.f));
+        return world;
+    }
+};
 inline float effectFraction(float blend){return 1.f-.75f*std::clamp(blend,0.f,1.f);}
 inline float visualMotion(float blend){return 1.f-.78f*std::clamp(blend,0.f,1.f);}
 }

@@ -641,7 +641,7 @@ int main(){
         assert(scene.movementBlend>.8f&&scene.movement.speed>35.f&&!scene.panels.empty());
         for(const auto& panel:scene.panels){
             assert(panel.motionSlotValid&&std::isfinite(panel.motionScale)&&panel.motionScale>0.f);
-            assert(magnitude2(panel.visualAnchor-pose.position)<100.f);
+            assert(magnitude2(panel.visualAnchor-pose.position)<900.f);
         }
         assert(scene.panels.front().spawnPlayer.z<205.f); // no distance-driven cue restart
         assert(declared<=32000*4);
@@ -650,6 +650,29 @@ int main(){
         renderHook(renderer.data(),screen.data(),nullptr);
         assert(scene.movementBlend==0.f&&scene.movement.speed==0.f);
     }
+    // Each mode uses a readable camera-facing target across all three views.
+    for(int style=0;style<4;++style)for(int side:{-1,0,1}){
+        lyricV4Style=style;lyricLayoutMode=2;lyricTrackingMode=1;scene=Scene{};
+        pose.position={100,65,200};pose.yaw=0;
+        publish("FLIGHT APPROACH TEST",0,12000,1800,false,{}, {},0,{},"flight fixture",false);
+        const int64_t stamp=nowMs();
+        for(int i=0;i<30;++i){
+            pose.position.z=200.f+2.f*float(i);pose.time=stamp+50*i;
+            cam=pose.position+Vec3{0,1.6f,float(side)*5.f};ptr(rp,profile->camera,cam);
+            if(scene.lastFrame)scene.lastFrame=nowMs()-50;
+            renderHook(renderer.data(),screen.data(),nullptr);
+        }
+        assert(scene.movementBlend>.8f&&!scene.panels.empty());
+        const auto b=cameraBasis(pose,cam,side?1:0);
+        bool visible=false;
+        for(const auto& p:scene.panels){
+            auto loc=cameraLocal(b,p.visualAnchor-cam);
+            assert(std::isfinite(loc.z)&&p.motionScale>0.f);
+            if(p.appeared){visible|=loc.z>.5f;assert(loc.z>0.f);}
+        }
+        assert(visible&&declared<=32000*4);
+    }
+    lyricV4Style=0;
     lyricV3Mode=3;lyricTrackingMode=3;lyricLayoutMode=2;scene=Scene{};pose.time=nowMs();
     renderHook(renderer.data(),screen.data(),nullptr);assert(scene.movementBlend==0.f);
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
