@@ -26,4 +26,14 @@ int main(){
  auto s=safeLocal(V{8,50,-1},3,64,.1f,.1f);
  assert(s.z==3&&std::abs(s.x/s.z)<=.381f&&std::abs(s.y/s.z)<=.211f);
  assert(scaleAtDepth(32,2)==16);
+ assert(lowPosture(V{0,0,12},V{0,1.6f,0},0)<.01f);
+ assert(lowPosture(V{0,0,24},V{0,1.6f,0},0)<.01f);
+ Composition<V> comp;
+ auto a=comp.update({0,.13f,25},16,true,.75f);
+ auto b=comp.update({0,-.13f,5},64,false,.75f);
+ assert(b.y<a.y&&b.y>-.13f&&b.z<25&&b.z>5);
+ auto near=packedLocal(V{.03f,.10f,8},-.3f,.12f,.1f,.75f,.5f,false);
+ auto far=packedLocal(V{.03f,.10f,32},-.3f,.12f,.1f,.75f,.5f,false);
+ assert(std::abs(near.x/near.z-far.x/far.z)<.0001f&&std::abs(near.y/near.z-far.y/far.z)<.0001f);
+ assert(animationGain(1,64)>.4f&&animationGain(1,64)<.5f);
 }

@@ -706,6 +706,26 @@ int main(){
         assert(visible&&declared<=32000*4);
     }
     lyricV5Glide=0;lyricV4Style=0;
+    // Real log representative speeds, default Approach, backward flight,
+    // abrupt reversal and uneven 20-64 ms render intervals.
+    for(int side:{-1,0,1}){
+        scene=Scene{};lyricLayoutMode=1;lyricTrackingMode=1;pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
+        publish("ONE TWO THREE FOUR FIVE SIX",0,12000,1800,false,{}, {},0,{},"flight log fixture",false);
+        const auto stamp=nowMs();
+        for(int i=0;i<100;++i){
+            const Vec3 v=i<20?Vec3{0,8,0}:i<40?Vec3{0,-12,0}:i<60?Vec3{0,0,12}:i<80?Vec3{0,0,-12}:Vec3{0,-3,45};
+            pose.position=pose.position+v*.05f;pose.time=stamp+50*i;
+            cam=pose.position+Vec3{0,i>=80?.4f:1.6f,5.f*float(side)};ptr(rp,profile->camera,cam);
+            if(scene.lastFrame)scene.lastFrame=nowMs()-(i%3==0?64: i%3==1?20:36);
+            renderHook(renderer.data(),screen.data(),nullptr);
+            assert(declared<=32000*4);
+            if(scene.movementBlend>.8f&&i>3)for(const auto& p:scene.panels)if(p.appeared){
+                assert(std::isfinite(p.visualAnchor.x)&&std::isfinite(p.visualAnchor.y)&&std::isfinite(p.visualAnchor.z));
+                assert(p.motionOffset.z>=.79f&&std::abs(p.motionOffset.x)<.50f&&std::abs(p.motionOffset.y)<.34f);
+            }
+        }
+        assert(!scene.panels.empty());
+    }
     lyricV3Mode=3;lyricTrackingMode=3;lyricLayoutMode=2;scene=Scene{};pose.time=nowMs();
     renderHook(renderer.data(),screen.data(),nullptr);assert(scene.movementBlend==0.f);
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;

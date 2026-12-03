@@ -29,7 +29,12 @@ template<class V> inline float lowPosture(V velocity,V cameraOffset,int mode){
     const float h=horizontal(velocity);
     const float speedWeight=std::clamp((h-9.f)/8.f,0.f,1.f);
     const float cameraWeight=1.f-std::clamp((cameraOffset.y-.65f)/.95f,0.f,1.f);
-    return speedWeight*(.45f+.55f*cameraWeight);
+    // Horizontal speed alone is not proof of a gliding posture. Require
+    // low camera evidence at creative-flight speeds; at very high speed
+    // retain a conservative estimate for offset third-person cameras.
+    const float lowEvidence=std::clamp((1.15f-cameraOffset.y)/.70f,0.f,1.f);
+    const float highSpeed=std::clamp((h-25.f)/15.f,0.f,1.f);
+    return std::max(speedWeight*cameraWeight*lowEvidence,highSpeed*.45f);
 }
 template<class V> inline int perspective(V camera,V measured,V predicted,V facing,float posture,int previous){
     // Test both tick and extrapolated positions; choose the closest point
@@ -80,6 +85,35 @@ template<class V> inline V safeLocal(V p,float nearDistance,float farDistance,fl
     p.x=std::clamp(p.x,-p.z*maxX,p.z*maxX);
     p.y=std::clamp(p.y+yOffset*p.z,-p.z*maxY,p.z*maxY);
     return p;
+}
+// Stable angular composition: a common center and depth, with the
+// prepacked word coordinates preserved. World units are derived only
+// after interpolation, so changing distance cannot alter apparent size.
+template<class V> struct Composition {
+    V center{};bool known=false;
+    V update(V desired,float dt,bool reset,float stability){
+        if(!known||reset){center=desired;known=true;}
+        else{
+            const float weight=response(dt,105.f+100.f*stability);
+            const float depthWeight=response(dt,160.f+120.f*stability);
+            center.x+=(desired.x-center.x)*weight;
+            center.y+=(desired.y-center.y)*weight;
+            center.z+=(desired.z-center.z)*depthWeight;
+        }
+        return center;
+    }
+};
+template<class V> inline V packedLocal(V center,float x,float y,float z,float spread,float depthVariation,bool vertical){
+    const float horizontal=std::clamp(spread,.55f,1.f);
+    const float verticalScale=vertical?.32f:.76f;
+    const float depth=center.z*std::clamp(1.f+z*depthVariation,.86f,1.14f);
+    const float sx=std::clamp(center.x+x*horizontal,-.39f,.39f);
+    const float sy=std::clamp(center.y+y*verticalScale,-.24f,.24f);
+    return {sx*depth,sy*depth,depth};
+}
+inline float animationGain(float blend,float frameMs){
+    // Do not suppress entrance/exit entirely; damp geometry only.
+    return 1.f-std::clamp(blend,0.f,1.f)*(.42f+.16f*std::clamp((frameMs-25.f)/35.f,0.f,1.f));
 }
 inline float scaleAtDepth(float depth,float reference){return std::clamp(depth/std::max(.5f,reference),.25f,24.f);}
 }
