@@ -57,10 +57,10 @@ int main(){
  assert(projection(camera.gaze,V{.2f,0,.9797959f})>.9999f);
  camera.update({-.2f,0,-.9797959f},{1,0,0},1,50,.65f,false);
  assert(std::isfinite(camera.gaze.x)&&projection(camera.gaze,V{-.2f,0,-.9797959f})>.95f);
- CameraMotion<V> a,b;a.update({0,0,1},{1,0,0},0,16,.5f,true);b=a;
- for(int i=0;i<10;++i)a.update({.15f,0,.988686f},{1,0,0},8,16,.5f,false);
- for(int i=0;i<5;++i)b.update({.15f,0,.988686f},{1,0,0},8,32,.5f,false);
- assert(length(a.gaze-b.gaze)<.002f);
+ CameraMotion<V> cadenceA,cadenceB;cadenceA.update({0,0,1},{1,0,0},0,16,.5f,true);cadenceB=cadenceA;
+ for(int i=0;i<10;++i)cadenceA.update({.15f,0,.988686f},{1,0,0},8,16,.5f,false);
+ for(int i=0;i<5;++i)cadenceB.update({.15f,0,.988686f},{1,0,0},8,32,.5f,false);
+ assert(length(cadenceA.gaze-cadenceB.gaze)<.002f);
  camera.update({0,1,0},{1,0,0},90,16,.5f,true);assert(camera.gaze.y>.999f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }
