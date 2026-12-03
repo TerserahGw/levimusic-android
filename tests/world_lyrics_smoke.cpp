@@ -19,6 +19,7 @@ void mesh(void*,void*,void* material,char*){assert(material);assert(batchVertice
 }
 int main(){
     using namespace lm_world3d;
+    lyricV3Enabled=false; // baseline Beta2 fixtures must exercise the original path
     assert(otherDistanceTenths==18&&otherHeightTenths==0&&
            otherVerticalRangeTenths==4&&otherFontPercent==140);
     assert(lyricHeightTenths==0&&lyricVerticalRangeTenths==2);

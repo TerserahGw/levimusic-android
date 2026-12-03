@@ -16,8 +16,10 @@ int main(){
  assert(blendTarget(0,70,0,false)==0&&blendTarget(6,70,0,false)>.4f);
  assert(blendTarget(25,70,0,false)==1&&blendTarget(25,70,1,false)==0);
  assert(blendTarget(6,70,2,false)==0&&blendTarget(0,70,3,false)==1);
- float b=0;for(int i=0;i<30;++i)b=blendStep(b,1,16);assert(b>.98f);
- for(int i=0;i<160;++i)b=blendStep(b,0,16);assert(b==0);
+ float b=0;for(int i=0;i<30;++i){b=blendStep(b,1,16);}
+ assert(b>.98f);
+ for(int i=0;i<160;++i){b=blendStep(b,0,16);}
+ assert(b==0);
  V p{};for(int i=0;i<200;++i){V target{0,0,float(i)*2};p=follow(p,target,.1f,.3f);assert(length(p-target)<=.301f);}
  m.observe({1000,0,1000},2050);assert(m.discontinuity&&m.speed==0&&length(m.velocity)==0);
  m.observe({1000,0,1000},3000);assert(m.discontinuity&&m.speed==0);

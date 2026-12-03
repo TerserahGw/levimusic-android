@@ -939,7 +939,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const Vec3 lead=adaptive>0.f&&lyricV3Prediction.load()?scene.movement.prediction(now,lyricV3Lead.load())*adaptive:Vec3{};
     const Vec3 cameraDelta=scene.cameraKnown?cam-scene.lastCamera:Vec3{};
     scene.lastCamera=cam;scene.cameraKnown=true;
-    const bool reset=identityReset||scene.movement.discontinuity||
+    const bool reset=identityReset||(adaptiveAllowed&&scene.movement.discontinuity)||
         (!adaptiveAllowed&&!scene.panels.empty()&&magnitude2(cam-scene.panels.front().anchor)>1024.f);
     const auto animationStyle=lm_lyrics_animation::styleFromInt(lyricAnimationStyle.load());
     const bool layered=lyricV2Motion.load();
