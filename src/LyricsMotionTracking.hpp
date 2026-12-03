@@ -111,12 +111,34 @@ template<class V> struct CameraMotion {
         yaw=softAngle(yaw,targetYaw,dt,stability);
     }
 };
+// Exact critically damped step. Independent of the render cadence;
+// prevent residual velocity from crossing a newly reversed target.
+inline void springAxis(float& value,float& velocity,float target,float dt,float settleMs){
+    const float t=std::clamp(dt,0.f,200.f)*.001f;
+    const float omega=4000.f/std::max(40.f,settleMs);
+    const float error=value-target, term=velocity+omega*error;
+    const float decay=std::exp(-omega*t);
+    const float next=target+(error+term*t)*decay;
+    const float nextVelocity=(velocity-omega*term*t)*decay;
+    if((error<0.f&&next>target)||(error>0.f&&next<target)){value=target;velocity=0.f;}
+    else{value=next;velocity=nextVelocity;}
+}
+template<class V> struct Spring {
+    V value{},velocity{};bool known=false;
+    V update(V target,float dt,float settleMs,bool reset=false){
+        if(!known||reset){value=target;velocity={};known=true;return value;}
+        springAxis(value.x,velocity.x,target.x,dt,settleMs);
+        springAxis(value.y,velocity.y,target.y,dt,settleMs);
+        springAxis(value.z,velocity.z,target.z,dt,settleMs);
+        return value;
+    }
+};
 // Shared parallax shift in angular space. Keep the whole packed page
 // together and avoid independent per-word visibility corrections.
 template<class V> inline V cameraParallax(V smoothed,V forward,V right,V up){
     const float depth=std::max(.8f,projection(smoothed,forward));
-    return {std::clamp(projection(smoothed,right)/depth,-.045f,.045f),
-            std::clamp(projection(smoothed,up)/depth,-.030f,.030f),0.f};
+    return {std::clamp(projection(smoothed,right)/depth,-.065f,.065f),
+            std::clamp(projection(smoothed,up)/depth,-.040f,.040f),0.f};
 }
 template<class V> struct VisualPlayer {
     V offset{};bool valid=false;

@@ -7,6 +7,9 @@ int main(){
  assert(color(2,white,0,0,cover[0],cover[2],cover)==cover[0]);
  assert(color(4,white,1,0,cover[0],cover[2],cover)==cover[2]);
  assert(budget(1,45)<budget(1,16));
+ assert(optionalRoom(12760,45,.6f)==0);
+ assert(optionalRoom(1500,16,1)>optionalRoom(1500,45,.6f));
+ assert(optionalRoom(1500,65,.4f)<optionalRoom(1500,45,.6f));
  for(size_t room=0;room<500;++room){
   auto p=plan(Glow|Split|Trail,80,7,room);
   assert(p.quads<=room);

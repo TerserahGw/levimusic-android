@@ -52,7 +52,7 @@ int main(){
  assert(camera.gaze.x>0.f&&camera.gaze.x<.12f);
  assert(std::abs(wrapDegrees(camera.yaw-179.f))<2.f);
  const auto parallax=cameraParallax(camera.gaze,V{.2f,0,.9797959f},V{.9797959f,0,-.2f},V{0,1,0});
- assert(parallax.x<0.f&&std::abs(parallax.x)<=.0451f);
+ assert(parallax.x<0.f&&std::abs(parallax.x)<=.0651f);
  for(int i=0;i<100;++i)camera.update({.2f,0,.9797959f},{1,0,0},-179,16,.65f,false);
  assert(projection(camera.gaze,V{.2f,0,.9797959f})>.9999f);
  camera.update({-.2f,0,-.9797959f},{1,0,0},1,50,.65f,false);
@@ -62,5 +62,12 @@ int main(){
  for(int i=0;i<5;++i)cadenceB.update({.15f,0,.988686f},{1,0,0},8,32,.5f,false);
  assert(length(cadenceA.gaze-cadenceB.gaze)<.002f);
  camera.update({0,1,0},{1,0,0},90,16,.5f,true);assert(camera.gaze.y>.999f);
+ Spring<V> springA,springB;
+ springA.update({},16,260,true);springB=springA;
+ for(int i=0;i<10;++i)springA.update({.065f,-.04f,0},16,260);
+ for(int i=0;i<5;++i)springB.update({.065f,-.04f,0},32,260);
+ assert(length(springA.value-springB.value)<.0001f);
+ for(int i=0;i<60;++i){auto v=springA.update({-.065f,.04f,0},16,260);assert(std::isfinite(v.x)&&v.x>=-.0651f&&v.x<=.0651f);}
+ assert(springA.value.x<-.064f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }

@@ -50,6 +50,14 @@ inline size_t budget(int quality,float frameMs){
     if(frameMs>40.f)n/=4;else if(frameMs>25.f)n/=2;
     return n;
 }
+// Reserve only optional geometry against the adaptive budget. The base
+// lyric batch and word timestamps are never reduced by performance mode.
+inline size_t optionalRoom(size_t base,float frameMs,float quality){
+    const float pressure=std::clamp((frameMs-25.f)/30.f,0.f,1.f);
+    const size_t target=size_t(14000.f-9000.f*pressure);
+    const size_t room=target>base?target-base:0;
+    return size_t(float(room)*std::clamp(quality,.25f,1.f));
+}
 // One optional pass at a time; never reserve against base geometry.
 inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){
     Plan p;

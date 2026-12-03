@@ -154,7 +154,7 @@ inline float angularScale(float depth,float reference,float packedScale,float co
 }
 inline float thirdPersonLowering(int view,float speed,float posture){
     if(view==0)return 0.f;
-    return std::clamp((speed-5.f)/20.f,0.f,1.f)*(.045f+.045f*std::clamp(posture,0.f,1.f));
+    return std::clamp((speed-5.f)/20.f,0.f,1.f)*(.055f+.050f*std::clamp(posture,0.f,1.f));
 }
 template<class V> inline V smoothAngular(V current,V target,float dt,float stability,float lag){
     const float xy=response(dt,95.f+100.f*stability+45.f*lag);
