@@ -3,6 +3,8 @@
 namespace {
 int originals=0,meshes=0,vertices=0,declared=0,batchVertices=0;
 float maxChroma=0.f;
+bool captureFlightVertices=false;
+std::vector<lm_world3d::Vec3> flightVertices;
 float shader[4]{.2f,.3f,.4f,.5f};
 int environmentFixture=0;
 void* regionFixture=nullptr;
@@ -14,7 +16,7 @@ bool fixtureSolid(void*,const lm_immersive::BlockPos& position){
 }
 void begin(void*,void*,int mode,int count,int){assert(mode==1);declared=count;batchVertices=0;}
 void color(void*,float r,float,float b,float){assert(shader[0]==1.f);maxChroma=std::max(maxChroma,std::abs(r-b));}
-void vertex(void*,float x,float y,float z){assert(std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z));++vertices;++batchVertices;}
+void vertex(void*,float x,float y,float z){assert(std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z));++vertices;++batchVertices;if(captureFlightVertices)flightVertices.push_back({x,y,z});}
 void mesh(void*,void*,void* material,char*){assert(material);assert(batchVertices==declared);++meshes;}
 }
 int main(){
@@ -726,6 +728,40 @@ int main(){
         }
         assert(!scene.panels.empty());
     }
+    // Same-cue flight perspective changes: check the emitted mesh and
+    // reveal timestamp continuity, not only the panel anchor.
+    lyricLayoutMode=1;lyricTrackingMode=1;lyricV4Style=1;lyricV3Mode=0;
+    lyricV5Dynamic=true;lyricV5Guardian=true;lyricV5Glide=2;scene=Scene{};
+    pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
+    publish("ONE TWO THREE",0,12000,1800,false,{}, {},0,{},"flight camera fixture",false);
+    const int64_t switchStamp=nowMs();
+    int64_t originalReveal=0;
+    for(int i=0;i<96;++i){
+        const int side=i<32?0:i<64?-1:1;
+        pose.position.z+=1.6f;pose.time=switchStamp+50*i;
+        cam=pose.position+Vec3{0,.4f,5.f*float(side)};ptr(rp,profile->camera,cam);
+        if(scene.lastFrame)scene.lastFrame=nowMs()-50;
+        flightVertices.clear();captureFlightVertices=true;
+        renderHook(renderer.data(),screen.data(),nullptr);
+        captureFlightVertices=false;
+        if(!scene.panels.empty()&&scene.panels.front().appeared){
+            if(!originalReveal)originalReveal=scene.panels.front().appeared;
+            assert(scene.panels.front().appeared==originalReveal);
+        }
+        if(i%32==31){
+            assert(scene.perspective==(side==0?0:side<0?1:2));
+            assert(originalReveal>0&&!flightVertices.empty());
+            Pose corrected=pose;corrected.position.y-=1.15f*scene.lowPosture;
+            const auto b=cameraBasis(corrected,cam,side?1:0);
+            size_t inside=0;
+            for(const auto& vertex:flightVertices){
+                const auto local=cameraLocal(b,vertex);
+                if(local.z>.1f&&std::abs(local.x/local.z)<.70f&&std::abs(local.y/local.z)<.50f)++inside;
+            }
+            assert(inside*100>=flightVertices.size()*90);
+        }
+    }
+    lyricV5Glide=0;lyricV4Style=0;
     lyricV3Mode=3;lyricTrackingMode=3;lyricLayoutMode=2;scene=Scene{};pose.time=nowMs();
     renderHook(renderer.data(),screen.data(),nullptr);assert(scene.movementBlend==0.f);
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
