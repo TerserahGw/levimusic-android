@@ -76,6 +76,7 @@ inline std::atomic<int> lyricV4Near{30};
 inline std::atomic<int> lyricV4Spread{180};
 inline std::atomic<int> lyricV4Stability{75};
 inline std::atomic<bool> lyricV5Cone{true};
+inline std::atomic<int> lyricFlightStabilizer{80};
 inline std::atomic<bool> lyricV5Vertical{true};
 inline std::atomic<int> lyricV5Glide{0};
 inline std::atomic<bool> lyricV5Dynamic{true};
@@ -525,6 +526,10 @@ struct Scene{
     lm_lyrics_motion::CameraMotion<Vec3> cameraMotion;
     int cameraMotionView=-1;
     lm_lyrics_motion::Spring<Vec3> gazeSpring;
+    lm_lyrics_motion::RenderAngles renderAngles;
+    lm_lyrics_motion::FlightStabilizer<Vec3> stabilizer;
+    lm_lyrics_motion::Spring<Vec3> flightFitSpring;
+    float verticalDepthWeight=0.f,reverseDepthWeight=0.f;
     float cameraTurnRate=0.f,rendererCpuMs=0.f;
     int perspective=-1,perspectiveCandidate=-1;
     float perspectiveHold=0.f,forwardSpan=0.f;
@@ -1433,12 +1438,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     for(size_t i=0;i<scene.words.size();++i)
         if(position>=float(scene.words[i].startMs))newestWord=int(i);
     const auto tracking=lm_lyrics_placement::tracking(lyricTrackingMode.load());
-    Pose basisView=adaptive>.05f?visualView:view;
-    if(adaptive>.05f)basisView.position.y+=eyeHeight-1.6f;
+    // Avoid a raw/predicted pose switch as movement crosses a threshold.
+    Pose basisView=visualView;
+    basisView.position.y+=(eyeHeight-1.6f)*adaptive;
+    scene.renderAngles.update(view.yaw,view.pitch,view.time,now,dt,reset);
+    basisView.yaw=scene.renderAngles.yaw;basisView.pitch=scene.renderAngles.pitch;
     const auto rawBasis=cameraBasis(basisView,cam,thirdView?1:0);
     const bool cameraReset=reset||scene.cameraMotionView!=viewSide;
     scene.cameraMotionView=viewSide;
-    scene.cameraMotion.update(rawBasis.forward,rawBasis.right,trackingYaw(view,cam),dt,stability,cameraReset);
+    scene.cameraMotion.update(rawBasis.forward,rawBasis.right,trackingYaw(basisView,cam),dt,stability,cameraReset);
     scene.smoothGaze=scene.cameraMotion.gaze;
     if(!scene.flightKnown||cameraReset){scene.flightForward=scene.smoothGaze;scene.flightKnown=true;}
     Vec3 smoothRight=cross(scene.smoothGaze,Vec3{0,1,0});
@@ -1465,6 +1473,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     // Composition is solved ONCE per frame, not independently for every word.
     const float alignment=dot(scene.flightForward,rawBasis.forward);
     const bool verticalPlacement=scene.verticalFlight&&std::abs(alignment)<.65f;
+    const float stabilizerStrength=lyricFlightStabilizer.load()*.01f;
     const bool frontView=viewSide==2;
     const float baseDistance=std::clamp(float(chosenDistance)*.1f,1.35f,3.8f);
     const float forwardDistance=forwardEnabled?scene.forwardSpan:baseDistance;
@@ -1476,10 +1485,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     scene.flightQuality+=(targetQuality-scene.flightQuality)*lm_lyrics_motion::response(dt,targetQuality<scene.flightQuality?180.f:650.f);
     scene.flightVerticalBias+=(targetVertical-scene.flightVerticalBias)*lm_lyrics_motion::response(dt,130.f);
     float desiredDepth=forwardDistance;
+    if(cameraReset){scene.verticalDepthWeight=float(verticalPlacement);scene.reverseDepthWeight=float(alignment<.2f);}
+    else{scene.verticalDepthWeight+=(float(verticalPlacement)-scene.verticalDepthWeight)*lm_lyrics_motion::response(dt,250.f);
+        const float reverse=std::clamp((.32f-alignment)/.30f,0.f,1.f);
+        scene.reverseDepthWeight+=(reverse-scene.reverseDepthWeight)*lm_lyrics_motion::response(dt,260.f);}
     if(frontView)desiredDepth=std::max(1.5f,avatarDepth*.86f);
-    else if(verticalPlacement)desiredDepth=std::clamp(forwardDistance*.65f,nearDistance,11.f);
-    else if(alignment<.2f)desiredDepth=std::clamp(forwardDistance*.60f,nearDistance,18.f);
-    const bool reseed=scene.flightCenterSerial!=serial||scene.flightCenterView!=viewSide||scene.flightCenterStyle!=flightStyle||reset;
+    else{desiredDepth+=(std::clamp(forwardDistance*.60f,nearDistance,std::max(nearDistance,18.f))-desiredDepth)*scene.reverseDepthWeight;
+        desiredDepth+=(std::clamp(forwardDistance*.65f,std::min(nearDistance,11.f),11.f)-desiredDepth)*scene.verticalDepthWeight;}
+    const bool reseed=scene.flightCenterView!=viewSide||scene.flightCenterStyle!=flightStyle||reset;
     scene.flightCenterSerial=serial;scene.flightCenterView=viewSide;scene.flightCenterStyle=flightStyle;
     const float angularX=frontView?0.f:std::clamp(dot(scene.flightForward,rawBasis.right)*.14f,-.08f,.08f);
     const float angularY=std::clamp(screenHeight*.45f+scene.flightVerticalBias-.035f*scene.lowPosture-lm_flight::thirdPersonLowering(viewSide,speed,scene.lowPosture)+(!verticalPlacement&&!frontView?std::clamp(dot(scene.flightForward,rawBasis.up)*.09f,-.055f,.055f):0.f),-.15f,.15f);
@@ -1491,12 +1504,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         desiredDepth=std::clamp(dot(world-cam,rawBasis.forward),nearFlight,std::max(nearFlight,forwardDistance));
         if(thirdView)desiredDepth=std::max(desiredDepth,forwardDistance*.76f);
     }else scene.flightCenterAnchor={};
-    const Vec3 flightCenter=scene.flightComposition.update({angularX,angularY,desiredDepth},dt,reset||!scene.flightComposition.known,stability);
+    const Vec3 composedCenter=scene.flightComposition.update({angularX,angularY,desiredDepth},dt,cameraReset||!scene.flightComposition.known,stability);
+    const Vec3 flightCenter=scene.stabilizer.update(composedCenter,dt,stabilizerStrength,cameraReset);
     const float radius=std::clamp(float(chosenRadius)*.1f,.8f,4.f);
     const float spread=std::clamp(float(lyricV4Spread.load())*.01f,1.f,3.f);
     const float angle=std::tan(float(lyricV5Angle.load())*.00872664626f);
     const float packedSpread=lyricV5Cone.load()&&forwardEnabled?std::clamp(std::min(angle*3.8f,radius*spread/std::max(1.f,flightCenter.z)*3.8f),.55f,1.f):.92f;
-    const auto flightFit=lm_flight::compositionFit(flightCenter,frontView?1.f:packedSpread,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,frontView);
+    const auto desiredFit=lm_flight::compositionFit(flightCenter,frontView?1.f:packedSpread,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,frontView);
+    const auto fitVector=scene.flightFitSpring.update(Vec3{desiredFit.x,desiredFit.y,desiredFit.scale},dt,180.f+220.f*stabilizerStrength,cameraReset);
+    const lm_flight::PackedFit flightFit{fitVector.x,fitVector.y,fitVector.z};
     const float variation=lyricV5Cone.load()&&forwardEnabled?float(lyricV5Depth.load())*.01f*.50f:0.f;
     auto follow=[&](std::vector<Panel>& panels,bool outgoing=false){for(auto& panel:panels){
         if((adaptive>0.f||(outgoing&&adaptiveAllowed&&panel.motionOffsetValid))&&panel.motionSlotValid){
@@ -1950,7 +1966,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int exitStyle=directPanel(panel)?panelDirection(panel).exit:lyricV2Exit.load();
         const auto exitMotion=lm_lyrics_animation::layeredExit(exitStyle,exitProgress,lyricV2ExitStrength.load(),panel.partIndex);
         if(layered&&leaving){tilt+=exitMotion.tilt;scale*=exitMotion.scale;}
-        const float motionDamping=panel.motionSlotValid?lm_flight::animationGain(lyricV3Readability.load()?panelFlight:0.f,scene.frameMs):1.f;
+        const float motionDamping=panel.motionSlotValid?lm_flight::animationGain(lyricV3Readability.load()?panelFlight:0.f,scene.frameMs)*(1.f-.55f*panelFlight*stabilizerStrength):1.f;
         tilt*=motionDamping;scale=baseScale+(scale-baseScale)*motionDamping;
         const Vec3 basisUp=panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp;
         const Vec3 right=panel.right*std::cos(tilt)+basisUp*std::sin(tilt);

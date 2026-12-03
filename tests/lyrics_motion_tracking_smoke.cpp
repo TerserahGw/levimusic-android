@@ -69,5 +69,13 @@ int main(){
  assert(length(springA.value-springB.value)<.0001f);
  for(int i=0;i<60;++i){auto v=springA.update({-.065f,.04f,0},16,260);assert(std::isfinite(v.x)&&v.x>=-.0651f&&v.x<=.0651f);}
  assert(springA.value.x<-.064f);
+ RenderAngles angles;angles.update(179,0,1000,1000,16,true);
+ angles.update(-179,3,1050,1050,16,false);
+ float before=angles.yaw;angles.update(-179,3,1050,1066,16,false);
+ assert(std::abs(wrapDegrees(angles.yaw-before))<10.f);
+ angles.update(90,15,2000,2000,16,true);assert(angles.yaw==90&&angles.pitch==15);
+ FlightStabilizer<V> stabilizer;stabilizer.update({0,0,24},16,.8f,true);
+ float peak=0;for(int i=0;i<120;++i){auto v=stabilizer.update({i%2?.008f:-.008f,i%2?.012f:-.012f,24.f+(i%2?.2f:-.2f)},16,.8f,false);peak=std::max(peak,std::abs(v.y));}
+ assert(peak<.006f);auto v=stabilizer.update({.1f,.1f,8},16,.8f,true);assert(v.z==8.f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }

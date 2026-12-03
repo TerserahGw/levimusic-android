@@ -47,3 +47,14 @@ assert 'if(k=="hudLyricOutline")' in source and 'allSettings.set("hudLyricOutlin
 assert 'if(k=="hudShowCover")' in source and 'allSettings.set("hudShowCover"' in ui and "hudShowCover" not in keys
 assert 'if(k=="hudShowArtist")' in source and 'allSettings.set("hudShowArtist"' in ui and "hudShowArtist" not in keys
 assert 'if(k=="hudShowProgress")' in source and 'allSettings.set("hudShowProgress"' in ui and "hudShowProgress" not in keys
+
+# Beta1 HUD and stabilizer are internal settings; keep native config budget.
+assert 'if(k=="lyricFlightStabilizer")' in source and 'allSettings.set("lyricFlightStabilizer"' in ui and "lyricFlightStabilizer" not in keys
+assert 'if(k=="hudLyricRomanized")' in source and 'allSettings.set("hudLyricRomanized"' in ui and "hudLyricRomanized" not in keys
+assert 'if(k=="hudLyricReadingSize")' in source and 'allSettings.set("hudLyricReadingSize"' in ui and "hudLyricReadingSize" not in keys
+assert 'if(k=="hudLyricTransition")' in source and 'allSettings.set("hudLyricTransition"' in ui and "hudLyricTransition" not in keys
+assert 'if(k=="hudLyricSlide")' in source and 'allSettings.set("hudLyricSlide"' in ui and "hudLyricSlide" not in keys
+assert 'if(k=="hudLyricMaxChars")' in source and 'allSettings.set("hudLyricMaxChars"' in ui and "hudLyricMaxChars" not in keys
+assert 'if(k=="hudLyricCorner")' in source and 'allSettings.set("hudLyricCorner"' in ui and "hudLyricCorner" not in keys
+assert 'if(k=="hudShowEqualizer")' in source and 'allSettings.set("hudShowEqualizer"' in ui and "hudShowEqualizer" not in keys
+assert 'if(k=="hudPanelOpacity")' in source and 'allSettings.set("hudPanelOpacity"' in ui and "hudPanelOpacity" not in keys

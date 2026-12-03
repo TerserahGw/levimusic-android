@@ -133,6 +133,46 @@ template<class V> struct Spring {
         return value;
     }
 };
+// Tick input may arrive at 20 Hz. Estimate angular velocity only when
+// a new sample arrives; render a continuous, bounded prediction between ticks.
+// No extrapolation across stalls, perspective changes or teleport resets.
+struct RenderAngles {
+    float yaw=0,pitch=0,lastYaw=0,lastPitch=0,yawRate=0,pitchRate=0;
+    int64_t stamp=0;bool known=false;
+    void update(float y,float p,int64_t sample,int64_t now,float dt,bool reset){
+        if(!known||reset||sample<stamp||sample-stamp>250){
+            yaw=lastYaw=y;pitch=lastPitch=p;yawRate=pitchRate=0;stamp=sample;known=true;return;
+        }
+        if(sample>stamp){
+            const float ms=float(sample-stamp);
+            const float w=response(ms,85.f);
+            yawRate+=(std::clamp(wrapDegrees(y-lastYaw)/ms,-1.5f,1.5f)-yawRate)*w;
+            pitchRate+=(std::clamp((p-lastPitch)/ms,-1.f,1.f)-pitchRate)*w;
+            lastYaw=y;lastPitch=p;stamp=sample;
+        }
+        const float age=float(std::max<int64_t>(0,now-stamp));
+        const float lead=std::min(age,35.f)*std::clamp(1.f-(age-70.f)/90.f,0.f,1.f);
+        const float desiredYaw=lastYaw+std::clamp(yawRate*lead,-12.f,12.f);
+        const float desiredPitch=std::clamp(lastPitch+std::clamp(pitchRate*lead,-8.f,8.f),-89.f,89.f);
+        yaw=wrapDegrees(yaw+wrapDegrees(desiredYaw-yaw)*response(dt,55.f));
+        pitch+=(desiredPitch-pitch)*response(dt,55.f);
+    }
+};
+// Continuous shared angular center, not a per-word correction. A tiny
+// dead band suppresses pose sampling noise without accumulating drift.
+template<class V> struct FlightStabilizer {
+    Spring<V> center;
+    V update(V target,float dt,float strength,bool reset){
+        strength=std::clamp(strength,0.f,1.f);
+        if(center.known&&!reset){
+            auto soft=[](float current,float goal,float band){const float e=goal-current;return current+std::copysign(std::max(0.f,std::abs(e)-band),e);};
+            target.x=soft(center.value.x,target.x,.003f*strength);
+            target.y=soft(center.value.y,target.y,.004f*strength);
+            target.z=soft(center.value.z,target.z,.035f*strength);
+        }
+        return center.update(target,dt,180.f+260.f*strength,reset);
+    }
+};
 // Shared parallax shift in angular space. Keep the whole packed page
 // together and avoid independent per-word visibility corrections.
 template<class V> inline V cameraParallax(V smoothed,V forward,V right,V up){

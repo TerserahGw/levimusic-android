@@ -121,7 +121,7 @@ inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const s
         // left/right sequence, profile, and height. No per-frame reseeding.
         int rank=i;
         if(mode==1||mode==6)rank=i%2?n-1-i/2:i/2;
-        if(mode==2)rank=i<n/2?2*i:2*(n-1-i)+1;
+        if(mode==2)rank=i<rows?2*i:2*(n-1-i)+1;
         if(mode==4)rank=i<rows?2*i:2*(i-rows)+1;
         if(mode==3&&n%2==0)rank=i^1;
         const float lane=float(rank%2?1:-1)*((seed&1U)?-1.f:1.f);
