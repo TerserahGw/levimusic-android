@@ -1,0 +1,27 @@
+#include "../src/LyricsFlightDynamics.hpp"
+#include <cassert>
+struct V{float x=0,y=0,z=0;};
+V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+V operator-(V a,V b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+V operator*(V a,float n){return {a.x*n,a.y*n,a.z*n};}
+int main(){
+ using namespace lm_flight;
+ assert(vertical(V{0,4.3f,0})&&vertical(V{0,-11,0})&&!vertical(V{0,1,32}));
+ assert(activation(V{0,4.3f,0},4.3f,70,0,false,true)>.5f);
+ assert(activation(V{0,4.3f,0},4.3f,70,0,false,false)==0);
+ assert(std::abs(distance(31.8f,8,64,3)-27.44f)<.01f);
+ assert(distance(80,8,64,3)==64);
+ for(V v:{V{0,1,0},V{0,-1,0},V{0,0,1},V{.4f,-.6f,.8f}}){
+    auto b=basis(v,V{1,0,0});assert(std::abs(projection(b.forward,b.right))<.001f);
+    auto p=coneOffset(b,32,.8f,.6f,-.2f,22,60,20);
+    const float z=projection(p,b.forward);
+    assert(z>20&&z<32);
+    assert(length(p-b.forward*z)<=z*std::tan(11.f*.0174532925f)+.001f);
+ }
+ assert(perspective(V{0,.4f,0},V{},V{},V{0,0,1},1,0)==0);
+ assert(perspective(V{0,.4f,-5},V{},V{},V{0,0,1},1,0)==1);
+ assert(perspective(V{0,.4f,5},V{},V{},V{0,0,1},1,0)==2);
+ auto s=safeLocal(V{8,50,-1},3,64,.1f,.1f);
+ assert(s.z==3&&std::abs(s.x/s.z)<=.381f&&std::abs(s.y/s.z)<=.211f);
+ assert(scaleAtDepth(32,2)==16);
+}

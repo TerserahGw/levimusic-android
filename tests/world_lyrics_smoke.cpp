@@ -628,6 +628,7 @@ int main(){
     // Movement fixture: all supported layouts, three camera perspectives,
     // high-speed translation across the old 32-block reset distance.
     lyricV3Enabled=true;lyricV3Mode=0;lyricV3Lag=3;lyricTrackingMode=1;
+    lyricV5Dynamic=false;lyricV5Cone=false;
     for(int mode:{1,2,3,4,6,7})for(int cameraSide:{-1,0,1}){
         lyricLayoutMode=mode;scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.time=nowMs()-1000;
         publish("ONE TWO THREE FOUR FIVE SIX",0,12000,1800,false,{}, {},0,{},"motion fixture",false);
@@ -672,7 +673,36 @@ int main(){
         }
         assert(visible&&declared<=32000*4);
     }
-    lyricV4Style=0;
+    // Beta5: representative low-camera glide and vertical paths, all three perspectives.
+    lyricV5Dynamic=true;lyricV5Cone=true;lyricV5Guardian=true;
+    lyricV4Style=1;
+    for(auto motion:{Vec3{0,4.3f,0},Vec3{0,-11,0},Vec3{0,-3,31.8f},Vec3{0,0,70}})for(int side:{-1,0,1}){
+        scene=Scene{};lyricLayoutMode=2;lyricTrackingMode=1;
+        pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
+        const bool glide=std::hypot(motion.x,motion.z)>20;
+        lyricV5Glide=glide?2:1;
+        publish("FLIGHT VISIBILITY TEST",0,12000,1800,false,{}, {},0,{},"flight beta5 fixture",false);
+        const auto base=pose.position;const auto stamp=nowMs();
+        for(int i=0;i<40;++i){
+            pose.position=base+motion*(.05f*float(i));pose.time=stamp+50*i;
+            cam=pose.position+Vec3{0,glide?.4f:1.6f,5.f*float(side)};ptr(rp,profile->camera,cam);
+            if(scene.lastFrame)scene.lastFrame=nowMs()-50;
+            renderHook(renderer.data(),screen.data(),nullptr);
+        }
+        assert(scene.movementBlend>.35f&&!scene.panels.empty());
+        assert(scene.perspective==(side==0?0:side<0?1:2));
+        assert(scene.forwardSpan>=4.f&&scene.forwardSpan<=64.01f);
+        Pose corrected=pose;corrected.position.y-=1.15f*scene.lowPosture;
+        const auto b=cameraBasis(corrected,cam,side?1:0);
+        bool visible=false;
+        for(const auto& p:scene.panels)if(p.appeared){
+            auto loc=cameraLocal(b,p.visualAnchor-cam);
+            visible|=loc.z>.5f&&std::abs(loc.x/loc.z)<.50f&&std::abs(loc.y/loc.z)<.35f;
+            assert(std::isfinite(loc.z)&&p.motionScale>0.f);
+        }
+        assert(visible&&declared<=32000*4);
+    }
+    lyricV5Glide=0;lyricV4Style=0;
     lyricV3Mode=3;lyricTrackingMode=3;lyricLayoutMode=2;scene=Scene{};pose.time=nowMs();
     renderHook(renderer.data(),screen.data(),nullptr);assert(scene.movementBlend==0.f);
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;

@@ -117,7 +117,7 @@ template<class V> struct ApproachAnchor{
             world=world-(lateral-limit(lateral,allowed))*response(dt,95.f);
         // Sharp turns or passed anchors smoothly approach a new readable
         // target rather than teleporting/restarting the cue.
-        if(depth<0.f||length(delta)>30.f)world=mix(world,desired,response(dt,65.f));
+        if(depth<0.f||length(delta)>std::max(30.f,length(desired-origin)+12.f))world=mix(world,desired,response(dt,65.f));
         return world;
     }
 };

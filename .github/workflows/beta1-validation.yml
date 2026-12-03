@@ -1,12 +1,12 @@
-name: LeviMusic 1.8.1 Beta4 validation and prerelease
+name: LeviMusic 1.8.1 Beta5 validation (publication held)
 on:
   push:
-    branches: ['work/1.8.1-beta4']
+    branches: ['work/1.8.1-beta5']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: beta184-validation-${{ github.ref }}
+  group: beta185-validation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -28,8 +28,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta4 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 4 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta5 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 5 ]] || exit 1
             version=1.8.1
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
@@ -97,6 +97,11 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_motion_tracking_smoke.cpp -o /tmp/levimusic-motion-smoke
           /tmp/levimusic-motion-smoke
 
+      - name: Verify flight dynamics, cone and visibility math
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_flight_dynamics_smoke.cpp -o /tmp/levimusic-flight-smoke
+          /tmp/levimusic-flight-smoke
+
       - name: Verify camera screen packing
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_screen_layout_smoke.cpp -o /tmp/levimusic-screen-smoke
@@ -155,7 +160,7 @@ jobs:
           IFS='.' read -r major minor patch <<< "$VERSION"
           code=$((major*10000 + minor*100 + patch))
           # Same signed versionCode as Stable permits a normal in-place rollback.
-          if [[ "$DISPLAY_VERSION" == 1.8.1-Beta4 ]]; then code=10800; fi
+          if [[ "$DISPLAY_VERSION" == 1.8.1-Beta5 ]]; then code=10800; fi
           # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
           if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
           # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
@@ -425,22 +430,9 @@ jobs:
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 
-      - name: Require permanent APK signing for Beta4
-        if: github.ref == 'refs/heads/work/1.8.1-beta4' && steps.signing.outputs.enabled != 'true'
+      - name: Require permanent APK signing for Beta5
+        if: github.ref == 'refs/heads/work/1.8.1-beta5' && steps.signing.outputs.enabled != 'true'
         run: exit 1
 
-      - name: Publish Beta4 after all automated tests and signed packaging
-        if: success() && github.ref == 'refs/heads/work/1.8.1-beta4' && steps.version.outputs.tag == 'v1.8.1-Beta4' && steps.signing.outputs.enabled == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ steps.package.outputs.file }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.1-beta4" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
-          test -s "$PACKAGE"
-          test -s build/LeviMusic-Bridge-1.8.1-Beta4.apk
-          if gh release view v1.8.1-Beta4 >/dev/null 2>&1; then
-            echo 'Beta4 already exists; refusing overwrite'; exit 1
-          fi
-          gh release create v1.8.1-Beta4 "$PACKAGE" build/LeviMusic-Bridge-1.8.1-Beta4.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.1 Beta4" --notes-file release-notes/v1.8.1-Beta4.md
+      - name: Hold publication pending physical-device flight acceptance
+        run: echo "Validation build only. Beta5 is not published."

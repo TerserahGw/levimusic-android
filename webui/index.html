@@ -303,6 +303,18 @@ allSettings.set("lyricV4Distance",["lyricV4Distance","Maximum forward distance (
 allSettings.set("lyricV4Near",["lyricV4Near","Minimum readable distance (0.1 block)",30,50,15]);
 allSettings.set("lyricV4Spread",["lyricV4Spread","Flight spread (%)",180,300,100]);
 allSettings.set("lyricV4Stability",["lyricV4Stability","Motion stability (%)",75,100,0]);
+allSettings.set("lyricV5Cone",["lyricV5Cone","Dynamic cone placement",true]);
+allSettings.set("lyricV5Vertical",["lyricV5Vertical","Vertical motion adaptation",true]);
+allSettings.set("lyricV5Glide",["lyricV5Glide","Glide posture (0 Auto / 1 Standing / 2 Low)",0,["Auto","Standing","Low"]]);
+allSettings.set("lyricV5Dynamic",["lyricV5Dynamic","Dynamic forward distance",true]);
+allSettings.set("lyricV5Time",["lyricV5Time","Flight look-ahead (0.1 sec)",8,12,3]);
+allSettings.set("lyricV5Max",["lyricV5Max","Flight maximum distance (blocks)",64,64,12]);
+allSettings.set("lyricV5Angle",["lyricV5Angle","Cone full angle (degrees)",22,36,10]);
+allSettings.set("lyricV5Depth",["lyricV5Depth","Cone depth variation (%)",60,100,0]);
+allSettings.set("lyricV5Height",["lyricV5Height","Flight screen height offset (%)",0,15,-15]);
+allSettings.set("lyricV5Guardian",["lyricV5Guardian","Visibility guardian",true]);
+allSettings.set("lyricV5Scale",["lyricV5Scale","Dynamic text scaling",true]);
+allSettings.set("lyricV5Debug",["lyricV5Debug","Flight debug log",false]);
 var categorized=[
  ['Playback','Playback behavior, stream quality and transitions.',['audioQuality','crossfade','crossfadeSeconds','normalization']],
  ['Equalizer','10-band PCM equalizer · Bridge / Embedded Media3.',['eqPreset','eqBand0','eqBand1','eqBand2','eqBand3','eqBand4','eqBand5','eqBand6','eqBand7','eqBand8','eqBand9']],
@@ -316,6 +328,7 @@ var categorized=[
  ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricFxQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
  ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricLayoutMode','lyricAroundPlayer','lyricTrackingMode','lyricV2Radius','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
  ['Adaptive motion','Speed-based lyric tracking; applies to advanced layouts except Ground. World Anchored remains fixed.',['lyricV3Enabled','lyricV3Mode','lyricV3Sensitivity','lyricV3Lag','lyricV3Prediction','lyricV3Lead','lyricV3Readability','lyricV3Budget','lyricV3Compact','lyricV4Style','lyricV4Forward','lyricV4TravelTime','lyricV4Distance','lyricV4Near','lyricV4Spread','lyricV4Stability']],
+ ['Flight dynamics','Trajectory cone, vertical adaptation, inferred posture, readability and diagnostic log.',['lyricV5Cone','lyricV5Vertical','lyricV5Glide','lyricV5Dynamic','lyricV5Time','lyricV5Max','lyricV5Angle','lyricV5Depth','lyricV5Height','lyricV5Guardian','lyricV5Scale','lyricV5Debug']],
  ['3D studio','Focus, environment, introduction, instrumental styles, transitions and live idle world preview.',['lyricFocusMode','lyricFocusStrength','lyricEnvironment','lyricV2HoldMs','lyricV2WordSize','lyricV2Rotation','lyricV2Words','lyricV2Chars','lyricV2Phrase','lyricV2Next','lyricV2PreviewOpacity','lyricV2PreviewDistance','lyricV2PreviousOpacity','lyricV2Lifetime','lyricV2Persistent','lyricIntro','lyricIntroArtist','lyricIntroStyle','lyricIntroSeconds','lyricIntroPlacement','lyricInstrumentStyle','lyricEnding','lyricEndingStyle','lyricTransitionMs','lyricPreview']],
  ['First person','Placement in first-person view.',['lyricDistance','lyricHeight','lyricVerticalRange','lyricFontSize','lyricScatterFov','firstPlacement']],
  ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
