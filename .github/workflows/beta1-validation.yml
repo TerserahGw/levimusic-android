@@ -439,5 +439,14 @@ jobs:
         if: github.ref == 'refs/heads/work/1.8.1-beta5' && steps.signing.outputs.enabled != 'true'
         run: exit 1
 
-      - name: Hold publication pending physical-device flight acceptance
-        run: echo "Validation build only. Beta5 is not published."
+      - name: Publish Beta5 public prerelease after validation
+        if: github.ref == 'refs/heads/work/1.8.1-beta5' && steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v1.8.1-Beta5
+          test -s build/LeviMusic-Bridge-1.8.1-Beta5.apk
+          test -s '${{ steps.package.outputs.file }}'
+          gh release create "$tag" '${{ steps.package.outputs.file }}' build/LeviMusic-Bridge-1.8.1-Beta5.apk --target "$GITHUB_SHA" --prerelease --title 'LeviMusic - Aurelis Online v1.8.1 Beta5' --notes-file release-notes/v1.8.1-Beta5.md

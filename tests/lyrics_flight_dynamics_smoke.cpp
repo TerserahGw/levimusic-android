@@ -36,6 +36,11 @@ int main(){
  auto far=packedLocal(V{.03f,.10f,32},-.3f,.12f,.1f,.75f,.5f,false);
  assert(std::abs(near.x/near.z-far.x/far.z)<.0001f&&std::abs(near.y/near.z-far.y/far.z)<.0001f);
  assert(animationGain(1,64)>.4f&&animationGain(1,64)<.5f);
+ assert(thirdPersonLowering(0,40,1)==0.f);
+ assert(thirdPersonLowering(1,40,1)>.08f&&thirdPersonLowering(2,40,1)>.08f);
+ assert(thirdPersonLowering(1,3,1)==0.f);
+ auto step=smoothAngular(V{0,.1f,30},V{.2f,-.1f,4},64,.75f,.3f);
+ assert(step.x>0&&step.x<.09f&&step.y>-.1f&&step.z>20&&step.z<30);
  auto slots=packFront({.8f,.5f,.6f,.3f},{.12f,.12f,.12f,.12f});
  assert(slots[0].x<0&&slots[1].x>0&&slots[0].y>slots[2].y);
  const auto fit=compositionFit(V{.07f,.11f,24},.85f,.7f,.7f,false);

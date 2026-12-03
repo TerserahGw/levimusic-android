@@ -1468,13 +1468,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool reseed=scene.flightCenterSerial!=serial||scene.flightCenterView!=viewSide||scene.flightCenterStyle!=flightStyle||reset;
     scene.flightCenterSerial=serial;scene.flightCenterView=viewSide;scene.flightCenterStyle=flightStyle;
     const float angularX=frontView?0.f:std::clamp(dot(scene.flightForward,rawBasis.right)*.14f,-.08f,.08f);
-    const float angularY=std::clamp(screenHeight*.45f+scene.flightVerticalBias-.035f*scene.lowPosture+(!verticalPlacement&&!frontView?std::clamp(dot(scene.flightForward,rawBasis.up)*.09f,-.055f,.055f):0.f),-.15f,.15f);
+    const float angularY=std::clamp(screenHeight*.45f+scene.flightVerticalBias-.035f*scene.lowPosture-lm_flight::thirdPersonLowering(viewSide,speed,scene.lowPosture)+(!verticalPlacement&&!frontView?std::clamp(dot(scene.flightForward,rawBasis.up)*.09f,-.055f,.055f):0.f),-.15f,.15f);
     // Approach retains one shared world anchor. The depth floor grows with
     // speed, so the composition is never squeezed at the near plane.
     if(adaptive>.012f&&forwardEnabled&&flightStyle!=1&&!frontView&&!verticalPlacement&&alignment>.35f){
         const Vec3 desired=cam+cameraWorld(rawBasis,{angularX*desiredDepth,angularY*desiredDepth,desiredDepth});
         const Vec3 world=scene.flightCenterAnchor.update(cam,desired,rawBasis.forward,nearFlight,dt,true,reseed);
         desiredDepth=std::clamp(dot(world-cam,rawBasis.forward),nearFlight,std::max(nearFlight,forwardDistance));
+        if(thirdView)desiredDepth=std::max(desiredDepth,forwardDistance*.76f);
     }else scene.flightCenterAnchor={};
     const Vec3 flightCenter=scene.flightComposition.update({angularX,angularY,desiredDepth},dt,reset||!scene.flightComposition.known,stability);
     const float radius=std::clamp(float(chosenRadius)*.1f,.8f,4.f);
@@ -1515,7 +1516,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const Vec3 fastAngular{fastLocal.x/fastZ,fastLocal.y/fastZ,fastZ};
             bool corrected=false;
             if(normalLocal.z<=.8f&&guardFlight){normalAngular=fastAngular;corrected=true;}
-            if(guardFlight){
+            if(guardFlight&&adaptive<.995f){
                 const auto safe=lm_flight::safeLocal(Vec3{normalAngular.x*normalAngular.z,normalAngular.y*normalAngular.z,normalAngular.z},1.f,82.f,.08f,.10f);
                 corrected|=magnitude2(safe-Vec3{normalAngular.x*normalAngular.z,normalAngular.y*normalAngular.z,normalAngular.z})>.0001f;
                 normalAngular={safe.x/safe.z,safe.y/safe.z,safe.z};
@@ -1540,8 +1541,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 else panel.motionOffset=angular;
                 panel.motionOffsetValid=true;
             }
-            const float weight=lm_lyrics_motion::response(dt,45.f+65.f*stability+45.f*lag);
-            panel.motionOffset=lm_lyrics_motion::mix(panel.motionOffset,angular,weight);
+            panel.motionOffset=lm_flight::smoothAngular(panel.motionOffset,angular,dt,stability,lag);
             const Vec3 solved{panel.motionOffset.x*panel.motionOffset.z,panel.motionOffset.y*panel.motionOffset.z,panel.motionOffset.z};
             panel.visualAnchor=cam+cameraWorld(rawBasis,solved);
             // One scale solver in angular space. Geometry is projected once

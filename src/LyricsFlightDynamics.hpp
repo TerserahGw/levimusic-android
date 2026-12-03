@@ -152,6 +152,15 @@ template<class V> inline V packedLocal(V center,float x,float y,float z,float sp
 inline float angularScale(float depth,float reference,float packedScale,float commonScale){
     return std::clamp(depth/std::max(.5f,reference),.25f,24.f)*std::max(.0001f,packedScale)*std::clamp(commonScale,.15f,1.f);
 }
+inline float thirdPersonLowering(int view,float speed,float posture){
+    if(view==0)return 0.f;
+    return std::clamp((speed-5.f)/20.f,0.f,1.f)*(.045f+.045f*std::clamp(posture,0.f,1.f));
+}
+template<class V> inline V smoothAngular(V current,V target,float dt,float stability,float lag){
+    const float xy=response(dt,95.f+100.f*stability+45.f*lag);
+    const float z=response(dt,170.f+110.f*stability);
+    return {current.x+(target.x-current.x)*xy,current.y+(target.y-current.y)*xy,current.z+(target.z-current.z)*z};
+}
 inline float animationGain(float blend,float frameMs){
     // Do not suppress entrance/exit entirely; damp geometry only.
     return 1.f-std::clamp(blend,0.f,1.f)*(.42f+.16f*std::clamp((frameMs-25.f)/35.f,0.f,1.f));
