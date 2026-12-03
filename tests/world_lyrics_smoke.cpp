@@ -624,6 +624,34 @@ int main(){
     assert(scene.panels.size()==1&&scene.panels.front().explicitWordMap&&scene.panels.front().wordCount==2);
     assert(declared<=32000*4);
     lyricV2Motion=false;lyricV2Echo=false;lyricV2Glitch=false;lyricV2WordSize=0;lyricV2Next=false;lyricV2Persistent=false;
+    // Movement fixture: all supported layouts, three camera perspectives,
+    // high-speed translation across the old 32-block reset distance.
+    lyricV3Enabled=true;lyricV3Mode=0;lyricV3Lag=3;lyricTrackingMode=1;
+    for(int mode:{1,2,3,4,6,7})for(int cameraSide:{-1,0,1}){
+        lyricLayoutMode=mode;scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.time=nowMs()-1000;
+        publish("ONE TWO THREE FOUR FIVE SIX",0,12000,1800,false,{}, {},0,{},"motion fixture",false);
+        const int64_t sampleBase=nowMs();
+        for(int i=0;i<20;++i){
+            pose.position.z=200.f+2.f*float(i);pose.time=sampleBase+50*i;
+            cam=pose.position+Vec3{0,1.6f,5.f*float(cameraSide)};ptr(rp,profile->camera,cam);
+            if(scene.lastFrame)scene.lastFrame=nowMs()-50;
+            renderHook(renderer.data(),screen.data(),nullptr);
+        }
+        assert(scene.movementBlend>.8f&&scene.movement.speed>35.f&&!scene.panels.empty());
+        for(const auto& panel:scene.panels){
+            assert(panel.motionSlotValid&&std::isfinite(panel.motionScale)&&panel.motionScale>0.f);
+            assert(magnitude2(panel.visualAnchor-pose.position)<100.f);
+        }
+        assert(scene.panels.front().spawnPlayer.z<205.f); // no distance-driven cue restart
+        assert(declared<=32000*4);
+        // Teleport recovery resets motion without extrapolating the jump.
+        pose.position.x+=200.f;pose.time+=50;cam.x+=200.f;ptr(rp,profile->camera,cam);
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.movementBlend==0.f&&scene.movement.speed==0.f);
+    }
+    lyricV3Mode=3;lyricTrackingMode=3;lyricLayoutMode=2;scene=Scene{};pose.time=nowMs();
+    renderHook(renderer.data(),screen.data(),nullptr);assert(scene.movementBlend==0.f);
+    lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

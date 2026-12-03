@@ -287,6 +287,15 @@ allSettings.set("lyricV2PreviewDistance",["lyricV2PreviewDistance","Next line di
 allSettings.set("lyricV2PreviousOpacity",["lyricV2PreviousOpacity","Previous lyric opacity (%)",100,100,0]);
 allSettings.set("lyricV2Lifetime",["lyricV2Lifetime","Extra lyric lifetime (ms)",0,1800,0]);
 allSettings.set("lyricV2Persistent",["lyricV2Persistent","Persistent previous groups",false]);
+allSettings.set("lyricV3Enabled",["lyricV3Enabled","Adaptive high-speed placement",true]);
+allSettings.set("lyricV3Mode",["lyricV3Mode","Movement adaptation mode",0,["Auto","Sprint Only","High-Speed Only","Always"]]);
+allSettings.set("lyricV3Sensitivity",["lyricV3Sensitivity","Movement sensitivity (%)",70,100,0]);
+allSettings.set("lyricV3Lag",["lyricV3Lag","Maximum follow lag (0.1 block)",3,10,1]);
+allSettings.set("lyricV3Prediction",["lyricV3Prediction","Velocity prediction",true]);
+allSettings.set("lyricV3Lead",["lyricV3Lead","Prediction lead (ms)",45,75,0]);
+allSettings.set("lyricV3Readability",["lyricV3Readability","Adaptive readability",true]);
+allSettings.set("lyricV3Budget",["lyricV3Budget","Adaptive effect budget",true]);
+allSettings.set("lyricV3Compact",["lyricV3Compact","High-speed composition (%)",70,100,0]);
 var categorized=[
  ['Playback','Playback behavior, stream quality and transitions.',['audioQuality','crossfade','crossfadeSeconds','normalization']],
  ['Equalizer','10-band PCM equalizer · Bridge / Embedded Media3.',['eqPreset','eqBand0','eqBand1','eqBand2','eqBand3','eqBand4','eqBand5','eqBand6','eqBand7','eqBand8','eqBand9']],
@@ -299,6 +308,7 @@ var categorized=[
  ['3D colors','Color modes, gradient and album palette.',['lyricTypography','lyricOutlineStrength','lyricPalette','lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
  ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricFxQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
  ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricLayoutMode','lyricAroundPlayer','lyricTrackingMode','lyricV2Radius','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
+ ['Adaptive motion','Speed-based lyric tracking; applies to advanced layouts except Ground. World Anchored remains fixed.',['lyricV3Enabled','lyricV3Mode','lyricV3Sensitivity','lyricV3Lag','lyricV3Prediction','lyricV3Lead','lyricV3Readability','lyricV3Budget','lyricV3Compact']],
  ['3D studio','Focus, environment, introduction, instrumental styles, transitions and live idle world preview.',['lyricFocusMode','lyricFocusStrength','lyricEnvironment','lyricV2HoldMs','lyricV2WordSize','lyricV2Rotation','lyricV2Words','lyricV2Chars','lyricV2Phrase','lyricV2Next','lyricV2PreviewOpacity','lyricV2PreviewDistance','lyricV2PreviousOpacity','lyricV2Lifetime','lyricV2Persistent','lyricIntro','lyricIntroArtist','lyricIntroStyle','lyricIntroSeconds','lyricIntroPlacement','lyricInstrumentStyle','lyricEnding','lyricEndingStyle','lyricTransitionMs','lyricPreview']],
  ['First person','Placement in first-person view.',['lyricDistance','lyricHeight','lyricVerticalRange','lyricFontSize','lyricScatterFov','firstPlacement']],
  ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
