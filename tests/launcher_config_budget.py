@@ -58,3 +58,8 @@ assert 'if(k=="hudLyricMaxChars")' in source and 'allSettings.set("hudLyricMaxCh
 assert 'if(k=="hudLyricCorner")' in source and 'allSettings.set("hudLyricCorner"' in ui and "hudLyricCorner" not in keys
 assert 'if(k=="hudShowEqualizer")' in source and 'allSettings.set("hudShowEqualizer"' in ui and "hudShowEqualizer" not in keys
 assert 'if(k=="hudPanelOpacity")' in source and 'allSettings.set("hudPanelOpacity"' in ui and "hudPanelOpacity" not in keys
+
+# Beta2 internal settings retain launcher budget.
+assert 'if(k=="lyricFlightPreset")' in source and 'allSettings.set("lyricFlightPreset"' in ui and "lyricFlightPreset" not in keys
+assert 'if(k=="hudLyricReadingGap")' in source and 'allSettings.set("hudLyricReadingGap"' in ui and "hudLyricReadingGap" not in keys
+assert 'if(k=="hudLyricMotion")' in source and 'allSettings.set("hudLyricMotion"' in ui and "hudLyricMotion" not in keys

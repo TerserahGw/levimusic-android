@@ -2398,7 +2398,8 @@ inline bool showSettingRow(const SettingRow& row){
     if((k=="lyricV5Time"||k=="lyricV5Max")&&!lm_world3d::lyricV5Dynamic.load())return false;
     if(k=="lyricV3Lead"&&!lm_world3d::lyricV3Prediction.load())return false;
     if((k=="lyricV2PreviewOpacity"||k=="lyricV2PreviewDistance")&&!lm_world3d::lyricV2Next.load())return false;
-    if(k=="lyricFlightStabilizer"&&!lm_world3d::lyricV3Enabled.load())return false;
+    if((k=="lyricFlightStabilizer"||k=="lyricFlightPreset")&&!lm_world3d::lyricV3Enabled.load())return false;
+    if(k=="lyricFlightStabilizer"&&lm_world3d::lyricFlightPreset.load()!=0)return false;
     if(k=="lyricPalette"&&lm_world3d::lyricFxColorMode.load()!=0)return false;
     if(row.page==14&&k!="lyricBeats"&&!lm_world3d::experimentalBeats.load())return false;
     if((k=="lyricIntroStyle"||k=="lyricIntroArtist"||k=="lyricIntroSeconds"||k=="lyricIntroPlacement")&&!lm_world3d::lyricIntro.load())return false;
@@ -2409,7 +2410,7 @@ inline bool showSettingRow(const SettingRow& row){
     if((k.starts_with("lyricV3")||k.starts_with("lyricV4")||k.starts_with("lyricV5"))&&k!="lyricV3Enabled"&&!lm_world3d::lyricV3Enabled.load())return false;
     return true;
 }
-constexpr std::array<SettingRow,193> quickSettings{{
+constexpr std::array<SettingRow,196> quickSettings{{
     {"lyricV2Words","Words per group",13,1,4,false},
     {"lyricV2Chars","East Asian characters per group",13,1,6,false},
     {"lyricV2Phrase","Phrase grouping (line timing)",13,0,1,true},
@@ -2482,6 +2483,9 @@ constexpr std::array<SettingRow,193> quickSettings{{
     {"hud","Show compact player HUD",3,0,1,true},
     {"hudLyrics","Show HUD lyrics",3,0,1,true},
     {"lyricFlightStabilizer","Flight stabilizer (%)",12,0,100,false},
+    {"lyricFlightPreset","Stabilizer: Custom / Responsive / Balanced / Cinematic",12,0,3,false},
+    {"hudLyricReadingGap","Romanized line spacing (%)",3,60,200,false},
+    {"hudLyricMotion","HUD animation: Fade / Slide / Scale / Smooth",3,0,3,false},
     {"hudLyricRomanized","HUD romanized line",3,0,1,true},
     {"hudLyricReadingSize","Romanized size (%)",3,40,100,false},
     {"hudLyricTransition","Lyric transition (ms)",3,0,1000,false},
@@ -2866,6 +2870,7 @@ class LeviMusic {
     std::atomic<bool> hudLyrics_{true},hudLyricFree_{false},hudShowCover_{true},hudShowArtist_{true},hudShowProgress_{true};
     std::atomic<int> hudLyricX_{50},hudLyricY_{78},hudLyricSize_{100},hudLyricOpacity_{100},hudLyricAlign_{1},hudLyricColor_{0},hudLyricBackdrop_{0},hudLyricOutline_{100};
     std::atomic<bool> hudLyricRomanized_{true},hudShowEqualizer_{true};
+    std::atomic<int> hudLyricReadingGap_{100},hudLyricMotion_{3};
     std::atomic<int> hudLyricReadingSize_{70},hudLyricTransition_{270},hudLyricSlide_{20},hudLyricMaxChars_{70},hudLyricCorner_{50},hudPanelOpacity_{100};
     std::atomic<bool> animation_{true};
     std::atomic<bool> browserEnabled_{false},worldLyrics3D_{true},romanizeLyrics_{true};
@@ -4241,6 +4246,12 @@ private:
             hudShowEqualizer_=v=="true"||v=="1";
         } else if(k=="hudPanelOpacity") {
             try{hudPanelOpacity_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFlightPreset") {
+            try{lm_world3d::lyricFlightPreset=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="hudLyricReadingGap") {
+            try{hudLyricReadingGap_=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
+        } else if(k=="hudLyricMotion") {
+            try{hudLyricMotion_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="hudLyricPosition") {
             try{hudLyricPosition_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="hudSize") {
@@ -4397,6 +4408,9 @@ private:
         if(k=="hudLyricCorner")return hudLyricCorner_;
         if(k=="hudShowEqualizer")return hudShowEqualizer_;
         if(k=="hudPanelOpacity")return hudPanelOpacity_;
+        if(k=="lyricFlightPreset")return lm_world3d::lyricFlightPreset.load();
+        if(k=="hudLyricReadingGap")return hudLyricReadingGap_;
+        if(k=="hudLyricMotion")return hudLyricMotion_;
         if(k=="hudLyricPosition")return hudLyricPosition_;
         if(k=="lyricDistance")return lm_world3d::lyricDistanceTenths;
         if(k=="lyricHeight")return lm_world3d::lyricHeightTenths;
@@ -5517,6 +5531,10 @@ private:
                         float subtitleX=l.mini.x+3*u;
                         const bool independent=hudLyricFree_.load();
                         const float sizeFactor=hudLyricSize_.load()*.01f;
+                        const int motion=hudLyricMotion_.load();
+                        const float phase=lm_world3d::smoothstep(std::clamp(alpha,0.f,1.f));
+                        const float motionScale=motion==2?.85f+.15f*phase:motion==3?.95f+.05f*phase:1.f;
+                        const float readingGap=15*u*sizeFactor*hudLyricReadingGap_.load()*.01f;
                         alpha*=hudLyricOpacity_.load()*.01f;
                         const bool readingEnabled=romanizeLyrics_&&hudLyricRomanized_&&!item.romanized.empty();
                         if(independent){subtitleX=l.w*hudLyricX_.load()*.01f;subtitleY=std::clamp(l.h*hudLyricY_.load()*.01f,24*u,std::max(24*u,l.h-32*u*sizeFactor));}
@@ -5529,7 +5547,7 @@ private:
                             subtitleX=std::clamp(l.w*(.18f+px*.47f),18*u,l.w*.67f);
                             subtitleY=std::clamp(l.h*(.32f+py*.40f),44*u,l.h-36*u);
                         }
-                        subtitleY+=(1.f-lm_world3d::smoothstep(std::clamp(alpha/std::max(.1f,hudLyricOpacity_.load()*.01f),0.f,1.f)))*hudLyricSlide_.load()*.10f*u;
+                        if(motion==1||motion==3)subtitleY+=(1.f-phase)*hudLyricSlide_.load()*.10f*u;
                         if(subtitleY>23*u&&subtitleY<l.h-10*u){
                             const std::string visible=lm_timing::revealedText(item.line,item.words,elapsed);
                             if(visible.empty())return;
@@ -5539,7 +5557,7 @@ private:
                                 float(elapsed-item.words[shown-1].startMs)/std::max(1.f,hudLyricTransition_.load()*.67f)):1.f;
                             const std::string prior=entering?lm_timing::revealedText(
                                 item.line,item.words,item.words[shown-1].startMs-1):std::string{};
-                            const float lyricSize=((floatingLyrics_ && !worldLyrics3D_)?15.8f:14.4f)*u*sizeFactor;
+                            const float lyricSize=((floatingLyrics_ && !worldLyrics3D_)?15.8f:14.4f)*u*sizeFactor*motionScale;
                             auto alignedX=[&](std::string_view value,float size){
                                 if(independent){const float width=std::min(l.w-8*u,float(lm_timing::utf8Length(shorten(std::string(value),hudLyricMaxChars_.load())))*size*.56f);
                                     return std::clamp(subtitleX-width*.5f*float(hudLyricAlign_.load()),4*u,std::max(4*u,l.w-width-4*u));}
@@ -5549,18 +5567,18 @@ private:
                                 return std::max(3*u,l.mini.x+l.mini.w-3*u-width);
                             };
                             if(hudLyricBackdrop_>0){const float width=std::min(l.w-8*u,float(lm_timing::utf8Length(shorten(visible,hudLyricMaxChars_.load())))*lyricSize*.56f);
-                                const float x=alignedX(visible,lyricSize);box({std::max(0.f,x-5*u),subtitleY-lyricSize-3*u,std::min(l.w-x+5*u,width+10*u),lyricSize*(readingEnabled?2.4f:1.4f)},uint32_t(std::clamp(alpha,0.f,1.f)*hudLyricBackdrop_.load()*2.55f)<<24,hudLyricCorner_.load()*.14f);}
+                                const float x=alignedX(visible,lyricSize);box({std::max(0.f,x-5*u),subtitleY-lyricSize-3*u,std::min(l.w-x+5*u,width+10*u),lyricSize*1.4f+(readingEnabled?readingGap:0.f)},uint32_t(std::clamp(alpha,0.f,1.f)*hudLyricBackdrop_.load()*2.55f)<<24,hudLyricCorner_.load()*.14f);}
                             if(!prior.empty()&&blend<1.f)
                                 outlineText(alignedX(prior,lyricSize),subtitleY,prior,lyricSize,alpha*(1.f-blend));
                             outlineText(alignedX(visible,lyricSize),subtitleY,visible,lyricSize,alpha*blend);
-                            if(readingEnabled&&subtitleY+15*u*sizeFactor<l.h-10*u){
+                            if(readingEnabled&&subtitleY+readingGap<l.h-10*u){
                                 const std::string priorReading=!prior.empty()?lm_timing::revealedText(
                                     item.romanized,item.words,item.words[shown-1].startMs-1):std::string{};
                                 const std::string reading=lm_timing::revealedText(item.romanized,item.words,elapsed);
                                 if(!priorReading.empty()&&blend<1.f)
-                                    outlineText(alignedX(priorReading,lyricSize*hudLyricReadingSize_.load()*.01f),subtitleY+15*u*sizeFactor,
+                                    outlineText(alignedX(priorReading,lyricSize*hudLyricReadingSize_.load()*.01f),subtitleY+readingGap,
                                         priorReading,lyricSize*hudLyricReadingSize_.load()*.01f,alpha*.78f*(1.f-blend));
-                                outlineText(alignedX(reading,lyricSize*hudLyricReadingSize_.load()*.01f),subtitleY+15*u*sizeFactor,
+                                outlineText(alignedX(reading,lyricSize*hudLyricReadingSize_.load()*.01f),subtitleY+readingGap,
                                     reading,lyricSize*hudLyricReadingSize_.load()*.01f,alpha*.78f*blend);
                             }
                         }

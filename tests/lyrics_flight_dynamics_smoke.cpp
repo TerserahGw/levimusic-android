@@ -45,6 +45,7 @@ int main(){
  assert(slots[0].x<0&&slots[1].x>0&&slots[0].y>slots[2].y);
  for(int mode=1;mode<=7;++mode){auto layout=packFront(std::vector<float>(8,.25f),std::vector<float>(8,.09f),mode,13);for(auto s:layout)assert(std::abs(s.x)>.20f&&std::abs(s.x)<.38f&&std::abs(s.y)<.26f&&s.scale>0);}
  for(int n=1;n<=8;++n){auto orbit=packFront(std::vector<float>(n,.25f),std::vector<float>(n,.09f),2,0);for(int i=0;i<n;++i)for(int j=0;j<i;++j)assert(std::abs(orbit[i].x-orbit[j].x)+std::abs(orbit[i].y-orbit[j].y)>.01f);}
+ auto group=groupFit(-.65f,.45f,-.4f,.3f);assert(group.scale<1.f);assert(-.65f*group.scale+group.x>=-.381f&&.45f*group.scale+group.x<=.381f);assert(-.4f*group.scale+group.y>=-.231f&&.3f*group.scale+group.y<=.231f);assert(detailTier(0,55,5)==2&&detailTier(2,30,5)==1&&detailTier(1,20,5)==0);
  const auto fit=compositionFit(V{.07f,.11f,24},.85f,.7f,.7f,false);
  auto n=composedLocal(V{.07f,.11f,8},-.3f,.12f,.1f,fit,.3f);
  auto f=composedLocal(V{.07f,.11f,32},-.3f,.12f,.1f,fit,.3f);

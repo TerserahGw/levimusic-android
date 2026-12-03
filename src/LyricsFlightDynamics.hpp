@@ -181,6 +181,24 @@ template<class V> inline V smoothAngular(V current,V target,float dt,float stabi
     const float z=response(dt,170.f+110.f*stability);
     return {current.x+(target.x-current.x)*xy,current.y+(target.y-current.y)*xy,current.z+(target.z-current.z)*z};
 }
+// Shared frustum fit preserves relative spacing. Inputs are angular
+// centers, with a conservative glyph margin. A uniform fit cannot make
+// different words pile up at the same screen edge.
+struct GroupFit {float x=0.f,y=0.f,scale=1.f;};
+inline GroupFit groupFit(float minX,float maxX,float minY,float maxY){
+    const float cx=(minX+maxX)*.5f,cy=(minY+maxY)*.5f;
+    const float k=std::min({1.f,.72f/std::max(.001f,maxX-minX),.42f/std::max(.001f,maxY-minY)});
+    const float hx=(maxX-minX)*k*.5f,hy=(maxY-minY)*k*.5f;
+    const float x=std::clamp(cx,-.38f+hx,.38f-hx);
+    const float y=std::clamp(cy,-.23f+hy,.23f-hy);
+    return {x-cx*k,y-cy*k,k};
+}
+// Optional outline/effects LOD. Do not subsample primary glyph pixels.
+inline int detailTier(int old,float frameMs,float distance){
+    if(old==2)return frameMs<39.f&&distance<23.f?1:2;
+    if(old==1){if(frameMs>52.f||distance>32.f)return 2;if(frameMs<27.f&&distance<12.f)return 0;return 1;}
+    return frameMs>52.f||distance>32.f?2:frameMs>34.f||distance>17.f?1:0;
+}
 inline float animationGain(float blend,float frameMs){
     // Do not suppress entrance/exit entirely; damp geometry only.
     return 1.f-std::clamp(blend,0.f,1.f)*(.42f+.16f*std::clamp((frameMs-25.f)/35.f,0.f,1.f));

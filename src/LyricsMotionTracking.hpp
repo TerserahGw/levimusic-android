@@ -137,11 +137,11 @@ template<class V> struct Spring {
 // a new sample arrives; render a continuous, bounded prediction between ticks.
 // No extrapolation across stalls, perspective changes or teleport resets.
 struct RenderAngles {
-    float yaw=0,pitch=0,lastYaw=0,lastPitch=0,yawRate=0,pitchRate=0;
+    float yaw=0,pitch=0,lastYaw=0,lastPitch=0,yawRate=0,pitchRate=0,yawVelocity=0,pitchVelocity=0;
     int64_t stamp=0;bool known=false;
-    void update(float y,float p,int64_t sample,int64_t now,float dt,bool reset){
+    void update(float y,float p,int64_t sample,int64_t now,float dt,bool reset,float strength=.8f){
         if(!known||reset||sample<stamp||sample-stamp>250){
-            yaw=lastYaw=y;pitch=lastPitch=p;yawRate=pitchRate=0;stamp=sample;known=true;return;
+            yaw=lastYaw=y;pitch=lastPitch=p;yawRate=pitchRate=yawVelocity=pitchVelocity=0;stamp=sample;known=true;return;
         }
         if(sample>stamp){
             const float ms=float(sample-stamp);
@@ -154,8 +154,38 @@ struct RenderAngles {
         const float lead=std::min(age,35.f)*std::clamp(1.f-(age-70.f)/90.f,0.f,1.f);
         const float desiredYaw=lastYaw+std::clamp(yawRate*lead,-12.f,12.f);
         const float desiredPitch=std::clamp(lastPitch+std::clamp(pitchRate*lead,-8.f,8.f),-89.f,89.f);
-        yaw=wrapDegrees(yaw+wrapDegrees(desiredYaw-yaw)*response(dt,55.f));
-        pitch+=(desiredPitch-pitch)*response(dt,55.f);
+        // Shorter response to a deliberate turn, longer response to tick noise.
+        const float error=std::abs(wrapDegrees(desiredYaw-yaw))+std::abs(desiredPitch-pitch);
+        const float settle=(95.f+85.f*std::clamp(strength,0.f,1.f))/(1.f+std::min(1.6f,error/24.f));
+        springAxis(yaw,yawVelocity,yaw+wrapDegrees(desiredYaw-yaw),dt,settle);
+        yaw=wrapDegrees(yaw);
+        springAxis(pitch,pitchVelocity,desiredPitch,dt,settle);
+        pitch=std::clamp(pitch,-89.f,89.f);
+    }
+};
+// Presets are deliberately independent from saved custom strength.
+inline float stabilizerLevel(int preset,int custom,float speed,float posture){
+    const float base=preset==1?.36f:preset==2?.72f:preset==3?.92f:float(std::clamp(custom,0,100))*.01f;
+    return std::clamp(base+(1.f-base)*.50f*std::clamp((speed-8.f)/24.f,0.f,1.f)*(.55f+.45f*posture),0.f,1.f);
+}
+template<class V> struct TrajectoryPredictor {
+    V last{},acceleration{},filtered{};int64_t stamp=0;bool known=false;
+    V update(V velocity,int64_t sample,float dt,float strength,bool reset){
+        if(!known||reset||sample<stamp||sample-stamp>250){
+            last=filtered=velocity;acceleration={};stamp=sample;known=true;return velocity;
+        }
+        if(sample>stamp){
+            const float elapsed=float(sample-stamp);
+            const V raw=limit((velocity-last)*(1000.f/std::max(1.f,elapsed)),55.f);
+            acceleration=mix(acceleration,raw,response(elapsed,140.f));
+            last=velocity;stamp=sample;
+        }
+        const float speed=length(velocity);
+        const float lead=.12f*std::clamp((speed-3.f)/15.f,0.f,1.f);
+        // No inertial extrapolation at a stop; bound acceleration contribution.
+        const V desired=velocity+limit(acceleration*lead,speed*.22f);
+        filtered=mix(filtered,desired,response(dt,65.f+95.f*strength));
+        return filtered;
     }
 };
 // Continuous shared angular center, not a per-word correction. A tiny
@@ -170,7 +200,16 @@ template<class V> struct FlightStabilizer {
             target.y=soft(center.value.y,target.y,.004f*strength);
             target.z=soft(center.value.z,target.z,.035f*strength);
         }
-        return center.update(target,dt,180.f+260.f*strength,reset);
+        if(!center.known||reset)return center.update(target,dt,180.f,reset);
+        // Independent response for depth and angles, with a soft gain on
+        // large deliberate changes instead of snapping to the new target.
+        const float angular=std::hypot(target.x-center.value.x,target.y-center.value.y);
+        const float settle=(200.f+300.f*strength)/(1.f+std::min(1.4f,angular*9.f));
+        const float depthSettle=(235.f+300.f*strength)/(1.f+std::min(1.5f,std::abs(target.z-center.value.z)/7.f));
+        springAxis(center.value.x,center.velocity.x,target.x,dt,settle);
+        springAxis(center.value.y,center.velocity.y,target.y,dt,settle);
+        springAxis(center.value.z,center.velocity.z,target.z,dt,depthSettle);
+        return center.value;
     }
 };
 // Shared parallax shift in angular space. Keep the whole packed page

@@ -77,5 +77,10 @@ int main(){
  FlightStabilizer<V> stabilizer;stabilizer.update({0,0,24},16,.8f,true);
  float peak=0;for(int i=0;i<120;++i){auto v=stabilizer.update({i%2?.008f:-.008f,i%2?.012f:-.012f,24.f+(i%2?.2f:-.2f)},16,.8f,false);peak=std::max(peak,std::abs(v.y));}
  assert(peak<.006f);auto v=stabilizer.update({.1f,.1f,8},16,.8f,true);assert(v.z==8.f);
+ assert(stabilizerLevel(1,80,10,.5f)<stabilizerLevel(3,80,10,.5f));
+ assert(stabilizerLevel(0,80,40,1.f)>stabilizerLevel(0,80,0,0));
+ TrajectoryPredictor<V> path;path.update({0,0,20},1000,16,.8f,true);
+ for(int i=1;i<20;++i){auto v=path.update({float(i)*.4f,-float(i)*.2f,20},1000+50*i,16,.8f,false);assert(std::isfinite(v.x)&&length(v)<40.f);}
+ auto stop=path.update({},3000,16,.8f,true);assert(length(stop)==0.f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }
