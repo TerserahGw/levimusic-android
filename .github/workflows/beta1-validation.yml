@@ -102,6 +102,11 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_flight_dynamics_smoke.cpp -o /tmp/levimusic-flight-smoke
           /tmp/levimusic-flight-smoke
 
+      - name: Replay recorded flight speed and frame-time samples
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_flight_device_replay.cpp -o /tmp/levimusic-flight-replay
+          /tmp/levimusic-flight-replay
+
       - name: Verify camera screen packing
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_screen_layout_smoke.cpp -o /tmp/levimusic-screen-smoke

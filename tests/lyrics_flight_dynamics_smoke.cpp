@@ -36,4 +36,10 @@ int main(){
  auto far=packedLocal(V{.03f,.10f,32},-.3f,.12f,.1f,.75f,.5f,false);
  assert(std::abs(near.x/near.z-far.x/far.z)<.0001f&&std::abs(near.y/near.z-far.y/far.z)<.0001f);
  assert(animationGain(1,64)>.4f&&animationGain(1,64)<.5f);
+ auto slots=packFront({.8f,.5f,.6f,.3f},{.12f,.12f,.12f,.12f});
+ assert(slots[0].x<0&&slots[1].x>0&&slots[0].y>slots[2].y);
+ const auto fit=compositionFit(V{.07f,.11f,24},.85f,.7f,.7f,false);
+ auto n=composedLocal(V{.07f,.11f,8},-.3f,.12f,.1f,fit,.3f);
+ auto f=composedLocal(V{.07f,.11f,32},-.3f,.12f,.1f,fit,.3f);
+ assert(std::abs(n.x/n.z-f.x/f.z)<.001f&&std::abs(n.y/n.z-f.y/f.z)<.001f);
 }

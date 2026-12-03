@@ -1,5 +1,6 @@
 #pragma once
 #include "LyricsMotionTracking.hpp"
+#include <vector>
 namespace lm_flight {
 using lm_lyrics_motion::length;
 using lm_lyrics_motion::unit;
@@ -55,8 +56,13 @@ template<class V> inline int perspective(V camera,V measured,V predicted,V facin
     return along>0?2:1;
 }
 template<class V> inline V travelDirection(V velocity,V gaze,V previous,float dt,float stability){
-    const V desired=unit(velocity,unit(gaze,V{0,0,1}));
-    return unit(mix(previous,desired,response(dt,45.f+100.f*stability)),desired);
+    const V forward=unit(gaze,V{0,0,1});
+    // Retain the last meaningful trajectory while decelerating. A noisy
+    // near-zero sample must not suddenly turn the flight composition.
+    const float speed=length(velocity);
+    const V desired=speed>1.5f?unit(velocity,forward):speed>.25f?unit(previous,forward):forward;
+    const float amount=response(dt,45.f+100.f*stability);
+    return unit(mix(previous,desired,amount),desired);
 }
 template<class V> struct ConeBasis{V forward,right,up;};
 template<class V> inline V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
@@ -103,6 +109,37 @@ template<class V> struct Composition {
         return center;
     }
 };
+// Immutable per-page slots for front view: pack against the actual glyph
+// dimensions, not a slot size calculated for the unrelated orbit layout.
+struct FrontSlot{float x=0,y=0,scale=1;};
+inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights){
+    std::vector<FrontSlot> result(widths.size());
+    const int n=int(widths.size()),rows=std::max(1,(n+1)/2);
+    for(int i=0;i<n;++i){
+        auto& s=result[size_t(i)];
+        s.x=(i%2?1.f:-1.f)*.29f;
+        s.y=rows==1?0.f:.19f-.38f*float(i/2)/float(rows-1);
+        const float w=std::max(.001f,widths[size_t(i)]);
+        const float h=std::max(.001f,heights.size()==widths.size()?heights[size_t(i)]:.12f);
+        // Reserve room for the avatar and animation in both columns.
+        const float maxWidth=.23f,maxHeight=rows==1?.17f:std::min(.17f,.30f/float(rows-1));
+        s.scale=std::clamp(std::min(maxWidth/w,maxHeight/h)/1.35f,.0001f,1.f);
+    }
+    return result;
+}
+struct PackedFit{float x=1,y=1,scale=1;};
+template<class V> inline PackedFit compositionFit(V center,float spread,float verticalWeight,float compact,bool front){
+    // Fit the whole page uniformly before solving any individual word.
+    // Independent clamping piles words together and destroys spacing.
+    const float x=std::min(std::clamp(spread,.55f,1.f),std::max(.35f,(.38f-std::abs(center.x))/.35f));
+    const float y=std::min(1.f-.30f*std::clamp(verticalWeight,0.f,1.f),std::max(.33f,(.22f-std::abs(center.y))/.27f));
+    const float compress=1.f-.14f*std::clamp(compact,0.f,1.f);
+    return {x,y,std::min(x,y)*(front?.94f:.93f)*compress};
+}
+template<class V> inline V composedLocal(V center,float x,float y,float z,PackedFit fit,float variation){
+    const float depth=std::max(1.f,center.z*std::clamp(1.f+z*variation,.86f,1.14f));
+    return {(center.x+x*fit.x)*depth,(center.y+y*fit.y)*depth,depth};
+}
 template<class V> inline V packedLocal(V center,float x,float y,float z,float spread,float depthVariation,bool vertical){
     const float horizontal=std::clamp(spread,.55f,1.f);
     const float verticalScale=vertical?.32f:.76f;
@@ -110,6 +147,10 @@ template<class V> inline V packedLocal(V center,float x,float y,float z,float sp
     const float sx=std::clamp(center.x+x*horizontal,-.39f,.39f);
     const float sy=std::clamp(center.y+y*verticalScale,-.24f,.24f);
     return {sx*depth,sy*depth,depth};
+}
+// Limit optional geometry only. The vocal clock is never slowed down.
+inline float angularScale(float depth,float reference,float packedScale,float commonScale){
+    return std::clamp(depth/std::max(.5f,reference),.25f,24.f)*std::max(.0001f,packedScale)*std::clamp(commonScale,.15f,1.f);
 }
 inline float animationGain(float blend,float frameMs){
     // Do not suppress entrance/exit entirely; damp geometry only.
