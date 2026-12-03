@@ -667,7 +667,7 @@ int main(){
         bool visible=false;
         for(const auto& p:scene.panels){
             auto loc=cameraLocal(b,p.visualAnchor-cam);
-            assert(std::isfinite(loc.z)&&p.motionScale>0.f);
+            assert(std::isfinite(loc.z)&&p.motionScale>0.f&&p.motionFit>=.249f&&p.motionFit<=1.001f);
             if(p.appeared){visible|=loc.z>.5f;assert(loc.z>0.f);}
         }
         assert(visible&&declared<=32000*4);

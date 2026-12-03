@@ -31,6 +31,11 @@ template<class V> struct MotionState{
         const auto age=std::max<int64_t>(0,now-time);
         return time?speed*std::clamp(1.f-float(std::max<int64_t>(0,age-100))/200.f,0.f,1.f):0.f;
     }
+    V renderPrediction(int64_t now,int lead)const{
+        if(!time||now-time>150||discontinuity)return {};
+        const float ms=float(std::clamp<int64_t>(now-time,0,std::clamp(lead,0,75)));
+        return limit(velocity*(ms*.001f),3.5f);
+    }
     V prediction(int64_t now,int lead)const{
         if(!time||now-time>150||discontinuity)return {};
         const float ms=float(std::clamp<int64_t>(now-time,0,std::clamp(lead,0,75)));

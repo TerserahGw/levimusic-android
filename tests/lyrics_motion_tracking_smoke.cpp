@@ -12,6 +12,7 @@ int main(){
  const float speed=m.speed;
  assert(!m.observe({0,0,40},2000)&&m.speed==speed);
  assert(length(m.prediction(2045,45))<=.651f);
+ assert(length(m.renderPrediction(2045,45))>1.6f&&length(m.renderPrediction(2045,45))<1.9f);
  assert(m.freshSpeed(2500)==0&&length(m.prediction(2500,45))==0);
  assert(blendTarget(0,70,0,false)==0&&blendTarget(6,70,0,false)>.4f);
  assert(blendTarget(25,70,0,false)==1&&blendTarget(25,70,1,false)==0);

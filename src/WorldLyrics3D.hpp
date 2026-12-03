@@ -463,6 +463,7 @@ struct Panel{
     int wordCount=1;
     int wordBase=0;
     int sourceWord=-1,directorBand=1;
+    bool directorDriven=false;
     bool explicitWordMap=false;
     std::array<float,4> wordCenters{};
     bool reading=false,drawSelected=false,progressiveScript=false;
@@ -483,8 +484,10 @@ struct Panel{
     Vec3 motionOffset{};
     lm_lyrics_motion::ApproachAnchor<Vec3> approach;
     int motionStyle=-1,motionView=-1;
-    float wordEmphasis=0.f;
+    float wordEmphasis=0.f,motionHeight=.12f,motionFit=1.f;
     std::array<float,4> wordEmphases{};
+    std::array<float,256> frameWordAlpha{};
+    std::array<lm_lyrics_animation::GroupMotion,64> frameGroups{};
     bool cameraLocalValid=false,playerSpatial=false;
     int64_t trailStamp=0;
     bool trailReady=false;
@@ -954,7 +957,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float fxAdapt=lyricV3Budget.load()?adaptive:0.f;
     const float stability=float(lyricV4Stability.load())*.01f;
     const Vec3 predicted=adaptiveAllowed&&lyricV3Prediction.load()?
-        scene.movement.prediction(now,lyricV3Lead.load()):Vec3{};
+        scene.movement.renderPrediction(now,lyricV3Lead.load()):Vec3{};
     const Vec3 visualPlayer=scene.visualPlayer.update(cam,view.position,predicted,frameDelta,
         identityReset||scene.movement.discontinuity,stability);
     Pose visualView=view;visualView.position=visualPlayer;
@@ -1197,7 +1200,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         size_t partCursor=0;
         for(size_t i=0;i<parts.size();++i){
             Panel panel;
-            panel.partIndex=int(i);panel.partCount=int(parts.size());panel.directorBand=scene.directorClass;
+            panel.partIndex=int(i);panel.partCount=int(parts.size());panel.directorBand=scene.directorClass;panel.directorDriven=scene.directorActive;
             panel.layoutMode=advancedMode;panel.layoutPage=advancedMode?int(i)/pageSize:0;panel.experienceStage=experienceStage;panel.experienceStyle=experienceStyle;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
             panel.cueStart=start;panel.cueEnd=end;
             panel.fontPercent=fontPercent;
@@ -1233,6 +1236,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             }
             if(advancedMode){const float s=slots[i].scale*(playerArc?1.f:std::clamp(1.f+slots[i].z,.45f,2.4f));panel.pixelScale*=s;panel.width*=s;panel.glyphCenterY=centers[i];}
             panel.playerSpatial=playerArc;
+            if(panel.motionSlotValid)panel.motionHeight=heights[i]*visibleDistance*panel.pixelScale/std::max(.0001f,panel.motionRawScale);
             panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=advancedMode?basis.up:Vec3{0,1,0};
             panel.visualAnchor=panel.anchor;
             panel.spawnPlayer=view.position;
@@ -1282,7 +1286,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.reading=true;panel.partIndex=basePanel.partIndex;
                 panel.playerSpatial=basePanel.playerSpatial;
                 panel.motionSlot=basePanel.motionSlot;panel.motionSlot.y-=.10f;panel.motionSlotValid=basePanel.motionSlotValid;
-                panel.motionReferenceDepth=basePanel.motionReferenceDepth;panel.motionRawScale=.011f;
+                panel.motionReferenceDepth=basePanel.motionReferenceDepth;panel.motionRawScale=.011f;panel.motionHeight=.10f;
+                panel.directorDriven=basePanel.directorDriven;panel.directorBand=basePanel.directorBand;
                 panel.layoutMode=basePanel.layoutMode;panel.layoutPage=basePanel.layoutPage;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
                 panel.partCount=basePanel.partCount;panel.cueStart=start;panel.cueEnd=end;
                 panel.fontPercent=std::max(42,fontPercent*62/100);
@@ -1406,9 +1411,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 // text in a camera-visible side composition instead.
                 const float depth=std::max(.8f,centerDepth*.76f);
                 span=std::min(span,depth*1.1f);
-                const int side=panel.partIndex%2?1:-1;
-                const float x=float(side)*(.18f+.52f*std::abs(slot.x))*depth;
-                const float y=std::clamp(slot.y*.78f-.04f,-.28f,.26f)*depth;
+                const int pageSize=panel.layoutMode==4?5:8;
+                const int localIndex=panel.partIndex%pageSize;
+                const int inPage=std::max(1,std::min(pageSize,panel.partCount-panel.layoutPage*pageSize));
+                const int rows=(inPage+1)/2,row=localIndex/2;
+                const float side=localIndex%2?1.f:-1.f;
+                const float x=side*(.25f+.13f*std::abs(slot.x))*depth;
+                const float y=((rows==1?0.f:.22f-.44f*float(row)/float(rows-1))-(panel.reading?.065f:0.f))*depth;
                 fast=cam+cameraWorld(liveBasis,{x,y,depth});
             }else{
                 const Vec3 pathOrigin=thirdView?center:cam;
@@ -1464,7 +1473,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.facing=liveBasis.forward*(-1.f);panel.right=liveBasis.right;panel.spawnUp=liveBasis.up;
             continue;
         }
-        panel.motionOffsetValid=false;panel.approach={};panel.motionScale=1.f;
+        panel.motionOffsetValid=false;panel.approach={};panel.motionScale=1.f;panel.motionFit=1.f;
         if(outgoing)continue;
         if(panel.playerSpatial){
             using lm_lyrics_placement::Tracking;
@@ -1518,6 +1527,42 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }};
     follow(scene.panels);
     if(adaptive>0.f)follow(scene.previous,true);
+    // Fit actual projected glyph bounds in the flight composition. The
+    // layout is at most eight primary panels per page; no block queries or
+    // per-glyph intersection tests. Incoming and outgoing cues fit separately.
+    if(adaptive>0.f){
+        auto fitFlight=[&](std::vector<Panel>& panels){
+            struct Bounds{float x=0,y=0,w=0,h=0,fit=1.f;bool valid=false;};
+            std::array<Bounds,64> bounds{};
+            const size_t count=std::min(panels.size(),bounds.size());
+            const bool fitEnabled=lyricAntiOverlap.load();
+            for(size_t i=0;i<count;++i){
+                const auto& p=panels[i];
+                if(!p.motionSlotValid||!p.appeared||!fitEnabled)continue;
+                const auto pos=cameraLocal(liveBasis,p.visualAnchor-cam);
+                if(pos.z<.6f)continue;
+                auto& b=bounds[i];b.valid=true;b.x=pos.x/pos.z;b.y=pos.y/pos.z;
+                b.w=std::max(.001f,p.width*p.motionScale/pos.z);
+                b.h=std::max(.001f,p.motionHeight*p.motionScale/pos.z);
+                b.fit=std::clamp(std::min((.48f-std::abs(b.x))*2.f/(1.28f*b.w),
+                    (.32f-std::abs(b.y))*2.f/(1.28f*b.h)),.25f,1.f);
+            }
+            for(size_t i=0;i<count;++i)for(size_t j=0;j<i;++j){
+                auto& x=bounds[i];auto& y=bounds[j];
+                if(!x.valid||!y.valid||panels[i].layoutPage!=panels[j].layoutPage)continue;
+                const float dx=std::abs(x.x-y.x),dy=std::abs(x.y-y.y);
+                const float ex=.64f*(x.w*x.fit+y.w*y.fit),ey=.64f*(x.h*x.fit+y.h*y.fit);
+                const float factor=std::clamp(std::max((dx-std::min(.012f,dx*.20f))/std::max(.001f,ex),
+                    (dy-std::min(.010f,dy*.20f))/std::max(.001f,ey)),.25f,1.f);
+                x.fit=std::max(.25f,x.fit*factor);y.fit=std::max(.25f,y.fit*factor);
+            }
+            for(size_t i=0;i<count;++i){
+                auto& p=panels[i];const float wanted=1.f+(bounds[i].fit-1.f)*adaptive;
+                p.motionFit+=(wanted-p.motionFit)*lm_lyrics_motion::response(dt,wanted<p.motionFit?65.f:220.f);
+            }
+        };
+        fitFlight(scene.panels);fitFlight(scene.previous);
+    }
     // Outgoing lyrics normally fade exactly where the viewer last saw them. Applying
     // the new cue's follow target to an outgoing panel made it snap toward the
     // player immediately before disappearing.
@@ -1604,15 +1649,20 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int animationSpeed=lyricAnimationSpeed.load();
     const int motionStrength=selectedProfile==3&&beats?std::clamp(int(float(lyricMotionStrength.load())*(.65f+.35f*scene.directorEnergy)),0,100):lyricMotionStrength.load();
     const bool idleMotion=lyricIdleMotion.load();
-    const bool direct=layered&&scene.directorActive&&lyricV2Director.load();
-    const auto direction=lm_lyrics_animation::direction(scene.directorClass,experienceStage);
-    const int entryStyle=direct?direction.entrance:lyricV2Entrance.load();
-    const int idleStyle=direct?direction.idle:lyricV2Idle.load();
-    auto layeredSample=[&](const Panel& panel){return lm_lyrics_animation::layered(entryStyle,idleStyle,panel.animationAge,direct?direction.entranceMs:lyricV2EntranceMs.load(),direct?direction.idleMs:lyricV2IdleMs.load(),lyricV2EntranceStrength.load(),lyricV2IdleStrength.load(),panel.partIndex,beat);};
+    auto directPanel=[&](const Panel& p){return layered&&p.directorDriven&&lyricV2Director.load();};
+    auto panelDirection=[](const Panel& p){return lm_lyrics_animation::direction(p.directorBand,p.experienceStage);};
+    auto layeredSample=[&](const Panel& panel){
+        const bool direct=directPanel(panel);const auto direction=panelDirection(panel);
+        return lm_lyrics_animation::layered(direct?direction.entrance:lyricV2Entrance.load(),direct?direction.idle:lyricV2Idle.load(),panel.animationAge,
+            direct?direction.entranceMs:lyricV2EntranceMs.load(),direct?direction.idleMs:lyricV2IdleMs.load(),
+            lyricV2EntranceStrength.load(),lyricV2IdleStrength.load(),panel.partIndex,beat);
+    };
+    int latestPart=-1;
+    for(const auto& panel:scene.panels)if(panel.appeared&&!panel.reading)latestPart=std::max(latestPart,panel.partIndex);
     for(auto& panel:scene.panels)if(panel.appeared){
         panel.animationAge=std::max(0.f,position-panel.appearedPosition);
         const int last=panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
-        const bool active=scene.words.empty()?std::none_of(scene.panels.begin(),scene.panels.end(),[&](const Panel& other){return !other.reading&&other.appeared&&other.partIndex>panel.partIndex;}):panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<last;
+        const bool active=scene.words.empty()?panel.partIndex==latestPart:panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<last;
         const float weight=lm_lyrics_motion::response(dt,100.f);
         panel.wordEmphasis+=(float(active)-panel.wordEmphasis)*weight;
         for(int w=0;w<4;++w){
@@ -1651,7 +1701,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
     auto glyphMotion=[&](const Panel& panel,unsigned group){
         if(panel.explicitWordMap&&panel.wordCount>1)return lm_lyrics_animation::GroupMotion{}; // real word timestamps drive grouped reveal
-        if(layered&&entryStyle==5&&!panel.progressiveScript){
+        if(layered&&(directPanel(panel)?panelDirection(panel).entrance:lyricV2Entrance.load())==5&&!panel.progressiveScript){
             const float window=float(std::clamp(lyricV2EntranceMs.load(),100,1600));
             const float limit=float(std::max<size_t>(1,std::min<size_t>(63,panel.letters?panel.letters-1:0)));
             const float age=panel.animationAge-window*.8f*float(group)/limit;
@@ -1670,10 +1720,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
         if(panel.playerSpatial&&dot(panel.visualAnchor-cam,liveBasis.forward)<.10f)return;
+        // The same reveal data drives reservation, effects and emission.
+        // Evaluate once per word/glyph group rather than once per raster pixel.
+        for(size_t i=0;i<panel.frameWordAlpha.size();++i)
+            panel.frameWordAlpha[i]=leaving?exitAlpha(panel,uint8_t(i)):timedAlpha(panel,uint8_t(i));
+        for(size_t i=0;i<panel.frameGroups.size();++i)panel.frameGroups[i]=glyphMotion(panel,unsigned(i));
         size_t visible=0;
         auto visiblePixel=[&](const Pixel& pixel){
-            return (leaving?exitAlpha(panel,pixel.word):timedAlpha(panel,pixel.word))>0.f&&
-                glyphMotion(panel,std::min<unsigned>(pixel.group,63)).alpha>0.f;
+            return panel.frameWordAlpha[pixel.word]>0.f&&panel.frameGroups[std::min<unsigned>(pixel.group,63)].alpha>0.f;
         };
         for(const auto& pixel:panel.pixels)if(visiblePixel(pixel))++visible;
         if(typography!=3)for(const auto& pixel:panel.outline)if(visiblePixel(pixel))++visible;
@@ -1718,14 +1772,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(fxAdapt>.72f)mask&=~unsigned(lm_lyrics_fx::Echo|lm_lyrics_fx::Split);
             size_t samples=0;
             for(size_t i=0;i<panel.pixels.size();++i){const auto& p=panel.pixels[i];
-                if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&(leaving?exitAlpha(panel,p.word):timedAlpha(panel,p.word))>0.f&&glyphMotion(panel,std::min<unsigned>(p.group,63)).alpha>0.f)++samples;
+                if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f)++samples;
             }
             const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==2?12:7)*fxStrength*particleGain*lm_lyrics_motion::effectFraction(fxAdapt)+.5f)):0;
             const auto plan=lm_lyrics_fx::plan(mask,samples,desiredParticles,room);
             panel.fxMask=plan.mask;panel.fxParticles=plan.particles;count+=plan.quads;room-=plan.quads;
         };
-        if(fading)for(auto& panel:scene.previous)reserveFx(panel,true);
         for(auto it=scene.panels.rbegin();it!=scene.panels.rend()&&room>0;++it)reserveFx(*it,false);
+        if(fading)for(auto& panel:scene.previous)reserveFx(panel,true);
     }
     // Real measured spectrum / PCM trace. Retain the last signal during outgoing fade.
     auto reserveVisual=[&](Panel& panel,bool leaving){
@@ -1751,7 +1805,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     tessBegin(tess,nullptr,1,int(count*4),0);
     auto draw=[&](const Panel& panel,float alpha,float lift,bool leaving=false){
         if(alpha<=0.f)return;
-        const float baseScale=panel.pixelScale*float(panel.fontPercent)*.01f*panel.motionScale;
+        const float baseScale=panel.pixelScale*float(panel.fontPercent)*.01f*panel.motionScale*panel.motionFit;
         const float entryAge=leaving?panel.exitEntryAge:std::max(0.f,float(now-panel.appeared));
         const float pulseFade=1.f-smoothstep(entryAge/340.f);
         const float enter=smoothstep(entryAge/270.f);
@@ -1775,7 +1829,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(audioPulse.load())scale*=1.f+std::min(.22f,strength*(.14f*(spectrum?rb:beat)+.16f*pulse*(spectrum?ro:beat)));
             if(audioBounce.load())beatLift=std::min(.16f,.18f*strength*pulse*(spectrum?ro:beat));
         }
-        const float impact=std::max(1.f-smoothstep(panel.animationAge/300.f),impactBeat)*(direct?direction.impact:1.f);
+        const float impact=std::max(1.f-smoothstep(panel.animationAge/300.f),impactBeat)*(directPanel(panel)?panelDirection(panel).impact:1.f);
         if(!leaving&&!panel.reading){
             const float energy=std::max(impact*.65f,beats?std::clamp(ro,0.f,1.f):0.f);
             scale*=1.f+.14f*float(lyricV2Pulse.load())*.01f*energy;
@@ -1783,7 +1837,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             tilt+=.035f*float(lyricV2Shake.load())*.01f*energy*std::sin(panel.animationAge*.064f);
         }
         const float exitProgress=leaving?1.f-transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):0.f;
-        const int exitStyle=direct?lm_lyrics_animation::direction(panel.directorBand,panel.experienceStage).exit:lyricV2Exit.load();
+        const int exitStyle=directPanel(panel)?panelDirection(panel).exit:lyricV2Exit.load();
         const auto exitMotion=lm_lyrics_animation::layeredExit(exitStyle,exitProgress,lyricV2ExitStrength.load(),panel.partIndex);
         if(layered&&leaving){tilt+=exitMotion.tilt;scale*=exitMotion.scale;}
         const float motionDamping=panel.motionSlotValid?lm_lyrics_motion::visualMotion(readability):1.f;
@@ -1835,11 +1889,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             auto tr=tl+right*(scale*.98f*size),bl=tl-up*(scale*.98f*size),br=tr-up*(scale*.98f*size);
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
         };
-        std::array<lm_lyrics_animation::GroupMotion,64> groups{};
-        if(layered||panel.progressiveScript||panelStyle(panel)==lm_lyrics_animation::Style::Typewriter||panelStyle(panel)==lm_lyrics_animation::Style::Wave){
-            const size_t limit=groups.size();
-            for(size_t i=0;i<limit;++i)groups[i]=glyphMotion(panel,unsigned(i));
-        }
+        const auto& groups=panel.frameGroups;
         for(int pass=0;pass<2;++pass){
             const bool outline=pass==0;
             if(outline&&typography==3)continue;
@@ -1848,7 +1898,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const auto& pixels=outline?panel.outline:panel.pixels;
             for(size_t pixelIndex=0;pixelIndex<pixels.size();++pixelIndex){
                 const auto& p=pixels[pixelIndex];
-                const float reveal=leaving?exitAlpha(panel,p.word):timedAlpha(panel,p.word);
+                const float reveal=panel.frameWordAlpha[p.word];
                 if(reveal<=0.f)continue;
                 auto tint=panel.reading?std::array<float,3>{.84f,.90f,.94f}:
                     lyricTint(panel.partIndex,p.word);
