@@ -521,6 +521,8 @@ struct Scene{
     float movementBlend=0.f;
     lm_lyrics_motion::VisualPlayer<Vec3> visualPlayer;
     Vec3 flightForward{0,0,1},smoothGaze{0,0,1};
+    lm_lyrics_motion::CameraMotion<Vec3> cameraMotion;
+    int cameraMotionView=-1;
     int perspective=-1,perspectiveCandidate=-1;
     float perspectiveHold=0.f,forwardSpan=0.f;
     bool movementLatched=false,flightKnown=false,verticalFlight=false;
@@ -1430,12 +1432,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     Pose basisView=adaptive>.05f?visualView:view;
     if(adaptive>.05f)basisView.position.y+=eyeHeight-1.6f;
     const auto rawBasis=cameraBasis(basisView,cam,thirdView?1:0);
-    if(!scene.flightKnown||reset||adaptive<.012f){scene.smoothGaze=rawBasis.forward;scene.flightForward=rawBasis.forward;scene.flightKnown=true;}
-    else scene.smoothGaze=lm_lyrics_motion::unit(lm_lyrics_motion::mix(scene.smoothGaze,rawBasis.forward,
-        lm_lyrics_motion::response(dt,25.f+75.f*stability)),rawBasis.forward);
-    Vec3 smoothRight=normalized(cross(scene.smoothGaze,Vec3{0,1,0}));
-    if(magnitude2(cross(scene.smoothGaze,Vec3{0,1,0}))<.0001f)smoothRight=rawBasis.right;
-    const CameraBasis liveBasis=adaptive>.012f?CameraBasis{scene.smoothGaze,smoothRight,normalized(cross(smoothRight,scene.smoothGaze))}:rawBasis;
+    const bool cameraReset=reset||scene.cameraMotionView!=viewSide;
+    scene.cameraMotionView=viewSide;
+    scene.cameraMotion.update(rawBasis.forward,rawBasis.right,trackingYaw(view,cam),dt,stability,cameraReset);
+    scene.smoothGaze=scene.cameraMotion.gaze;
+    if(!scene.flightKnown||cameraReset){scene.flightForward=scene.smoothGaze;scene.flightKnown=true;}
+    Vec3 smoothRight=cross(scene.smoothGaze,Vec3{0,1,0});
+    if(magnitude2(smoothRight)<.0001f)smoothRight=rawBasis.right-scene.smoothGaze*dot(rawBasis.right,scene.smoothGaze);
+    smoothRight=normalized(smoothRight);
+    const CameraBasis liveBasis{scene.smoothGaze,smoothRight,normalized(cross(smoothRight,scene.smoothGaze))};
+    const Vec3 gazeParallax=lm_lyrics_motion::cameraParallax(scene.smoothGaze,rawBasis.forward,rawBasis.right,rawBasis.up);
+    const float smoothTrackingYaw=scene.cameraMotion.yaw;
     Vec3 trajectory=velocity;
     if(!lyricV5Vertical.load()&&lm_flight::vertical(velocity))trajectory={velocity.x,0.f,velocity.z};
     scene.flightForward=lm_flight::travelDirection(trajectory,liveBasis.forward,scene.flightForward,dt,stability);
@@ -1504,7 +1511,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const Vec3 fast=cam+cameraWorld(rawBasis,local);
             Vec3 normal=panel.anchor+(visualPlayer-panel.spawnPlayer);
             if(tracking==lm_lyrics_placement::Tracking::Camera){
-                if(panel.playerSpatial){const float a=(trackingYaw(view,cam)-panel.spawnYaw)*.01745329252f;const Vec3 d=panel.anchor-panel.spawnPlayer;
+                if(panel.playerSpatial){const float a=lm_lyrics_motion::wrapDegrees(smoothTrackingYaw-panel.spawnYaw)*.01745329252f;const Vec3 d=panel.anchor-panel.spawnPlayer;
                     normal=visualPlayer+Vec3{d.x*std::cos(a)+d.z*std::sin(a),d.y,-d.x*std::sin(a)+d.z*std::cos(a)};
                 }else if(panel.cameraLocalValid)normal=cam+cameraWorld(liveBasis,panel.cameraLocal);
             }
@@ -1543,7 +1550,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             }
             panel.motionOffset=lm_flight::smoothAngular(panel.motionOffset,angular,dt,stability,lag);
             const Vec3 solved{panel.motionOffset.x*panel.motionOffset.z,panel.motionOffset.y*panel.motionOffset.z,panel.motionOffset.z};
-            panel.visualAnchor=cam+cameraWorld(rawBasis,solved);
+            // Apply the same bounded gaze inertia to every panel after
+            // the angular solver. Do not feed it into the vocal/slot state.
+            const float parallaxWeight=std::clamp(panel.flightWeight,0.f,1.f)*(frontView?.65f:1.f);
+            const Vec3 inertial=solved+gazeParallax*(solved.z*parallaxWeight);
+            panel.visualAnchor=cam+cameraWorld(rawBasis,inertial);
             // One scale solver in angular space. Geometry is projected once
             // during draw; front slots and compressed pages share the same fit.
             const float raw=std::max(.0001f,panel.pixelScale);
@@ -1562,12 +1573,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             using lm_lyrics_placement::Tracking;
             Vec3 target=panel.anchor;
             if(tracking!=Tracking::World&&(tracking!=Tracking::Legacy||lyricTrailFollow.load())){
-                const Vec3 origin=tracking==Tracking::Elastic?scene.filteredPlayer:view.position;
+                const Vec3 origin=tracking==Tracking::Elastic?scene.filteredPlayer:visualPlayer;
                 target=panel.anchor+(origin-panel.spawnPlayer);
                 // Camera-follow rotates the *world ring* around the player in yaw,
                 // not pitch. The body-relative height never drifts upwards.
                 if(tracking==Tracking::Camera){
-                    const float a=(trackingYaw(view,cam)-panel.spawnYaw)*.01745329252f;
+                    const float a=lm_lyrics_motion::wrapDegrees(smoothTrackingYaw-panel.spawnYaw)*.01745329252f;
                     const Vec3 d=panel.anchor-panel.spawnPlayer;
                     target=origin+Vec3{d.x*std::cos(a)+d.z*std::sin(a),d.y,-d.x*std::sin(a)+d.z*std::cos(a)};
                 }
@@ -1580,7 +1591,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             using lm_lyrics_placement::Tracking;
             if(tracking==Tracking::World){panel.visualAnchor=panel.anchor;panel.visualLift=0.f;continue;}
             const bool elastic=tracking==Tracking::Elastic;
-            Vec3 target=panel.anchor+(view.position-panel.spawnPlayer);
+            Vec3 target=panel.anchor+(visualPlayer-panel.spawnPlayer);
             if(tracking==Tracking::Camera){
                 if(!panel.cameraLocalValid){panel.cameraLocal=cameraLocal(liveBasis,panel.visualAnchor-cam);panel.cameraLocalValid=true;}
                 target=cam+cameraWorld(liveBasis,panel.cameraLocal);

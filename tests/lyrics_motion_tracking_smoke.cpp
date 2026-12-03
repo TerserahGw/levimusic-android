@@ -46,5 +46,21 @@ int main(){
  assert(std::abs(offset.z-18.f)<.1f);
  auto direction=flightDirection(V{0,0,40},V{0,0,1},V{0,0,1},16,.75f);
  assert(direction.z>.99f);
+ // Camera flicks, wraparound, frame cadence and a full reversal.
+ CameraMotion<V> camera;camera.update({0,0,1},{1,0,0},179,16,.65f,true);
+ camera.update({.2f,0,.9797959f},{1,0,0},-179,16,.65f,false);
+ assert(camera.gaze.x>0.f&&camera.gaze.x<.12f);
+ assert(std::abs(wrapDegrees(camera.yaw-179.f))<2.f);
+ const auto parallax=cameraParallax(camera.gaze,V{.2f,0,.9797959f},V{.9797959f,0,-.2f},V{0,1,0});
+ assert(parallax.x<0.f&&std::abs(parallax.x)<=.0451f);
+ for(int i=0;i<100;++i)camera.update({.2f,0,.9797959f},{1,0,0},-179,16,.65f,false);
+ assert(projection(camera.gaze,V{.2f,0,.9797959f})>.9999f);
+ camera.update({-.2f,0,-.9797959f},{1,0,0},1,50,.65f,false);
+ assert(std::isfinite(camera.gaze.x)&&projection(camera.gaze,V{-.2f,0,-.9797959f})>.95f);
+ CameraMotion<V> a,b;a.update({0,0,1},{1,0,0},0,16,.5f,true);b=a;
+ for(int i=0;i<10;++i)a.update({.15f,0,.988686f},{1,0,0},8,16,.5f,false);
+ for(int i=0;i<5;++i)b.update({.15f,0,.988686f},{1,0,0},8,32,.5f,false);
+ assert(length(a.gaze-b.gaze)<.002f);
+ camera.update({0,1,0},{1,0,0},90,16,.5f,true);assert(camera.gaze.y>.999f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }

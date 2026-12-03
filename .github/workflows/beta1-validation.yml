@@ -1,12 +1,12 @@
-name: LeviMusic 1.8.1 Beta5 validation (publication held)
+name: LeviMusic 1.8.1 Beta7 validation (publication held)
 on:
   push:
-    branches: ['work/1.8.1-beta5']
+    branches: ['work/1.8.1-beta7']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: beta185-validation-${{ github.ref }}
+  group: beta187-validation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -28,8 +28,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta5 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 5 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta7 ]]; then
+            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 7 ]] || exit 1
             version=1.8.1
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
@@ -165,7 +165,7 @@ jobs:
           IFS='.' read -r major minor patch <<< "$VERSION"
           code=$((major*10000 + minor*100 + patch))
           # Same signed versionCode as Stable permits a normal in-place rollback.
-          if [[ "$DISPLAY_VERSION" == 1.8.1-Beta5 ]]; then code=10800; fi
+          if [[ "$DISPLAY_VERSION" == 1.8.1-Beta7 ]]; then code=10800; fi
           # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
           if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
           # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
@@ -435,18 +435,10 @@ jobs:
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 
-      - name: Require permanent APK signing for Beta5
-        if: github.ref == 'refs/heads/work/1.8.1-beta5' && steps.signing.outputs.enabled != 'true'
-        run: exit 1
-
-      - name: Publish Beta5 public prerelease after validation
-        if: github.ref == 'refs/heads/work/1.8.1-beta5' && steps.signing.outputs.enabled == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag=v1.8.1-Beta5
-          test -s build/LeviMusic-Bridge-1.8.1-Beta5.apk
-          test -s '${{ steps.package.outputs.file }}'
-          gh release create "$tag" '${{ steps.package.outputs.file }}' build/LeviMusic-Bridge-1.8.1-Beta5.apk --target "$GITHUB_SHA" --prerelease --title 'LeviMusic - Aurelis Online v1.8.1 Beta5' --notes-file release-notes/v1.8.1-Beta5.md
+      - name: Upload signed Bridge APK for testing
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LeviMusic-Bridge-${{ steps.version.outputs.display_version }}
+          path: build/LeviMusic-Bridge-${{ steps.version.outputs.display_version }}.apk
+          if-no-files-found: error

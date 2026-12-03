@@ -77,6 +77,47 @@ template<class V> inline V softFollow(V value,V target,float dt,float stability,
 }
 template<class V> inline V unit(V value,V fallback){float n=length(value);return n>.0001f?value*(1.f/n):fallback;}
 template<class V> inline float projection(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+// Camera orientation is an independent, frame-rate-correct follower.
+inline float wrapDegrees(float a){return std::remainder(a,360.f);}
+inline float softAngle(float current,float target,float dt,float stability){
+    const float error=wrapDegrees(target-current);
+    const float excess=std::max(0.f,std::abs(error)-.45f);
+    const float step=std::copysign(excess*response(dt,125.f+95.f*std::clamp(stability,0.f,1.f)),error);
+    const float lag=std::clamp(error-step,-17.f,17.f);
+    return wrapDegrees(target-lag);
+}
+template<class V> inline V rotateToward(V from,V to,float step,V fallback){
+    from=unit(from,to);to=unit(to,from);
+    const float d=std::clamp(projection(from,to),-1.f,1.f);
+    const float angle=std::acos(d);
+    if(angle<.0001f||step>=angle)return to;
+    V tangent=to-from*d;
+    if(length(tangent)<.0001f){
+        tangent=fallback-from*projection(fallback,from);
+        if(length(tangent)<.0001f)tangent=V{0,1,0}-from*from.y;
+    }
+    tangent=unit(tangent,V{1,0,0});
+    return unit(from*std::cos(step)+tangent*std::sin(step),to);
+}
+template<class V> struct CameraMotion {
+    V gaze{0,0,1};float yaw=0.f;bool known=false;
+    void update(V target,V right,float targetYaw,float dt,float stability,bool reset){
+        target=unit(target,V{0,0,1});
+        if(!known||reset){gaze=target;yaw=targetYaw;known=true;return;}
+        const float angle=std::acos(std::clamp(projection(gaze,target),-1.f,1.f));
+        // Ignore sub-degree noise; limit residual lag for fast flicks.
+        const float step=std::max(std::max(0.f,angle-.008f)*response(dt,135.f+95.f*std::clamp(stability,0.f,1.f)),angle-.29f);
+        if(step>0.f)gaze=rotateToward(gaze,target,step,right);
+        yaw=softAngle(yaw,targetYaw,dt,stability);
+    }
+};
+// Shared parallax shift in angular space. Keep the whole packed page
+// together and avoid independent per-word visibility corrections.
+template<class V> inline V cameraParallax(V smoothed,V forward,V right,V up){
+    const float depth=std::max(.8f,projection(smoothed,forward));
+    return {std::clamp(projection(smoothed,right)/depth,-.045f,.045f),
+            std::clamp(projection(smoothed,up)/depth,-.030f,.030f),0.f};
+}
 template<class V> struct VisualPlayer {
     V offset{};bool valid=false;
     V update(V camera,V measured,V prediction,float dt,bool reset,float stability){
