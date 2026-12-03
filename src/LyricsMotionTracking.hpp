@@ -55,9 +55,9 @@ inline float blendTarget(float speed,int sensitivity,int mode,bool latched){
     return std::clamp(.48f+.52f*(speed-sprint)/std::max(1.f,flight-sprint),.48f,1.f);
 }
 inline float blendStep(float current,float target,float dt){
-    const float tau=target>current?100.f:420.f;
+    const float tau=target>current?150.f:480.f;
     float next=current+(target-current)*(1.f-std::exp(-std::clamp(dt,0.f,200.f)/tau));
-    return target==0.f&&next<.012f?0.f:std::clamp(next,0.f,1.f);
+    return target==0.f&&next<.003f?0.f:std::clamp(next,0.f,1.f);
 }
 template<class V> inline V follow(V current,V target,float weight,float maxLag){
     const V next=current+(target-current)*std::clamp(weight,0.f,1.f);
@@ -82,7 +82,7 @@ inline float wrapDegrees(float a){return std::remainder(a,360.f);}
 inline float softAngle(float current,float target,float dt,float stability){
     const float error=wrapDegrees(target-current);
     const float excess=std::max(0.f,std::abs(error)-.45f);
-    const float step=std::copysign(excess*response(dt,125.f+95.f*std::clamp(stability,0.f,1.f)),error);
+    const float step=std::copysign(excess*response(dt,155.f+115.f*std::clamp(stability,0.f,1.f)),error);
     const float lag=std::clamp(error-step,-17.f,17.f);
     return wrapDegrees(target-lag);
 }
@@ -106,7 +106,7 @@ template<class V> struct CameraMotion {
         if(!known||reset){gaze=target;yaw=targetYaw;known=true;return;}
         const float angle=std::acos(std::clamp(projection(gaze,target),-1.f,1.f));
         // Ignore sub-degree noise; limit residual lag for fast flicks.
-        const float step=std::max(std::max(0.f,angle-.008f)*response(dt,135.f+95.f*std::clamp(stability,0.f,1.f)),angle-.29f);
+        const float step=std::max(std::max(0.f,angle-.008f)*response(dt,165.f+115.f*std::clamp(stability,0.f,1.f)),angle-.29f);
         if(step>0.f)gaze=rotateToward(gaze,target,step,right);
         yaw=softAngle(yaw,targetYaw,dt,stability);
     }

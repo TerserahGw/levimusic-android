@@ -43,6 +43,7 @@ int main(){
  assert(step.x>0&&step.x<.09f&&step.y>-.1f&&step.z>20&&step.z<30);
  auto slots=packFront({.8f,.5f,.6f,.3f},{.12f,.12f,.12f,.12f});
  assert(slots[0].x<0&&slots[1].x>0&&slots[0].y>slots[2].y);
+ for(int mode=1;mode<=7;++mode){auto layout=packFront(std::vector<float>(8,.25f),std::vector<float>(8,.09f),mode,13);for(auto s:layout)assert(std::abs(s.x)>.20f&&std::abs(s.x)<.38f&&std::abs(s.y)<.26f&&s.scale>0);}
  const auto fit=compositionFit(V{.07f,.11f,24},.85f,.7f,.7f,false);
  auto n=composedLocal(V{.07f,.11f,8},-.3f,.12f,.1f,fit,.3f);
  auto f=composedLocal(V{.07f,.11f,32},-.3f,.12f,.1f,fit,.3f);

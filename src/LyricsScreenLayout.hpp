@@ -2,13 +2,14 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <cstdint>
 namespace lm_lyrics_layout {
 struct Slot{float x=0,y=0,z=0,scale=1;};
 inline constexpr float motionHeadroom=1.45f;
 inline constexpr float safeX=.49f,safeY=.33f;
 // Distinct angular templates. Fit glyphs to the topology, never flatten the
 // topology to a common grid. Real pages contain at most eight primary words.
-inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={}){
+inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={},uint64_t seed=0){
  const int n=int(widths.size());std::vector<Slot> out(widths.size());if(!n)return out;
  gap=std::clamp(gap,.025f,.10f);
  auto h=[&](int i){return heights.size()==widths.size()?std::max(.035f,heights[size_t(i)]):.12f;};
@@ -51,6 +52,18 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
    if(mode==2||mode==3||mode==6)s.z=.10f*std::sin(float(i)*1.9f);
   }
   if(n==1&&mode!=1&&mode!=5&&mode!=6)s.x=0;
+  // Cue-specific mirrored and gently varied topology, stable for the
+  // lifetime of a cue. Stack and Ground retain their semantic anchors.
+  if(seed&&n>1&&n<=8){
+    const float phase=float(seed%251)*2.399963f;
+    if(mode==1||mode==2||mode==3||mode==6||mode==7){
+      if(seed&1U)s.x=-s.x;
+      if(mode==1||mode==6){s.x+=.025f*std::sin(phase+float(i)*1.7f);s.y+=.018f*std::cos(phase+float(i)*2.1f);}
+      if(mode==2)s.y*=.94f+.06f*std::sin(phase);
+      if(mode==3)s.y+=.014f*std::sin(phase);
+      if(mode==7)s.y*=.96f+.04f*std::cos(phase);
+    }
+  }
   if(!smartDepth)s.z=0;
   const float sx=(safeX-std::abs(s.x))*2.f/(motionHeadroom*w(i));
   const float sy=(safeY-std::abs(s.y))*2.f/(motionHeadroom*h(i));

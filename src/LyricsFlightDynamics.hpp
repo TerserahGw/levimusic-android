@@ -112,17 +112,37 @@ template<class V> struct Composition {
 // Immutable per-page slots for front view: pack against the actual glyph
 // dimensions, not a slot size calculated for the unrelated orbit layout.
 struct FrontSlot{float x=0,y=0,scale=1;};
-inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights){
+inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights,int mode=0,uint64_t seed=0){
     std::vector<FrontSlot> result(widths.size());
     const int n=int(widths.size()),rows=std::max(1,(n+1)/2);
     for(int i=0;i<n;++i){
         auto& s=result[size_t(i)];
-        s.x=(i%2?1.f:-1.f)*.29f;
-        s.y=rows==1?0.f:.19f-.38f*float(i/2)/float(rows-1);
+        // Keep a central avatar corridor but give each style its own
+        // left/right sequence, profile, and height. No per-frame reseeding.
+        int rank=i;
+        if(mode==1||mode==6)rank=i%2?n-1-i/2:i/2;
+        if(mode==2)rank=i<n/2?2*i:2*(n-1-i)+1;
+        if(mode==4)rank=i<rows?2*i:2*(i-rows)+1;
+        if(mode==3&&n%2==0)rank=i^1;
+        const float lane=float(rank%2?1:-1)*((seed&1U)?-1.f:1.f);
+        const float row=rows==1?0.f:1.f-2.f*float(rank/2)/float(rows-1);
+        const float wave=std::sin(float(rank)*1.7f+float(seed%251)*2.39996f);
+        float radius=.29f,height=.19f,shift=0.f;
+        switch(mode){
+          case 1:radius=.29f+.035f*wave;shift=.018f*wave;break;
+          case 2:radius=.26f+.07f*(1.f-row*row);height=.21f;break;
+          case 3:radius=.28f+.045f*std::abs(row);shift=.025f*(1.f-row*row);break;
+          case 4:radius=.28f;height=.22f;break;
+          case 5:radius=.32f;height=.09f;shift=-.13f;break;
+          case 6:radius=.30f+.025f*wave;shift=.035f*lane;break;
+          case 7:radius=.31f;height=.17f;break;
+          default:break;
+        }
+        s.x=lane*radius;s.y=row*height+shift;
         const float w=std::max(.001f,widths[size_t(i)]);
         const float h=std::max(.001f,heights.size()==widths.size()?heights[size_t(i)]:.12f);
         // Reserve room for the avatar and animation in both columns.
-        const float maxWidth=.23f,maxHeight=rows==1?.17f:std::min(.17f,.30f/float(rows-1));
+        const float maxWidth=.20f,maxHeight=rows==1?.15f:std::min(.15f,std::max(.035f,(2.f*height-.075f)/float(rows-1)));
         s.scale=std::clamp(std::min(maxWidth/w,maxHeight/h)/1.35f,.0001f,1.f);
     }
     return result;

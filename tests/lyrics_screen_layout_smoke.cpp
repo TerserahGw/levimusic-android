@@ -25,6 +25,7 @@ int main(){
   float sum=0;for(size_t i=0;i<x.size();++i)sum+=std::hypot(x[i].x-y[i].x,x[i].y-y[i].y);
   assert(sum>.40f);
  }
+ for(int mode=1;mode<=7;++mode)for(uint64_t seed:{1,2,73,99}){const auto a=pack(mode,equal,.06f,true,height,seed);for(auto s:a)assert(std::isfinite(s.x)&&std::abs(s.x)+.25f*s.scale*motionHeadroom*.5f<=safeX+.001f&&std::abs(s.y)+.09f*s.scale*motionHeadroom*.5f<=safeY+.001f);}
  const auto arc=pack(3,std::vector<float>(5,.25f),.06f,true);assert(arc[2].y-arc[0].y>.12f);
  const auto ring=pack(2,equal,.06f,true);assert(ring[0].y-ring[4].y>.40f);
  const auto ground=pack(5,std::vector<float>(4,.25f),.06f,true);for(auto s:ground)assert(s.y<-.15f);

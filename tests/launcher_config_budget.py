@@ -33,3 +33,17 @@ assert len(dynamics) == 12
 for key in dynamics:
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui
 print(f"Beta5 dynamics controls: {len(dynamics)}; native registry unchanged")
+
+# Advanced HUD controls stay in the internal UI router.
+assert 'if(k=="hudLyricFree")' in source and 'allSettings.set("hudLyricFree"' in ui and "hudLyricFree" not in keys
+assert 'if(k=="hudLyricX")' in source and 'allSettings.set("hudLyricX"' in ui and "hudLyricX" not in keys
+assert 'if(k=="hudLyricY")' in source and 'allSettings.set("hudLyricY"' in ui and "hudLyricY" not in keys
+assert 'if(k=="hudLyricSize")' in source and 'allSettings.set("hudLyricSize"' in ui and "hudLyricSize" not in keys
+assert 'if(k=="hudLyricOpacity")' in source and 'allSettings.set("hudLyricOpacity"' in ui and "hudLyricOpacity" not in keys
+assert 'if(k=="hudLyricAlign")' in source and 'allSettings.set("hudLyricAlign"' in ui and "hudLyricAlign" not in keys
+assert 'if(k=="hudLyricColor")' in source and 'allSettings.set("hudLyricColor"' in ui and "hudLyricColor" not in keys
+assert 'if(k=="hudLyricBackdrop")' in source and 'allSettings.set("hudLyricBackdrop"' in ui and "hudLyricBackdrop" not in keys
+assert 'if(k=="hudLyricOutline")' in source and 'allSettings.set("hudLyricOutline"' in ui and "hudLyricOutline" not in keys
+assert 'if(k=="hudShowCover")' in source and 'allSettings.set("hudShowCover"' in ui and "hudShowCover" not in keys
+assert 'if(k=="hudShowArtist")' in source and 'allSettings.set("hudShowArtist"' in ui and "hudShowArtist" not in keys
+assert 'if(k=="hudShowProgress")' in source and 'allSettings.set("hudShowProgress"' in ui and "hudShowProgress" not in keys

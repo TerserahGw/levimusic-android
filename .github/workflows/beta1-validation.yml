@@ -1,12 +1,12 @@
-name: LeviMusic 1.8.1 Beta8 validation (publication held)
+name: LeviMusic 1.8.1 Stable build and release
 on:
   push:
-    branches: ['work/1.8.1-beta8']
+    branches: ['release/1.8.1-stable']
   workflow_dispatch:
 permissions:
   contents: write
 concurrency:
-  group: beta188-validation-${{ github.ref }}
+  group: stable181-release-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -28,8 +28,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/work/1.8.1-beta8 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.1 && "$(cat BETA_ITERATION)" == 8 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/release/1.8.1-stable ]]; then
+            [[ "$channel" == stable && "$(cat VERSION)" == 1.8.1 ]] || exit 1
             version=1.8.1
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
@@ -442,3 +442,21 @@ jobs:
           name: LeviMusic-Bridge-${{ steps.version.outputs.display_version }}
           path: build/LeviMusic-Bridge-${{ steps.version.outputs.display_version }}.apk
           if-no-files-found: error
+
+      - name: Publish 1.8.1 Stable after all validations
+        if: github.ref == 'refs/heads/release/1.8.1-stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.package.outputs.file }}
+          SIGNED: ${{ steps.signing.outputs.enabled }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SIGNED" == true ]]
+          [[ "${{ steps.version.outputs.tag }}" == v1.8.1 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/1.8.1-stable" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ -s "$PACKAGE" && -s build/LeviMusic-Bridge-1.8.1.apk ]]
+          if gh release view v1.8.1 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite automatically"; exit 1
+          fi
+          gh release create v1.8.1 "$PACKAGE" build/LeviMusic-Bridge-1.8.1.apk --target "$GITHUB_SHA" --title "LeviMusic - Aurelis Online v1.8.1 Stable" --notes-file release-notes/v1.8.1.md --latest
