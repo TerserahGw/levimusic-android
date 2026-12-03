@@ -1,6 +1,6 @@
 # LeviMusic - Aurelis Online — Feature Guide
 
-Current stable: [v1.8.0](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.0). See the [README](README.md) for installation and compatibility.
+Current stable: [v1.8.1](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.1). Latest beta: [v1.8.2-Beta1](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.2-Beta1). See the [README](README.md) for installation and compatibility.
 
 ## Playback engine support
 
@@ -47,16 +47,29 @@ Immersive Sound includes Auto/Cave/Underwater modes. Automatic detection require
 
 ## Lyrics & UI
 
-Word timing is retained from supported provider data; when unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.0-stable/docs/WORLD_LYRICS_3D.md).
+Word timing is retained from supported provider data; when unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.1-stable/docs/WORLD_LYRICS_3D.md).
 
-### 3D Lyrics Studio (v1.8.0)
+### 3D Lyrics Studio (v1.8.1 Stable)
 
-- Animation: Classic, Edit, Karaoke, Cinematic, Typewriter, Wave. Bitmap glyphs support character animation; shaped Unicode remains grouped to preserve text shaping.
+- Animation: Classic, Edit, Karaoke, Cinematic, Typewriter, Wave, Impact, Elastic and Drift. Independent entrance, idle and exit controls. Bitmap glyphs support character animation; shaped Unicode remains grouped to preserve text shaping.
 - Placement: Legacy plus seven advanced patterns; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground is feet-relative, not terrain-aware.
 - Tracking: Player, Camera, World Anchored, Elastic and Legacy; configurable spacing, depth, anti-overlap and smoothing.
 - Visual effects: simulated glow, RGB split, sparkle particles and motion trails; solid, gradient, rainbow, album and custom colors; four typography treatments and adaptive quality.
 - Experience: optional intro, ending, instrumental styles, live preview, dynamic lyric focus and environmental response. Presets include six built-in intensity profiles and three reusable custom slots.
 - Audio reactive: FFT bands, onset and confidence-gated tempo; pulse, bounce, reactive glow/split/particles/trail, Spectrum Ring and PCM Waveform. Auto Director smoothly adjusts intensity using measured audio energy. Requires supported PCM; fallback does not invent spectrum data.
+
+- Timing and effects: improved CJK segmentation, configurable grouping, active-word emphasis, next-line preview, previous-cue controls, Echo, Glitch and Dissolve.
+- Motion: adaptive high-speed placement, predicted player motion, adjustable forward distance and flight cone, inferred low posture, camera inertia, recovery and optional Flight Debug Log. Ground and World Anchored keep distinct behavior.
+
+### HUD (v1.8.1 Stable)
+
+The music HUD has six themes, size and position controls, and optional cover, artist and progress display. The lyric overlay can be positioned independently using horizontal/vertical sliders, with size, opacity, alignment, four text colors, background and outline controls. Legacy attached positions remain available.
+
+### Additional controls in v1.8.2 Beta1
+
+- Flight Stabilizer: 0–100%, default 80%. Shared angular/depth damping and render-frame camera prediction reduce jitter; real frame rate depends on the game and device.
+- HUD: separate romanized line visibility and size (40–100%), transition duration (0–1000 ms), slide (0–100%), maximum characters (20–100), background rounding (0–100%), panel opacity (0–100%) and equalizer toggle.
+- Inactive and obsolete settings are hidden where appropriate, rather than deleting saved settings. Modern UI additionally hides inactive HUD position/decor controls.
 
 Native camera orientation is approximate; player and blocks may occlude world text. Shader bloom, terrain-aware occlusion and asynchronous FFT are not included. Test visual quality and frame rate on the exact device and game build.
 
