@@ -1,4 +1,4 @@
-name: LeviMusic 1.8.1 Beta4 validation (publication held)
+name: LeviMusic 1.8.1 Beta4 validation and prerelease
 on:
   push:
     branches: ['work/1.8.1-beta4']
@@ -429,5 +429,18 @@ jobs:
         if: github.ref == 'refs/heads/work/1.8.1-beta4' && steps.signing.outputs.enabled != 'true'
         run: exit 1
 
-      - name: Hold publication pending Beta4 acceptance
-        run: echo "Validation-only build; publication intentionally disabled."
+      - name: Publish Beta4 after all automated tests and signed packaging
+        if: success() && github.ref == 'refs/heads/work/1.8.1-beta4' && steps.version.outputs.tag == 'v1.8.1-Beta4' && steps.signing.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.package.outputs.file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.1-beta4" --jq .object.sha)" == "$GITHUB_SHA" ]] || { echo 'Stale build; skip publication'; exit 0; }
+          test -s "$PACKAGE"
+          test -s build/LeviMusic-Bridge-1.8.1-Beta4.apk
+          if gh release view v1.8.1-Beta4 >/dev/null 2>&1; then
+            echo 'Beta4 already exists; refusing overwrite'; exit 1
+          fi
+          gh release create v1.8.1-Beta4 "$PACKAGE" build/LeviMusic-Bridge-1.8.1-Beta4.apk --target "$GITHUB_SHA" --prerelease --latest=false --title "LeviMusic - Aurelis Online v1.8.1 Beta4" --notes-file release-notes/v1.8.1-Beta4.md
