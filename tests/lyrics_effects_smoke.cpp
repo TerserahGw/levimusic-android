@@ -15,4 +15,8 @@ int main(){
   assert(p.quads<=room);
   assert(p.quads==((p.mask&Glow)?80:0)+((p.mask&Split)?160:0)+((p.mask&Trail)?80:0)+p.particles);
  }
+ assert(color(6,white,0,0,cover[0],cover[2],cover)==cover[0]);
+ assert(color(6,white,1,0,cover[0],cover[2],cover)==cover[2]);
+ assert(color(6,white,.5f,0,cover[0],cover[2],cover)[1]>.5f);
+ assert(vocalSparkle(-1,300)==0&&vocalSparkle(80,300)>0&&std::abs(vocalSparkle(500,300))<.0001f);
 }

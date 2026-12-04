@@ -2573,7 +2573,7 @@ constexpr std::array<SettingRow,215> quickSettings{{
     {"lyricSmartDepth","Smart depth",12,0,1,true},
     {"worldFont","3D font: Minecraft Style / Smooth",8,0,1,false},
     {"lyricPalette","Original palette (0-9)",10,0,9,false},
-    {"lyricFxColorMode","Color mode",10,0,5,false},
+    {"lyricFxColorMode","Color mode",10,0,6,false},
     {"lyricFxDirection","Gradient direction",10,0,2,false},
     {"lyricFxSpeed","Color transition speed (%)",10,50,200,false},
     {"lyricFxColorA","Custom color A",10,0,8,false},
@@ -3280,7 +3280,7 @@ public:
             .config("lyricTrackingSmoothness","3D Tracking smoothness (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingSmoothness","75"),"0","100")
             .config("lyricAntiOverlap","3D Intelligent anti-overlap",pl::modmenu::ConfigType::Toggle,remembered("lyricAntiOverlap","true"))
             .config("lyricSmartDepth","3D Smart depth",pl::modmenu::ConfigType::Toggle,remembered("lyricSmartDepth","true"))
-            .config("lyricFxColorMode","3D Color mode (0-5)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorMode","0"),"0","5")
+            .config("lyricFxColorMode","3D Color mode (0-6)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorMode","0"),"0","6")
             .config("lyricFxDirection","3D Gradient direction (0-2)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxDirection","0"),"0","2")
             .config("lyricFxSpeed","3D Color transition speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxSpeed","100"),"50","200")
             .config("lyricFxColorA","3D Custom color A (0-8)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorA","1"),"0","8")
@@ -4160,7 +4160,7 @@ private:
         } else if(k=="lyricSmartDepth") {
             lm_world3d::lyricSmartDepth=v=="true"||v=="1";
         } else if(k=="lyricFxColorMode") {
-            try{lm_world3d::lyricFxColorMode=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+            try{lm_world3d::lyricFxColorMode=std::clamp(std::stoi(std::string(v)),0,6);}catch(...){}
         } else if(k=="lyricFxDirection") {
             try{lm_world3d::lyricFxDirection=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
         } else if(k=="lyricFxSpeed") {
@@ -5576,7 +5576,7 @@ private:
                         else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,9>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
-                        else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,6>{"Palette","Solid","Gradient","Rainbow","Album","Custom"}[size_t(std::clamp(value,0,5))];
+                        else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricFxQuality")displayValue=std::array<const char*,3>{"Low","Balanced","High"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricFxColorA"||settingKey=="lyricFxColorB")displayValue=std::array<const char*,9>{"White","Sakura","Violet","Sky","Mint","Gold","Coral","Pearl","Lime"}[size_t(std::clamp(value,0,8))];

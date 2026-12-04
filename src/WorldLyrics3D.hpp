@@ -1982,6 +1982,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(layered)return lm_lyrics_animation::GroupMotion{};
         return lm_lyrics_animation::groupMotion(panelStyle(panel),panel.animationAge,group,animationSpeed,motionStrength,idleMotion);
     };
+    auto vocalBurst=[&](const Panel& panel){
+        if(panel.reading||panel.experienceStage!=0||newestWord<0||size_t(newestWord)>=scene.words.size()||
+            panel.sourceWord<0||newestWord<panel.sourceWord||newestWord>=panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1))return 0.f;
+        const auto& word=scene.words[size_t(newestWord)];
+        return lm_lyrics_fx::vocalSparkle(position-float(word.startMs),float(word.endMs-word.startMs));
+    };
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
@@ -2048,7 +2054,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(size_t i=0;i<panel.pixels.size();++i){const auto& p=panel.pixels[i];
                 if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f)++samples;
             }
-            const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==2?12:7)*fxStrength*particleGain*lm_lyrics_motion::effectFraction(fxAdapt)+.5f)):0;
+            const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==2?12:7)*fxStrength*particleGain*lm_lyrics_motion::effectFraction(fxAdapt)*(1.f+.5f*vocalBurst(panel))+.5f)):0;
             const auto plan=lm_lyrics_fx::plan(mask,samples,desiredParticles,room);
             panel.fxMask=plan.mask;panel.fxParticles=plan.particles;count+=plan.quads;room-=plan.quads;
         };
@@ -2294,14 +2300,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 for(auto vertex:{a-n,b-n,b+n,a+n})tessVertex(tess,vertex.x,vertex.y,vertex.z);
             }
         }
+        const float sparkle=leaving?0.f:vocalBurst(panel);
         for(size_t i=0;i<panel.fxParticles;++i){
             const float phase=panel.animationAge*.001f+float(i)*.618f;
             const float p=phase-std::floor(phase);
             const float angle=float(i)*2.399963f+float(panel.partIndex)*.8f;
-            const float radius=(.12f+panel.width*.45f)*(.25f+.75f*p);
+            const float radius=(.12f+panel.width*.45f)*(.25f+.75f*p)*(1.f+.18f*sparkle);
             const Vec3 at=anchor-cam+right*(std::cos(angle)*radius)+up*(lift+std::sin(angle)*radius+.18f*p)+panel.facing*.002f;
-            const auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i%5)*.25f);
-            tessColor(tess,tint[0],tint[1],tint[2],alpha*fxStrength*.8f*std::sin(p*3.14159265f)*(leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f));
+            const auto tint=lm_lyrics_fx::mix(lm_lyrics_fx::mix(colorA,colorB,float(i%5)*.25f),lm_lyrics_fx::white,sparkle*.55f);
+            tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fxStrength*(.8f+.3f*sparkle)*std::sin(p*3.14159265f),0.f,1.f)*(leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f));
             quad(at,std::clamp(.018f/std::max(scale,.0001f),.6f,4.f));
         }
     };

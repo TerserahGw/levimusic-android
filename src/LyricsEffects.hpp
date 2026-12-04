@@ -40,8 +40,19 @@ inline Color color(int mode,Color legacy,float coordinate,float phase,Color a,Co
         case 3:return rainbow(coordinate*.66f+phase);
         case 4:return coordinate<.5f?mix(cover[0],cover[1],coordinate*2.f):mix(cover[1],cover[2],coordinate*2.f-1.f);
         case 5:return mix(a,b,coordinate);
+        case 6:{ // Aurora: three color stops, lifted midpoint for legibility.
+            const auto mid=mix(mix(a,b,.5f),white,.60f);
+            const float p=std::clamp(coordinate,0.f,1.f);
+            return p<.5f?mix(a,mid,p*2.f):mix(mid,b,p*2.f-1.f);
+        }
         default:return legacy;
     }
+}
+inline float vocalSparkle(float age,float duration){
+    if(age<0.f)return 0.f;
+    const float window=std::clamp(duration*.8f,150.f,420.f);
+    const float p=std::clamp(age/window,0.f,1.f);
+    return std::sin(p*3.14159265358979323846f)*(1.f-p);
 }
 enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8 };
 struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
