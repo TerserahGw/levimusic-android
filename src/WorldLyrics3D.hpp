@@ -9,6 +9,7 @@
 #include "LyricsPlacement.hpp"
 #include "LyricsMotionTracking.hpp"
 #include "LyricsFlightDynamics.hpp"
+#include "NativeFlightState.hpp"
 #include "LyricsExperience.hpp"
 #include "LyricsVisualizer.hpp"
 #include "LyricsScreenLayout.hpp"
@@ -175,7 +176,15 @@ inline std::atomic<bool> cuePlaying{false};
 inline std::mutex lifecycle,lyricsMutex,poseMutex;
 inline std::thread installer;
 inline const Profile* profile=nullptr;
-struct Pose{float pitch=0,yaw=0;uintptr_t player=0,world=0;int64_t time=0;Vec3 position{};};
+struct Pose{float pitch=0,yaw=0;uintptr_t player=0,world=0;int64_t time=0;Vec3 position{};
+    bool nativeFlight=false,gliding=false,onGround=false;int fallFlyTicks=0;
+};
+// Exact 1.26.66.1 only; independently checked BL targets from the
+// Do-A-Barrel-Roll reference and the supplied ELF. No camera/input writes.
+using FlightFlagFn=bool(*)(const void*);
+using FallFlyTicksFn=int(*)(const void*);
+inline FlightFlagFn nativeIsGliding=nullptr,nativeOnGround=nullptr;
+inline FallFlyTicksFn nativeFallFlyTicks=nullptr;
 inline Pose pose;
 inline std::atomic<int64_t> lastPlayerTick{0};
 inline std::atomic<uintptr_t> lastPlayerWorld{0};
@@ -455,6 +464,12 @@ inline void tickHook(void* player){
     if(!enabled.load(std::memory_order_relaxed))return;
     Pose next{pitch,normalizedYaw,reinterpret_cast<uintptr_t>(player),
               world,nowMs(),position};
+    if(nativeIsGliding&&nativeOnGround&&nativeFallFlyTicks){
+        next.nativeFlight=true;
+        next.gliding=nativeIsGliding(player);
+        next.onGround=nativeOnGround(static_cast<const char*>(player)+0x8);
+        next.fallFlyTicks=next.gliding?std::clamp(nativeFallFlyTicks(player),0,1000000):0;
+    }
     std::unique_lock lock(poseMutex,std::try_to_lock);
     if(lock)pose=next;
 }
@@ -524,6 +539,7 @@ struct Scene{
     Vec3 lastPlayer{};
     Vec3 filteredPlayer{};
     lm_lyrics_motion::MotionState<Vec3> movement;
+    lm_native_flight::GlideLatch nativeGlide;
     float movementBlend=0.f,transitionEnvelope=0.f,previousBlend=0.f;
     lm_lyrics_motion::PlayerFollow<Vec3> playerFollow,elasticFollow;
     lm_lyrics_motion::Spring<Vec3> trajectoryShift;
@@ -986,7 +1002,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const uint64_t gen=generation.load();
     const bool identityReset=scene.generation!=gen||scene.world!=view.world||scene.player!=view.player
         ||scene.renderer!=reinterpret_cast<uintptr_t>(rp)||now-scene.lastFrame>1500;
-    if(identityReset){scene.movement={};scene.movementBlend=0.f;scene.movementLatched=false;scene.visualPlayer={};scene.flightKnown=false;scene.perspective=-1;scene.perspectiveHold=0.f;scene.forwardSpan=0.f;scene.lowPosture=0.f;scene.verticalFlight=false;scene.flightComposition={};scene.flightCenterAnchor={};scene.flightCenterView=-1;scene.flightVerticalBias=0.f;scene.flightVerticalWeight=0.f;scene.flightQuality=1.f;}
+    if(identityReset){scene.nativeGlide={};scene.movement={};scene.movementBlend=0.f;scene.movementLatched=false;scene.visualPlayer={};scene.flightKnown=false;scene.perspective=-1;scene.perspectiveHold=0.f;scene.forwardSpan=0.f;scene.lowPosture=0.f;scene.verticalFlight=false;scene.flightComposition={};scene.flightCenterAnchor={};scene.flightCenterView=-1;scene.flightVerticalBias=0.f;scene.flightVerticalWeight=0.f;scene.flightQuality=1.f;}
     scene.movement.observe(view.position,view.time);
     const float speed=scene.movement.freshSpeed(now);
     const int selectedTracking=lyricTrackingMode.load();
@@ -1026,7 +1042,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     float position=observed;
     const float yawRadians=view.yaw*.01745329251994f,pitchRadians=std::clamp(view.pitch,-89.f,89.f)*.01745329251994f;
     const Vec3 playerForward{-std::sin(yawRadians)*std::cos(pitchRadians),-std::sin(pitchRadians),std::cos(yawRadians)*std::cos(pitchRadians)};
-    const float posture=adaptiveAllowed?lm_flight::lowPosture(velocity,cam-visualPlayer,lyricV5Glide.load()):0.f;
+    const int glideMode=lyricV5Glide.load();
+    const bool nativeFlightKnown=view.nativeFlight&&now>=view.time&&now-view.time<=350;
+    const bool nativeGliding=scene.nativeGlide.update(nativeFlightKnown,view.gliding,view.onGround,view.time,now);
+    const float fallbackPosture=lm_flight::lowPosture(velocity,cam-visualPlayer,glideMode);
+    const float posture=adaptiveAllowed?lm_native_flight::posture(glideMode,nativeFlightKnown,nativeGliding,fallbackPosture):0.f;
     if(reset)scene.lowPosture=posture;
     else scene.lowPosture+=(posture-scene.lowPosture)*lm_lyrics_motion::response(frameDelta,180.f);
     const float eyeHeight=1.6f-1.15f*scene.lowPosture;
@@ -2408,6 +2428,24 @@ inline void prepare(){
         +(((b>>10)&0xfff)<<((b&0x400000)?12:0))+32;
     if(!image.contains(group,sizeof(void*),PF_R)){state=State::BindingMismatch;return;}
     profile=selected;materialGroup=reinterpret_cast<void*>(group);
+    nativeIsGliding=nullptr;nativeOnGround=nullptr;nativeFallFlyTicks=nullptr;
+    // Exact ELF identity and exact function-entry bytes are required. Do not
+    // carry these bindings to a signature-compatible hotfix automatically.
+    if(exact26661&&selected==image.selected){
+        auto verified=[&](uintptr_t rva,std::string_view pattern){
+            const auto addr=image.base+rva;const auto size=patternBytes(pattern);
+            return image.contains(addr,size,PF_R|PF_X)&&
+                matchesPattern({reinterpret_cast<const uint8_t*>(addr),size},pattern);
+        };
+        if(verified(0xfa861f8,"01 04 80 52 44 1D 0C 14")&&
+           verified(0x101bf8e4,"09 04 40 F9 0A 14 8F 52 0A 52 B8 72 2B A1 43 A9")&&
+           verified(0xfa888b4,"00 20 00 91 79 27 1C 14")){
+            nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+0xfa861f8);
+            nativeOnGround=reinterpret_cast<FlightFlagFn>(image.base+0x101bf8e4);
+            nativeFallFlyTicks=reinterpret_cast<FallFlyTicksFn>(image.base+0xfa888b4);
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","Exact 1.26.66.1 read-only native flight bindings enabled");
+        }else __android_log_print(ANDROID_LOG_WARN,"LeviMusicFlight","Native flight bindings rejected; using motion estimate");
+    }
     tessBegin=reinterpret_cast<TessBegin>(addresses[Begin]);
     tessColor=reinterpret_cast<TessColor>(addresses[Color]);
     tessVertex=reinterpret_cast<TessVertex>(addresses[Vertex]);
