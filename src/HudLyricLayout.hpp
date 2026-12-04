@@ -102,6 +102,22 @@ inline size_t capsulePart(const CapsulePlan& plan,size_t revealed,float progress
     const size_t total=cut+plan.parts[1].text.size();
     return progress>=float(cut)/float(std::max<size_t>(1,total))?1:0;
 }
+// Prefer authentic timestamps; estimate only unusually long line-only gaps.
+inline int capsuleEnd(int start,int next,int explicitEnd,int lastWordEnd,size_t glyphs){
+    if(next<=start)return start;
+    if(explicitEnd>start||lastWordEnd>start){
+        const int end=lastWordEnd>start?lastWordEnd:explicitEnd;
+        return int(std::min<long long>(next,static_cast<long long>(end)+180));
+    }
+    if(static_cast<long long>(next)-start<14000)return next;
+    const int estimate=std::clamp(3200+int(std::min<size_t>(glyphs,120))*270,6500,18000);
+    if(static_cast<long long>(next)-start-estimate<6000)return next;
+    return start+estimate;
+}
+inline float crossfade(float ms,float duration){
+    const float p=std::clamp(ms/std::max(1.f,duration),0.f,1.f);
+    return p*p*(3.f-2.f*p);
+}
 inline float capsuleWidth(float screen){return std::max(1.f,screen*.58f);}
 struct Pill{float x=0.f,width=0.f;};
 inline Pill interpolatePill(float previousX,float previousW,float x,float width,float progress,float left,float right){

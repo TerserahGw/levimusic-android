@@ -1,4 +1,4 @@
-name: LeviMusic 1.8.2 Stable candidate validation
+name: LeviMusic 1.8.2 Stable build and release
 on:
   push:
     branches: ['release/1.8.2-stable']
@@ -461,3 +461,21 @@ jobs:
           path: build/LeviMusic-Bridge-${{ steps.version.outputs.display_version }}.apk
           if-no-files-found: error
 
+
+      - name: Publish 1.8.2 Stable after all automated validations
+        if: github.ref == 'refs/heads/release/1.8.2-stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.package.outputs.file }}
+          SIGNED: ${{ steps.signing.outputs.enabled }}
+          TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SIGNED" == true && "$TAG" == v1.8.2 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/1.8.2-stable" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ -s "$PACKAGE" && -s build/LeviMusic-Bridge-1.8.2.apk ]]
+          if gh release view v1.8.2 >/dev/null 2>&1; then
+            echo "Release already exists; refusing automatic overwrite"; exit 1
+          fi
+          gh release create v1.8.2 "$PACKAGE" build/LeviMusic-Bridge-1.8.2.apk --target "$GITHUB_SHA" --title "LeviMusic - Aurelis Online v1.8.2 Stable" --notes-file release-notes/v1.8.2.md --latest

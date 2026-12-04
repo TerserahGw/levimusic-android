@@ -5224,7 +5224,7 @@ private:
             if(env->ExceptionCheck())env->ExceptionClear();
             env->PopLocalFrame(nullptr);
         }
-        if(hudTextMetrics_.size()>=512)hudTextMetrics_.clear();
+        if(hudTextMetrics_.size()>=768)hudTextMetrics_.erase(hudTextMetrics_.begin(),std::next(hudTextMetrics_.begin(),128));
         hudTextMetrics_.emplace(value,em);return em*size;
     }
     void paint(){
@@ -5292,6 +5292,7 @@ private:
             }
         }
         std::vector<pl::modmenu::DrawCommand> out;
+        out.reserve(256);
         out.reserve(110);
         const bool native=modernMenu_.load()||webVisible_.load()||webStopping_.load();
         // Native mode replaces only the large music menu. The proven legacy
@@ -5672,29 +5673,42 @@ private:
                 const float rawY=independent?l.h*hudLyricY_.load()*.01f:
                     (hudLyricPosition_.load()>=2?l.mini.y+l.mini.h+18.f*u:l.mini.y-height-3.f*u);
                 const float y=std::clamp(rawY,4.f*u,std::max(4.f*u,l.h-height-4.f*u));
-                box({left,y,width,height},withAlpha(ambientDeep,int(alpha*220.f)),height*.5f);
+                struct AuroraPalette {uint32_t deep=0,soft=0,secondary=0;int64_t tick=0;};
+                static AuroraPalette colors;
+                const int64_t now=lm_world3d::nowMs();
+                const float colorBlend=colors.tick==0?1.f:1.f-std::exp(-float(std::clamp<int64_t>(now-colors.tick,0,250))/230.f);
+                colors.deep=mixColor(colors.deep,ambientDeep,colorBlend);
+                colors.soft=mixColor(colors.soft,ambientSoft,colorBlend);
+                colors.secondary=mixColor(colors.secondary,ambientSecondary,colorBlend);
+                colors.tick=now;
+                box({left,y,width,height},withAlpha(colors.deep,int(alpha*220.f)),height*.5f);
+                const float inset=std::min(1.5f*u,height*.05f);
+                box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*22.f)),height*.5f-inset);
                 const float side=std::min(width*.22f,std::max(40.f*u,hudWidth("00:00:00",9.f*u)+padding));
                 const float contentLeft=left+side+padding,contentWidth=std::max(1.f,width-2.f*(side+padding));
-                if(hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,elapsed)),9.f*u,withAlpha(ambientSoft,int(alpha*220.f)),16);
+                if(hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,elapsed)),9.f*u,withAlpha(colors.soft,int(alpha*220.f)),16);
                 if(hudShowEqualizer_){
                     const bool fresh=playing&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
                     const float bands[3]={lm_world3d::audioBass.load(),lm_world3d::audioMid.load(),lm_world3d::audioTreble.load()};
                     for(int b=0;b<3;++b){
                         const float energy=fresh&&std::isfinite(bands[b])?std::clamp(bands[b],0.f,1.f):0.f;
                         const float bh=(2.f+10.f*energy)*u;
-                        box({left+width-padding-15.f*u+float(b)*5.f*u,y+height*.5f-bh*.5f,2.5f*u,bh},withAlpha(ambientSoft,int(alpha*220.f)),2.f);
+                        box({left+width-padding-15.f*u+float(b)*5.f*u,y+height*.5f-bh*.5f,2.5f*u,bh},withAlpha(colors.soft,int(alpha*220.f)),2.f);
                     }
                 }
                 const auto it=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,
                     [](int time,const Lyric& line){return time<line.ms;});
                 const Lyric* item=it==timedLyrics.begin()?nullptr:&*std::prev(it);
-                const int end=item?(item->endMs>item->ms?std::min(item->endMs,it==timedLyrics.end()?INT32_MAX:it->ms):
-                    (it==timedLyrics.end()?(total>item->ms?total:INT32_MAX):it->ms)):0;
+                const int nextCue=item?(it==timedLyrics.end()?(total>item->ms?total:INT32_MAX):it->ms):0;
+                const int lastWordEnd=item&&!item->words.empty()?item->words.back().endMs:0;
+                const int end=item&&nextCue!=INT32_MAX?lm_hud_layout::capsuleEnd(item->ms,nextCue,item->endMs,lastWordEnd,lm_timing::utf8Length(item->line)):
+                    (item?(lastWordEnd>item->ms?lm_hud_layout::capsuleEnd(item->ms,INT32_MAX,item->endMs,lastWordEnd,0):item->endMs>item->ms?item->endMs:INT32_MAX):0);
                 if(item&&(elapsed>=end||item->line.empty()))item=nullptr;
                 const std::string fallback=timedLyrics.empty()?(title.empty()?"LeviMusic":title):"♪";
                 if(!item){
                     const float fs=std::min(size,contentWidth/std::max(.01f,hudWidth(fallback,1.f)));
-                    outlineText(contentLeft+(contentWidth-hudWidth(fallback,fs))*.5f,y+height*.5f+fs*.35f,fallback,fs,alpha*.85f,0U,true);
+                    const float pulse=playing&&animation_&&!timedLyrics.empty()?.82f+.12f*std::sin(float(elapsed%2400)*.002618f):.85f;
+                    outlineText(contentLeft+(contentWidth-hudWidth(fallback,fs))*.5f,y+height*.5f+fs*.35f,fallback,fs,alpha*pulse,0U,true);
                 }else{
                     const float progress=end==INT32_MAX?0.f:std::clamp(float(elapsed-item->ms)/float(std::max(1,end-item->ms)),0.f,1.f);
                     const bool timed=!item->words.empty();
@@ -5710,7 +5724,7 @@ private:
                         const float viewport=contentWidth/fs;
                         if(cache.text!=value||cache.track!=worldTrack||cache.lineMs!=item->ms||cache.words!=item->words.size()||std::abs(cache.width-viewport)>.01f){
                             cache.text=value;cache.track=worldTrack;cache.lineMs=item->ms;cache.words=item->words.size();cache.width=viewport;
-                            const auto boundaries=reading?std::vector<size_t>{}:lm_timing::alignedTokenEnds(value,item->words);
+                            const auto boundaries=lm_timing::alignedTokenEnds(value,item->words);
                             cache.plan=lm_hud_layout::capsulePlan(value,viewport,metric,boundaries);
                         }
                         const auto& plan=cache.plan;
@@ -5736,19 +5750,36 @@ private:
                             const float split=float(row.offset)/float(std::max<size_t>(1,value.size()));
                             partEntry=lm_world3d::smoothstep((progress-split)*float(end-item->ms)/120.f);
                         }
-                        if(!plan.scroll&&partEntry<1.f){
-                            const float slack=std::max(0.f,(contentLeft+contentWidth-x-hudWidth(row.text,fs)));
-                            x+=std::min(fs*.30f,slack)*(1.f-partEntry);
+                        const float lineOpacity=opacity*(.65f+.35f*fade);
+                        if(!plan.scroll&&part>0&&partEntry<1.f){
+                            const auto& outgoing=plan.parts[part-1];
+                            const float ow=hudWidth(outgoing.text,fs);
+                            const float slack=std::max(0.f,(contentWidth-ow)*.5f);
+                            const float ox=contentLeft+slack-std::min(fs*.35f,slack)*partEntry;
+                            const float slide=std::min(fs*.35f,std::max(0.f,contentLeft+contentWidth-x-hudWidth(row.text,fs)));
+                            outlineText(ox,baseline,outgoing.text,fs,lineOpacity*(1.f-partEntry),0U,true);
+                            x+=slide*(1.f-partEntry);
                         }
-                        opacity*=(.65f+.35f*fade)*(.65f+.35f*partEntry);
+                        opacity=lineOpacity*partEntry;
                         if(!timed){outlineText(x,baseline,row.text,fs,opacity,0U,true);return;}
                         const size_t n=lm_hud_layout::safePrefix(row.text,sung.size()>row.offset?sung.size()-row.offset:0);
                         if(!reading&&shown&&elapsed<item->words[shown-1].endMs){
                             const auto range=lm_hud_layout::activeRange(row.text,row.offset,old.size(),sung.size());
                             if(range.end>range.begin){
                                 const float wx=x+hudWidth(row.text.substr(0,range.begin),fs),ww=hudWidth(row.text.substr(range.begin,range.end-range.begin),fs);
-                                const float bx=std::max(contentLeft,wx-fs*.12f),right=std::min(contentLeft+contentWidth,wx+ww+fs*.12f);
-                                if(right>bx)box({bx,baseline-fs*1.05f,right-bx,fs*1.27f},withAlpha(ambientSecondary,int(opacity*175.f)),fs*.62f);
+                                float bx=std::max(contentLeft,wx-fs*.12f),right=std::min(contentLeft+contentWidth,wx+ww+fs*.12f);
+                                if(shown>1&&!plan.scroll){
+                                    const auto earlier=lm_timing::revealedText(value,item->words,item->words[shown-2].startMs-1);
+                                    const auto prev=lm_hud_layout::activeRange(row.text,row.offset,earlier.size(),old.size());
+                                    if(prev.end>prev.begin){
+                                        const float px=x+hudWidth(row.text.substr(0,prev.begin),fs)-fs*.12f;
+                                        const float pw=hudWidth(row.text.substr(prev.begin,prev.end-prev.begin),fs)+fs*.24f;
+                                        const auto pill=lm_hud_layout::interpolatePill(px,pw,bx,right-bx,
+                                            lm_hud_layout::crossfade(float(elapsed-item->words[shown-1].startMs),140.f),contentLeft,contentLeft+contentWidth);
+                                        bx=pill.x;right=bx+pill.width;
+                                    }
+                                }
+                                if(right>bx)box({bx,baseline-fs*1.05f,right-bx,fs*1.27f},withAlpha(colors.secondary,int(opacity*175.f)),fs*.62f);
                             }
                         }
                         outlineText(x,baseline,row.text,fs,opacity*hudInactiveOpacity_.load()*.01f,0U,true);
@@ -5765,11 +5796,9 @@ private:
                 }
             }
             if(lyricsOn_ && hudLyrics_ && !(hudFullKaraoke_&&hudKaraokeStyle_==3) && !timedLyrics.empty() && elapsed>=0) {
-                int active=-1;
-                for(size_t i=0;i<timedLyrics.size();i++) {
-                    if(timedLyrics[i].ms>elapsed)break;
-                    active=static_cast<int>(i);
-                }
+                const auto activeIt=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,
+                    [](int time,const Lyric& line){return time<line.ms;});
+                const int active=int(activeIt-timedLyrics.begin())-1;
                 if(active>=0) {
                     auto drawLyric=[&](int index,float alpha){
                         const Lyric& item=timedLyrics[static_cast<size_t>(index)];

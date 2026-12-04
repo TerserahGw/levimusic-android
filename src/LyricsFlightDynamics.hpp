@@ -166,11 +166,11 @@ template<class V> inline PackedFit spatialFit(V center,float spread,float cone,f
     const float preference=std::clamp((spread-1.f)*.5f,0.f,1.f);
     const float room=std::clamp(radius/std::max(1.f,center.z)*3.8f,.0f,1.f);
     const float coneWeight=std::clamp(cone*3.8f,0.f,1.f);
-    const float wanted=.90f+.19f*preference+.09f*energy+.04f*room+.03f*coneWeight;
+    const float wanted=.93f+.22f*preference+.12f*energy+.04f*room+.03f*coneWeight;
     const float xLimit=view==2?.39f:.42f;
     const float yLimit=view==0?.29f:.275f;
     const float x=std::clamp(std::min(wanted,(xLimit-std::abs(center.x))/.35f),.55f,1.18f);
-    const float targetY=(.94f+.13f*preference+.05f*std::clamp(posture,0.f,1.f))*(1.f-.20f*std::clamp(verticalWeight,0.f,1.f))*float(std::clamp(verticalSpread,60,130))*.01f;
+    const float targetY=(.96f+.15f*preference+.05f*std::clamp(posture,0.f,1.f))*(1.f-.20f*std::clamp(verticalWeight,0.f,1.f))*float(std::clamp(verticalSpread,60,130))*.01f;
     const float y=std::clamp(std::min(targetY,(yLimit-std::abs(center.y))/.27f),.48f,1.10f);
     // Size is independent from layout expansion; keep the tested headroom.
     const float scale=std::min({1.f,x,y})*(.96f-.10f*std::clamp(compact,0.f,1.f));
@@ -184,7 +184,7 @@ inline float spatialTilt(int index,int view,float amount){
     return std::sin(float(std::max(0,index))*2.399963f+.6f)*std::clamp(amount,0.f,1.f)*(view==2?.065f:.085f);
 }
 template<class V> inline V spreadPlayerOffset(V offset,float blend,float preference){
-    const float gain=1.f+.23f*std::clamp(blend,0.f,1.f)*std::clamp(preference,0.f,1.f);
+    const float gain=1.f+.30f*std::clamp(blend,0.f,1.f)*std::clamp(preference,0.f,1.f);
     return {offset.x*gain,offset.y,offset.z*gain};
 }
 template<class V> inline V composedLocal(V center,float x,float y,float z,PackedFit fit,float variation){
@@ -208,7 +208,7 @@ inline float thirdPersonLowering(int view,float speed,float posture){
     return std::clamp((speed-5.f)/20.f,0.f,1.f)*(.055f+.050f*std::clamp(posture,0.f,1.f));
 }
 template<class V> inline V smoothAngular(V current,V target,float dt,float stability,float lag){
-    const float xy=response(dt,95.f+100.f*stability+45.f*lag);
+    const float xy=response(dt,105.f+105.f*stability+45.f*lag);
     const float z=response(dt,170.f+110.f*stability);
     return {current.x+(target.x-current.x)*xy,current.y+(target.y-current.y)*xy,current.z+(target.z-current.z)*z};
 }

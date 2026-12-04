@@ -65,7 +65,12 @@ int main(){
      assert(std::abs(left.z-right.z)>.1f);
  }
  auto offset=spreadPlayerOffset(V{1,2,3},1.f,1.f);
- assert(offset.x>1&&offset.y==2&&offset.z>3);
+ assert(offset.x>1.29f&&offset.y==2&&offset.z>3.89f);
+ for(int view=0;view<3;++view){
+     auto slow=spatialFit(V{0,0,24},2.f,.19f,1.5f,0.f,.7f,view,4.f,0.f);
+     auto fast=spatialFit(V{0,0,24},2.f,.19f,1.5f,0.f,.7f,view,40.f,1.f);
+     assert(fast.x>=slow.x&&fast.y>=slow.y&&fast.scale<=1.f);
+ }
  auto wide=groupFit(-.40f,.40f,-.25f,.25f,.43f,.285f);
  assert(wide.scale>.98f);
     auto narrow=spatialFit(V{0,0,30},1.8f,.19f,1.5f,0.f,.7f,0,32.f,1.f,60);
