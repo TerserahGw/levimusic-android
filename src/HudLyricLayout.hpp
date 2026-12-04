@@ -60,6 +60,32 @@ template<class Measure> inline Window scrollWindow(const std::string& full,float
 inline float scrollTarget(float wordCenter,float totalWidth,float viewport){
     return std::clamp(wordCenter-viewport*.5f,0.f,std::max(0.f,totalWidth-viewport));
 }
+// A fixed viewport uses one line, two sequential whole-word parts, or a
+// moving window. Preserve byte offsets for the original karaoke timestamps.
+struct CapsulePlan {std::vector<Row> parts;bool scroll=false;};
+template<class Measure> inline CapsulePlan capsulePlan(const std::string& text,float width,Measure measure){
+    width=std::max(1.f,width);
+    if(measure(text)<=width||text.empty())return {{{text,0}},false};
+    const bool spaced=text.find(' ')!=std::string::npos;
+    size_t best=0,bestStart=0;float score=1e30f;
+    for(size_t i=next(text,0);i<text.size();i=next(text,i)){
+        if(spaced&&text[i]!=' ')continue;
+        size_t start=i;while(start<text.size()&&text[start]==' ')++start;
+        if(start==text.size())continue;
+        const float a=measure(text.substr(0,i)),b=measure(text.substr(start));
+        if(a<=width&&b<=width&&std::abs(a-b)<score){best=i;bestStart=start;score=std::abs(a-b);}
+    }
+    if(best)return {{{text.substr(0,best),0},{text.substr(bestStart),bestStart}},false};
+    return {{{text,0}},true};
+}
+inline size_t capsulePart(const CapsulePlan& plan,size_t revealed,float progress,bool timed){
+    if(plan.parts.size()<2)return 0;
+    const size_t cut=plan.parts[1].offset;
+    if(timed)return revealed>cut?1:0;
+    const size_t total=cut+plan.parts[1].text.size();
+    return progress>=float(cut)/float(std::max<size_t>(1,total))?1:0;
+}
+inline float capsuleWidth(float screen){return std::max(1.f,screen*.58f);}
 struct Pill{float x=0.f,width=0.f;};
 inline Pill interpolatePill(float previousX,float previousW,float x,float width,float progress,float left,float right){
     progress=std::clamp(progress,0.f,1.f);

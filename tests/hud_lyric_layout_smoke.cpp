@@ -7,4 +7,12 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
   {auto m=[](const std::string& s){return float(s.size());};auto a=scrollWindow("abcdefghij",4.f,2.4f,m);assert(a.row.offset==3&&a.row.text=="def"&&a.x>.59f&&a.x<.61f);assert(scrollTarget(7,10,4)==5);}
   {auto m=[](const std::string& s){return fallbackWidth(s);};auto a=scrollWindow("日本語の歌",2.f,1.4f,m);assert(a.row.offset==6&&a.row.text=="語"&&a.x>.59f&&a.x<.61f);}
  {const auto p=interpolatePill(10,20,50,10,.5f,0,100);assert(p.x==30.f&&p.width==15.f);const auto q=interpolatePill(0,20,90,40,1.f,0,100);assert(q.x==90.f&&q.width==10.f);}
+  {auto m=[](const std::string& s){return float(s.size());};
+   auto a=capsulePlan("abc def",4.f,m);assert(a.parts.size()==2&&!a.scroll&&a.parts[1].offset==4);
+   assert(capsulePart(a,3,.9f,true)==0);assert(capsulePart(a,5,0.f,true)==1);
+   assert(capsulePart(a,0,.8f,false)==1);assert(capsulePlan("abcdefghij",4.f,m).scroll);
+   assert(capsulePlan("abc",4.f,m).parts.size()==1);}
+  {auto a=capsulePlan("日本語の歌",3.f,fallbackWidth);assert(a.parts.size()==2&&!a.scroll);
+   assert(a.parts[0].text+a.parts[1].text=="日本語の歌");assert(safePrefix("日本語の歌",a.parts[1].offset)==a.parts[1].offset);}
+  assert(std::abs(capsuleWidth(1000.f)-580.f)<.01f);
 }

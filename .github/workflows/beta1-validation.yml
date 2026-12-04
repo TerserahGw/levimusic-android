@@ -1,7 +1,7 @@
-name: LeviMusic 1.8.2 Beta5 build and prerelease
+name: LeviMusic 1.8.2 Stable candidate validation
 on:
   push:
-    branches: ['work/1.8.2-beta5']
+    branches: ['release/1.8.2-stable']
   workflow_dispatch:
 permissions:
   contents: write
@@ -28,8 +28,8 @@ jobs:
           [[ "$channel" == stable || "$channel" == beta ]] || { echo "Invalid release channel"; exit 1; }
           existing="$(git tag --points-at "$GITHUB_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-beta|-Beta[0-9]+)?$' | sort -V | tail -n 1 || true)"
           previous="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [[ "$GITHUB_REF" == refs/heads/work/1.8.2-beta5 ]]; then
-            [[ "$channel" == beta && "$(cat VERSION)" == 1.8.2 && "$(cat BETA_ITERATION)" == 5 ]] || exit 1
+          if [[ "$GITHUB_REF" == refs/heads/release/1.8.2-stable ]]; then
+            [[ "$channel" == stable && "$(cat VERSION)" == 1.8.2 ]] || exit 1
             version=1.8.2
             already_released=false
           elif [[ "$GITHUB_REF" == refs/heads/release/1.7.5-stable ]]; then
@@ -461,20 +461,3 @@ jobs:
           path: build/LeviMusic-Bridge-${{ steps.version.outputs.display_version }}.apk
           if-no-files-found: error
 
-      - name: Publish 1.8.2 Beta5 after all validations
-        if: github.ref == 'refs/heads/work/1.8.2-beta5'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ steps.package.outputs.file }}
-          SIGNED: ${{ steps.signing.outputs.enabled }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$SIGNED" == true ]]
-          [[ "${{ steps.version.outputs.tag }}" == v1.8.2-Beta5 ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.8.2-beta5" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          [[ -s "$PACKAGE" && -s build/LeviMusic-Bridge-1.8.2-Beta5.apk ]]
-          if gh release view v1.8.2-Beta5 >/dev/null 2>&1; then
-            echo "Release already exists; refusing to overwrite automatically"; exit 1
-          fi
-          gh release create v1.8.2-Beta5 "$PACKAGE" build/LeviMusic-Bridge-1.8.2-Beta5.apk --target "$GITHUB_SHA" --title "LeviMusic - Aurelis Online v1.8.2 Beta5" --notes-file release-notes/v1.8.2-Beta5.md --prerelease --latest=false
