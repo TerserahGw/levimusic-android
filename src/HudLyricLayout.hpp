@@ -63,15 +63,32 @@ inline float scrollTarget(float wordCenter,float totalWidth,float viewport){
 // A fixed viewport uses one line, two sequential whole-word parts, or a
 // moving window. Preserve byte offsets for the original karaoke timestamps.
 struct CapsulePlan {std::vector<Row> parts;bool scroll=false;};
-template<class Measure> inline CapsulePlan capsulePlan(const std::string& text,float width,Measure measure){
+inline bool eastAsianAt(const std::string& s,size_t i){
+    if(i>=s.size())return false;
+    const auto a=static_cast<unsigned char>(s[i]);
+    unsigned cp=a;
+    if(a>=0xe0&&a<0xf0&&i+2<s.size())
+        cp=((a&15U)<<12)|((static_cast<unsigned char>(s[i+1])&63U)<<6)|(static_cast<unsigned char>(s[i+2])&63U);
+    else if(a>=0xf0&&a<0xf8&&i+3<s.size())
+        cp=((a&7U)<<18)|((static_cast<unsigned char>(s[i+1])&63U)<<12)|((static_cast<unsigned char>(s[i+2])&63U)<<6)|(static_cast<unsigned char>(s[i+3])&63U);
+    return (cp>=0x3040&&cp<=0x30ff)||(cp>=0x3400&&cp<=0x9fff)||(cp>=0xac00&&cp<=0xd7af)||(cp>=0x20000&&cp<=0x323af);
+}
+template<class Measure> inline CapsulePlan capsulePlan(const std::string& text,float width,Measure measure,const std::vector<size_t>& cueEnds={}){
+
     width=std::max(1.f,width);
     if(measure(text)<=width||text.empty())return {{{text,0}},false};
-    const bool spaced=text.find(' ')!=std::string::npos;
     size_t best=0,bestStart=0;float score=1e30f;
-    for(size_t i=next(text,0);i<text.size();i=next(text,i)){
-        if(spaced&&text[i]!=' ')continue;
+    size_t previous=0;
+    for(size_t i=next(text,0);i<text.size();previous=i,i=next(text,i)){
+        const bool wordBreak=text[i]==' '&&text[previous]!=' ';
+        const bool cjkBreak=eastAsianAt(text,previous)&&eastAsianAt(text,i);
+        if(!wordBreak&&!cjkBreak)continue;
         size_t start=i;while(start<text.size()&&text[start]==' ')++start;
         if(start==text.size())continue;
+        if(!cueEnds.empty()){
+            const auto cue=std::lower_bound(cueEnds.begin(),cueEnds.end(),i);
+            if(cue==cueEnds.end()||*cue>start)continue;
+        }
         const float a=measure(text.substr(0,i)),b=measure(text.substr(start));
         if(a<=width&&b<=width&&std::abs(a-b)<score){best=i;bestStart=start;score=std::abs(a-b);}
     }

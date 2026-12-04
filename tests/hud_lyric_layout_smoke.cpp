@@ -11,8 +11,10 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
    auto a=capsulePlan("abc def",4.f,m);assert(a.parts.size()==2&&!a.scroll&&a.parts[1].offset==4);
    assert(capsulePart(a,3,.9f,true)==0);assert(capsulePart(a,5,0.f,true)==1);
    assert(capsulePart(a,0,.8f,false)==1);assert(capsulePlan("abcdefghij",4.f,m).scroll);
+   assert(capsulePlan("abcdef",4.f,m).scroll);assert(capsulePlan("abc def",4.f,m,{7}).scroll);
    assert(capsulePlan("abc",4.f,m).parts.size()==1);}
   {auto a=capsulePlan("日本語の歌",3.f,fallbackWidth);assert(a.parts.size()==2&&!a.scroll);
-   assert(a.parts[0].text+a.parts[1].text=="日本語の歌");assert(safePrefix("日本語の歌",a.parts[1].offset)==a.parts[1].offset);}
+   assert(a.parts[0].text+a.parts[1].text=="日本語の歌");assert(safePrefix("日本語の歌",a.parts[1].offset)==a.parts[1].offset);
+   assert(capsulePlan("日本語の歌",3.f,fallbackWidth,{9,15}).parts[1].offset==9);}
   assert(std::abs(capsuleWidth(1000.f)-580.f)<.01f);
 }
