@@ -68,4 +68,10 @@ int main(){
  assert(offset.x>1&&offset.y==2&&offset.z>3);
  auto wide=groupFit(-.40f,.40f,-.25f,.25f,.43f,.285f);
  assert(wide.scale>.98f);
+    auto narrow=spatialFit(V{0,0,30},1.8f,.19f,1.5f,0.f,.7f,0,32.f,1.f,60);
+    auto wideVertical=spatialFit(V{0,0,30},1.8f,.19f,1.5f,0.f,.7f,0,32.f,1.f,130);
+    assert(wideVertical.y>narrow.y);
+    auto closeFront=packFront(std::vector<float>(8,.25f),std::vector<float>(8,.25f),8,0,0);
+    auto spacedFront=packFront(std::vector<float>(8,.25f),std::vector<float>(8,.25f),8,0,100);
+    assert(spacedFront[0].scale<closeFront[0].scale);
 }

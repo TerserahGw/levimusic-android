@@ -86,7 +86,7 @@ inline std::atomic<bool> lyricV5Dynamic{true};
 inline std::atomic<int> lyricV5Time{8};
 inline std::atomic<int> lyricV5Max{64};
 inline std::atomic<int> lyricV5Angle{22};
-inline std::atomic<int> lyricV5Depth{60};
+inline std::atomic<int> lyricV5Depth{60},lyricV5VerticalSpread{100},lyricV5Spacing{50},lyricV5Cinematic{100};
 inline std::atomic<int> lyricV5Height{0};
 inline std::atomic<bool> lyricV5Guardian{true};
 inline std::atomic<bool> lyricV5Scale{true};
@@ -589,7 +589,7 @@ struct Scene{
     float cueClock=0.f;
     int64_t lastFrame=0,previousFadeStart=0,previousUntil=0;
     int previousStagger=0;
-    int animationStyle=-1,layoutMode=-1,layoutSpacing=-1;
+    int animationStyle=-1,layoutMode=-1,layoutSpacing=-1,flightSpacing=-1;
     bool layoutDepth=false,layoutThirdPerson=false,layoutAroundPlayer=true;
     int layoutDistance=-1,layoutFont=-1,layoutHeight=-1,layoutArc=-1,layoutRange=-1,layoutRadius=-1,viewSide=-1;
     int currentPage=0;float pageChangedAt=0.f;
@@ -1099,7 +1099,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int chosenRadius=lyricV2Radius.load();
     const int chosenRange=thirdView?otherVerticalRangeTenths.load():lyricVerticalRangeTenths.load();
     const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||
-        (chosenLayout&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.layoutSpacing!=lyricSpacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.viewSide!=viewSide||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange||scene.layoutRadius!=chosenRadius)));
+        (chosenLayout&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.layoutSpacing!=lyricSpacing.load()||scene.flightSpacing!=lyricV5Spacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.viewSide!=viewSide||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange||scene.layoutRadius!=chosenRadius)));
     const bool newCue=scene.serial!=serial||hardReset||relayout;
     const bool changedStyle=scene.animationStyle!=int(animationStyle)||scene.layeredMotion!=layered;
     // Never revive an outgoing cue after its effect is disabled or style changes.
@@ -1161,7 +1161,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int fontPercent=std::clamp(thirdPerson?otherFontPercent.load():
             lyricFontPercent.load(),60,200);
         const int advancedMode=chosenLayout;
-        scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;scene.layoutAroundPlayer=lyricAroundPlayer.load();scene.layoutDistance=chosenDistance;scene.layoutFont=chosenFont;scene.layoutHeight=chosenHeight;scene.layoutArc=chosenArc;scene.layoutRange=chosenRange;scene.layoutRadius=chosenRadius;scene.viewSide=viewSide;scene.currentPage=0;scene.pageChangedAt=observed;
+        scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.flightSpacing=lyricV5Spacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;scene.layoutAroundPlayer=lyricAroundPlayer.load();scene.layoutDistance=chosenDistance;scene.layoutFont=chosenFont;scene.layoutHeight=chosenHeight;scene.layoutArc=chosenArc;scene.layoutRange=chosenRange;scene.layoutRadius=chosenRadius;scene.viewSide=viewSide;scene.currentPage=0;scene.pageChangedAt=observed;
         float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
         if(advancedMode&&lyricAntiOverlap.load()&&meshes)for(const auto& mesh:*meshes)
             step=std::max(step,std::min(2.0f,mesh.width*mesh.scale*float(fontPercent)*.01f+.15f));
@@ -1197,11 +1197,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         // Preserve the screen-packed layout before projecting onto a world ring.
         // No per-frame layout search is needed for high-speed composition.
-        const auto motionSlots=slots;
+        auto motionSlots=slots;
         std::vector<lm_flight::FrontSlot> frontSlots;
         for(size_t first=0;first<widths.size();first+=size_t(pageSize)){
             const size_t last=std::min(widths.size(),first+size_t(pageSize));
-            const auto packed=lm_flight::packFront(std::vector<float>(widths.begin()+first,widths.begin()+last),std::vector<float>(heights.begin()+first,heights.begin()+last),advancedMode,layoutSeed+first);
+            const std::vector<float> pageWidths(widths.begin()+first,widths.begin()+last),pageHeights(heights.begin()+first,heights.begin()+last);
+            const float motionGap=.025f+.00075f*float(lyricV5Spacing.load());
+            const auto spaced=lm_lyrics_layout::pack(advancedMode,pageWidths,motionGap,lyricSmartDepth.load(),pageHeights,layoutSeed+first);
+            std::copy(spaced.begin(),spaced.end(),motionSlots.begin()+first);
+            const auto packed=lm_flight::packFront(pageWidths,pageHeights,advancedMode,layoutSeed+first,lyricV5Spacing.load());
             frontSlots.insert(frontSlots.end(),packed.begin(),packed.end());
         }
         // Scatter / Orbit / Arc / Cinematic now occupy actual world sectors,
@@ -1591,7 +1595,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float spread=std::clamp(float(lyricV4Spread.load())*.01f,1.f,3.f);
     const float angle=std::tan(float(lyricV5Angle.load())*.00872664626f);
     const bool coneEnabled=lyricV5Cone.load()&&forwardEnabled;
-    auto desiredFit=lm_flight::spatialFit(flightCenter,spread,coneEnabled?angle:0.f,radius,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,viewSide,predictedSpeed,scene.lowPosture);
+    auto desiredFit=lm_flight::spatialFit(flightCenter,spread,coneEnabled?angle:0.f,radius,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,viewSide,predictedSpeed,scene.lowPosture,lyricV5VerticalSpread.load());
     // A vertical-only flight should keep the entire page on the travel side
     // of the crosshair. Preserve the proven vertical fit smoothly.
     if(viewSide==0&&scene.flightVerticalWeight>.001f){
@@ -1603,7 +1607,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     const auto fitVector=scene.flightFitSpring.update(Vec3{desiredFit.x,desiredFit.y,desiredFit.scale},dt,180.f+220.f*stabilizerStrength,cameraReset);
     const lm_flight::PackedFit flightFit{fitVector.x,fitVector.y,fitVector.z};
-    const float depthIntensity=coneEnabled?float(lyricV5Depth.load())*.01f:0.f;
+    const float depthIntensity=coneEnabled?float(lyricV5Depth.load())*.01f*float(lyricV5Cinematic.load())*.01f:0.f;
     const float variation=depthIntensity*.78f;
     const float spreadPreference=std::clamp((spread-1.f)*.5f,0.f,1.f);
     const Vec3 playerTarget=view.position+predicted;
@@ -2126,7 +2130,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float motionDamping=panel.motionSlotValid?lm_flight::animationGain(lyricV3Readability.load()?panelFlight:0.f,scene.frameMs)*(1.f-.55f*panelFlight*stabilizerStrength):1.f;
         tilt*=motionDamping;scale=baseScale+(scale-baseScale)*motionDamping;
         if(panel.layoutMode==8&&!panel.reading&&panel.experienceStage==0&&!leaving)
-            tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricV2Rotation.load()*.01f)*(.35f+.65f*panelFlight);
+            tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricV2Rotation.load()*.01f)*(.35f+.65f*panelFlight*lyricV5Cinematic.load()*.01f);
         const Vec3 basisUp=panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp;
         const Vec3 right=panel.right*std::cos(tilt)+basisUp*std::sin(tilt);
         const Vec3 up=basisUp*std::cos(tilt)-panel.right*std::sin(tilt);

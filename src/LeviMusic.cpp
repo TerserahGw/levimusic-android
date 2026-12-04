@@ -2447,6 +2447,9 @@ constexpr std::array<SettingRow,215> quickSettings{{
     {"lyricV5Angle","Cone full angle (degrees)",16,10,36,false},
     {"lyricV5Depth","Cone depth variation (%)",16,0,100,false},
     {"lyricV5Height","Flight screen height offset (%)",16,-15,15,false},
+    {"lyricV5VerticalSpread","Vertical spread (%)",16,60,130,false},
+    {"lyricV5Spacing","Minimum lyric spacing (%)",16,0,100,false},
+    {"lyricV5Cinematic","Cinematic depth intensity (%)",16,0,100,false},
     {"lyricV5Guardian","Visibility guardian",16,0,1,true},
     {"lyricV5Scale","Dynamic text scaling",16,0,1,true},
     {"lyricV5Debug","Flight debug log",16,0,1,true},
@@ -4049,6 +4052,12 @@ private:
             try{lm_world3d::lyricV5Angle=std::clamp(std::stoi(std::string(v)),10,36);}catch(...){}
         } else if(k=="lyricV5Depth") {
             try{lm_world3d::lyricV5Depth=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV5VerticalSpread") {
+            try{lm_world3d::lyricV5VerticalSpread=std::clamp(std::stoi(std::string(v)),60,130);}catch(...){}
+        } else if(k=="lyricV5Spacing") {
+            try{lm_world3d::lyricV5Spacing=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV5Cinematic") {
+            try{lm_world3d::lyricV5Cinematic=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="lyricV5Height") {
             try{lm_world3d::lyricV5Height=std::clamp(std::stoi(std::string(v)),-15,15);}catch(...){}
         } else if(k=="lyricV5Guardian") {
@@ -4421,7 +4430,7 @@ private:
     bool visibleSettingRow(const SettingRow& row)const{
         if(!showSettingRow(row))return false;
         const std::string_view k=row.key;
-        if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
+        if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
         if((k=="hudInactiveOpacity"||k=="hudHighlightMs"||k=="hudKaraokeStyle")&&!hudFullKaraoke_)return false;
         if(k=="hudHighlightMs"&&hudKaraokeStyle_!=1)return false;
         if((k=="hudLyricX"||k=="hudLyricY"||k=="hudLyricAlign")&&!hudLyricFree_)return false;
@@ -4568,6 +4577,9 @@ private:
         if(k=="lyricV5Angle")return lm_world3d::lyricV5Angle;
         if(k=="lyricV5Depth")return lm_world3d::lyricV5Depth;
         if(k=="lyricV5Height")return lm_world3d::lyricV5Height;
+        if(k=="lyricV5VerticalSpread")return lm_world3d::lyricV5VerticalSpread;
+        if(k=="lyricV5Spacing")return lm_world3d::lyricV5Spacing;
+        if(k=="lyricV5Cinematic")return lm_world3d::lyricV5Cinematic;
         if(k=="lyricV5Guardian")return lm_world3d::lyricV5Guardian;
         if(k=="lyricV5Scale")return lm_world3d::lyricV5Scale;
         if(k=="lyricV5Debug")return lm_world3d::lyricV5Debug;

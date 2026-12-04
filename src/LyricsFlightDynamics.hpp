@@ -112,7 +112,7 @@ template<class V> struct Composition {
 // Immutable per-page slots for front view: pack against the actual glyph
 // dimensions, not a slot size calculated for the unrelated orbit layout.
 struct FrontSlot{float x=0,y=0,scale=1;};
-inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights,int mode=0,uint64_t seed=0){
+inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights,int mode=0,uint64_t seed=0,int spacing=50){
     std::vector<FrontSlot> result(widths.size());
     const int n=int(widths.size()),rows=std::max(1,(n+1)/2);
     for(int i=0;i<n;++i){
@@ -143,7 +143,8 @@ inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const s
         const float w=std::max(.001f,widths[size_t(i)]);
         const float h=std::max(.001f,heights.size()==widths.size()?heights[size_t(i)]:.12f);
         // Reserve room for the avatar and animation in both columns.
-        const float maxWidth=.20f,maxHeight=rows==1?.15f:std::min(.15f,std::max(.035f,(2.f*height-.075f)/float(rows-1)));
+        const float gap=.045f+.0006f*float(std::clamp(spacing,0,100));
+        const float maxWidth=.20f,maxHeight=rows==1?.15f:std::min(.15f,std::max(.035f,(2.f*height-gap)/float(rows-1)));
         s.scale=std::clamp(std::min(maxWidth/w,maxHeight/h)/1.35f,.0001f,1.f);
     }
     return result;
@@ -160,7 +161,7 @@ template<class V> inline PackedFit compositionFit(V center,float spread,float ve
 // Preserve apparent spacing as the camera-to-lyric distance increases.
 // Existing radius and cone still influence the composition, but no longer
 // collapse a distant page to the minimum .55 spread.
-template<class V> inline PackedFit spatialFit(V center,float spread,float cone,float radius,float verticalWeight,float compact,int view,float speed,float posture){
+template<class V> inline PackedFit spatialFit(V center,float spread,float cone,float radius,float verticalWeight,float compact,int view,float speed,float posture,int verticalSpread=100){
     const float energy=std::clamp((speed-3.f)/22.f,0.f,1.f);
     const float preference=std::clamp((spread-1.f)*.5f,0.f,1.f);
     const float room=std::clamp(radius/std::max(1.f,center.z)*3.8f,.0f,1.f);
@@ -169,7 +170,7 @@ template<class V> inline PackedFit spatialFit(V center,float spread,float cone,f
     const float xLimit=view==2?.39f:.42f;
     const float yLimit=view==0?.29f:.275f;
     const float x=std::clamp(std::min(wanted,(xLimit-std::abs(center.x))/.35f),.55f,1.18f);
-    const float targetY=(.94f+.13f*preference+.05f*std::clamp(posture,0.f,1.f))*(1.f-.20f*std::clamp(verticalWeight,0.f,1.f));
+    const float targetY=(.94f+.13f*preference+.05f*std::clamp(posture,0.f,1.f))*(1.f-.20f*std::clamp(verticalWeight,0.f,1.f))*float(std::clamp(verticalSpread,60,130))*.01f;
     const float y=std::clamp(std::min(targetY,(yLimit-std::abs(center.y))/.27f),.48f,1.10f);
     // Size is independent from layout expansion; keep the tested headroom.
     const float scale=std::min({1.f,x,y})*(.96f-.10f*std::clamp(compact,0.f,1.f));
