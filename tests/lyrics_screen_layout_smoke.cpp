@@ -29,5 +29,6 @@ int main(){
  const auto arc=pack(3,std::vector<float>(5,.25f),.06f,true);assert(arc[2].y-arc[0].y>.12f);
  const auto ring=pack(2,equal,.06f,true);assert(ring[0].y-ring[4].y>.40f);
  const auto ground=pack(5,std::vector<float>(4,.25f),.06f,true);for(auto s:ground)assert(s.y<-.15f);
+  {auto a=lm_lyrics_layout::pack(6,{.15f,.25f,.10f},.04f,true,{},17,0,0);auto b=lm_lyrics_layout::pack(6,{.15f,.25f,.10f},.04f,true,{},17,.6f,.4f);assert(a.size()==b.size()&&std::abs(a[0].x-b[0].x)>.001f);for(auto p:b)assert(std::isfinite(p.scale)&&p.scale>0);}
 }
 

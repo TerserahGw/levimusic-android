@@ -34,4 +34,5 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
       assert(a.row.text==b.row.text&&a.row.offset==b.row.offset&&std::abs(a.x-b.x)<.001f);
    }}
   {auto b=highlightBox(30.f,12.f,5.f,45.f,115,0.f);assert(b.height>20.f&&b.y+b.height<=45.f&&b.y>30.f-12.f*1.05f);auto small=highlightBox(8.f,20.f,3.f,18.f,150,1.f);assert(small.y>=3.f&&small.y+small.height<=18.f);}
+  {auto t=capsuleTextLayout(0,42,13,9,true);auto pill=glyphPill(t.mainTop,t.mainBottom,13,1,t.mainBottom+2,115,0);assert(t.mainY<t.readingY&&pill.y<=t.mainTop&&pill.y+pill.height>=t.mainBottom);auto one=capsuleTextLayout(0,42,13,9,false);assert(one.mainY>t.mainY);}
 }

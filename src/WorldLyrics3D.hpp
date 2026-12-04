@@ -78,6 +78,8 @@ inline std::atomic<int> lyricV4Near{30};
 inline std::atomic<int> lyricV4Spread{180};
 inline std::atomic<int> lyricV4Stability{75};
 inline std::atomic<bool> lyricV5Cone{true};
+inline std::atomic<int> lyricSpatialVariation{60},lyricSpatialWordScale{35},lyricSpatialRotation{15},lyricSpatialDepth{40},lyricSpatialSpread{70};
+inline std::atomic<bool> lyricSmartLifetime{true};
 inline std::atomic<int> lyricFlightAnimStrength{85},lyricFlightFxStrength{80},lyricContinuityMs{300},lyricDirectorMode{0};
 inline std::atomic<int> lyricFlightStabilizer{80},lyricFlightPreset{0};
 inline std::atomic<int> lyricFlightVerticalDamping{70},lyricFlightTurnDamping{65},lyricFlightDepthDamping{70},lyricElytraBoost{70};
@@ -756,7 +758,12 @@ inline float timedWordAlpha(const Panel& panel,std::span<const lm_timing::WordCu
     if(position<float(word.startMs))return 0.f;
     const float entry=std::max(.03f,smoothstep((position-float(word.startMs))/160.f));
     float trail=1.f;
-    if(index+4<int(words.size())&&newestWord-index>=4&&position>=float(word.endMs))
+    if(lyricSmartLifetime.load()){
+        if(index+3<int(words.size())&&newestWord-index>=3&&position>=float(word.endMs)){
+            const float linger=std::clamp(float(word.endMs-word.startMs)*.45f,180.f,750.f);
+            trail=1.f-smoothstep((position-float(std::max(word.endMs,words[size_t(index+3)].startMs))-linger)/480.f);
+        }
+    }else if(index+4<int(words.size())&&newestWord-index>=4&&position>=float(word.endMs))
         trail=1.f-smoothstep((position-float(std::max(word.endMs,words[size_t(index+4)].startMs)))/380.f);
     return entry*lm_lyrics_animation::timedWord(position,word.startMs,word.endMs,0,0).settled*trail;
 }
@@ -1175,6 +1182,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const size_t columns=lyricScatterFov.load()<50?2:fontPercent>145?3:4;
         const int mode=thirdPerson?otherPlacement.load():firstPlacement.load();
         const uint64_t layoutSeed=serial*733;
+        const float spatialVariation=lyricSpatialVariation.load()*.01f,spatialDepth=lyricSpatialDepth.load()*.01f;
         bool nativeSpawnBasis=false;
         const auto basis=checkedCameraBasis(rp,cameraBasis(view,cam,thirdPerson?1:0),nativeSpawnBasis);
         const float configuredDistance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
@@ -1199,7 +1207,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const size_t last=std::min(widths.size(),first+size_t(pageSize));
             const std::vector<float> page(widths.begin()+first,widths.begin()+last);
             const std::vector<float> pageHeights(heights.begin()+first,heights.begin()+last);
-            const auto packed=lm_lyrics_layout::pack(advancedMode,page,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load(),pageHeights,layoutSeed+first);
+            const auto packed=lm_lyrics_layout::pack(advancedMode,page,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load(),pageHeights,layoutSeed+first,spatialVariation,spatialDepth);
             slots.insert(slots.end(),packed.begin(),packed.end());
         }
         // Preserve the screen-packed layout before projecting onto a world ring.
@@ -1210,7 +1218,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const size_t last=std::min(widths.size(),first+size_t(pageSize));
             const std::vector<float> pageWidths(widths.begin()+first,widths.begin()+last),pageHeights(heights.begin()+first,heights.begin()+last);
             const float motionGap=.025f+.00075f*float(lyricV5Spacing.load());
-            const auto spaced=lm_lyrics_layout::pack(advancedMode,pageWidths,motionGap,lyricSmartDepth.load(),pageHeights,layoutSeed+first);
+            const auto spaced=lm_lyrics_layout::pack(advancedMode,pageWidths,motionGap,lyricSmartDepth.load(),pageHeights,layoutSeed+first,spatialVariation,spatialDepth);
             std::copy(spaced.begin(),spaced.end(),motionSlots.begin()+first);
             const auto packed=lm_flight::packFront(pageWidths,pageHeights,advancedMode,layoutSeed+first,lyricV5Spacing.load());
             frontSlots.insert(frontSlots.end(),packed.begin(),packed.end());
@@ -1603,7 +1611,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     else scene.centerJitter+=(std::hypot(flightCenter.x-scene.previousCenter.x,flightCenter.y-scene.previousCenter.y)*1000.f/std::max(1.f,dt)-scene.centerJitter)*lm_lyrics_motion::response(dt,250.f);
     scene.previousCenter=flightCenter;
     const float radius=std::clamp(float(chosenRadius)*.1f,.8f,4.f);
-    const float spread=std::clamp(float(lyricV4Spread.load())*.01f,1.f,3.f);
+    const float baseSpread=std::clamp(float(lyricV4Spread.load())*.01f,1.f,3.f);
+    const float spread=std::clamp(baseSpread+adaptive*lyricSpatialSpread.load()*.006f,1.f,3.f);
     const float angle=std::tan(float(lyricV5Angle.load())*.00872664626f);
     const bool coneEnabled=lyricV5Cone.load()&&forwardEnabled;
     auto desiredFit=lm_flight::spatialFit(flightCenter,spread,coneEnabled?angle:0.f,radius,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,viewSide,predictedSpeed,scene.lowPosture,lyricV5VerticalSpread.load());
@@ -2163,8 +2172,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(layered&&leaving){tilt+=exitMotion.tilt;scale*=exitMotion.scale;}
         const float motionDamping=panel.motionSlotValid?lm_flight::animationGain(lyricV3Readability.load()?panelFlight:0.f,scene.frameMs,lyricFlightAnimStrength.load()):1.f;
         tilt*=motionDamping;scale=baseScale+(scale-baseScale)*motionDamping;
-        if(panel.layoutMode==8&&!panel.reading&&panel.experienceStage==0&&!leaving)
-            tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricV2Rotation.load()*.01f)*(.35f+.65f*panelFlight*lyricV5Cinematic.load()*.01f);
+        if((panel.layoutMode==1||panel.layoutMode==6||panel.layoutMode==8)&&!panel.reading&&panel.experienceStage==0&&!leaving)
+            tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricSpatialRotation.load()*.01f)*(.35f+.65f*panelFlight*lyricV5Cinematic.load()*.01f);
         const Vec3 basisUp=panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp;
         const Vec3 right=panel.right*std::cos(tilt)+basisUp*std::sin(tilt);
         const Vec3 up=basisUp*std::cos(tilt)-panel.right*std::sin(tilt);
@@ -2180,7 +2189,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float emphasis=float(lyricFocusStrength.load())*.01f;
         const bool activePanel=scene.words.empty()?panel.partIndex==currentPart:(panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1));
         if(!leaving&&(panel.experienceStage==0||panel.experienceStage==4)&&focusMode==2)scale*=1.f+.045f*emphasis*(adaptive>.012f?panel.wordEmphasis:float(activePanel));
-        if(!leaving&&!panel.reading&&panel.experienceStage==0&&(!panel.explicitWordMap||panel.wordCount==1))scale*=1.f+.12f*float(lyricV2WordSize.load())*.01f*panel.wordEmphasis;
+        if(!leaving&&!panel.reading&&panel.experienceStage==0&&(!panel.explicitWordMap||panel.wordCount==1)){
+            float emphasisDuration=.5f;if(panel.sourceWord>=0&&size_t(panel.sourceWord)<scene.words.size()){const auto& cue=scene.words[size_t(panel.sourceWord)];emphasisDuration=std::clamp(float(cue.endMs-cue.startMs)/1200.f,.15f,1.f);}
+            scale*=1.f+(.12f*float(lyricV2WordSize.load())*.01f+.20f*lyricSpatialWordScale.load()*.01f*emphasisDuration)*panel.wordEmphasis;
+        }
         if(panel.experienceStage==2){
             const auto m=lm_lyrics_experience::instrumental(panel.experienceStyle,panel.animationAge*.001f,panel.partIndex,.8f);
             if(spectrum&&!leaving&&audioWave.load()){
@@ -2292,7 +2304,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*(outline&&typography==1?lm_lyrics_fx::shadowOpacity(coverage):coverage)*focused*(outline&&typography!=0?outlineStrength:1.f);
                 const bool emphasizeWord=!leaving&&panel.explicitWordMap&&panel.wordCount>1;
                 const auto vocal=vocalMotion[std::min<size_t>(3,p.word)];
-                const float wordScale=emphasizeWord?(1.f+.12f*float(lyricV2WordSize.load())*.01f*panel.wordEmphases[std::min<size_t>(3,p.word)])*(1.f+(vocal.scale-1.f)*motionDamping):1.f;
+                const float wordScale=emphasizeWord?(1.f+(.12f*float(lyricV2WordSize.load())*.01f+.12f*lyricSpatialWordScale.load()*.01f)*panel.wordEmphases[std::min<size_t>(3,p.word)])*(1.f+(vocal.scale-1.f)*motionDamping):1.f;
                 const float centerX=panel.wordCenters[std::min<size_t>(3,p.word)];
                 Vec3 location=origin+right*((centerX+(p.x-centerX)*wordScale)*scale)+up*(p.y*scale*wordScale+vocal.lift*scale*4.f*motionDamping+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
                 if(layered&&leaving&&exitStyle==3){const float disperse=exitProgress*exitProgress*.25f*float(lyricV2ExitStrength.load())*.01f*motionDamping;const float seed=float(pixelIndex%127)*2.39996f;location=location+right*(std::sin(seed)*disperse)+up*(std::cos(seed)*disperse);}

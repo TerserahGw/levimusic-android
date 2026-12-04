@@ -165,4 +165,21 @@ inline HighlightBox highlightBox(float baseline,float font,float top,float botto
     return {std::clamp(baseline+font*.12f-height*.5f,top,std::max(top,bottom-height)),height};
 }
 
+struct CapsuleTextLayout {float mainY,readingY,mainTop,mainBottom;};
+// Launcher text positions are treated as baseline-like draw origins, with
+// the visible glyph centre approximately .32 em above that origin.
+inline CapsuleTextLayout capsuleTextLayout(float top,float height,float main,float reading,bool twoLines){
+    const float mainH=main*1.05f,readH=twoLines?reading*.90f:0.f,gap=twoLines?main*.16f:0.f;
+    const float block=mainH+readH+gap;
+    const float first=top+(height-block)*.5f+(twoLines?main*.10f:0.f);
+    const float mainCenter=first+mainH*.5f;
+    return {mainCenter+main*.32f,first+mainH+gap+readH*.5f+reading*.32f,first,first+mainH};
+}
+inline HighlightBox glyphPill(float glyphTop,float glyphBottom,float font,float top,float bottom,int percent,float bounce){
+    const float pad=font*(.17f+.06f*std::clamp(bounce,0.f,1.f));
+    const float desired=(glyphBottom-glyphTop+2.f*pad)*float(std::clamp(percent,80,150))*.01f;
+    const float height=std::min(std::max(0.f,bottom-top),desired);
+    return {std::clamp((glyphTop+glyphBottom-height)*.5f,top,std::max(top,bottom-height)),height};
+}
+
 }

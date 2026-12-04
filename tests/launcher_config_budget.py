@@ -98,3 +98,6 @@ for key in ("hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsu
 
 for key in ("hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricDirectorMode"):
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys
+
+for key in ("hudCapsuleWeight","lyricSpatialVariation","lyricSpatialWordScale","lyricSpatialRotation","lyricSpatialDepth","lyricSpatialSpread","lyricSmartLifetime","lyricSmartPrefetch"):
+    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys

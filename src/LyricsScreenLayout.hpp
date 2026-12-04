@@ -9,7 +9,7 @@ inline constexpr float motionHeadroom=1.45f;
 inline constexpr float safeX=.49f,safeY=.33f;
 // Distinct angular templates. Fit glyphs to the topology, never flatten the
 // topology to a common grid. Real pages contain at most eight primary words.
-inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={},uint64_t seed=0){
+inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={},uint64_t seed=0,float variation=0.f,float depthVariation=0.f){
  const int n=int(widths.size());std::vector<Slot> out(widths.size());if(!n)return out;
  gap=std::clamp(gap,.025f,.10f);
  auto h=[&](int i){return heights.size()==widths.size()?std::max(.035f,heights[size_t(i)]):.12f;};
@@ -67,7 +67,10 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
       if(mode==7)s.y*=.96f+.04f*std::cos(phase);
     }
   }
-  if(!smartDepth)s.z=0;
+  // Apply deterministic variation before the existing measured collision solver.
+  const float amount=std::clamp(variation,0.f,1.f),depth=std::clamp(depthVariation,0.f,1.f);
+  if(mode==1||mode==6||mode==8){const float phase=float(seed%251)*2.399963f+float(i)*1.73f;s.x=std::clamp(s.x*(1.f+.12f*amount)+.025f*amount*std::sin(phase),-.42f,.42f);s.y=std::clamp(s.y+.025f*amount*std::cos(phase),-.28f,.28f);s.scale*=1.f-.09f*amount*(.5f+.5f*std::cos(phase));}
+  if(smartDepth)s.z=std::clamp(s.z*(1.f+.75f*depth),-.28f,.32f);else s.z=0;
   const float sx=(safeX-std::abs(s.x))*2.f/(motionHeadroom*w(i));
   const float sy=(safeY-std::abs(s.y))*2.f/(motionHeadroom*h(i));
   s.scale=std::max(.0001f,std::min({s.scale,sx,sy}));out[size_t(i)]=s;
