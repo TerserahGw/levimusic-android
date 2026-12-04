@@ -685,8 +685,10 @@ inline std::vector<TimedGroup> timedGroups(std::string_view text,std::span<const
         // Mixed raster scales and contextual shaping stay in separate meshes.
         const bool canJoin=!groups.empty()&&sameScript&&groups.back().tokens.size()<size_t(limit)&&
             lm_lyrics_glyphs::independentRun(token)&&lm_lyrics_glyphs::independentRun(groups.back().text)&&
-            (!phrase||words[i].startMs-words[i-1].endMs<300)&&
-            std::string_view(",.!?;:").find(groups.back().text.back())==std::string_view::npos&&
+            (!phrase||(words[i].startMs-words[i-1].endMs<260&&
+                words[i].endMs-words[size_t(groups.back().first)].startMs<=2400&&
+                lm_lyrics_glyphs::codePointCount(groups.back().text)+lm_lyrics_glyphs::codePointCount(token)+(spaced?1:0)<=size_t(cjk?12:30)))&&
+            !lm_lyrics_glyphs::phraseBoundary(groups.back().text)&&
             (groups.back().tokens.size()==1||groups.back().spaced==spaced);
         if(!canJoin)groups.push_back({int(i),{token},token,false});
         else{auto& g=groups.back();g.spaced=spaced;if(spaced)g.text+=' ';g.text+=token;g.tokens.push_back(token);}
@@ -725,7 +727,7 @@ inline std::vector<std::string> unicodeParts(std::string_view text,
         const size_t at=text.find(part,cursor);
         const bool spaceGap=at!=text.npos&&at>cursor&&text.substr(cursor,at-cursor).find_first_not_of(" \t")==text.npos;
         const bool cjk=lm_lyrics_glyphs::containsEastAsian(part);
-        const bool boundary=!grouped.empty()&&!grouped.back().empty()&&std::string_view(",.!?;:").find(grouped.back().back())!=std::string_view::npos;
+        const bool boundary=!grouped.empty()&&lm_lyrics_glyphs::phraseBoundary(grouped.back());
         if(grouped.empty()||count>=limit||cjk||!spaceGap||boundary||lm_lyrics_glyphs::containsEastAsian(grouped.back())){
             grouped.push_back(part);count=1;
         }else{grouped.back().append(text.substr(cursor,at-cursor));grouped.back()+=part;++count;}
@@ -753,7 +755,7 @@ inline float timedWordAlpha(const Panel& panel,std::span<const lm_timing::WordCu
     float trail=1.f;
     if(index+4<int(words.size())&&newestWord-index>=4&&position>=float(word.endMs))
         trail=1.f-smoothstep((position-float(std::max(word.endMs,words[size_t(index+4)].startMs)))/380.f);
-    return entry*(position<float(word.endMs)?1.f:.84f)*trail;
+    return entry*lm_lyrics_animation::timedWord(position,word.startMs,word.endMs,0,0).settled*trail;
 }
 inline float cueProgress(float position,int start,int end){
     return std::clamp(float(position-start)/float(std::max(end-start,1)),0.f,1.f);
@@ -2181,6 +2183,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
         };
         const auto& groups=panel.frameGroups;
+        std::array<lm_lyrics_animation::WordMotion,4> vocalMotion{};
+        if(!leaving&&layered&&panel.explicitWordMap&&panel.wordCount>1&&!panel.reading){
+            const int entrance=directPanel(panel)?panelDirection(panel).entrance:lyricV2Entrance.load();
+            for(int i=0;i<std::min(4,panel.wordCount);++i){
+                const int wi=panel.sourceWord+i;
+                if(wi>=0&&size_t(wi)<scene.words.size()){
+                    const auto& word=scene.words[size_t(wi)];
+                    vocalMotion[size_t(i)]=lm_lyrics_animation::timedWord(position,word.startMs,word.endMs,entrance,lyricV2EntranceStrength.load());
+                }
+            }
+        }
         // Word-specific color and focus are invariant across raster pixels.
         // Cache lazily so even large Unicode glyph batches only calculate
         // them once per word, per panel.
@@ -2237,9 +2250,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 if(!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
                 const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f*focused*(outline&&typography!=0?outlineStrength:1.f);
                 const bool emphasizeWord=!leaving&&panel.explicitWordMap&&panel.wordCount>1;
-                const float wordScale=emphasizeWord?1.f+.12f*float(lyricV2WordSize.load())*.01f*panel.wordEmphases[std::min<size_t>(3,p.word)]:1.f;
+                const auto vocal=vocalMotion[std::min<size_t>(3,p.word)];
+                const float wordScale=emphasizeWord?(1.f+.12f*float(lyricV2WordSize.load())*.01f*panel.wordEmphases[std::min<size_t>(3,p.word)])*(1.f+(vocal.scale-1.f)*motionDamping):1.f;
                 const float centerX=panel.wordCenters[std::min<size_t>(3,p.word)];
-                Vec3 location=origin+right*((centerX+(p.x-centerX)*wordScale)*scale)+up*(p.y*scale*wordScale+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
+                Vec3 location=origin+right*((centerX+(p.x-centerX)*wordScale)*scale)+up*(p.y*scale*wordScale+vocal.lift*scale*4.f*motionDamping+group.lift*layoutMotion*(audioWave.load()&&!leaving?1.f+.55f*rm:1.f));
                 if(layered&&leaving&&exitStyle==3){const float disperse=exitProgress*exitProgress*.25f*float(lyricV2ExitStrength.load())*.01f*motionDamping;const float seed=float(pixelIndex%127)*2.39996f;location=location+right*(std::sin(seed)*disperse)+up*(std::cos(seed)*disperse);}
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-panel.facing*.003f;

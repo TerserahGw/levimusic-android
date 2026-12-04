@@ -30,6 +30,18 @@ inline bool punctuation(uint32_t cp){
            (cp>=0xFF5B&&cp<=0xFF65)||cp==0x30FB||cp==0x2026||cp==0x2014||
            (cp>=0x21&&cp<=0x2F)||(cp>=0x3A&&cp<=0x40)||(cp>=0x5B&&cp<=0x60)||(cp>=0x7B&&cp<=0x7E);
 }
+// Sentence boundaries, not every punctuation mark (apostrophes and
+// hyphens remain inside words). Decode the last complete code point.
+inline bool phraseBoundary(std::string_view s){
+    uint32_t last=0;
+    for(size_t i=0;i<s.size();)last=nextCodePoint(s,i);
+    return last==','||last=='.'||last=='!'||last=='?'||last==';'||last==':'||
+        last==0x3001||last==0x3002||last==0xFF0C||last==0xFF01||
+        last==0xFF1F||last==0xFF1B||last==0xFF1A||last==0x2026;
+}
+inline size_t codePointCount(std::string_view s){
+    size_t count=0;for(size_t i=0;i<s.size();){nextCodePoint(s,i);++count;}return count;
+}
 inline bool containsEastAsian(std::string_view s){
     for(size_t i=0;i<s.size();)if(eastAsian(nextCodePoint(s,i)))return true;
     return false;

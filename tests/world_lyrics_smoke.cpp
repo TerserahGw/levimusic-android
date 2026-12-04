@@ -168,6 +168,10 @@ int main(){
     const std::vector<lm_timing::WordCue> groupCues{{100,400,"one"},{400,800,"two"},{800,1200,"three"}};
     const auto groupPlan=timedGroups("one two three",groupCues,2,false);
     assert(groupPlan.size()==2&&groupPlan[0].first==0&&groupPlan[0].tokens.size()==2&&groupPlan[1].first==2);
+    assert(lm_lyrics_glyphs::phraseBoundary("名前、")&&lm_lyrics_glyphs::phraseBoundary("좋아！")&&!lm_lyrics_glyphs::phraseBoundary("don't"));
+    const std::vector<lm_timing::WordCue> pauseCues{{100,300,"one"},{700,900,"two"},{900,1100,"three"}};
+    const auto pausePlan=timedGroups("one two three",pauseCues,4,true);
+    assert(pausePlan.size()==2&&pausePlan[0].tokens.size()==1&&pausePlan[1].first==1);
     const auto jpPlan=timedGroups("夜に駆ける",japanese,2,false);
     assert(jpPlan.size()==2&&jpPlan[0].tokens.size()==2);
     std::array<GlyphMesh,2> sourceMeshes;

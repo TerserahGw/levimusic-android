@@ -41,4 +41,8 @@ int main(){
     assert(karaokeWeight(99,100,200)==0.f);
     assert(karaokeWeight(100,100,200)==1.f);
     assert(karaokeWeight(200,100,200)<1.f);
+    for(int e=0;e<6;++e)for(int age=-100;age<700;age+=5){auto w=timedWord(float(age),0,100,e,100);assert(w.scale>=.85f&&w.scale<=1.10f&&std::isfinite(w.lift)&&w.settled>=.83f&&w.settled<=1.f);}
+    assert(timedWord(100,0,100,2,100).settled==1.f);
+    assert(timedWord(300,0,100,2,100).settled<.85f);
+    assert(timedWord(500,0,100,1,100).scale==1.f);
 }

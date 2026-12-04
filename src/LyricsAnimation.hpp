@@ -89,6 +89,25 @@ inline GroupMotion groupMotion(Style style,float ageMs,unsigned group,
     }
     return {};
 }
+// Small, timestamp-locked motion for grouped words. The word onset is
+// authoritative even at a seek or low frame rate; no delayed vocal clock.
+struct WordMotion{float scale=1.f,lift=0.f,settled=1.f;};
+inline WordMotion timedWord(float position,int start,int end,int entrance,int strength){
+    const float s=unit(float(strength)*.01f);
+    const float duration=float(std::max(1,end-start));
+    const float age=std::max(0.f,position-float(start));
+    const float window=std::clamp(duration*.65f,60.f,210.f);
+    const float p=unit(age/window),remain=1.f-smooth(p);
+    const float bounce=std::sin(p*3.14159265f);
+    WordMotion out;
+    if(entrance==1){out.scale=1.f+s*(-.12f*remain+.09f*bounce);out.lift=-.06f*s*remain;}
+    else if(entrance==2){out.scale=1.f-.12f*s*std::exp(-4.f*p)*std::cos(p*10.f)*(1.f-p);out.lift=-.08f*s*remain;}
+    else if(entrance==3||entrance==4)out.lift=-.12f*s*remain;
+    else out.scale=1.f-.05f*s*remain;
+    // Smoothly settle brightness after a vocal ends, never at an abrupt threshold.
+    out.settled=1.f-.16f*smooth((position-float(end))/160.f);
+    return out;
+}
 inline bool groupVisible(Style style,float ageMs,unsigned group,int speedPercent){
     if(style!=Style::Typewriter&&style!=Style::Wave)return true;
     return std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f>=float(group)*(style==Style::Typewriter?125.f:85.f);
