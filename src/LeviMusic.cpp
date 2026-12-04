@@ -5847,7 +5847,8 @@ private:
                                 if(right>bx){
                                     if(aurora)box({bx,baseline-fs*1.05f,right-bx,fs*1.27f},withAlpha(colors.secondary,int(opacity*(95.f+65.f*intensity))),fs*.62f);
                                     else {const float age=float(elapsed-item->words[shown-1].startMs);const float bounce=animation_?std::sin(std::clamp(age/180.f,0.f,1.f)*3.14159265f)*intensity:0.f;
-                                        const auto rect=lm_hud_layout::highlightBox(baseline,fs,y+inset,y+height-inset,hudCapsuleWordHeight_,bounce);
+                                        const float pillBottom=reserveReading&&!item->romanized.empty()?std::min(y+height-inset,baseline+readSize*.55f):y+height-inset;
+                                        const auto rect=lm_hud_layout::highlightBox(baseline,fs,y+inset,pillBottom,hudCapsuleWordHeight_,bounce);
                                         box({bx,rect.y,right-bx,rect.height},withAlpha(wordColor,int(opacity*255.f*hudCapsuleWordOpacity_.load()*.01f)),rect.height*.5f);
                                     }
                                 }
@@ -5861,7 +5862,9 @@ private:
                             const size_t activeEnd=activeWord?sungEnd:past;
                             auto run=[&](size_t begin,size_t finish,uint32_t color,float a,bool ink){if(finish<=begin)return;const float px=x+hudWidth(row.text.substr(0,begin),fs);const auto value=row.text.substr(begin,finish-begin);if(ink)text(px,baseline,value,fs,withAlpha(color,int(a*255.f)),value.size());else outlineText(px,baseline,value,fs,a,color,true);};
                             run(0,past,0U,opacity,false);
-                            run(past,activeEnd,reading?wordColor:0x183649U,opacity,!reading&&activeRange.end>activeRange.begin);
+                            const float wordAge=activeWord?float(elapsed-item->words[shown-1].startMs):0.f;
+                            const bool pillSettled=!reading&&activeRange.end>activeRange.begin&&wordAge>=float(hudHighlightMs_.load());
+                            run(past,activeEnd,pillSettled?0x183649U:wordColor,opacity,pillSettled);
                             run(activeEnd,row.text.size(),0x9098A8U,opacity*std::max(.35f,hudInactiveOpacity_.load()*.01f),false);
                         }
                     };

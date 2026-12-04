@@ -783,6 +783,35 @@ int main(){
         }
         assert(!scene.panels.empty());
     }
+    // Beta2: start, fast motion, stop and restart without recreating the
+    // active cue, including an instrumental stage and every camera.
+    lyricV3Mode=0;lyricLayoutMode=2;lyricTrackingMode=2;lyricV4Style=1;
+    for(int side:{-1,0,1})for(bool instrumental:{false,true}){
+        scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
+        const std::string cue=instrumental?"♫":"ONE TWO THREE";
+        const std::string track=instrumental?"beta2 instrumental":"beta2 lyrics";
+        const auto stamp=nowMs();int64_t reveal=0;uint64_t cueSerial=0;
+        bool fastSeen=false,stopSeen=false;
+        for(int i=0;i<100;++i){
+            const bool fast=i>=20&&i<55;
+            if(fast)pose.position.z+=1.6f;
+            pose.time=stamp+50*i;
+            cam=pose.position+Vec3{0,1.6f,5.f*float(side)};ptr(rp,profile->camera,cam);
+            publish(cue,0,20000,1800+50*i,true,{}, {},0,{},track,instrumental,instrumental?2:0,0);
+            if(scene.lastFrame)scene.lastFrame=nowMs()-50;
+            renderHook(renderer.data(),screen.data(),nullptr);
+            fastSeen|=fast&&scene.movementBlend>.6f;
+            stopSeen|=i>75&&scene.movementBlend<.1f;
+            if(!scene.panels.empty()&&scene.panels.front().appeared){
+                const auto& panel=scene.panels.front();
+                if(!reveal){reveal=panel.appeared;cueSerial=scene.serial;}
+                assert(panel.appeared==reveal&&scene.serial==cueSerial);
+                assert(std::isfinite(panel.visualAnchor.z)&&std::isfinite(panel.animationAge));
+                assert(declared<=32000*4);
+            }
+        }
+        assert(reveal&&fastSeen&&stopSeen);
+    }
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));

@@ -33,5 +33,5 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
       auto a=scrollWindow(line,3.f,x,m),b=cachedScrollWindow(line,3.f,x,metrics,m);
       assert(a.row.text==b.row.text&&a.row.offset==b.row.offset&&std::abs(a.x-b.x)<.001f);
    }}
-  {auto b=highlightBox(30.f,12.f,5.f,45.f,115,0.f);assert(b.height>20.f&&b.y+b.height<=45.f);auto small=highlightBox(8.f,20.f,3.f,18.f,150,1.f);assert(small.y>=3.f&&small.y+small.height<=18.f);}
+  {auto b=highlightBox(30.f,12.f,5.f,45.f,115,0.f);assert(b.height>20.f&&b.y+b.height<=45.f&&b.y>30.f-12.f*1.05f);auto small=highlightBox(8.f,20.f,3.f,18.f,150,1.f);assert(small.y>=3.f&&small.y+small.height<=18.f);}
 }

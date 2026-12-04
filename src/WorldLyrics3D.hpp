@@ -1101,6 +1101,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int chosenRange=thirdView?otherVerticalRangeTenths.load():lyricVerticalRangeTenths.load();
     const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||
         (chosenLayout&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.layoutSpacing!=lyricSpacing.load()||scene.flightSpacing!=lyricV5Spacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.viewSide!=viewSide||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange||scene.layoutRadius!=chosenRadius)));
+    if(relayout&&cameraFlight)scene.transitionEnvelope=std::max(scene.transitionEnvelope,.85f);
     const bool newCue=scene.serial!=serial||hardReset||relayout;
     const bool changedStyle=scene.animationStyle!=int(animationStyle)||scene.layeredMotion!=layered;
     // Never revive an outgoing cue after its effect is disabled or style changes.
@@ -1433,7 +1434,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
                 panel.recoveryLocal=old->recoveryLocal;panel.recoveryWorld=old->recoveryWorld;panel.recoveryScale=old->recoveryScale;panel.recovering=old->recovering;
                 panel.trailAnchor=old->trailAnchor;panel.trailPrevious=old->trailPrevious;panel.trailStamp=old->trailStamp;panel.trailReady=old->trailReady;
-                if(adaptive>.012f&&old->motionOffsetValid){panel.motionOffset=old->motionOffset;panel.motionOffsetValid=true;panel.apparentScale=old->apparentScale;panel.apparentScaleKnown=old->apparentScaleKnown;panel.motionScale=old->motionScale;panel.flightWeight=old->flightWeight;}
+                if(old->motionOffsetValid){panel.motionOffset=old->motionOffset;panel.motionOffsetValid=true;panel.apparentScale=old->apparentScale;panel.apparentScaleKnown=old->apparentScaleKnown;panel.motionScale=old->motionScale;panel.flightWeight=old->flightWeight;}
             }
         }
         scene.origin=view.position;
@@ -2105,7 +2106,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float target=panel.pixelScale*float(panel.fontPercent)*.01f*panel.apparentScale*factor;
             baseScale=(panel.pixelScale*float(panel.fontPercent)*.01f+(target-panel.pixelScale*float(panel.fontPercent)*.01f)*panelFlight)*panel.motionFit;
         }
-        const float entryAge=leaving?panel.exitEntryAge:panel.layoutMode?panel.animationAge:std::max(0.f,float(now-panel.appeared));
+        const float entryAge=leaving?panel.exitEntryAge:panel.animationAge;
         const float pulseFade=1.f-smoothstep(entryAge/340.f);
         const float enter=smoothstep(entryAge/270.f);
         const float settle=smoothstep((entryAge-250.f)/180.f);

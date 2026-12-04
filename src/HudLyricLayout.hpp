@@ -162,7 +162,7 @@ struct HighlightBox {float y,height;};
 inline HighlightBox highlightBox(float baseline,float font,float top,float bottom,int heightPercent,float bounce){
     const float desired=font*1.50f*float(std::clamp(heightPercent,80,150))*.01f*(1.f+.06f*std::clamp(bounce,0.f,1.f));
     const float height=std::min(std::max(0.f,bottom-top),desired);
-    return {std::clamp(baseline-font*.30f-height*.5f,top,std::max(top,bottom-height)),height};
+    return {std::clamp(baseline+font*.12f-height*.5f,top,std::max(top,bottom-height)),height};
 }
 
 }
