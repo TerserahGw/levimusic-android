@@ -102,6 +102,11 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_motion_tracking_smoke.cpp -o /tmp/levimusic-motion-smoke
           /tmp/levimusic-motion-smoke
 
+      - name: Verify native camera basis rejection and roll
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/native_camera_basis_smoke.cpp -o /tmp/levimusic-camera-smoke
+          /tmp/levimusic-camera-smoke
+
       - name: Verify native flight state fallback and grace period
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/native_flight_state_smoke.cpp -o /tmp/levimusic-native-flight-smoke

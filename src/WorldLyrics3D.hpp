@@ -10,6 +10,7 @@
 #include "LyricsMotionTracking.hpp"
 #include "LyricsFlightDynamics.hpp"
 #include "NativeFlightState.hpp"
+#include "NativeCameraBasis.hpp"
 #include "LyricsExperience.hpp"
 #include "LyricsVisualizer.hpp"
 #include "LyricsScreenLayout.hpp"
@@ -177,14 +178,13 @@ inline std::mutex lifecycle,lyricsMutex,poseMutex;
 inline std::thread installer;
 inline const Profile* profile=nullptr;
 struct Pose{float pitch=0,yaw=0;uintptr_t player=0,world=0;int64_t time=0;Vec3 position{};
-    bool nativeFlight=false,gliding=false,onGround=false;int fallFlyTicks=0;
+    bool nativeFlight=false,gliding=false,onGround=false;
 };
 // Exact 1.26.66.1 only; independently checked BL targets from the
 // Do-A-Barrel-Roll reference and the supplied ELF. No camera/input writes.
 using FlightFlagFn=bool(*)(const void*);
-using FallFlyTicksFn=int(*)(const void*);
 inline FlightFlagFn nativeIsGliding=nullptr,nativeOnGround=nullptr;
-inline FallFlyTicksFn nativeFallFlyTicks=nullptr;
+inline bool nativeCameraVerified=false;
 inline Pose pose;
 inline std::atomic<int64_t> lastPlayerTick{0};
 inline std::atomic<uintptr_t> lastPlayerWorld{0};
@@ -464,11 +464,12 @@ inline void tickHook(void* player){
     if(!enabled.load(std::memory_order_relaxed))return;
     Pose next{pitch,normalizedYaw,reinterpret_cast<uintptr_t>(player),
               world,nowMs(),position};
-    if(nativeIsGliding&&nativeOnGround&&nativeFallFlyTicks){
+    // The duration getter terminates if its ECS component is missing.
+    // Use only flag/ground getters in the audited tick context.
+    if(world&&nativeIsGliding&&nativeOnGround&&valid(read<void*>(player,0x10))){
         next.nativeFlight=true;
         next.gliding=nativeIsGliding(player);
         next.onGround=nativeOnGround(static_cast<const char*>(player)+0x8);
-        next.fallFlyTicks=next.gliding?std::clamp(nativeFallFlyTicks(player),0,1000000):0;
     }
     std::unique_lock lock(poseMutex,std::try_to_lock);
     if(lock)pose=next;
@@ -908,6 +909,14 @@ inline CameraBasis cameraBasis(Pose view,Vec3 cam,int forceThird=-1){
     right=normalized(right);
     return {forward,right,normalized(cross(right,forward))};
 }
+inline CameraBasis checkedCameraBasis(void* rendererPlayer,CameraBasis fallback,bool& used){
+    used=false;
+    if(!nativeCameraVerified||!valid(rendererPlayer))return fallback;
+    const auto f=read<Vec3>(rendererPlayer,0x1178),u=read<Vec3>(rendererPlayer,0x1184);
+    CameraBasis result{};
+    used=lm_native_camera::basis(f,u,fallback.forward,result.forward,result.right,result.up);
+    return used?result:fallback;
+}
 inline Vec3 cameraLocal(CameraBasis b,Vec3 p){return {dot(p,b.right),dot(p,b.up),dot(p,b.forward)};}
 inline Vec3 cameraWorld(CameraBasis b,Vec3 p){return b.right*p.x+b.up*p.y+b.forward*p.z;}
 // Camera-facing semicircle in WORLD XZ around the player. The camera-plane
@@ -1143,7 +1152,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const size_t columns=lyricScatterFov.load()<50?2:fontPercent>145?3:4;
         const int mode=thirdPerson?otherPlacement.load():firstPlacement.load();
         const uint64_t layoutSeed=serial*733;
-        const auto basis=cameraBasis(view,cam,thirdPerson?1:0);
+        bool nativeSpawnBasis=false;
+        const auto basis=checkedCameraBasis(rp,cameraBasis(view,cam,thirdPerson?1:0),nativeSpawnBasis);
         const float configuredDistance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
         const float camDistance=thirdPerson?std::sqrt(magnitude2(view.position+Vec3{0,1.6f,0}-cam)):0.f;
         const float visibleDistance=thirdPerson?std::clamp(std::min(configuredDistance,camDistance*.78f),1.4f,4.f):std::clamp(configuredDistance,1.4f,3.1f);
@@ -1486,13 +1496,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float turnStrength=std::clamp(stabilizerStrength*.65f+lyricFlightTurnDamping.load()*.0035f,0.f,1.f);
     scene.renderAngles.update(view.yaw,view.pitch,view.time,now,dt,reset,turnStrength);
     basisView.yaw=scene.renderAngles.yaw;basisView.pitch=scene.renderAngles.pitch;
-    const auto rawBasis=cameraBasis(basisView,cam,thirdView?1:0);
+    bool nativeBasisUsed=false;
+    const auto rawBasis=checkedCameraBasis(rp,cameraBasis(basisView,cam,thirdView?1:0),nativeBasisUsed);
     const bool cameraReset=reset||scene.cameraMotionView!=viewSide;
     scene.cameraMotionView=viewSide;
     scene.cameraMotion.update(rawBasis.forward,rawBasis.right,trackingYaw(basisView,cam),dt,stability,cameraReset);
     scene.smoothGaze=scene.cameraMotion.gaze;
     if(!scene.flightKnown||cameraReset){scene.flightForward=scene.smoothGaze;scene.flightKnown=true;}
-    Vec3 smoothRight=cross(scene.smoothGaze,Vec3{0,1,0});
+    Vec3 smoothRight=cross(scene.smoothGaze,nativeBasisUsed?rawBasis.up:Vec3{0,1,0});
     if(magnitude2(smoothRight)<.0001f)smoothRight=rawBasis.right-scene.smoothGaze*dot(rawBasis.right,scene.smoothGaze);
     smoothRight=normalized(smoothRight);
     const CameraBasis liveBasis{scene.smoothGaze,smoothRight,normalized(cross(smoothRight,scene.smoothGaze))};
@@ -2023,6 +2034,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     if(lyricV5Debug.load()&&now-scene.flightLogAt>=1000){
         scene.flightLogAt=now;
+        __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","nativeFlight=%d gliding=%d ground=%d cameraBasis=%d",int(nativeFlightKnown),int(nativeGliding),int(view.onGround),int(nativeBasisUsed));
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","h=%.2f vy=%.2f view=%d posture=%.2f span=%.2f blend=%.2f vertical=%d guardian=%d quads=%zu frameMs=%.2f stage=%d centerX=%.3f centerY=%.3f centerDepth=%.2f align=%.2f baseQuads=%zu extraQuads=%zu cpuMs=%.2f gazeError=%.2f quality=%.2f stabilizer=%.2f centerSpeed=%.4f tracking=%d shift=%.3f transition=%.3f",lm_flight::horizontal(velocity),velocity.y,viewSide,scene.lowPosture,scene.forwardSpan,adaptive,int(scene.verticalFlight),scene.guardianCorrections,count,scene.frameMs,experienceStage,flightCenter.x,flightCenter.y,flightCenter.z,alignment,baseQuads,count-baseQuads,scene.rendererCpuMs,scene.cameraTurnRate,scene.flightQuality,stabilizerStrength,scene.centerJitter,selectedTracking,lm_lyrics_motion::length(worldShift),scene.transitionEnvelope);
     }
     if(!count)return;
@@ -2428,7 +2440,7 @@ inline void prepare(){
         +(((b>>10)&0xfff)<<((b&0x400000)?12:0))+32;
     if(!image.contains(group,sizeof(void*),PF_R)){state=State::BindingMismatch;return;}
     profile=selected;materialGroup=reinterpret_cast<void*>(group);
-    nativeIsGliding=nullptr;nativeOnGround=nullptr;nativeFallFlyTicks=nullptr;
+    nativeIsGliding=nullptr;nativeOnGround=nullptr;nativeCameraVerified=false;
     // Exact ELF identity and exact function-entry bytes are required. Do not
     // carry these bindings to a signature-compatible hotfix automatically.
     if(exact26661&&selected==image.selected){
@@ -2439,12 +2451,15 @@ inline void prepare(){
         };
         if(verified(0xfa861f8,"01 04 80 52 44 1D 0C 14")&&
            verified(0x101bf8e4,"09 04 40 F9 0A 14 8F 52 0A 52 B8 72 2B A1 43 A9")&&
-           verified(0xfa888b4,"00 20 00 91 79 27 1C 14")){
+           verified(0xfd8d70c,"00 20 00 91 40 F2 85 14")&&
+           verified(0x11f0a010,"09 04 40 F9 6A DE 84 52 8A CE B8 72 2B A1 43 A9")){
             nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+0xfa861f8);
             nativeOnGround=reinterpret_cast<FlightFlagFn>(image.base+0x101bf8e4);
-            nativeFallFlyTicks=reinterpret_cast<FallFlyTicksFn>(image.base+0xfa888b4);
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","Exact 1.26.66.1 read-only native flight bindings enabled");
         }else __android_log_print(ANDROID_LOG_WARN,"LeviMusicFlight","Native flight bindings rejected; using motion estimate");
+        nativeCameraVerified=verified(0xb7d02a8,"75 7A 11 BD 72 12 43 FD 10 2A 33 1E 76 7E 11 BD")&&
+            verified(0xb7d02bc,"77 82 11 BD 67 86 11 BD 70 8A 11 BD")&&verified(0xb7d02cc,"71 8E 11 BD");
+        __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","Native camera reader binding=%d",int(nativeCameraVerified));
     }
     tessBegin=reinterpret_cast<TessBegin>(addresses[Begin]);
     tessColor=reinterpret_cast<TessColor>(addresses[Color]);
