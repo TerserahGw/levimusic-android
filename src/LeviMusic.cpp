@@ -2411,7 +2411,7 @@ inline bool showSettingRow(const SettingRow& row){
     if((k.starts_with("lyricV3")||k.starts_with("lyricV4")||k.starts_with("lyricV5"))&&k!="lyricV3Enabled"&&!lm_world3d::lyricV3Enabled.load())return false;
     return true;
 }
-constexpr std::array<SettingRow,211> quickSettings{{
+constexpr std::array<SettingRow,215> quickSettings{{
     {"lyricV2Words","Words per group",13,1,4,false},
     {"lyricV2Chars","East Asian characters per group",13,1,6,false},
     {"lyricV2Phrase","Phrase grouping (line timing)",13,0,1,true},
@@ -2489,6 +2489,10 @@ constexpr std::array<SettingRow,211> quickSettings{{
     {"hudKaraokeStyle","Karaoke: Instant / Smooth / Progressive",15,0,2,false},
     {"settingsAdvancedMode","Advanced settings mode",6,0,1,true},
     {"hudContextLyrics","Previous and next lyric",15,0,1,true},
+    {"hudPresetSlot","Custom HUD preset slot",15,1,3,false},
+    {"hudPresetSave","Save current HUD to slot",15,0,1,true},
+    {"hudPresetApply","Apply HUD preset slot",15,0,1,true},
+    {"hudPresetDelete","Delete HUD preset slot",15,0,1,true},
     {"lyricFlightVerticalDamping","Vertical damping (%)",16,0,100,false},
     {"lyricFlightTurnDamping","Turn damping (%)",16,0,100,false},
     {"lyricFlightDepthDamping","Depth damping (%)",16,0,100,false},
@@ -2867,6 +2871,7 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=4,settingsScroll_=0;
+    std::array<int,17> classicSettingScroll_{};
     std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{true};
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false};
     std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
@@ -2895,7 +2900,7 @@ class LeviMusic {
     std::atomic<int> hudLyricWidth_{85},hudLyricPadding_{70},hudLyricWrap_{1},hudLyricExitMs_{420},hudLyricEmphasis_{75};
     std::map<std::string,float> hudTextMetrics_;
     std::atomic<bool> hudFullKaraoke_{true},settingsAdvancedMode_{false},hudContextLyrics_{false};
-    std::atomic<int> hudInactiveOpacity_{35},hudHighlightMs_{140},hudKaraokeStyle_{1};
+    std::atomic<int> hudInactiveOpacity_{35},hudHighlightMs_{140},hudKaraokeStyle_{1},hudPresetSlot_{1};
     std::string webSession_; // game-process lifetime only, never persisted to disk
     mutable std::mutex settingsFileMu_;
     std::atomic<int> hudLyricReadingSize_{70},hudLyricTransition_{270},hudLyricSlide_{20},hudLyricMaxChars_{70},hudLyricCorner_{50},hudPanelOpacity_{100};
@@ -3454,7 +3459,7 @@ private:
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
-            if(state!=1)mod.webCommands_.clear();
+            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting";});
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
         }catch(...){}
@@ -3513,7 +3518,7 @@ private:
         }
         webVisible_=false;webAttempted_=false;webSearchWanted_=false;
         if(releaseClass)webStopping_=false;
-        std::lock_guard lock(mu_);webCommands_.clear();
+        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting";});
     }
     void tickWebPanel() {
         bool opened,search,canOpen;
@@ -3523,14 +3528,14 @@ private:
             canOpen=menuPointers_.empty()&&hudGesturePointers_.empty()&&lyricPointers_.empty();
             pending.swap(webCommands_);
         }
+        // Commit accepted settings even when the panel closes before the draw tick.
+        for(auto& cmd:pending){
+            if(cmd.action!="setting"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
+            try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
+            catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
+        }
         if(webStopping_)return;
         if(!opened||!modernMenu_){if(webAttempted_)stopWebPanel();return;}
-        if(webVisible_){
-            for(auto& cmd:pending){
-                try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);if(!modernMenu_)break;}
-                catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
-            }
-        }
         if(!modernMenu_){if(webAttempted_)stopWebPanel();return;}
         if(webAttempted_||!canOpen)return;
         webAttempted_=true;
@@ -3568,8 +3573,6 @@ private:
     void persistSetting(std::string_view k,std::string_view v){
         if(restoringSettings_||k=="bridgeKey"||k.size()>40||v.size()>350||v.find('\n')!=v.npos)return;
         std::lock_guard lock(settingsFileMu_);
-        const auto existing=savedSettings_.find(std::string(k));
-        if(existing!=savedSettings_.end()&&existing->second==v)return;
         savedSettings_[std::string(k)]=std::string(v);
         try{
             std::filesystem::create_directories(self_.getConfigDir());
@@ -3580,13 +3583,10 @@ private:
             for(const auto& [key,value]:savedSettings_)file<<key<<'='<<value<<'\n';
             file.flush();if(!file)return;
             file.close();if(!file)return;
-            if(std::filesystem::exists(path)){
-                std::filesystem::remove(backup);
-                std::filesystem::rename(path,backup);
-            }
-            try{std::filesystem::rename(tmp,path);}
-            catch(...){if(std::filesystem::exists(backup))std::filesystem::rename(backup,path);throw;}
-        }catch(...){}
+            if(std::filesystem::exists(path))std::filesystem::copy_file(path,backup,std::filesystem::copy_options::overwrite_existing);
+            // POSIX rename atomically replaces the old settings file.
+            std::filesystem::rename(tmp,path);
+        }catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Could not persist settings; previous file retained");}
     }
     bool readLocalPlaylists(const std::filesystem::path& path){
         try{
@@ -3749,6 +3749,18 @@ private:
         lyricCv_.notify_one();
     }
     void setConfig(std::string_view k,std::string_view v){
+        if(k=="hudPresetSave"||k=="hudPresetApply"||k=="hudPresetDelete"){
+            if(restoringSettings_||(v!="true"&&v!="1"))return;
+            const std::string slot="hud_custom_"+std::to_string(hudPresetSlot_.load());
+            auto eligible=[](const SettingRow& r){std::string_view key=r.key;return (r.page==15||key=="hudSize"||key=="hudX"||key=="hudY"||key=="hudTheme"||key.starts_with("hudShow")||key=="hudPanelOpacity")&&!key.starts_with("hudPreset");};
+            if(k=="hudPresetDelete"){persistSetting(slot,"");return;}
+            if(k=="hudPresetSave"){std::string values="1";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));persistSetting(slot,values);return;}
+            const std::string values=remembered(slot.c_str(),"");if(!values.starts_with("1,"))return;
+            std::vector<std::pair<std::string,int>> parsed;size_t at=2;
+            try{for(const auto& row:quickSettings)if(eligible(row)){const auto end=values.find(',',at);const auto token=values.substr(at,end==std::string::npos?end:end-at);size_t consumed=0;int x=std::stoi(token,&consumed);if(consumed!=token.size()||x<row.low||x>row.high)return;parsed.emplace_back(row.key,x);at=end==std::string::npos?values.size():end+1;}if(at!=values.size())return;}catch(...){return;}
+            for(const auto& [key,x]:parsed)setConfig(key,std::to_string(x));return;
+        }
+        if(k=="hudPresetSlot"){try{int x=std::clamp(std::stoi(std::string(v)),1,3);hudPresetSlot_=x;persistSetting(k,std::to_string(x));}catch(...){}return;}
         // LeviLauncher HUD Editor reports dragged coordinates as decimal
         // surface pixels, while the regular sliders store 0..100 percent.
         if((k=="hudX"||k=="hudY")&&v.find('.')!=std::string_view::npos){
@@ -4233,8 +4245,7 @@ private:
 #endif
         } else if(k=="lyricBelow") {
             lyricsBelow_=v=="true"||v=="1";
-            if(savedSettings_.find("hudLyricPosition")==savedSettings_.end())
-                hudLyricPosition_=lyricsBelow_?2:0;
+            if(remembered("hudLyricPosition","").empty())hudLyricPosition_=lyricsBelow_?2:0;
         } else if(k=="hudLyrics") {
             hudLyrics_=v=="true"||v=="1";
         } else if(k=="hudLyricFree") {
@@ -4407,6 +4418,19 @@ private:
             }
         }
     }
+    bool visibleSettingRow(const SettingRow& row)const{
+        if(!showSettingRow(row))return false;
+        const std::string_view k=row.key;
+        if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
+        if((k=="hudInactiveOpacity"||k=="hudHighlightMs"||k=="hudKaraokeStyle")&&!hudFullKaraoke_)return false;
+        if(k=="hudHighlightMs"&&hudKaraokeStyle_!=1)return false;
+        if((k=="hudLyricX"||k=="hudLyricY"||k=="hudLyricAlign")&&!hudLyricFree_)return false;
+        if(k=="hudLyricPosition"&&hudLyricFree_)return false;
+        if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
+        if(settingsAdvancedMode_)return true;
+        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","embeddedEngine","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
+    }
     int quickValue(const SettingRow& row){
         const std::string_view k=row.key;
         if(k=="hud"){std::lock_guard lock(mu_);return hud_;}
@@ -4489,6 +4513,8 @@ private:
         if(k=="hudKaraokeStyle")return hudKaraokeStyle_;
         if(k=="settingsAdvancedMode")return settingsAdvancedMode_;
         if(k=="hudContextLyrics")return hudContextLyrics_;
+        if(k=="hudPresetSlot")return hudPresetSlot_;
+        if(k=="hudPresetSave"||k=="hudPresetApply"||k=="hudPresetDelete")return 0;
         if(k=="hudLyricPosition")return hudLyricPosition_;
         if(k=="lyricDistance")return lm_world3d::lyricDistanceTenths;
         if(k=="lyricHeight")return lm_world3d::lyricHeightTenths;
@@ -4762,7 +4788,7 @@ private:
                     if(settingsPage_==5)count=keybinds_.size();
                     else count=static_cast<size_t>(std::count_if(
                         quickSettings.begin(),quickSettings.end(),[&](const SettingRow& row){
-                            return row.page==settingsPage_&&showSettingRow(row);
+                            return row.page==settingsPage_&&visibleSettingRow(row);
                         }));
                 }else count=rightTab_==0?results_.size():rightTab_==1?queueTracks_.size():
                     rightTab_==2?lyrics_.size():
@@ -4770,7 +4796,7 @@ private:
                 const int visible=settingsOpen_?7:int(l.rows.size());
                 const int limit=std::max(0,int(count)-visible);
                 const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,34*l.s))),0,limit);
-                if(settingsOpen_){changed=next!=settingsScroll_;settingsScroll_=next;}
+                if(settingsOpen_){changed=next!=settingsScroll_;settingsScroll_=next;classicSettingScroll_[size_t(settingsPage_)]=next;}
                 else {changed=next!=page_;page_=next;
                     if(changed&&rightTab_==2)lyricsAutoScroll_=false;
                     if(changed)contentChanged_=std::chrono::steady_clock::now();
@@ -4820,7 +4846,7 @@ private:
                 bool category=false;
                 for(int row=0;row<13;++row)if(settingsCategoryRow(l,row).contains(e.x,e.y)){
                     const int page=settingsSidebarPage(settingsPage,row);if(page<0)continue;
-                    std::lock_guard lock(mu_);settingsPage_=page;settingsScroll_=0;
+                    std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;settingsScroll_=classicSettingScroll_[size_t(page)];
                     bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();
                     category=true;break;
                 }
@@ -4838,7 +4864,7 @@ private:
                         const int wanted=settingsScroll_;
                         int categoryIndex=0;
                         for(const auto& row:quickSettings){
-                            if(row.page!=settingsPage||!showSettingRow(row))continue;
+                            if(row.page!=settingsPage||!visibleSettingRow(row))continue;
                             if(categoryIndex<wanted){++categoryIndex;continue;}
                             const int visible=categoryIndex-wanted;
                             if(visible>=7)break;
@@ -5473,7 +5499,7 @@ private:
             int categoryCount=settingsPage==5?static_cast<int>(keybinds.size()):0;
             if(settingsPage!=5)categoryCount=static_cast<int>(std::count_if(
                 quickSettings.begin(),quickSettings.end(),[&](const SettingRow& item){
-                    return item.page==settingsPage&&showSettingRow(item);
+                    return item.page==settingsPage&&visibleSettingRow(item);
                 }));
             if(settingsPage==5){
                 for(int visible=0;visible<7;++visible){
@@ -5491,7 +5517,7 @@ private:
             }else{
                 int categoryIndex=0;
                 for(const auto& item:quickSettings){
-                    if(item.page!=settingsPage||!showSettingRow(item))continue;
+                    if(item.page!=settingsPage||!visibleSettingRow(item))continue;
                     if(categoryIndex<settingsScroll){++categoryIndex;continue;}
                     const int visible=categoryIndex-settingsScroll;
                     if(visible>=7)break;

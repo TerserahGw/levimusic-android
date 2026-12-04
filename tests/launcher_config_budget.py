@@ -82,3 +82,9 @@ assert 'if(k=="hudHighlightMs")' in source and 'allSettings.set("hudHighlightMs"
 assert 'if(k=="hudKaraokeStyle")' in source and 'allSettings.set("hudKaraokeStyle"' in ui and "hudKaraokeStyle" not in keys
 assert 'if(k=="settingsAdvancedMode")' in source and 'allSettings.set("settingsAdvancedMode"' in ui and "settingsAdvancedMode" not in keys
 assert 'if(k=="hudContextLyrics")' in source and 'allSettings.set("hudContextLyrics"' in ui and "hudContextLyrics" not in keys
+
+# Beta4 HUD preset actions remain internal.
+assert 'hudPresetSlot' in source and 'allSettings.set("hudPresetSlot"' in ui and "hudPresetSlot" not in keys
+assert 'hudPresetSave' in source and 'allSettings.set("hudPresetSave"' in ui and "hudPresetSave" not in keys
+assert 'hudPresetApply' in source and 'allSettings.set("hudPresetApply"' in ui and "hudPresetApply" not in keys
+assert 'hudPresetDelete' in source and 'allSettings.set("hudPresetDelete"' in ui and "hudPresetDelete" not in keys
