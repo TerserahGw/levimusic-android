@@ -57,6 +57,35 @@ template<class Measure> inline Window scrollWindow(const std::string& full,float
     }
     return {{full.substr(begin,end-begin),begin},std::max(0.f,left)};
 }
+// Cache the measured prefix advances once per active lyric. A scrolling
+// frame only searches these advances and measures the visible slice.
+struct ScrollMetrics {std::vector<size_t> offsets;std::vector<float> widths;};
+template<class Measure> inline ScrollMetrics scrollMetrics(const std::string& full,Measure measure){
+    ScrollMetrics m;m.offsets.push_back(0);m.widths.push_back(0.f);
+    for(size_t i=0;i<full.size();){
+        i=next(full,i);m.offsets.push_back(i);
+        m.widths.push_back(std::max(m.widths.back(),measure(full.substr(0,i))));
+    }
+    return m;
+}
+inline float prefixWidth(const ScrollMetrics& m,size_t byte){
+    if(m.offsets.empty())return 0.f;
+    auto it=std::upper_bound(m.offsets.begin(),m.offsets.end(),byte);
+    return m.widths[size_t(it-m.offsets.begin()-1)];
+}
+template<class Measure> inline Window cachedScrollWindow(const std::string& full,float viewport,float scroll,const ScrollMetrics& m,Measure measure){
+    if(m.widths.empty())return scrollWindow(full,viewport,scroll,measure);
+    viewport=std::max(1.f,viewport);
+    scroll=std::clamp(scroll,0.f,std::max(0.f,m.widths.back()-viewport));
+    const size_t b=size_t(std::lower_bound(m.widths.begin(),m.widths.end(),scroll-.001f)-m.widths.begin());
+    if(b>=m.offsets.size())return {{},0.f};
+    const size_t begin=m.offsets[b];const float left=std::max(0.f,m.widths[b]-scroll);
+    auto it=std::upper_bound(m.widths.begin()+b,m.widths.end(),scroll+viewport+.001f);
+    size_t e=size_t(it-m.widths.begin()-1);
+    while(e>b&&left+measure(full.substr(begin,m.offsets[e]-begin))>viewport+.001f)--e;
+    while(e+1<m.offsets.size()&&left+measure(full.substr(begin,m.offsets[e+1]-begin))<=viewport+.001f)++e;
+    return {{full.substr(begin,m.offsets[e]-begin),begin},left};
+}
 inline float scrollTarget(float wordCenter,float totalWidth,float viewport){
     return std::clamp(wordCenter-viewport*.5f,0.f,std::max(0.f,totalWidth-viewport));
 }
@@ -111,7 +140,7 @@ inline int capsuleEnd(int start,int next,int explicitEnd,int lastWordEnd,size_t 
     }
     if(static_cast<long long>(next)-start<14000)return next;
     const int estimate=std::clamp(3200+int(std::min<size_t>(glyphs,120))*270,6500,18000);
-    if(static_cast<long long>(next)-start-estimate<6000)return next;
+    if(static_cast<long long>(next)-start-estimate<=6000)return next;
     return start+estimate;
 }
 inline float crossfade(float ms,float duration){

@@ -23,4 +23,11 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
   assert(capsuleEnd(1000,5000,0,2300,4)==2480);
   assert(capsuleEnd(1000,5000,4900,0,4)==5000);
   assert(crossfade(0,160)==0&&crossfade(80,160)==.5f&&crossfade(200,160)==1.f);
+  {auto m=[](const std::string& s){return fallbackWidth(s);};const std::string line="日本語 with words";
+   auto metrics=scrollMetrics(line,m);
+   assert(prefixWidth(metrics,4)==1.f);
+   for(float x=0;x<8;x+=.25f){
+      auto a=scrollWindow(line,3.f,x,m),b=cachedScrollWindow(line,3.f,x,metrics,m);
+      assert(a.row.text==b.row.text&&a.row.offset==b.row.offset&&std::abs(a.x-b.x)<.001f);
+   }}
 }

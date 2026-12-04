@@ -5716,7 +5716,7 @@ private:
                     const auto revealed=lm_timing::revealedText(item->line,item->words,elapsed);
                     const auto prior=shown?lm_timing::revealedText(item->line,item->words,item->words[shown-1].startMs-1):std::string{};
                     // Cache plans by active line and viewport. Paint is serialized by paintMu_.
-                    struct CachedCapsule {std::string text,track;int lineMs=-1;size_t words=0;float width=0.f;lm_hud_layout::CapsulePlan plan;};
+                    struct CachedCapsule {std::string text,track;int lineMs=-1;size_t words=0;float width=0.f;lm_hud_layout::CapsulePlan plan;lm_hud_layout::ScrollMetrics metrics;};
                     static CachedCapsule mainCache,readingCache;
                     auto drawPart=[&](const std::string& value,const std::string& sung,const std::string& old,float fs,float baseline,float opacity,CachedCapsule& cache,bool reading){
                         if(value.empty()||fs<=0.f)return;
@@ -5726,19 +5726,21 @@ private:
                             cache.text=value;cache.track=worldTrack;cache.lineMs=item->ms;cache.words=item->words.size();cache.width=viewport;
                             const auto boundaries=lm_timing::alignedTokenEnds(value,item->words);
                             cache.plan=lm_hud_layout::capsulePlan(value,viewport,metric,boundaries);
+                            cache.metrics=cache.plan.scroll?lm_hud_layout::scrollMetrics(value,metric):lm_hud_layout::ScrollMetrics{};
                         }
                         const auto& plan=cache.plan;
                         const size_t part=lm_hud_layout::capsulePart(plan,sung.size(),progress,timed);
                         lm_hud_layout::Row row=plan.parts[part];
                         float x=contentLeft;
                         if(plan.scroll){
-                            float target=std::max(0.f,metric(value)-viewport)*progress;
+                            const float totalWidth=cache.metrics.widths.empty()?metric(value):cache.metrics.widths.back();
+                            float target=std::max(0.f,totalWidth-viewport)*progress;
                             if(timed){
-                                auto targetFor=[&](size_t n){return lm_hud_layout::scrollTarget(metric(value.substr(0,lm_hud_layout::safePrefix(value,n))),metric(value),viewport);};
+                                auto targetFor=[&](size_t n){return lm_hud_layout::scrollTarget(lm_hud_layout::prefixWidth(cache.metrics,n),totalWidth,viewport);};
                                 const float blend=shown?lm_world3d::smoothstep(float(elapsed-item->words[shown-1].startMs)/150.f):1.f;
                                 target=targetFor(old.size())+(targetFor(sung.size())-targetFor(old.size()))*blend;
                             }
-                            auto window=lm_hud_layout::scrollWindow(value,viewport,target,metric);
+                            auto window=lm_hud_layout::cachedScrollWindow(value,viewport,target,cache.metrics,metric);
                             row=std::move(window.row);x+=window.x*fs;
                         }else x+=(contentWidth-hudWidth(row.text,fs))*.5f;
                         if(row.text.empty())return;
