@@ -36,8 +36,8 @@ public final class LyricsFinder {
     private static String fetch(String address){
         try{
             URLConnection connection=new URL(address).openConnection();
-            connection.setConnectTimeout(4500);connection.setReadTimeout(6500);
-            connection.setRequestProperty("User-Agent","LeviMusic/1.5.0 (Android; lyrics client)");
+            connection.setConnectTimeout(4500);connection.setReadTimeout(address.contains("api.liriqo-alfarrizi.my.id")?12000:6500);
+            connection.setRequestProperty("User-Agent","LeviMusic/1.8.3 (Android; lyrics client)");
             try(InputStream stream=connection.getInputStream()){
                 byte[] data=stream.readNBytes(500000);
                 return new String(data,StandardCharsets.UTF_8);
@@ -151,45 +151,64 @@ public final class LyricsFinder {
         }catch(Exception ignored){return "";}
     }
     private static String mark(long ms,char open,char close){
-        return String.format(Locale.ROOT,"%c%02d:%05.2f%c",open,ms/60000,(ms%60000)/1000.0,close);
+        return String.format(Locale.ROOT,"%c%02d:%02d.%03d%c",open,ms/60000,(ms/1000)%60,ms%1000,close);
     }
-    // LiriQo merges multiple providers; only accept a matching recording and real timed lines.
+    // Evaluate every returned candidate, including native per-character and
+    // syllable tracks. Do not manufacture word timestamps for line-only data.
+    private static String liriqoTrack(JSONObject track,int duration){
+        if(track==null||"plain".equals(track.optString("syncLevel")))return "";
+        JSONArray timed=track.optJSONArray("timed");if(timed==null)return "";
+        JSONArray topWords=track.optJSONArray("words");
+        JSONObject mappedWords=track.optJSONObject("words");
+        boolean nativeTiming=track.optBoolean("nativeWordTiming")||track.optBoolean("nativeRichsync");
+        StringBuilder output=new StringBuilder();long last=-1;
+        for(int i=0;i<Math.min(1000,timed.length());i++){
+            JSONObject line=timed.optJSONObject(i);if(line==null||line.optBoolean("isInstrumental")||line.optBoolean("isCue"))continue;
+            long at=line.optLong("start",-1),end=line.optLong("end",-1);
+            String text=line.optString("text").trim().replaceAll("[\\r\\n]+"," ");
+            if(at<0||at<last||duration>0&&at>duration+3000L||text.isEmpty())continue;
+            last=at;output.append(mark(at,'[',']')).append(' ');
+            JSONArray words=nativeTiming?line.optJSONArray("words"):null;
+            if(nativeTiming&&words==null&&topWords!=null)words=topWords.optJSONArray(line.optInt("id",i));
+            if(nativeTiming&&words==null&&mappedWords!=null)words=mappedWords.optJSONArray(line.optString("id",String.valueOf(i)));
+            StringBuilder rich=new StringBuilder(),plain=new StringBuilder();
+            long previous=-1,lastEnd=-1;boolean valid=words!=null&&words.length()>0&&words.length()<=160;
+            if(valid)for(int k=0;k<words.length();k++){
+                JSONObject word=words.optJSONObject(k);if(word==null){valid=false;break;}
+                long wordAt=word.optLong("start",-1),wordEnd=word.optLong("end",-1);
+                String token=word.optString("text");
+                if(wordAt<at||wordAt<previous||wordAt>at+60000||wordEnd<=wordAt||wordEnd>at+60000||end>at&&wordEnd>end+500||token.trim().isEmpty()||token.indexOf('<')>=0||token.indexOf('>')>=0||token.indexOf('\n')>=0||token.indexOf('\r')>=0){valid=false;break;}
+                // A gap marker terminates the preceding word without inventing
+                // an additional token. The native parser keeps empty cues out.
+                if(lastEnd>previous&&lastEnd<wordAt)rich.append(mark(lastEnd,'<','>'));
+                rich.append(mark(wordAt,'<','>')).append(token);plain.append(token);
+                previous=wordAt;lastEnd=wordEnd;
+            }
+            if(valid&&normalize(plain.toString()).equals(normalize(text))){
+                rich.append(mark(lastEnd,'<','>'));output.append(rich);
+            }else output.append(text);
+            output.append('\n');
+        }
+        String raw=output.toString();return usable(raw,duration)?raw:"";
+    }
     private static String[] liriqo(String title,String artist,int duration){
         if(title.isEmpty()||artist.isEmpty()||duration<=0)return new String[]{"",""};
         try{
             JSONObject root=new JSONObject(fetch("https://api.liriqo-alfarrizi.my.id/v1/lyrics?title="+
-                enc(title)+"&artist="+enc(artist)+"&duration="+duration/1000+"&fast=1"));
-            JSONObject metadata=root.optJSONObject("metadata"),track=root.optJSONObject("primary");
-            if(metadata==null||track==null)return new String[]{"",""};
-            int rank=score(title,artist,duration,metadata.optString("title"),
-                metadata.optString("artist"),(long)(metadata.optDouble("duration",0)*1000));
-            if(rank<130||"plain".equals(track.optString("syncLevel")))return new String[]{"",""};
-            JSONArray timed=track.optJSONArray("timed");if(timed==null)return new String[]{"",""};
-            StringBuilder output=new StringBuilder();long last=-1;
-            boolean wordTiming=track.optBoolean("nativeWordTiming");
-            for(int i=0;i<Math.min(1000,timed.length());i++){
-                JSONObject line=timed.optJSONObject(i);if(line==null)continue;
-                long at=line.optLong("start",-1);String text=line.optString("text").trim();
-                if(at<0||at<last||duration>0&&at>duration+12000L||text.isEmpty())continue;
-                last=at;output.append(mark(at,'[',']')).append(' ');
-                JSONArray words=wordTiming?line.optJSONArray("words"):null;
-                StringBuilder rich=new StringBuilder(),plain=new StringBuilder();
-                if(words!=null)for(int j=0;j<Math.min(100,words.length());j++){
-                    JSONObject word=words.optJSONObject(j);if(word==null)continue;
-                    long wordAt=word.optLong("start",-1);
-                    if(wordAt<at||wordAt>at+30000)continue;
-                    String token=word.optString("text");
-                    rich.append(mark(wordAt,'<','>')).append(token);plain.append(token);
-                }
-                if(rich.length()>0&&normalize(plain.toString()).equals(normalize(text)))
-                    output.append(rich);
-                else output.append(text);
-                output.append('\n');
+                enc(title)+"&artist="+enc(artist)+"&duration="+Math.round(duration/1000f)));
+            JSONObject metadata=root.optJSONObject("metadata");
+            if(metadata==null)return new String[]{"",""};
+            int rank=score(title,artist,duration,metadata.optString("title"),metadata.optString("artist"),(long)(metadata.optDouble("duration",0)*1000));
+            if(rank<130)return new String[]{"",""};
+            JSONArray candidates=root.optJSONArray("tracks");JSONObject primary=root.optJSONObject("primary");
+            String best="",provider="";double quality=-1;
+            for(int i=-1;i<(candidates==null?0:Math.min(20,candidates.length()));i++){
+                JSONObject candidate=i<0?primary:candidates.optJSONObject(i);if(candidate==null)continue;
+                String raw=liriqoTrack(candidate,duration);if(raw.isEmpty())continue;
+                double score=hasWordTiming(raw)?100+wordCoverage(raw)*100:1;
+                if(score>quality){quality=score;best=raw;provider=candidate.optString("upstreamProvider",candidate.optString("provider","LiriQo"));}
             }
-            String raw=output.toString();
-            if(!usable(raw,duration))return new String[]{"",""};
-            String provider=track.optString("upstreamProvider",track.optString("provider","LiriQo"));
-            return new String[]{raw,"LiriQo / "+provider};
+            return new String[]{best,"LiriQo / "+provider};
         }catch(Exception ignored){return new String[]{"",""};}
     }
     private static String lrclib(String title,String artist,int duration){
@@ -243,7 +262,7 @@ public final class LyricsFinder {
             if(best<130||id<=0)return "";
             String amll=WordTimedTtml.convert(fetch("https://raw.githubusercontent.com/amll-dev/amll-ttml-db/refs/heads/main/ncm-lyrics/"+id+".ttml"));
             if(usable(amll,duration)&&hasWordTiming(amll))return amll;
-            JSONObject lyric=new JSONObject(fetch("https://music.163.com/api/song/lyric?id="+id+"&lv=1&kv=0&tv=0&yv=1"));
+            JSONObject lyric=new JSONObject(fetch("https://music.163.com/api/song/lyric?id="+id+"&lv=1&kv=0&tv=0&yv=0"));
             JSONObject yrc=lyric.optJSONObject("yrc");
             String rich=WordTimedYrc.convert(yrc==null?"":yrc.optString("lyric"),duration);
             if(usable(rich,duration)&&hasWordTiming(rich))return rich;
@@ -354,12 +373,12 @@ public final class LyricsFinder {
                     Future<Found> next=completed.poll(remaining,TimeUnit.NANOSECONDS);
                     if(next==null)break;
                     Found found=next.get();
-                    int quality=found.quality+(hasWordTiming(found.lyrics)?100+(int)(20*wordCoverage(found.lyrics)):0);
+                    int quality=hasWordTiming(found.lyrics)?100+(int)(80*wordCoverage(found.lyrics))+found.quality/4:Math.min(90,found.quality);
                     if(quality>best&&usable(found.lyrics,duration)){
                         raw=found.lyrics;source=found.provider;best=quality;
-                        if(best>=186&&wordCoverage(raw)>=0.75)break;
+                        if(best>=198&&wordCoverage(raw)>=0.97)break;
                     }
-                }catch(Exception ignored){/* an unavailable source does not block the rest */}
+                }catch(InterruptedException interrupted){Thread.currentThread().interrupt();break;}catch(Exception ignored){/* an unavailable source does not block the rest */}
             }
             for(Future<Found> task:tasks)if(!task.isDone())task.cancel(true);
         }
@@ -368,7 +387,7 @@ public final class LyricsFinder {
         try{result.put("success",!raw.isEmpty()).put("source",raw.isEmpty()?"none":source)
             .put("syncedLyrics",raw).put("romanizedLyrics",LyricsRomanizer.lrc(raw,title,language));}
         catch(Exception ignored){}
-        if(!source.equals("local LRC"))cacheLyrics(context,key,result);
+        if(!source.equals("local LRC")&&!Thread.currentThread().isInterrupted())cacheLyrics(context,key,result);
         return result;
     }
 }

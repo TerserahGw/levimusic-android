@@ -91,3 +91,7 @@ assert 'hudPresetSlot' in source and 'allSettings.set("hudPresetSlot"' in ui and
 assert 'hudPresetSave' in source and 'allSettings.set("hudPresetSave"' in ui and "hudPresetSave" not in keys
 assert 'hudPresetApply' in source and 'allSettings.set("hudPresetApply"' in ui and "hudPresetApply" not in keys
 assert 'hudPresetDelete' in source and 'allSettings.set("hudPresetDelete"' in ui and "hudPresetDelete" not in keys
+
+# Compact capsule settings must be routed internally, not consume launcher slots.
+for key in ("hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity"):
+    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys

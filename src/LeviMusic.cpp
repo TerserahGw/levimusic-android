@@ -1204,7 +1204,7 @@ std::vector<Lyric> parseLrc(const std::string& raw) {
                 if(marker<lineMs-500&&marker<60000)marker+=lineMs;
                 const size_t next=body.find('<',close+1);
                 std::string token=body.substr(close+1,(next==std::string::npos?body.size():next)-close-1);
-                if(!words.empty())words.back().endMs=std::max(words.back().startMs,marker);
+                if(!words.empty()&&words.back().endMs<=words.back().startMs)words.back().endMs=std::max(words.back().startMs,marker);
                 if(!token.empty()){
                     std::string word=token;
                     const auto first=word.find_first_not_of(" \t\r\n");
@@ -5683,7 +5683,7 @@ private:
                 const bool reserveReading=romanizeLyrics_&&hudLyricRomanized_;
                 const bool aurora=hudKaraokeStyle_==3;
                 const float intensity=hudCapsuleIntensity_.load()*.01f;
-                const float width=lm_hud_layout::capsuleWidth(l.w,hudCapsuleLength_,hudLyricSize_);
+                const float width=lm_hud_layout::capsuleWidth(l.w,hudCapsuleLength_.load(),hudLyricSize_.load());
                 const float padding=std::min(width*.045f,std::max(2.f,7.f*u*hudLyricPadding_.load()*.01f));
                 const float size=std::min(14.4f*u*hudLyricSize_.load()*.01f,width*.12f);
                 const float readSize=size*hudLyricReadingSize_.load()*.01f;
@@ -5706,7 +5706,7 @@ private:
                 const float inset=std::min(1.5f*u,height*.05f);
                 box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*(aurora?(20.f+8.f*intensity*std::sin(float(now%6000)*.0010472f)):7.f))),height*.5f-inset);
                 const bool accessories=width>220.f*u;
-                const float side=accessories?std::min(width*.22f,std::max(40.f*u,hudWidth("00:00:00",9.f*u)+padding)):0.f;
+                const float side=accessories&&(hudShowProgress_||hudShowEqualizer_)?std::min(width*.22f,std::max(40.f*u,hudWidth("00:00:00",9.f*u)+padding)):0.f;
                 const float contentLeft=left+side+padding,contentWidth=std::max(1.f,width-2.f*(side+padding));
                 if(accessories&&hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,elapsed)),9.f*u,withAlpha(colors.soft,int(alpha*220.f)),16);
                 if(accessories&&hudShowEqualizer_){
@@ -5760,7 +5760,7 @@ private:
                             float target=std::max(0.f,totalWidth-viewport)*progress;
                             if(timed){
                                 auto targetFor=[&](size_t n){return lm_hud_layout::scrollTarget(lm_hud_layout::prefixWidth(cache.metrics,n),totalWidth,viewport);};
-                                const float blend=shown?lm_world3d::smoothstep(float(elapsed-item->words[shown-1].startMs)/150.f):1.f;
+                                const float blend=shown?lm_world3d::smoothstep(float(elapsed-item->words[shown-1].startMs)/std::max(1.f,float(hudHighlightMs_.load()))):1.f;
                                 target=targetFor(old.size())+(targetFor(sung.size())-targetFor(old.size()))*blend;
                             }
                             auto window=lm_hud_layout::cachedScrollWindow(value,viewport,target,cache.metrics,metric);
@@ -5776,6 +5776,7 @@ private:
                             partEntry=lm_world3d::smoothstep((progress-split)*float(end-item->ms)/120.f);
                         }
                         const float lineOpacity=opacity*(1.f-.7f*intensity*(1.f-fade));
+                        if(intensity>0.f&&!plan.scroll){const float slack=std::max(0.f,contentLeft+contentWidth-x-hudWidth(row.text,fs));x+=std::min(slack,fs*.4f*intensity)*(1.f-fade);}
                         if(!plan.scroll&&part>0&&partEntry<1.f){
                             const auto& outgoing=plan.parts[part-1];
                             const float ow=hudWidth(outgoing.text,fs);

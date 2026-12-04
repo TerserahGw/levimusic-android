@@ -5,3 +5,5 @@ Capsule styles share a fixed viewport; default length is 50% of the previous 58%
 NetEase now tries matched AMLL TTML and native YRC, then line LRC. Bridge and Embedded share the resolver via sync_shared.py. AMLL database: https://github.com/amll-dev/amll-ttml-db (individual lyrics retain applicable rights). No synthesized word timestamps are added. Line-only cache expires more quickly than native word-timed cache.
 
 Development branch only. Smoke checks do not certify an Android build, device rendering, or live provider availability. Additional providers, translation, and playback prefetch changes require further integration and validation.
+
+Refinement: LiriQo uses quality-aware resolution and checks every returned candidate, native timing evidence, ordered word ranges and word coverage. Native per-word end markers and exact token boundaries are preferred. Capsule scrolling follows configurable highlight smoothing. Direct provider availability and visual device behavior remain field-test items.

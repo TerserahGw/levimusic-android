@@ -53,6 +53,9 @@ inline std::string revealedText(std::string_view line,
     const size_t visible=revealedCount(words,positionMs);
     if(!visible)return {};
     if(visible>=words.size())return std::string(line);
+    // Prefer exact provider token boundaries for syllables as well as CJK.
+    const auto exact=alignedTokenEnds(line,words);
+    if(exact.size()==words.size())return std::string(line.substr(0,exact[visible-1]));
 
     // Prefer the original text's word boundaries; provider tokens can have
     // punctuation errors, so do not rebuild lyrics from their text field.
