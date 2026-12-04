@@ -761,7 +761,7 @@ inline float timedWordAlpha(const Panel& panel,std::span<const lm_timing::WordCu
     if(lyricSmartLifetime.load()){
         if(index+3<int(words.size())&&newestWord-index>=3&&position>=float(word.endMs)){
             const float linger=std::clamp(float(word.endMs-word.startMs)*.45f,180.f,750.f);
-            trail=1.f-smoothstep((position-float(std::max(word.endMs,words[size_t(index+3)].startMs))-linger)/480.f);
+            trail=1.f-smoothstep((position-float(std::max(word.endMs,words[size_t(index+3)].startMs))-linger)/350.f);
         }
     }else if(index+4<int(words.size())&&newestWord-index>=4&&position>=float(word.endMs))
         trail=1.f-smoothstep((position-float(std::max(word.endMs,words[size_t(index+4)].startMs)))/380.f);

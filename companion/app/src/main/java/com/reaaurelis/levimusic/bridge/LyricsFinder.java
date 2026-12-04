@@ -54,7 +54,7 @@ public final class LyricsFinder {
     private static int score(String wantTitle,String wantArtist,int durationMs,
                              String gotTitle,String gotArtist,long gotDurationMs){
         String title=normalize(wantTitle),candidate=normalize(gotTitle);
-        if(title.isEmpty()||candidate.isEmpty())return -1;
+        if(title.isEmpty()||candidate.isEmpty()||!LyricTitle.compatibleRecording(wantTitle,gotTitle))return -1;
         int score=title.equals(candidate)?100:Math.min(title.length(),candidate.length())>=4
             && (title.contains(candidate)||candidate.contains(title))?55:-1;
         if(score<0)return -1;
@@ -66,7 +66,7 @@ public final class LyricsFinder {
         }
         if(durationMs>0&&gotDurationMs>0){
             long delta=Math.abs((long)durationMs-gotDurationMs);
-            if(delta>18000)return -1;
+            if(delta>Math.max(8000L,Math.min(15000L,durationMs/16L)))return -1;
             score+=delta<=3000?35:delta<=8000?18:3;
         }
         return score;

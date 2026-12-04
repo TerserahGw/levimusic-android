@@ -32,6 +32,19 @@ final class LyricTitle {
         return value.trim();
     }
 
+    private static int versionMask(String raw){
+        String s=raw==null?"":raw.toLowerCase(Locale.ROOT);
+        int m=0;
+        String[] qualifiers={"live","acoustic","instrumental","karaoke","remix","sped up","slowed","nightcore","cover","radio edit","extended mix"};
+        for(int i=0;i<qualifiers.length;i++){
+            String q=Pattern.quote(qualifiers[i]);
+            if(Pattern.compile("(?iu)(?:\\(|\\[|[-–—]\\s+|\\|\\s*)[^)\\]]*?\\b"+q+"\\b|\\b"+q+"\\s*(?:version|ver\\.?|mix|edit)\\b|\\b"+q+"\\s*$").matcher(s).find())m|=1<<i;
+        }
+        return m;
+    }
+    static boolean compatibleRecording(String requested,String candidate){
+        return versionMask(requested)==versionMask(candidate);
+    }
     static String normalize(String raw){
         return clean(raw,"").toLowerCase(Locale.ROOT)
             .replaceAll("(?iu)\\s+-\\s+topic$","")

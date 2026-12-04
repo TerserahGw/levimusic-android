@@ -2520,7 +2520,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudLyricFree","Independent lyric position",15,0,1,true},
     {"hudLyricX","Lyric horizontal (%)",15,0,100,false},
     {"hudLyricY","Lyric vertical (%)",15,0,100,false},
-    {"hudLyricSize","Capsule / lyric size (%)",15,60,200,false},
+    {"hudLyricSize","Capsule Size (%)",15,60,200,false},
     {"hudLyricOpacity","Lyric opacity (%)",15,10,100,false},
     {"hudLyricAlign","Lyric alignment: Left / Center / Right",15,0,2,false},
     {"hudLyricColor","Lyric color: White / Aqua / Gold / Rose",15,0,3,false},
@@ -2648,7 +2648,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricSpatialDepth","Depth variation (%)",14,0,100,false},
     {"lyricSpatialSpread","Motion adaptive spread (%)",16,0,100,false},
     {"lyricSmartLifetime","Smart lyric lifetime",14,0,1,true},
-    {"lyricSmartPrefetch","Lyrics prefetch",13,0,1,true},
+    {"lyricSmartPrefetch","Lyrics prefetch",0,0,1,true},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -3770,7 +3770,7 @@ private:
     }
     void prefetchNextLyrics(const Track& track,const std::string& key,bool standalone){
         if(!lyricSmartPrefetch_||track.id.empty()||track.title.empty()||localTrack(track))return;
-        {std::lock_guard lock(mu_);if(lyricPrefetchPending_||lyricPrefetchRequest_.track.id==track.id||prefetchedLyricId_==track.id)return;
+        {std::lock_guard lock(mu_);if(lyricPrefetchPending_||lyricPrefetchRequest_.track.id==track.id||(prefetchedLyricId_==track.id&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)))return;
             lyricPrefetchRequest_={track,0,key,0};lyricPrefetchRequest_.standalone=standalone;
 #if defined(LEVI_STANDALONE)
             lyricPrefetchRequest_.server=chruBase_;lyricPrefetchRequest_.language=romanizationLanguage_;
@@ -3793,7 +3793,7 @@ private:
             if(lyricSmartPrefetch_&&lyricPreferred_==0&&prefetchedLyricId_==track.id&&duration>0&&!prefetchedLyrics_.empty()&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)){
                 const int tail=prefetchedLyrics_.back().ms;if(tail>duration*.5f&&tail<=duration+1000){lyricsSource_=prefetchedLyrics_;lyricsDisplayBase_=prefetchedDisplay_;applyLyricOffsetLocked();}
             }
-            lyricPrefetchPending_=false;
+            lyricPrefetchPending_=false;lyricPrefetchRequest_={};
             lyricPending_=true;
         }
         lyricCv_.notify_one();
@@ -4528,7 +4528,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","embeddedEngine","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","embeddedEngine","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
