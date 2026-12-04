@@ -6,4 +6,5 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
   {const auto a=lm_hud_layout::activeRange("君の名前",0,1,2);assert(a.begin==0&&a.end==0);}
   {auto m=[](const std::string& s){return float(s.size());};auto a=scrollWindow("abcdefghij",4.f,2.4f,m);assert(a.row.offset==3&&a.row.text=="def"&&a.x>.59f&&a.x<.61f);assert(scrollTarget(7,10,4)==5);}
   {auto m=[](const std::string& s){return fallbackWidth(s);};auto a=scrollWindow("日本語の歌",2.f,1.4f,m);assert(a.row.offset==6&&a.row.text=="語"&&a.x>.59f&&a.x<.61f);}
+ {const auto p=interpolatePill(10,20,50,10,.5f,0,100);assert(p.x==30.f&&p.width==15.f);const auto q=interpolatePill(0,20,90,40,1.f,0,100);assert(q.x==90.f&&q.width==10.f);}
 }

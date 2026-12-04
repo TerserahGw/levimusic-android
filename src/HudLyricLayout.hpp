@@ -60,6 +60,13 @@ template<class Measure> inline Window scrollWindow(const std::string& full,float
 inline float scrollTarget(float wordCenter,float totalWidth,float viewport){
     return std::clamp(wordCenter-viewport*.5f,0.f,std::max(0.f,totalWidth-viewport));
 }
+struct Pill{float x=0.f,width=0.f;};
+inline Pill interpolatePill(float previousX,float previousW,float x,float width,float progress,float left,float right){
+    progress=std::clamp(progress,0.f,1.f);
+    const float a=std::clamp(previousX+(x-previousX)*progress,left,right);
+    const float b=std::clamp(previousX+previousW+(x+width-previousX-previousW)*progress,a,right);
+    return {a,b-a};
+}
 inline float alignedLeft(float anchor,float width,int alignment,float screen,float margin){
     return std::clamp(anchor-width*.5f*float(std::clamp(alignment,0,2)),margin,std::max(margin,screen-margin-width));
 }
