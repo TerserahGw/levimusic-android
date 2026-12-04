@@ -2657,6 +2657,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricReactiveStardust","Reactive stardust (%)",14,0,100,false},
     {"lyricReactiveTrail","Motion trail strength (%)",14,0,100,false},
     {"lyricAdaptiveQuality","Adaptive visual quality",14,0,1,true},
+    {"lyricQualityProfile","Visual quality profile",10,0,3,false},
+    {"lyricFrequencyWave","Frequency wave strength (%)",14,0,100,false},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -4414,6 +4416,10 @@ private:
             try{lm_world3d::lyricReactiveTrail=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="lyricAdaptiveQuality") {
             lm_world3d::lyricAdaptiveQuality=v=="true"||v=="1";
+        } else if(k=="lyricQualityProfile") {
+            try{lm_world3d::lyricQualityProfile=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="lyricFrequencyWave") {
+            try{lm_world3d::lyricFrequencyWave=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="hudCapsuleLength") {
             try{hudCapsuleLength_=std::clamp(std::stoi(std::string(v)),30,150);}catch(...){}
         } else if(k=="hudCapsuleHeight") {
@@ -4552,7 +4558,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","embeddedEngine","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","embeddedEngine","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -4649,6 +4655,8 @@ private:
         if(k=="lyricReactiveStardust")return lm_world3d::lyricReactiveStardust;
         if(k=="lyricReactiveTrail")return lm_world3d::lyricReactiveTrail;
         if(k=="lyricAdaptiveQuality")return lm_world3d::lyricAdaptiveQuality;
+        if(k=="lyricQualityProfile")return lm_world3d::lyricQualityProfile;
+        if(k=="lyricFrequencyWave")return lm_world3d::lyricFrequencyWave;
         if(k=="hudCapsuleLength")return hudCapsuleLength_;
         if(k=="hudCapsuleHeight")return hudCapsuleHeight_;
         if(k=="hudCapsuleOverflow")return hudCapsuleOverflow_;
@@ -5725,6 +5733,7 @@ private:
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
+                        else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,4>{"Adaptive","Efficiency","Balanced","Quality"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricFxQuality")displayValue=std::array<const char*,3>{"Low","Balanced","High"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="lyricFxColorA"||settingKey=="lyricFxColorB")displayValue=std::array<const char*,9>{"White","Sakura","Violet","Sky","Mint","Gold","Coral","Pearl","Lime"}[size_t(std::clamp(value,0,8))];
                         text(left,row.y+row.h*.36f,displayValue,9.8f*u,C_DIM,12);

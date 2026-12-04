@@ -22,4 +22,10 @@ int main(){
  for(int tier=0;tier<3;++tier){auto glow=softGlow(2.f,1.f,tier);assert(glow.size>=2.5f&&glow.size<=3.3f&&glow.opacity<=.65f);}
  assert(softGlow(1.f,1.f,2).size<softGlow(1.f,1.f,0).size);
  assert(shadowOpacity(0.f)==0.f&&shadowOpacity(1.f)<1.f);
+ assert(frequencyWave(.25f,.3f,0,0,0,1)==0.f);
+ assert(frequencyWave(.25f,.3f,1,0,0,1)!=frequencyWave(.25f,.3f,0,1,0,1));
+ assert(frequencyWave(.25f,.3f,0,0,1,1)!=frequencyWave(.25f,.3f,0,1,0,1));
+ for(int i=0;i<100;++i)assert(std::abs(frequencyWave(i*.1f,.6f,1,1,1,1))<=.083f);
+ assert(qualityTier(0,2)==2&&qualityTier(1,2)==0&&qualityTier(2,0)==1&&qualityTier(3,0)==2);
+ assert(qualityGain(0,true,60)<qualityGain(0,true,16)&&qualityGain(3,true,60)==1.f);
 }

@@ -93,4 +93,7 @@ int main(){
  for(int i=1;i<160;++i){const V cam{0,0,float(i)*.5f};const V tick{0,0,float(i/5)*2.5f};const auto p=rf.update(cam,tick,{0,0,50},10,.8f,350,false,true,false);const auto e=ef.update(cam,tick,{0,0,50},10,.8f,350,true,true,false);assert(std::isfinite(p.z)&&std::isfinite(e.z));if(i>40){assert(length(p-cam)<3.f&&length(e-cam)<4.f&&e.z<p.z);}}
  for(int i=0;i<150;++i){rf.update({0,0,80},{0,0,80},{},16,.8f,350,false,true,false);}
  assert(length(rf.residual)<.01f&&length(rf.inertia)<.01f);
+ RenderFollow<V> orbit;const V stationary{100,65,200};orbit.updateView({100,66.6f,205},stationary,stationary,{},16,.8f,350,true,true,true,true);
+ for(int n=0;n<200;++n){const float a=float(n)*.06f;const auto p=orbit.updateView(stationary+V{5.f*std::sin(a),1.6f,5.f*std::cos(a)},stationary,stationary,{},16,.8f,350,true,true,true,false);assert(length(p-stationary)<.001f);}
+ for(int n=0;n<100;++n){const V actual=stationary+V{0,0,float(n)*.48f};const auto p=orbit.updateView(actual+V{0,1.6f,5},actual,actual,{0,0,30},16,.8f,350,false,true,true,false);assert(length(p-actual)<3.f);}
 }

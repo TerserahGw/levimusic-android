@@ -104,3 +104,6 @@ for key in ("hudCapsuleWeight","lyricSpatialVariation","lyricSpatialWordScale","
 
 for key in ("lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricExpressionStrength","lyricReactiveGlow","lyricReactiveStardust","lyricReactiveTrail","lyricAdaptiveQuality"):
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys
+
+for key in ("lyricQualityProfile","lyricFrequencyWave"):
+    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys

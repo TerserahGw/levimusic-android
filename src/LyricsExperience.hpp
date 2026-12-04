@@ -34,5 +34,11 @@ inline Motion instrumental(int style,float seconds,int part,float strength){
  }
  return m;
 }
+// Shape handoffs without restarting the timed vocal or moving its anchor.
+struct Handoff {float scale=1.f,lift=0.f;};
+inline Handoff handoff(float progress,bool incoming){
+ const float p=std::clamp(progress,0.f,1.f),s=p*p*(3.f-2.f*p);
+ return incoming?Handoff{.88f+.12f*s,-.055f*(1.f-s)}:Handoff{1.f-.24f*s,.07f*s};
+}
 inline float transition(float age,int duration){float x=std::clamp(age/float(std::clamp(duration,250,1200)),0.f,1.f);return 1.f-x*x*(3.f-2.f*x);}
 }

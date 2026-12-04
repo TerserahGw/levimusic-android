@@ -255,7 +255,8 @@ template<class V> struct PlayerFollow {
 // filter the residual player offset and intentional inertia, not world travel.
 // This removes the extra tick-position spring from player-follow modes.
 template<class V> struct RenderFollow {
-    V residual{},inertia{};bool known=false;
+    V residual{},inertia{},worldOrigin{},lastOrigin{};bool known=false,worldKnown=false,lastKnown=false;
+    float worldWeight=0.f;
     V update(V camera,V visualPlayer,V velocity,float dt,float strength,int duration,bool elastic,bool damping,bool reset){
         const V target=visualPlayer-camera;
         const float s=std::clamp(strength,0.f,1.f);
@@ -266,6 +267,22 @@ template<class V> struct RenderFollow {
             inertia=mix(inertia,wanted,response(dt,float(std::clamp(duration,100,800))*(elastic?1.f:.55f)));
         }
         return camera+residual+inertia;
+    }
+    // A third-person camera orbits independently of player translation.
+    // Integrate velocity once per render frame, then correct gently to the
+    // predicted tick position. Blend reference frames when perspective changes.
+    V updateView(V camera,V visualPlayer,V predictedPlayer,V velocity,float dt,float strength,int duration,bool elastic,bool damping,bool thirdPerson,bool reset){
+        const V cameraOrigin=update(camera,visualPlayer,velocity,dt,strength,duration,elastic,damping,reset);
+        const float s=std::clamp(strength,0.f,1.f);
+        if(!worldKnown||reset){worldOrigin=predictedPlayer;worldKnown=true;worldWeight=thirdPerson?1.f:0.f;}
+        else {
+            const V integrated=worldOrigin+velocity*(std::clamp(dt,0.f,100.f)*.001f);
+            const float error=length(predictedPlayer-integrated);
+            const float tau=(damping?100.f+100.f*s:70.f)/(1.f+std::min(3.f,error*.55f));
+            worldOrigin=mix(integrated,predictedPlayer,response(dt,tau));
+            worldWeight+=(float(thirdPerson)-worldWeight)*response(dt,180.f);
+        }
+        lastOrigin=mix(cameraOrigin,worldOrigin+inertia,worldWeight);lastKnown=true;return lastOrigin;
     }
 };
 // Shared parallax shift in angular space. Keep the whole packed page

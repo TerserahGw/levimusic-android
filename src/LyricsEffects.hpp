@@ -57,6 +57,17 @@ inline float vocalSparkle(float age,float duration){
 // Smooth audio-driven pulse, with no synthetic beat when the signal is absent.
 inline float reactivePulse(float age,float bass,float onset){if(age<0.f||age>500.f)return 0.f;const float t=std::clamp(age/500.f,0.f,1.f);return (1.f-t)*(1.f-t)*std::clamp(.45f*bass+.55f*onset,0.f,1.f);}
 inline float reactiveParticleGain(float treble,float onset,float strength){return 1.f+std::clamp(strength,0.f,1.f)*(.65f*std::clamp(treble,0.f,1.f)+.45f*std::clamp(onset,0.f,1.f));}
+// Independently weighted bass swell, mid-band ripple and treble shimmer.
+// Sample once per glyph group; no synthetic energy or additional geometry.
+inline float frequencyWave(float seconds,float coordinate,float bass,float mid,float treble,float strength){
+    const float t=std::max(0.f,seconds),x=std::clamp(coordinate,0.f,1.f),s=std::clamp(strength,0.f,1.f);
+    const float b=std::clamp(bass,0.f,1.f),m=std::clamp(mid,0.f,1.f),h=std::clamp(treble,0.f,1.f);
+    return s*(.040f*b*std::sin(t*5.4f+x*3.14159f)+.030f*m*std::sin(t*8.5f-x*6.28318f)+.012f*h*std::sin(t*17.f+x*12.56637f));
+}
+// Auto honors the legacy detail selection; static presets select their own
+// optional geometry budget. Hard frame-pressure limits always remain active.
+inline int qualityTier(int profile,int configured){return profile==0?std::clamp(configured,0,2):std::clamp(profile-1,0,2);}
+inline float qualityGain(int profile,bool automatic,float frameMs){return profile==0&&automatic?std::clamp(30.f/std::max(16.7f,frameMs),.30f,1.f):1.f;}
 // Soft glow uses the existing single optional quad, not extra layers.
 struct GlowProfile{float size,opacity;};
 inline GlowProfile softGlow(float gain,float strength,int tier){
