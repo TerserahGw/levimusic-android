@@ -225,6 +225,22 @@ inline GroupFit groupFit(float minX,float maxX,float minY,float maxY,float halfX
     const float y=std::clamp(cy,-halfY+hy,halfY-hy);
     return {x-cx*k,y-cy*k,k};
 }
+// Conservative screen-slope bounds, including measured glyph extents.
+struct ScreenBounds{
+    float minX=1e6f,maxX=-1e6f,minY=1e6f,maxY=-1e6f;bool any=false;
+    void add(float x,float y,float halfW,float halfH){
+        minX=std::min(minX,x-halfW);maxX=std::max(maxX,x+halfW);
+        minY=std::min(minY,y-halfH);maxY=std::max(maxY,y+halfH);any=true;
+    }
+    GroupFit fit(float x=.43f,float y=.27f)const{return any?groupFit(minX,maxX,minY,maxY,x,y):GroupFit{};}
+};
+template<class V> inline V screenTarget(V local,float sx,float sy,float fallbackDepth){
+    // Behind/near-plane text uses a stable layout slot, never a divided negative depth.
+    const float z=std::max(.8f,local.z),nearWeight=std::clamp((local.z-.8f)/1.2f,0.f,1.f);
+    const float w=nearWeight*nearWeight*(3.f-2.f*nearWeight);
+    return {sx+(std::clamp(local.x/z,-1.1f,1.1f)-sx)*w,sy+(std::clamp(local.y/z,-.75f,.75f)-sy)*w,
+        std::max(1.2f,fallbackDepth)+(z-std::max(1.2f,fallbackDepth))*w};
+}
 // Optional outline/effects LOD. Do not subsample primary glyph pixels.
 inline int detailTier(int old,float frameMs,float distance){
     if(old==2)return frameMs<39.f&&distance<23.f?1:2;

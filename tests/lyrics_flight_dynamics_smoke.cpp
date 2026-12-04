@@ -79,4 +79,13 @@ int main(){
     auto closeFront=packFront(std::vector<float>(8,.25f),std::vector<float>(8,.25f),8,0,0);
     auto spacedFront=packFront(std::vector<float>(8,.25f),std::vector<float>(8,.25f),8,0,100);
     assert(spacedFront[0].scale<closeFront[0].scale);
+ // Screen extents and near-plane fallback across mode/view/movement matrix.
+ for(int mode=0;mode<5;++mode)for(int view=0;view<3;++view)for(int motion=0;motion<6;++motion)for(int turn=0;turn<2;++turn)for(int instrument=0;instrument<2;++instrument){
+   const auto a=screenTarget(V{float(turn)*4.f-2.f,float(motion)*.7f,float(motion)-1.f},-.24f,.12f,5.f+view);
+   assert(std::isfinite(a.x)&&std::isfinite(a.y)&&a.z>=1.2f);
+   ScreenBounds b;b.add(a.x,a.y,.13f,.07f);b.add(.36f,-.2f,.15f,.08f);
+   const auto fit=b.fit(.43f,.26f);
+   assert(b.minX*fit.scale+fit.x>=-.431f&&b.maxX*fit.scale+fit.x<=.431f);
+   assert(b.minY*fit.scale+fit.y>=-.261f&&b.maxY*fit.scale+fit.y<=.261f);
+ }
 }

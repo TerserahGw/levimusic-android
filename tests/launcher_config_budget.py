@@ -107,3 +107,6 @@ for key in ("lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpress
 
 for key in ("lyricQualityProfile","lyricFrequencyWave"):
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys
+
+for key in ("lyricThirdStabilization","lyricScreenFraming"):
+    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys

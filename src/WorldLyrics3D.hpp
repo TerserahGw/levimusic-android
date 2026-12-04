@@ -89,6 +89,7 @@ inline std::atomic<int> lyricReactiveStardust{35};
 inline std::atomic<int> lyricReactiveTrail{30};
 inline std::atomic<bool> lyricAdaptiveQuality{true};
 inline std::atomic<int> lyricQualityProfile{0},lyricFrequencyWave{55};
+inline std::atomic<int> lyricThirdStabilization{85},lyricScreenFraming{80};
 inline std::atomic<int> lyricFlightAnimStrength{85},lyricFlightFxStrength{80},lyricContinuityMs{350},lyricDirectorMode{0};
 inline std::atomic<int> lyricFlightStabilizer{80},lyricFlightPreset{0};
 inline std::atomic<int> lyricFlightVerticalDamping{70},lyricFlightTurnDamping{65},lyricFlightDepthDamping{70},lyricElytraBoost{70};
@@ -546,7 +547,8 @@ struct Panel{
     float recoveryScale=1.f;bool recovering=false;
     lm_lyrics_motion::AnchorContinuity<Vec3> continuity;
     lm_lyrics_motion::RelativeContinuity<Vec3> relativeContinuity;
-    float continuityScale=1.f;
+    float continuityScale=1.f,screenFit=1.f;
+    lm_lyrics_motion::AnchorContinuity<Vec3> screenContinuity;
     float lastRenderedScale=1.f;bool renderedScaleKnown=false;
     lm_lyrics_motion::ApproachAnchor<Vec3> approach;
     int motionStyle=-1,motionView=-1;
@@ -582,7 +584,7 @@ struct Scene{
     lm_lyrics_motion::RenderAngles renderAngles;
     lm_lyrics_motion::FlightStabilizer<Vec3> stabilizer;
     lm_lyrics_motion::TrajectoryPredictor<Vec3> trajectoryPredictor;
-    lm_lyrics_motion::Spring<Vec3> guardianFit[2];
+    lm_lyrics_motion::Spring<Vec3> guardianFit[2],thirdGuardianFit[2];
     float stabilizerEffective=0.f,centerJitter=0.f;
     Vec3 previousCenter{};
     lm_lyrics_motion::Spring<Vec3> flightFitSpring;
@@ -1454,7 +1456,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(relayout&&!relayoutHistory.empty())for(auto& panel:scene.panels){
             auto old=std::find_if(relayoutHistory.begin(),relayoutHistory.end(),[&](const Panel& p){return p.partIndex==panel.partIndex&&p.reading==panel.reading&&p.sourceWord==panel.sourceWord;});
             if(old!=relayoutHistory.end()&&old->appeared){panel.appeared=old->appeared;panel.appearedPosition=old->appearedPosition;panel.animationAge=old->animationAge;panel.visibleAlpha=old->visibleAlpha;panel.wordEmphasis=old->wordEmphasis;panel.wordEmphases=old->wordEmphases;
-                panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
+                panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.screenContinuity=old->screenContinuity;panel.screenFit=old->screenFit;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
                 panel.directorBand=old->directorBand;panel.directorDriven=old->directorDriven;panel.entryStrength=old->entryStrength;panel.instrumentHandoff=old->instrumentHandoff;
                 panel.recoveryLocal=old->recoveryLocal;panel.recoveryWorld=old->recoveryWorld;panel.recoveryScale=old->recoveryScale;panel.recovering=old->recovering;
                 panel.trailAnchor=old->trailAnchor;panel.trailPrevious=old->trailPrevious;panel.trailStamp=old->trailStamp;panel.trailReady=old->trailReady;
@@ -1540,7 +1542,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     basisView.position.y+=(eyeHeight-1.6f)*adaptive;
     const float boost=lyricElytraBoost.load()*.01f*std::clamp((speed-10.f)/24.f,0.f,1.f)*std::max(.25f,scene.lowPosture);
     const float baseStabilizer=lm_lyrics_motion::stabilizerLevel(lyricFlightPreset.load(),lyricFlightStabilizer.load(),speed,scene.lowPosture);
-    const float targetStabilizer=std::clamp(baseStabilizer+(1.f-baseStabilizer)*boost,0.f,1.f);
+    const float thirdStrength=thirdView&&!cameraFlight&&lyricUniversalStabilizer.load()?lyricThirdStabilization.load()*.01f:0.f;
+    const float targetStabilizer=std::clamp(std::max(baseStabilizer+(1.f-baseStabilizer)*boost,thirdStrength),0.f,1.f);
     if(reset)scene.stabilizerEffective=targetStabilizer;
     else scene.stabilizerEffective+=(targetStabilizer-scene.stabilizerEffective)*lm_lyrics_motion::response(dt,260.f);
     const float stabilizerStrength=scene.stabilizerEffective;
@@ -1548,7 +1551,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     scene.renderAngles.update(view.yaw,view.pitch,view.time,now,dt,reset,turnStrength);
     basisView.yaw=scene.renderAngles.yaw;basisView.pitch=scene.renderAngles.pitch;
     bool nativeBasisUsed=false;
-    const auto rawBasis=checkedCameraBasis(rp,cameraBasis(basisView,cam,thirdView?1:0),nativeBasisUsed);
+    Pose projectionView=basisView;
+    if(thirdView&&!cameraFlight&&lyricUniversalStabilizer.load()){
+        projectionView.position=view.position+predicted;
+        projectionView.position.y+=(eyeHeight-1.6f)*adaptive;
+    }
+    const auto rawBasis=checkedCameraBasis(rp,cameraBasis(projectionView,cam,thirdView?1:0),nativeBasisUsed);
     if(now-motionDiagnosticStamp.load()>=250){
         motionDiagnosticView=viewSide;motionDiagnosticCamera=nativeBasisUsed?2:nativeCameraVerified?1:0;
         motionDiagnosticGlide=nativeFlightKnown?int(nativeGliding):-1;
@@ -1935,6 +1943,52 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         panel.entryStrength=freshPulse?std::clamp(beat,.48f,1.f):0.f;
         if(freshPulse){scene.lastBeatPulse=pulse;freshPulse=false;}
     }
+    // Third-person following modes: screen-space visual correction after world
+    // motion/continuity and reveal. Never feed this back into the world target.
+    // Camera Follow retains its existing guardian; Anchored and fixed Legacy
+    // keep their exact world positions.
+    const bool thirdGuard=thirdView&&sharedFollow&&lyricV5Guardian.load()&&lyricScreenFraming.load()>0;
+    const float framing=lyricScreenFraming.load()*.01f;
+    auto frameThird=[&](std::vector<Panel>& panels,int lane){
+        if(!thirdGuard){for(auto& p:panels){p.screenFit=1.f;p.screenContinuity={};}scene.thirdGuardianFit[lane]={};return;}
+        int page=0;for(const auto& p:panels)if(p.appeared&&!p.reading)page=std::max(page,p.layoutPage);
+        lm_flight::ScreenBounds bounds;
+        std::vector<std::pair<Panel*,Vec3>> visible;
+        for(auto& p:panels){
+            p.screenFit=1.f;
+            if(!p.appeared||p.layoutPage!=page)continue;
+            const Vec3 local=cameraLocal(rawBasis,p.visualAnchor-cam);
+            // Behind-camera world-ring words remain out of view when stationary.
+            // During motion, use their own packed slots instead of collapsing them.
+            if(local.z<=.8f&&adaptive<.08f&&!p.screenContinuity.known)continue;
+            const float sx=p.motionSlotValid?(frontView?p.motionFront.x:p.motionSlot.x):(.16f*float((p.partIndex%3)-1));
+            const float sy=p.motionSlotValid?(frontView?p.motionFront.y:p.motionSlot.y):(.10f*float((p.partIndex%3)-1));
+            const auto target=lm_flight::screenTarget(local,sx,sy,std::clamp(avatarDepth+baseDistance,2.f,18.f));
+            const auto a=p.screenContinuity.update(target,dt,framing,reset||trackingChanged||!p.screenContinuity.known);
+            const float depth=std::max(1.2f,a.z);
+            const float scale=p.motionScale*p.motionFit*p.continuityScale;
+            const float hw=std::min(.60f,.63f*p.width*scale/depth);
+            const float hh=std::min(.35f,.75f*std::max(p.motionHeight,18.f*p.pixelScale)*scale/depth+.025f);
+            bounds.add(a.x,a.y,hw,hh);visible.emplace_back(&p,Vec3{a.x,a.y,depth});
+        }
+        const float halfX=frontView?.40f:.43f,halfY=frontView?.245f:.26f;
+        const auto fit=bounds.fit(halfX,halfY);
+        auto correction=scene.thirdGuardianFit[lane].update({fit.x,fit.y,fit.scale},dt,150.f+150.f*framing,reset||trackingChanged);
+        // Soft framing normally; prevent a lagging spring from leaving the safe area.
+        lm_flight::ScreenBounds transformed;
+        if(bounds.any){transformed.add((bounds.minX+bounds.maxX)*.5f*correction.z+correction.x,(bounds.minY+bounds.maxY)*.5f*correction.z+correction.y,(bounds.maxX-bounds.minX)*.5f*correction.z,(bounds.maxY-bounds.minY)*.5f*correction.z);}
+        const auto safety=transformed.fit(halfX,halfY);
+        correction={correction.x*safety.scale+safety.x,correction.y*safety.scale+safety.y,correction.z*safety.scale};
+        for(auto& [p,a]:visible){
+            const float k=std::clamp(correction.z,.12f,1.f);
+            p->screenFit=k;p->visualAnchor=cam+cameraWorld(rawBasis,{(a.x*k+correction.x)*a.z,(a.y*k+correction.y)*a.z,a.z});
+            // Facing is the projection basis; internal animation is untouched.
+            p->right=rawBasis.right;p->spawnUp=rawBasis.up;p->facing=rawBasis.forward*(-1.f);
+        }
+        if(bounds.any&&(std::abs(fit.x)+std::abs(fit.y)+1.f-fit.scale)>.001f)++scene.guardianCorrections;
+    };
+    frameThird(scene.panels,0);
+    // Outgoing panels retain frozen world anchors and fade at their last location.
     // Each dense cue uses bounded pages: preserve timestamp order and fade the old page
     // before the next page starts. No independently clamped positions or stacked pages.
     int activePage=0;
@@ -2150,7 +2204,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float target=panel.pixelScale*float(panel.fontPercent)*.01f*panel.apparentScale*factor;
             baseScale=(panel.pixelScale*float(panel.fontPercent)*.01f+(target-panel.pixelScale*float(panel.fontPercent)*.01f)*panelFlight)*panel.motionFit;
         }
-        baseScale*=panel.continuityScale;
+        baseScale*=panel.continuityScale*panel.screenFit;
         const float entryAge=leaving?panel.exitEntryAge:panel.animationAge;
         const float pulseFade=1.f-smoothstep(entryAge/340.f);
         const float enter=smoothstep(entryAge/270.f);
@@ -2361,7 +2415,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float visualDepth=std::max(.8f,dot(panel.visualAnchor-cam,rawBasis.forward));
             const float normalSize=std::clamp(std::sqrt(magnitude2(panel.visualAnchor-cam))*.36f,.40f,1.2f);
             const float flightSize=std::clamp(visualDepth*.16f,.40f,4.f);
-            const float size=normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f);
+            const float size=(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit;
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
                 const auto s=lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);

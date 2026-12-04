@@ -841,6 +841,7 @@ int main(){
                 if(previousKnown&&mode!=2&&mode!=3&&i>40&&i<95)maximumStep=std::max(maximumStep,lm_lyrics_motion::length(relative-previousRelative));
                 previousRelative=relative;previousKnown=true;
                 assert(declared<=32000*4);
+                if(mode!=2&&mode!=3&&side!=0){assert(panel.screenFit>0.f&&panel.screenFit<=1.f);}
             }
         }
         if(!(reveal&&maximumStep<1.5f))std::fprintf(stderr,"Beta4 mode=%d side=%d turn=%d instrumental=%d step=%f\n",mode,side,int(turn),int(instrumental),maximumStep);

@@ -5,6 +5,7 @@
 #include "LucideIcons.hpp"
 #include "WorldLyrics3D.hpp"
 #include "HudLyricLayout.hpp"
+#include "DefaultSettings.hpp"
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
 #include "OreUIPalette.hpp"
@@ -2659,6 +2660,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricAdaptiveQuality","Adaptive visual quality",14,0,1,true},
     {"lyricQualityProfile","Visual quality profile",10,0,3,false},
     {"lyricFrequencyWave","Frequency wave strength (%)",14,0,100,false},
+    {"lyricThirdStabilization","Third person stabilization (%)",16,0,100,false},
+    {"lyricScreenFraming","Third person framing (%)",16,0,100,false},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -3225,6 +3228,7 @@ public:
                         savedSettings_[row.substr(0,eq)]=row.substr(eq+1);
                 }
             }
+            lm_defaults::seedFresh(savedSettings_);
             if(savedSettings_.find("hudLyricPosition")==savedSettings_.end())
                 savedSettings_["hudLyricPosition"]=
                     savedSettings_["lyricBelow"]=="true"||savedSettings_["lyricBelow"]=="1"?"2":"0";
@@ -4420,6 +4424,10 @@ private:
             try{lm_world3d::lyricQualityProfile=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="lyricFrequencyWave") {
             try{lm_world3d::lyricFrequencyWave=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricThirdStabilization") {
+            try{lm_world3d::lyricThirdStabilization=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricScreenFraming") {
+            try{lm_world3d::lyricScreenFraming=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="hudCapsuleLength") {
             try{hudCapsuleLength_=std::clamp(std::stoi(std::string(v)),30,150);}catch(...){}
         } else if(k=="hudCapsuleHeight") {
@@ -4657,6 +4665,8 @@ private:
         if(k=="lyricAdaptiveQuality")return lm_world3d::lyricAdaptiveQuality;
         if(k=="lyricQualityProfile")return lm_world3d::lyricQualityProfile;
         if(k=="lyricFrequencyWave")return lm_world3d::lyricFrequencyWave;
+        if(k=="lyricThirdStabilization")return lm_world3d::lyricThirdStabilization;
+        if(k=="lyricScreenFraming")return lm_world3d::lyricScreenFraming;
         if(k=="hudCapsuleLength")return hudCapsuleLength_;
         if(k=="hudCapsuleHeight")return hudCapsuleHeight_;
         if(k=="hudCapsuleOverflow")return hudCapsuleOverflow_;
