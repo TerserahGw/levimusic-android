@@ -77,6 +77,14 @@ public final class LyricsFinder {
     private static boolean hasWordTiming(String raw){
         return raw!=null&&raw.matches("(?s).*<\\d{1,3}:\\d{2}(?:[.\\:]\\d+)?>.*");
     }
+    private static double wordCoverage(String raw){
+        if(raw==null||raw.isEmpty())return 0;
+        int lines=0,rich=0;
+        for(String row:raw.split("\\r?\\n"))if(hasTimedLyrics(row)&&!row.replaceAll("\\[[^]]*\\]|<[^>]*>","").trim().isEmpty()){
+            lines++;if(hasWordTiming(row))rich++;
+        }
+        return lines==0?0:(double)rich/lines;
+    }
     // Reject short, badly offset or empty responses before selecting a provider.
     static boolean usable(String raw,int duration){
         if(!hasTimedLyrics(raw)||raw.length()>500000)return false;
@@ -232,8 +240,13 @@ public final class LyricsFinder {
                 int rank=score(title,artist,duration,item.optString("name"),candidateArtist,ms);
                 if(rank>best){best=rank;id=item.optLong("id");}
             }
-            if(best<100||id<=0)return "";
-            JSONObject lyric=new JSONObject(fetch("https://music.163.com/api/song/lyric?id="+id+"&lv=1&kv=0&tv=0"));
+            if(best<130||id<=0)return "";
+            String amll=WordTimedTtml.convert(fetch("https://raw.githubusercontent.com/amll-dev/amll-ttml-db/refs/heads/main/ncm-lyrics/"+id+".ttml"));
+            if(usable(amll,duration)&&hasWordTiming(amll))return amll;
+            JSONObject lyric=new JSONObject(fetch("https://music.163.com/api/song/lyric?id="+id+"&lv=1&kv=0&tv=0&yv=1"));
+            JSONObject yrc=lyric.optJSONObject("yrc");
+            String rich=WordTimedYrc.convert(yrc==null?"":yrc.optString("lyric"),duration);
+            if(usable(rich,duration)&&hasWordTiming(rich))return rich;
             JSONObject lrc=lyric.optJSONObject("lrc");
             String raw=lrc==null?"":lrc.optString("lyric");
             return usable(raw,duration)?raw:"";
@@ -292,7 +305,7 @@ public final class LyricsFinder {
     private static synchronized JSONObject cachedLyrics(Context context,String key){
         if(key.isEmpty())return null;
         String raw=automaticCache.get(key);if(raw==null&&context!=null)raw=context.getSharedPreferences("levimusic_auto_lyrics_v1",Context.MODE_PRIVATE).getString(key,"");
-        try{JSONObject entry=new JSONObject(raw==null?"":raw);if(System.currentTimeMillis()-entry.optLong("cachedAt")>7L*24*3600*1000)return null;return entry;}catch(Exception ignored){return null;}
+        try{JSONObject entry=new JSONObject(raw==null?"":raw);long ttl=hasWordTiming(entry.optString("syncedLyrics"))?7L*24*3600*1000:15L*60*1000;if(System.currentTimeMillis()-entry.optLong("cachedAt")>ttl)return null;return entry;}catch(Exception ignored){return null;}
     }
     private static synchronized void cacheLyrics(Context context,String key,JSONObject result){
         if(key.isEmpty()||!result.optBoolean("success")||result.toString().length()>250000)return;
@@ -307,7 +320,7 @@ public final class LyricsFinder {
         if(preferred!=0){String cleaned=LyricTitle.clean(title,artist);if(cleaned.isEmpty())cleaned=title;String chosen="",label="";switch(preferred){
             case 1:chosen=raw;label="local LRC";break;case 2:chosen=lrcRed(cleaned,artist,duration);label="lrc.red";break;
             case 3:chosen=betterLyrics(cleaned,artist,duration);label="BetterLyrics TTML";break;case 4:chosen=lrclib(cleaned,artist,duration);label="LRCLIB";break;
-            case 5:chosen=netease(cleaned,artist,duration);label="NetEase";break;case 6:chosen=qq(cleaned,artist,duration);label="QQ Music / BetterLyrics";break;
+            case 5:chosen=netease(cleaned,artist,duration);label="NetEase / AMLL";break;case 6:chosen=qq(cleaned,artist,duration);label="QQ Music / BetterLyrics";break;
             case 7:String[] alt=liriqo(cleaned,artist,duration);chosen=alt[0];label=alt[1];break;case 8:chosen=captions(videoUrl);label="YouTube captions";break;
         }JSONObject explicit=new JSONObject();try{boolean ok=usable(chosen,duration);explicit.put("success",ok).put("source",ok?label:"Selected source unavailable").put("syncedLyrics",ok?chosen:"").put("romanizedLyrics",ok?LyricsRomanizer.lrc(chosen,title,language):"");}catch(Exception ignored){}return explicit;}
         String key=cacheKey(title,artist,duration,videoUrl,language);if(raw.isEmpty()){JSONObject cached=cachedLyrics(context,key);if(cached!=null)return cached;}
@@ -325,7 +338,7 @@ public final class LyricsFinder {
             tasks.add(completed.submit(()->new Found(lrcRed(lookupTitle,artist,duration),"lrc.red",80)));
             tasks.add(completed.submit(()->new Found(betterLyrics(lookupTitle,artist,duration),"BetterLyrics TTML",75)));
             tasks.add(completed.submit(()->new Found(lrclib(lookupTitle,artist,duration),"LRCLIB",50)));
-            tasks.add(completed.submit(()->new Found(netease(lookupTitle,artist,duration),"NetEase",45)));
+            tasks.add(completed.submit(()->new Found(netease(lookupTitle,artist,duration),"NetEase / AMLL",86)));
             tasks.add(completed.submit(()->new Found(kugou(lookupTitle,artist,duration),"KuGou / BetterLyrics",40)));
             tasks.add(completed.submit(()->new Found(qq(lookupTitle,artist,duration),"QQ Music / BetterLyrics",84)));
             tasks.add(completed.submit(()->{
@@ -341,16 +354,16 @@ public final class LyricsFinder {
                     Future<Found> next=completed.poll(remaining,TimeUnit.NANOSECONDS);
                     if(next==null)break;
                     Found found=next.get();
-                    int quality=found.quality+(hasWordTiming(found.lyrics)?100:0);
+                    int quality=found.quality+(hasWordTiming(found.lyrics)?100+(int)(20*wordCoverage(found.lyrics)):0);
                     if(quality>best&&usable(found.lyrics,duration)){
                         raw=found.lyrics;source=found.provider;best=quality;
-                        if(best>=180)break;
+                        if(best>=186&&wordCoverage(raw)>=0.75)break;
                     }
                 }catch(Exception ignored){/* an unavailable source does not block the rest */}
             }
             for(Future<Found> task:tasks)if(!task.isDone())task.cancel(true);
         }
-        if(raw.isEmpty()){raw=captions(videoUrl);source="YouTube captions";}
+        // Captions were already attempted in the bounded resolver; do not retry synchronously.
         JSONObject result=new JSONObject();
         try{result.put("success",!raw.isEmpty()).put("source",raw.isEmpty()?"none":source)
             .put("syncedLyrics",raw).put("romanizedLyrics",LyricsRomanizer.lrc(raw,title,language));}

@@ -147,7 +147,7 @@ inline float crossfade(float ms,float duration){
     const float p=std::clamp(ms/std::max(1.f,duration),0.f,1.f);
     return p*p*(3.f-2.f*p);
 }
-inline float capsuleWidth(float screen){return std::max(1.f,screen*.58f);}
+inline float capsuleWidth(float screen,int length=50,int font=100){return std::max(1.f,screen*std::clamp(.58f*float(std::clamp(length,30,150))*.01f*float(std::clamp(font,60,200))*.01f,.08f,.90f));}
 struct Pill{float x=0.f,width=0.f;};
 inline Pill interpolatePill(float previousX,float previousW,float x,float width,float progress,float left,float right){
     progress=std::clamp(progress,0.f,1.f);

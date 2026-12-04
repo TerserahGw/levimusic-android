@@ -16,7 +16,10 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
   {auto a=capsulePlan("日本語の歌",3.f,fallbackWidth);assert(a.parts.size()==2&&!a.scroll);
    assert(a.parts[0].text+a.parts[1].text=="日本語の歌");assert(safePrefix("日本語の歌",a.parts[1].offset)==a.parts[1].offset);
    assert(capsulePlan("日本語の歌",3.f,fallbackWidth,{9,15}).parts[1].offset==9);}
-  assert(std::abs(capsuleWidth(1000.f)-580.f)<.01f);
+  assert(std::abs(capsuleWidth(1000.f)-290.f)<.01f);
+  assert(std::abs(capsuleWidth(1000.f,50,150)-435.f)<.01f);
+  assert(std::abs(capsuleWidth(1000.f,100,100)-580.f)<.01f);
+  assert(capsuleWidth(1000.f,150,200)<=900.01f);
   assert(capsuleEnd(1000,5000,0,0,4)==5000);
   assert(capsuleEnd(1000,25000,0,0,4)==7500);
   assert(capsuleEnd(1000,25000,0,0,100)==25000);

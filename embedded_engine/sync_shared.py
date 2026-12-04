@@ -3,7 +3,7 @@ from pathlib import Path
 src=Path(__file__).resolve().parent.parent/"companion/app/src/main/java/com/reaaurelis/levimusic/bridge"
 dst=Path(__file__).resolve().parent/"build/generated/shared/com/reaaurelis/levimusic/embedded"
 dst.mkdir(parents=True,exist_ok=True)
-for name in ["LyricsFinder","LyricsRomanizer","LyricsStore","LyricTitle","LyricText","WordTimedQrc","WordTimedTtml","SpotifyLink","SpotifyConverter","RecordingMatcher","AudioFormat","AudioTuning"]:
+for name in ["LyricsFinder","LyricsRomanizer","LyricsStore","LyricTitle","LyricText","WordTimedQrc","WordTimedTtml","WordTimedYrc","SpotifyLink","SpotifyConverter","RecordingMatcher","AudioFormat","AudioTuning"]:
     s=(src/(name+".java")).read_text(encoding="utf-8").replace("package com.reaaurelis.levimusic.bridge;","package com.reaaurelis.levimusic.embedded;")
     if name=="LyricsFinder":
         s=s.replace('String raw=LyricsStore.get(context,title,artist),source="local LRC";','String raw=context==null?"":LyricsStore.get(context,title,artist),source="local LRC";')
