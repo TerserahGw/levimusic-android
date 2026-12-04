@@ -5666,14 +5666,35 @@ private:
                         const std::string full=lm_hud_layout::truncate(item.line,size_t(hudLyricMaxChars_.load()));
                         const std::string reading=readingEnabled?lm_hud_layout::truncate(item.romanized,size_t(hudLyricMaxChars_.load())):std::string{};
                         auto measure=[&](const std::string& s){return hudWidth(s,1.f);};
+                        const bool scrolling=capsule&&!readingEnabled&&!item.words.empty()&&
+                            lm_lyrics_glyphs::independentRun(full)&&measure(full)*nominalSize>maxWidth&&
+                            std::all_of(item.words.begin(),item.words.end(),[&](const auto& word){return measure(word.text)*nominalSize<maxWidth*.86f;});
                         auto rows=lm_hud_layout::wrap(full,maxWidth/nominalSize,hudLyricWrap_.load()?2:1,measure);
+                        float scrollX=0.f;
+                        if(scrolling){
+                            size=nominalSize;
+                            const size_t n=lm_timing::revealedCount(item.words,elapsed);
+                            auto targetAt=[&](size_t count){
+                                if(!count)return 0.f;
+                                const auto& word=item.words[count-1];
+                                const auto before=lm_timing::revealedText(item.line,item.words,word.startMs-1);
+                                const auto after=lm_timing::revealedText(item.line,item.words,word.startMs);
+                                const float center=(measure(full.substr(0,lm_hud_layout::safePrefix(full,before.size())))+
+                                    measure(full.substr(0,lm_hud_layout::safePrefix(full,after.size()))))*.5f;
+                                return lm_hud_layout::scrollTarget(center,measure(full),maxWidth/size);
+                            };
+                            const float blend=n?lm_world3d::smoothstep(float(elapsed-item.words[n-1].startMs)/150.f):1.f;
+                            const float previous=targetAt(n?n-1:0),target=targetAt(n);
+                            auto window=lm_hud_layout::scrollWindow(full,maxWidth/size,previous+(target-previous)*blend,measure);
+                            rows={std::move(window.row)};scrollX=window.x*size;
+                        }
                         const float readRatio=hudLyricReadingSize_.load()*.01f;
                         float widthEm=0.f;for(const auto& row:rows)widthEm=std::max(widthEm,measure(row.text));
                         widthEm=std::max(widthEm,measure(reading)*readRatio);
-                        size=std::min(size,maxWidth/std::max(.01f,widthEm));
+                        if(!scrolling)size=std::min(size,maxWidth/std::max(.01f,widthEm));
                         const float readSize=size*readRatio,step=size*1.24f;
                         const float gap=size*hudLyricReadingGap_.load()*.0104f;
-                        const float blockWidth=widthEm*size;
+                        const float blockWidth=capsule?maxWidth:widthEm*size;
                         const float height=size*1.45f+step*float(rows.size()-1)+(readingEnabled?gap:0.f);
                         float anchor=independent?l.w*hudLyricX_.load()*.01f:capsule?l.w*.5f:(alignment==2?l.mini.x+l.mini.w-3*u:l.mini.x+3*u);
                         float y=independent?l.h*hudLyricY_.load()*.01f:(pos>=2?l.mini.y+l.mini.h+18*u:l.mini.y-height-3*u);
@@ -5692,7 +5713,7 @@ private:
                         // of the same dimmed line, without re-centering each word.
                         for(size_t ri=0;ri<rows.size();++ri){
                             const auto& row=rows[ri];const float rw=hudWidth(row.text,size);
-                            const float x=left+(blockWidth-rw)*.5f*float(alignment);
+                            const float x=scrolling?left+scrollX:left+(blockWidth-rw)*.5f*float(alignment);
                             const float yy=y+size+float(ri)*step;
                             if(item.words.empty()){outlineText(x,yy,row.text,size,alpha);continue;}
                             auto prefixFor=[&](const std::string& source){return row.text.substr(0,lm_hud_layout::safePrefix(row.text,source.size()>row.offset?source.size()-row.offset:0));};
@@ -5707,7 +5728,7 @@ private:
                                         if(range.end>range.begin){
                                             const std::string word=row.text.substr(range.begin,range.end-range.begin);
                                             const float wx=x+hudWidth(row.text.substr(0,range.begin),size),ww=hudWidth(word,size);
-                                            const float pad=std::min(padding*.28f,size*.18f);
+                                            const float pad=std::min({padding*.28f,size*.18f,std::max(0.f,wx-left+padding*.5f),std::max(0.f,left+blockWidth+padding*.5f-wx-ww)});
                                             const float appear=lm_world3d::smoothstep(float(elapsed-item.words[shown-1].startMs)/90.f);
                                             box({wx-pad,yy-size*1.05f,ww+2.f*pad,size*1.27f},withAlpha(ambientSecondary,int(std::clamp(alpha,0.f,1.f)*(170.f+75.f*appear))),size*.62f);
                                             outlineText(wx,yy,word,size,alpha,0xFFFFFFU);

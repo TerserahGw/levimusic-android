@@ -36,6 +36,30 @@ inline WordRange activeRange(const std::string& row,size_t offset,size_t previou
     while(end>begin&&row[end-1]==' ')--end;
     return {begin,end};
 }
+// Draw only complete visible glyphs when the launcher has no scissor
+// command. Measure in the same coordinate system as the caller.
+struct Window{Row row;float x=0.f;};
+template<class Measure> inline Window scrollWindow(const std::string& full,float viewport,float scroll,Measure measure){
+    viewport=std::max(1.f,viewport);
+    scroll=std::clamp(scroll,0.f,std::max(0.f,measure(full)-viewport));
+    size_t begin=0,end=0;
+    float left=0.f;
+    for(size_t i=0;i<full.size();i=next(full,i)){
+        const float at=measure(full.substr(0,i));
+        if(at+.001f>=scroll){begin=i;left=at-scroll;break;}
+        begin=next(full,i);left=measure(full.substr(0,begin))-scroll;
+    }
+    end=begin;
+    while(end<full.size()){
+        const size_t n=next(full,end);
+        if(left+measure(full.substr(begin,n-begin))>viewport+.001f)break;
+        end=n;
+    }
+    return {{full.substr(begin,end-begin),begin},std::max(0.f,left)};
+}
+inline float scrollTarget(float wordCenter,float totalWidth,float viewport){
+    return std::clamp(wordCenter-viewport*.5f,0.f,std::max(0.f,totalWidth-viewport));
+}
 inline float alignedLeft(float anchor,float width,int alignment,float screen,float margin){
     return std::clamp(anchor-width*.5f*float(std::clamp(alignment,0,2)),margin,std::max(margin,screen-margin-width));
 }
