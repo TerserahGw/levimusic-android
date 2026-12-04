@@ -2411,7 +2411,7 @@ inline bool showSettingRow(const SettingRow& row){
     if((k.starts_with("lyricV3")||k.starts_with("lyricV4")||k.starts_with("lyricV5"))&&k!="lyricV3Enabled"&&!lm_world3d::lyricV3Enabled.load())return false;
     return true;
 }
-constexpr std::array<SettingRow,215> quickSettings{{
+constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricV2Words","Words per group",13,1,4,false},
     {"lyricV2Chars","East Asian characters per group",13,1,6,false},
     {"lyricV2Phrase","Phrase grouping (line timing)",13,0,1,true},
@@ -2630,7 +2630,7 @@ constexpr std::array<SettingRow,215> quickSettings{{
     {"immersiveSound","Immersive Sound [Bridge / Media3]",4,0,1,true},
     {"immersiveMode","Environment: Auto / Cave / Underwater",4,0,2,false},
     {"compactUi","Compact UI [WIP]",3,0,1,true},
-}};
+});
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
     return {l.right.x+l.right.w-11*u-(count-index)*width,l.right.y+103*u,width-3*u,19*u};

@@ -52,8 +52,16 @@ inline float vocalSparkle(float age,float duration){
     if(age<0.f)return 0.f;
     const float window=std::clamp(duration*.8f,150.f,420.f);
     const float p=std::clamp(age/window,0.f,1.f);
-    return std::sin(p*3.14159265358979323846f)*(1.f-p);
+    return std::clamp(std::sin(p*3.14159265358979323846f)*(1.f-p),0.f,1.f);
 }
+// Soft glow uses the existing single optional quad, not extra layers.
+struct GlowProfile{float size,opacity;};
+inline GlowProfile softGlow(float gain,float strength,int tier){
+    const float s=std::clamp(strength,0.f,1.f),g=std::clamp(gain,0.f,2.f);
+    const float quality=1.f-.12f*float(std::clamp(tier,0,2));
+    return {2.5f+.8f*s*quality,std::clamp((.22f+.25f*s)*g,0.f,.65f)};
+}
+inline float shadowOpacity(float coverage){return .78f*std::clamp(coverage,0.f,1.f);}
 enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8 };
 struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
 inline size_t budget(int quality,float frameMs){

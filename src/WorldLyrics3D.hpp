@@ -2193,6 +2193,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
         };
         const auto& groups=panel.frameGroups;
+        const auto glowProfile=lm_lyrics_fx::softGlow(glowGain,fxStrength,panel.detailTier);
+        const bool persistentGlow=lyricFxGlow.load();
         std::array<lm_lyrics_animation::WordMotion,4> vocalMotion{};
         if(!leaving&&layered&&panel.explicitWordMap&&panel.wordCount>1&&!panel.reading){
             const int entrance=directPanel(panel)?panelDirection(panel).entrance:lyricV2Entrance.load();
@@ -2217,7 +2219,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         for(int pass=0;pass<2;++pass){
             const bool outline=pass==0;
             if(outline&&typography==3)continue;
-            const Vec3 shadowShift=outline&&typography==1?right*(scale*.8f)-up*(scale*1.1f):Vec3{};
+            const Vec3 shadowShift=outline&&typography==1?right*(scale*.95f)-up*(scale*1.25f):Vec3{};
             const auto origin=anchor-cam+up*(lift-panel.glyphCenterY*scale)+panel.facing*(outline?0.f:.001f)+shadowShift;
             const auto& pixels=outline?panel.outline:panel.pixels;
             for(size_t pixelIndex=0;pixelIndex<pixels.size();++pixelIndex){
@@ -2258,7 +2260,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 if(!leaving&&!panel.reading&&animationStyle==lm_lyrics_animation::Style::Karaoke&&scene.words.empty())
                     tint=panel.partIndex==currentPart?lm_lyrics_fx::Color{.62f,.92f,1.f}:lm_lyrics_fx::Color{.29f,.32f,.40f};
                 if(!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
-                const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*float(p.coverage)/255.f*focused*(outline&&typography!=0?outlineStrength:1.f);
+                const float coverage=float(p.coverage)/255.f;
+                const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*(outline&&typography==1?lm_lyrics_fx::shadowOpacity(coverage):coverage)*focused*(outline&&typography!=0?outlineStrength:1.f);
                 const bool emphasizeWord=!leaving&&panel.explicitWordMap&&panel.wordCount>1;
                 const auto vocal=vocalMotion[std::min<size_t>(3,p.word)];
                 const float wordScale=emphasizeWord?(1.f+.12f*float(lyricV2WordSize.load())*.01f*panel.wordEmphases[std::min<size_t>(3,p.word)])*(1.f+(vocal.scale-1.f)*motionDamping):1.f;
@@ -2271,7 +2274,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                         tessColor(tess,color[0],color[1],color[2],std::clamp(a,0.f,1.f));quad(at,size*wordScale);
                     };
                     if(panel.fxMask&lm_lyrics_fx::Echo)emit(location+right*(p.x*scale*.16f*impact)+up*(p.y*scale*.16f*impact)-panel.facing*.004f,tint,opacity*fxStrength*.45f*impact,1.25f);
-                    if(panel.fxMask&lm_lyrics_fx::Glow)emit(location+panel.facing*.002f-right*(scale*1.2f)+up*(scale*1.2f),lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.35f),opacity*fxStrength*.70f*glowGain*(lyricFxGlow.load()?1.f:impact),3.4f);
+                    if(panel.fxMask&lm_lyrics_fx::Glow){const float offset=(glowProfile.size-1.f)*.5f*scale;emit(location+panel.facing*.002f-right*offset+up*offset,lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.24f),opacity*fxStrength*glowProfile.opacity*(persistentGlow?1.f:impact),glowProfile.size);}
                     if(panel.fxMask&lm_lyrics_fx::Split){
                         emit(behind-right*(.035f+.035f*fxStrength*splitGain),{1.f,.18f,.34f},opacity*fxStrength*.70f*(lyricFxSplit.load()?1.f:impact));
                         emit(behind+right*(.035f+.035f*fxStrength*splitGain),{.15f,.90f,1.f},opacity*fxStrength*.70f*(lyricFxSplit.load()?1.f:impact));

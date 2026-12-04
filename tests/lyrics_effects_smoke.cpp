@@ -19,4 +19,7 @@ int main(){
  assert(color(6,white,1,0,cover[0],cover[2],cover)==cover[2]);
  assert(color(6,white,.5f,0,cover[0],cover[2],cover)[1]>.5f);
  assert(vocalSparkle(-1,300)==0&&vocalSparkle(80,300)>0&&std::abs(vocalSparkle(500,300))<.0001f);
+ for(int tier=0;tier<3;++tier){auto glow=softGlow(2.f,1.f,tier);assert(glow.size>=2.5f&&glow.size<=3.3f&&glow.opacity<=.65f);}
+ assert(softGlow(1.f,1.f,2).size<softGlow(1.f,1.f,0).size);
+ assert(shadowOpacity(0.f)==0.f&&shadowOpacity(1.f)<1.f);
 }

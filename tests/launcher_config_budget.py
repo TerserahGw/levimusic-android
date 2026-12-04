@@ -32,6 +32,7 @@ dynamics = set(re.findall(r'\{"(lyricV5[^"]+)"\s*,', source))
 assert len(dynamics) == 15, f"Expected 15 internal flight settings, got {len(dynamics)}"
 assert {"lyricV5VerticalSpread","lyricV5Spacing","lyricV5Cinematic"}.issubset(dynamics)
 assert dynamics.isdisjoint(keys)
+assert "constexpr auto quickSettings=std::to_array<SettingRow>({" in source, "Internal settings count must be inferred"
 for key in dynamics:
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui
 print(f"Beta5 dynamics controls: {len(dynamics)}; native registry unchanged")
