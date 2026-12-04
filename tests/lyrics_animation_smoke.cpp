@@ -45,4 +45,5 @@ int main(){
     assert(timedWord(100,0,100,2,100).settled==1.f);
     assert(timedWord(300,0,100,2,100).settled<.85f);
     assert(timedWord(500,0,100,1,100).scale==1.f);
+ {auto shortV=lm_lyrics_animation::expression(105,100,250,.6f,.4f);auto longV=lm_lyrics_animation::expression(600,100,1500,.6f,.4f);auto ended=lm_lyrics_animation::expression(1800,100,1500,.6f,.4f);assert(shortV.scale>1.f&&longV.glow>shortV.glow&&ended.scale==1.f&&ended.glow==0.f);}
 }

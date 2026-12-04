@@ -251,6 +251,23 @@ template<class V> struct PlayerFollow {
         return v;
     }
 };
+// Render-space origin: the camera already moves every render frame. Only
+// filter the residual player offset and intentional inertia, not world travel.
+// This removes the extra tick-position spring from player-follow modes.
+template<class V> struct RenderFollow {
+    V residual{},inertia{};bool known=false;
+    V update(V camera,V visualPlayer,V velocity,float dt,float strength,int duration,bool elastic,bool damping,bool reset){
+        const V target=visualPlayer-camera;
+        const float s=std::clamp(strength,0.f,1.f);
+        const V wanted=limit(velocity*(-(elastic?.065f:.012f)*s),elastic?1.65f:.28f);
+        if(!known||reset){residual=target;inertia={};known=true;}
+        else {const float tau=damping?65.f+95.f*s:45.f;
+            residual=mix(residual,target,response(dt,tau));
+            inertia=mix(inertia,wanted,response(dt,float(std::clamp(duration,100,800))*(elastic?1.f:.55f)));
+        }
+        return camera+residual+inertia;
+    }
+};
 // Shared parallax shift in angular space. Keep the whole packed page
 // together and avoid independent per-word visibility corrections.
 template<class V> inline V cameraParallax(V smoothed,V forward,V right,V up){

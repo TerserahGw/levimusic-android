@@ -2649,6 +2649,14 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricSpatialSpread","Motion adaptive spread (%)",16,0,100,false},
     {"lyricSmartLifetime","Smart lyric lifetime",14,0,1,true},
     {"lyricSmartPrefetch","Lyrics prefetch",0,0,1,true},
+    {"lyricUniversalStabilizer","Universal stabilizer",16,0,1,true},
+    {"lyricAdaptiveDamping","Adaptive damping",16,0,1,true},
+    {"lyricVocalExpression","Vocal expression",14,0,1,true},
+    {"lyricExpressionStrength","Expression strength (%)",14,0,100,false},
+    {"lyricReactiveGlow","Reactive glow (%)",14,0,100,false},
+    {"lyricReactiveStardust","Reactive stardust (%)",14,0,100,false},
+    {"lyricReactiveTrail","Motion trail strength (%)",14,0,100,false},
+    {"lyricAdaptiveQuality","Adaptive visual quality",14,0,1,true},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -4390,6 +4398,22 @@ private:
             lm_world3d::lyricSmartLifetime=v=="true"||v=="1";
         } else if(k=="lyricSmartPrefetch") {
             lyricSmartPrefetch_=v=="true"||v=="1";
+        } else if(k=="lyricUniversalStabilizer") {
+            lm_world3d::lyricUniversalStabilizer=v=="true"||v=="1";
+        } else if(k=="lyricAdaptiveDamping") {
+            lm_world3d::lyricAdaptiveDamping=v=="true"||v=="1";
+        } else if(k=="lyricVocalExpression") {
+            lm_world3d::lyricVocalExpression=v=="true"||v=="1";
+        } else if(k=="lyricExpressionStrength") {
+            try{lm_world3d::lyricExpressionStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricReactiveGlow") {
+            try{lm_world3d::lyricReactiveGlow=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricReactiveStardust") {
+            try{lm_world3d::lyricReactiveStardust=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricReactiveTrail") {
+            try{lm_world3d::lyricReactiveTrail=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricAdaptiveQuality") {
+            lm_world3d::lyricAdaptiveQuality=v=="true"||v=="1";
         } else if(k=="hudCapsuleLength") {
             try{hudCapsuleLength_=std::clamp(std::stoi(std::string(v)),30,150);}catch(...){}
         } else if(k=="hudCapsuleHeight") {
@@ -4528,7 +4552,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","embeddedEngine","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","embeddedEngine","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -4617,6 +4641,14 @@ private:
         if(k=="lyricSpatialSpread")return lm_world3d::lyricSpatialSpread;
         if(k=="lyricSmartLifetime")return lm_world3d::lyricSmartLifetime;
         if(k=="lyricSmartPrefetch")return lyricSmartPrefetch_;
+        if(k=="lyricUniversalStabilizer")return lm_world3d::lyricUniversalStabilizer;
+        if(k=="lyricAdaptiveDamping")return lm_world3d::lyricAdaptiveDamping;
+        if(k=="lyricVocalExpression")return lm_world3d::lyricVocalExpression;
+        if(k=="lyricExpressionStrength")return lm_world3d::lyricExpressionStrength;
+        if(k=="lyricReactiveGlow")return lm_world3d::lyricReactiveGlow;
+        if(k=="lyricReactiveStardust")return lm_world3d::lyricReactiveStardust;
+        if(k=="lyricReactiveTrail")return lm_world3d::lyricReactiveTrail;
+        if(k=="lyricAdaptiveQuality")return lm_world3d::lyricAdaptiveQuality;
         if(k=="hudCapsuleLength")return hudCapsuleLength_;
         if(k=="hudCapsuleHeight")return hudCapsuleHeight_;
         if(k=="hudCapsuleOverflow")return hudCapsuleOverflow_;

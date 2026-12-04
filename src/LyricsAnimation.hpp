@@ -108,6 +108,18 @@ inline WordMotion timedWord(float position,int start,int end,int entrance,int st
     out.settled=1.f-.16f*smooth((position-float(end))/160.f);
     return out;
 }
+struct VocalExpression {float scale=1.f,lift=0.f,glow=0.f;};
+inline VocalExpression expression(float position,int start,int end,float strength,float energy){
+    if(position<float(start)||end<=start)return {};
+    const float duration=float(end-start),age=position-float(start);
+    const float attack=std::clamp(duration*.25f,55.f,160.f);
+    const float release=1.f-smooth((position-float(end))/240.f);
+    const float gate=smooth(age/attack)*release;
+    const float quick=std::sin(unit(age/std::clamp(duration*.85f,100.f,320.f))*3.14159265f);
+    const float sustained=unit((duration-220.f)/900.f);
+    const float s=unit(strength)*(.75f+.25f*unit(energy));
+    return {1.f+s*release*(.08f*quick+.055f*sustained*gate),s*gate*(.045f*sustained+.018f*std::sin(age*.009f)),s*gate*(.28f+.42f*sustained)};
+}
 inline bool groupVisible(Style style,float ageMs,unsigned group,int speedPercent){
     if(style!=Style::Typewriter&&style!=Style::Wave)return true;
     return std::max(0.f,ageMs)*float(std::clamp(speedPercent,50,200))*.01f>=float(group)*(style==Style::Typewriter?125.f:85.f);

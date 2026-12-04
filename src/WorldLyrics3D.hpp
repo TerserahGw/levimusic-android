@@ -80,7 +80,15 @@ inline std::atomic<int> lyricV4Stability{75};
 inline std::atomic<bool> lyricV5Cone{true};
 inline std::atomic<int> lyricSpatialVariation{60},lyricSpatialWordScale{35},lyricSpatialRotation{15},lyricSpatialDepth{40},lyricSpatialSpread{70};
 inline std::atomic<bool> lyricSmartLifetime{true};
-inline std::atomic<int> lyricFlightAnimStrength{85},lyricFlightFxStrength{80},lyricContinuityMs{300},lyricDirectorMode{0};
+inline std::atomic<bool> lyricUniversalStabilizer{true};
+inline std::atomic<bool> lyricAdaptiveDamping{true};
+inline std::atomic<bool> lyricVocalExpression{true};
+inline std::atomic<int> lyricExpressionStrength{60};
+inline std::atomic<int> lyricReactiveGlow{50};
+inline std::atomic<int> lyricReactiveStardust{35};
+inline std::atomic<int> lyricReactiveTrail{30};
+inline std::atomic<bool> lyricAdaptiveQuality{true};
+inline std::atomic<int> lyricFlightAnimStrength{85},lyricFlightFxStrength{80},lyricContinuityMs{350},lyricDirectorMode{0};
 inline std::atomic<int> lyricFlightStabilizer{80},lyricFlightPreset{0};
 inline std::atomic<int> lyricFlightVerticalDamping{70},lyricFlightTurnDamping{65},lyricFlightDepthDamping{70},lyricElytraBoost{70};
 inline std::atomic<bool> lyricV5Vertical{true};
@@ -562,6 +570,7 @@ struct Scene{
     lm_native_flight::GlideLatch nativeGlide;
     float movementBlend=0.f,transitionEnvelope=0.f,previousBlend=0.f,previousSpeed=0.f;
     lm_lyrics_motion::PlayerFollow<Vec3> playerFollow,elasticFollow;
+    lm_lyrics_motion::RenderFollow<Vec3> renderPlayer,renderElastic;
     lm_lyrics_motion::Spring<Vec3> trajectoryShift;
     int previousTracking=-1;
     lm_lyrics_motion::VisualPlayer<Vec3> visualPlayer;
@@ -1582,7 +1591,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float nearFlight=std::max(nearDistance,std::min(forwardDistance*.70f,speed*.30f+nearDistance));
     const float targetVertical=verticalPlacement?std::copysign(.11f,velocity.y):0.f;
     scene.flightVerticalWeight+=(float(verticalPlacement)-scene.flightVerticalWeight)*lm_lyrics_motion::response(dt,180.f);
-    const float targetQuality=std::clamp(30.f/std::max(16.7f,scene.frameMs),.30f,1.f);
+    const float targetQuality=lyricAdaptiveQuality.load()?std::clamp(30.f/std::max(16.7f,scene.frameMs),.30f,1.f):1.f;
     scene.flightQuality+=(targetQuality-scene.flightQuality)*lm_lyrics_motion::response(dt,targetQuality<scene.flightQuality?180.f:650.f);
     scene.flightVerticalBias+=(targetVertical-scene.flightVerticalBias)*lm_lyrics_motion::response(dt,90.f+260.f*lyricFlightVerticalDamping.load()*.01f);
     float desiredDepth=forwardDistance;
@@ -1631,8 +1640,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float variation=depthIntensity*.78f;
     const float spreadPreference=std::clamp((spread-1.f)*.5f,0.f,1.f);
     const Vec3 playerTarget=view.position+predicted;
-    const Vec3 playerOrigin=scene.playerFollow.update(playerTarget,dt,speed,stabilizerStrength,false,reset);
-    const Vec3 elasticOrigin=scene.elasticFollow.update(playerTarget,dt,speed,stabilizerStrength,true,reset);
+    const bool universal=lyricUniversalStabilizer.load()&&selectedTracking!=int(lm_lyrics_placement::Tracking::Camera);
+    const bool sharedFollow=universal&&(tracking==lm_lyrics_placement::Tracking::Player||tracking==lm_lyrics_placement::Tracking::Elastic||(tracking==lm_lyrics_placement::Tracking::Legacy&&lyricTrailFollow.load()));
+    const Vec3 playerOrigin=sharedFollow?scene.renderPlayer.update(cam,visualPlayer,trajectory,dt,stabilizerStrength,continuityMs,false,lyricAdaptiveDamping.load(),reset||trackingChanged):scene.playerFollow.update(playerTarget,dt,speed,stabilizerStrength,false,reset);
+    const Vec3 elasticOrigin=sharedFollow?scene.renderElastic.update(cam,visualPlayer,trajectory,dt,stabilizerStrength,continuityMs,true,lyricAdaptiveDamping.load(),reset||trackingChanged):scene.elasticFollow.update(playerTarget,dt,speed,stabilizerStrength,true,reset);
     // Preserve layout offsets in world coordinates. Flight only adds a shared,
     // bounded trajectory lead for player-relative modes; no camera repacking.
     const Vec3 shiftTarget=forwardEnabled?lm_lyrics_motion::limit(trajectory*.085f,2.8f)*adaptive:Vec3{};
@@ -1746,7 +1757,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             using lm_lyrics_placement::Tracking;
             Vec3 target=panel.anchor;
             if(tracking!=Tracking::World&&(tracking!=Tracking::Legacy||lyricTrailFollow.load())){
-                const Vec3 origin=tracking==Tracking::Elastic?elasticOrigin:tracking==Tracking::Player?playerOrigin:visualPlayer;
+                const Vec3 origin=tracking==Tracking::Elastic?elasticOrigin:tracking==Tracking::Player||(sharedFollow&&tracking==Tracking::Legacy)?playerOrigin:visualPlayer;
                 target=panel.anchor+(origin-panel.spawnPlayer);
                 if(tracking==Tracking::Player||tracking==Tracking::Elastic){
                     const Vec3 offset=panel.anchor-panel.spawnPlayer;
@@ -1761,7 +1772,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }
             }
             const float w=lm_lyrics_placement::followWeight(dt,lyricTrackingSmoothness.load(),tracking==Tracking::Elastic);
-            panel.visualAnchor=(tracking==Tracking::Player||tracking==Tracking::Elastic)?target:panel.visualAnchor+(target-panel.visualAnchor)*w;
+            panel.visualAnchor=(tracking==Tracking::Player||tracking==Tracking::Elastic||sharedFollow)?target:panel.visualAnchor+(target-panel.visualAnchor)*w;
             panel.visualLift=0.f;panel.facing=liveBasis.forward*(-1.f);panel.right=liveBasis.right;panel.spawnUp=liveBasis.up;recover();continue;
         }
         if(tracking!=lm_lyrics_placement::Tracking::Legacy){
@@ -1792,8 +1803,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             // The target follows the player. Older lyrics have a weaker spring
             // and a lower target gain, so they visibly trail without jitter.
             const float gain=panel.layoutMode?1.f:1.f-.32f*age;
-            const Vec3 target=panel.anchor+(scene.filteredPlayer-panel.spawnPlayer)*gain+worldShift*.45f;
-            panel.visualAnchor=panel.visualAnchor+(target-panel.visualAnchor)*
+            const Vec3 target=sharedFollow?panel.anchor+(playerOrigin-panel.spawnPlayer)+worldShift*.45f-lm_lyrics_motion::limit(trajectory*(.045f*(1.f-gain)),.75f):panel.anchor+(scene.filteredPlayer-panel.spawnPlayer)*gain+worldShift*.45f;
+            panel.visualAnchor=sharedFollow?target:panel.visualAnchor+(target-panel.visualAnchor)*
                 (followDt*(panel.layoutMode?1.f:1.f-.48f*age));
             const float targetLift=panel.layoutMode?0.f:riseForProgress(age);
             panel.visualLift+=(targetLift-panel.visualLift)*liftDt;
@@ -1830,8 +1841,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     // guardian correction. World Anchored is intentionally never altered.
     for(auto& panel:scene.panels){
         const Vec3 local=cameraLocal(rawBasis,panel.visualAnchor-cam);
-        if(local.z<=.8f||tracking==lm_lyrics_placement::Tracking::World){panel.continuity={};panel.relativeContinuity={};panel.continuityScale=1.f;continue;}
-        const Vec3 target{local.x/local.z,local.y/local.z,local.z};
+        if((local.z<=.8f&&!sharedFollow)||tracking==lm_lyrics_placement::Tracking::World){panel.continuity={};panel.relativeContinuity={};panel.continuityScale=1.f;continue;}
+        const float safeDepth=std::max(.8f,local.z);const Vec3 target{local.x/safeDepth,local.y/safeDepth,local.z};
         const float envelope=std::max(scene.transitionEnvelope,panel.recovering?.45f:0.f);
         if(cameraFlight&&panel.motionSlotValid&&panel.appeared&&(envelope>.015f||relayout)){
             const float transition=relayout?std::max(.65f,envelope):envelope;
@@ -1850,12 +1861,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const bool worldFollow=tracking==lm_lyrics_placement::Tracking::Player||
             tracking==lm_lyrics_placement::Tracking::Elastic||
             (tracking==lm_lyrics_placement::Tracking::Legacy&&lyricTrailFollow.load());
-        const Vec3 relative=panel.visualAnchor-visualPlayer;
+        const Vec3 followOrigin=sharedFollow?(tracking==lm_lyrics_placement::Tracking::Elastic?elasticOrigin:playerOrigin):visualPlayer;
+        const Vec3 relative=panel.visualAnchor-followOrigin;
         if(panel.appeared&&(worldFollow||cameraFlight)){
             const auto smoothed=panel.relativeContinuity.update(relative,scale,dt,envelope,continuityMs,reset||trackingChanged);
-            if(worldFollow&&envelope>.015f)
-                panel.visualAnchor=visualPlayer+lm_lyrics_motion::mix(relative,smoothed,smoothstep(envelope*4.f));
-            const float weight=smoothstep(envelope*4.f);
+            if(sharedFollow)panel.visualAnchor=followOrigin+smoothed;
+            else if(worldFollow&&envelope>.015f)panel.visualAnchor=visualPlayer+lm_lyrics_motion::mix(relative,smoothed,smoothstep(envelope*4.f));
+            const float weight=sharedFollow?1.f:smoothstep(envelope*4.f);
             const float visibleScale=scale+(panel.relativeContinuity.scale-scale)*weight;
             panel.continuityScale=std::clamp(visibleScale/std::max(.0001f,scale),.45f,2.2f);
         }else{panel.relativeContinuity={};panel.continuityScale=1.f;}
@@ -1974,10 +1986,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     const int fxMode=lyricFxColorMode.load(),fxDir=lyricFxDirection.load(),fxQuality=lyricFxQuality.load();
     const float fxStrength=float(std::clamp(lyricFxIntensity.load(),0,100))*.01f;
-    const float glowGain=(audioGlow.load()?1.f+.55f*rb:1.f)*(1.f+.25f*scene.caveVisual);
+    const float glowGain=(audioGlow.load()?1.f+1.10f*lyricReactiveGlow.load()*.01f*rb:1.f)*(1.f+.25f*scene.caveVisual);
     const float splitGain=audioSplit.load()?1.f+.6f*ro:1.f;
-    const float trailGain=audioTrail.load()?1.f+.7f*rm:1.f;
-    const float particleGain=audioParticles.load()?1.f+.7f*rt:1.f;
+    const float trailGain=(audioTrail.load()?1.f+.7f*rm:1.f)*(.40f+2.f*lyricReactiveTrail.load()*.01f);
+    const float particleGain=audioParticles.load()?lm_lyrics_fx::reactiveParticleGain(rt,ro,lyricReactiveStardust.load()*.01f):1.f;
     const float fxPhase=position*.00012f*float(lyricFxSpeed.load())*.01f;
     const auto colorA=lm_lyrics_fx::colorChoice(lyricFxColorA.load()),colorB=lm_lyrics_fx::colorChoice(lyricFxColorB.load());
     if(fxMode==4)for(size_t i=0;i<3;++i){
@@ -2078,9 +2090,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(!panel.trailStamp){panel.trailAnchor=center;panel.trailPrevious=center;panel.trailStamp=now;}
             if(playing&&now-panel.trailStamp>=100){panel.trailPrevious=panel.trailAnchor;panel.trailAnchor=center;panel.trailStamp=now;panel.trailReady=true;}
             const Vec3 rawTrail=panel.trailPrevious-center;
-            if(panel.trailReady&&magnitude2(rawTrail)>.0004f&&magnitude2(rawTrail)<4.f)
-                panel.trailDelta=normalized(rawTrail)*std::clamp(std::sqrt(magnitude2(rawTrail)),.09f,.42f);
-            else panel.trailDelta=panel.right*(-.075f-.055f*fxStrength)+Vec3{0,-.065f,0}; // stylized echo when stationary
+            const Vec3 trailTarget=panel.trailReady&&magnitude2(rawTrail)>.0004f&&magnitude2(rawTrail)<4.f?normalized(rawTrail)*std::clamp(std::sqrt(magnitude2(rawTrail)),.09f,.42f):panel.right*(-.075f-.055f*fxStrength)+Vec3{0,-.065f,0};
+            panel.trailDelta=lm_lyrics_motion::mix(panel.trailDelta,trailTarget,lm_lyrics_motion::response(dt,140.f));
             }
             unsigned mask=leaving?(panel.exitFxMask&wantedFx):wantedFx;
             if(!leaving&&(panel.animationAge<380.f||impactBeat>.15f)){if(lyricV2Echo.load())mask|=lm_lyrics_fx::Echo;if(lyricV2Glitch.load())mask|=lm_lyrics_fx::Split;if(lyricV2Glow.load())mask|=lm_lyrics_fx::Glow;}
@@ -2155,8 +2166,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         float beatLift=0.f;
         if(beats&&playing&&!leaving){const float pulseAge=float(now-beatPulseTime.load());
             const float strength=float(audioBeatStrength.load())*.01f*reactProfile;
-            const float pulse=pulseAge>=0.f&&pulseAge<360.f?1.f-smoothstep(pulseAge/360.f):0.f;
-            if(audioPulse.load())scale*=1.f+std::min(.22f,strength*(.14f*(spectrum?rb:beat)+.16f*pulse*(spectrum?ro:beat)));
+            const float pulse=lm_lyrics_fx::reactivePulse(pulseAge,spectrum?rb:beat,spectrum?ro:beat);
+            if(audioPulse.load())scale*=1.f+std::min(.22f,strength*(.14f*(spectrum?rb:beat)+.20f*pulse));
             if(audioBounce.load())beatLift=std::min(.16f,.18f*strength*pulse*(spectrum?ro:beat));
         }
         const float impact=std::max(1.f-smoothstep(panel.animationAge/300.f),impactBeat)*(directPanel(panel)?panelDirection(panel).impact:1.f);
@@ -2192,6 +2203,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(!leaving&&!panel.reading&&panel.experienceStage==0&&(!panel.explicitWordMap||panel.wordCount==1)){
             float emphasisDuration=.5f;if(panel.sourceWord>=0&&size_t(panel.sourceWord)<scene.words.size()){const auto& cue=scene.words[size_t(panel.sourceWord)];emphasisDuration=std::clamp(float(cue.endMs-cue.startMs)/1200.f,.15f,1.f);}
             scale*=1.f+(.12f*float(lyricV2WordSize.load())*.01f+.20f*lyricSpatialWordScale.load()*.01f*emphasisDuration)*panel.wordEmphasis;
+        }
+        lm_lyrics_animation::VocalExpression expression{};
+        if(lyricVocalExpression.load()&&!leaving&&!panel.reading&&panel.experienceStage==0&&activePanel&&newestWord>=0&&size_t(newestWord)<scene.words.size()){
+            const auto& cue=scene.words[size_t(newestWord)];expression=lm_lyrics_animation::expression(position,cue.startMs,cue.endMs,lyricExpressionStrength.load()*.01f,spectrum?rm:0.f);
+            scale*=expression.scale;lift+=expression.lift;
         }
         if(panel.experienceStage==2){
             const auto m=lm_lyrics_experience::instrumental(panel.experienceStyle,panel.animationAge*.001f,panel.partIndex,.8f);
@@ -2233,7 +2249,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
         };
         const auto& groups=panel.frameGroups;
-        const auto glowProfile=lm_lyrics_fx::softGlow(glowGain,fxStrength,panel.detailTier);
+        const auto glowProfile=lm_lyrics_fx::softGlow(glowGain+expression.glow,fxStrength,panel.detailTier);
         const bool persistentGlow=lyricFxGlow.load();
         std::array<lm_lyrics_animation::WordMotion,4> vocalMotion{};
         if(!leaving&&layered&&panel.explicitWordMap&&panel.wordCount>1&&!panel.reading){
@@ -2331,7 +2347,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(panel.visualSegments){
             const Vec3 center=anchor-cam+up*lift+panel.facing*.006f;
             const float visualDepth=std::max(.8f,dot(panel.visualAnchor-cam,rawBasis.forward));
-            const float size=adaptive>.012f&&lyricV5Scale.load()?std::clamp(visualDepth*.16f,.40f,4.f):std::clamp(std::sqrt(magnitude2(panel.visualAnchor-cam))*.36f,.40f,1.2f);
+            const float normalSize=std::clamp(std::sqrt(magnitude2(panel.visualAnchor-cam))*.36f,.40f,1.2f);
+            const float flightSize=std::clamp(visualDepth*.16f,.40f,4.f);
+            const float size=normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f);
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
                 const auto s=lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);

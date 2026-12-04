@@ -25,11 +25,11 @@ inline Motion instrumental(int style,float seconds,int part,float strength){
  const float t=std::max(0.f,seconds),phase=t*2.f+float(part)*.8f,s=std::clamp(strength,0.f,1.f);
  Motion m;
  switch(style){
- case 1:m.side=.27f*s*std::cos(phase);m.lift=.23f*s*std::sin(phase);break;
- case 2:m.lift=.23f*s*std::sin(phase);break;
+ case 1:m.side=.29f*s*std::cos(phase);m.lift=.23f*s*std::sin(phase)+.035f*s*std::sin(phase*.5f);m.scale=1.f+.05f*s*std::sin(phase);break;
+ case 2:m.lift=.23f*s*std::sin(phase);m.side=.055f*s*std::sin(phase*.6f);break;
  case 3:m.scale=.65f+.65f*std::abs(std::sin(t*3.5f+float(part)*.65f));break;
  case 4:m.scale=1.f+.42f*s*std::sin(t*3.f);break;
- case 5:m.lift=.20f*s*std::sin(phase*.7f);m.side=.10f*s*std::cos(phase);break;
+ case 5:m.lift=.20f*s*std::sin(phase*.7f);m.side=.10f*s*std::cos(phase);m.scale=1.f+.08f*s*std::sin(phase*1.3f);break;
  case 6:m.scale=.8f+.18f*std::sin(phase);break;
  }
  return m;

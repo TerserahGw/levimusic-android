@@ -54,6 +54,9 @@ inline float vocalSparkle(float age,float duration){
     const float p=std::clamp(age/window,0.f,1.f);
     return std::clamp(std::sin(p*3.14159265358979323846f)*(1.f-p),0.f,1.f);
 }
+// Smooth audio-driven pulse, with no synthetic beat when the signal is absent.
+inline float reactivePulse(float age,float bass,float onset){if(age<0.f||age>500.f)return 0.f;const float t=std::clamp(age/500.f,0.f,1.f);return (1.f-t)*(1.f-t)*std::clamp(.45f*bass+.55f*onset,0.f,1.f);}
+inline float reactiveParticleGain(float treble,float onset,float strength){return 1.f+std::clamp(strength,0.f,1.f)*(.65f*std::clamp(treble,0.f,1.f)+.45f*std::clamp(onset,0.f,1.f));}
 // Soft glow uses the existing single optional quad, not extra layers.
 struct GlowProfile{float size,opacity;};
 inline GlowProfile softGlow(float gain,float strength,int tier){
