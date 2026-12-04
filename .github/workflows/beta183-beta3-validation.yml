@@ -1,4 +1,4 @@
-name: LeviMusic 1.8.3 Beta3 validation
+name: LeviMusic 1.8.3 Beta3 build and release
 on:
   push:
     branches: ['beta/1.8.3-spatial']
@@ -410,3 +410,17 @@ jobs:
           if-no-files-found: error
 
 
+      - name: Publish Beta3 after all automated validations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE: ${{ steps.package.outputs.file }}
+          SIGNED: ${{ steps.signing.outputs.enabled }}
+          TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SIGNED" == true && "$TAG" == v1.8.3-Beta3 ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.8.3-spatial" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          [[ -s "$PACKAGE" && -s build/LeviMusic-Bridge-1.8.3-Beta3.apk ]]
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
+          gh release create "$TAG" "$PACKAGE" build/LeviMusic-Bridge-1.8.3-Beta3.apk --target "$GITHUB_SHA" --title "LeviMusic - Aurelis Online v1.8.3 Beta3" --notes-file release-notes/v1.8.3-Beta3.md --prerelease --latest=false
