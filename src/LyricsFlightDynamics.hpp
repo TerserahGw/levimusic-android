@@ -136,6 +136,7 @@ inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const s
           case 5:radius=.32f;height=.09f;shift=-.13f;break;
           case 6:radius=.30f+.025f*wave;shift=.035f*lane;break;
           case 7:radius=.31f;height=.17f;break;
+          case 8:radius=.30f+.025f*wave;height=.20f;shift=.018f*lane;break;
           default:break;
         }
         s.x=lane*radius;s.y=row*height+shift;

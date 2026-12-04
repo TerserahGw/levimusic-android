@@ -37,6 +37,9 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
    case 6:{ // Cinematic: asymmetric diagonal arrangement with depth.
     constexpr float xy[8][2]={{-.32f,.20f},{-.09f,.12f},{.25f,.035f},{.34f,-.19f},{-.29f,-.10f},{.05f,-.23f},{.33f,.22f},{-.07f,.27f}};
     s.x=xy[i][0];s.y=xy[i][1];s.z=.14f*std::sin(float(i)*1.4f);s.scale=(i%3==0?1.f:.87f);break;}
+   case 8:{ // Spatial Flow: staggered ribbon with alternating depth.
+    constexpr float xy[8][2]={{-.28f,.24f},{.18f,.18f},{-.09f,.035f},{.31f,-.05f},{-.32f,-.14f},{.04f,-.23f},{.33f,.25f},{-.31f,.025f}};
+    s.x=xy[i][0];s.y=xy[i][1];s.z=.16f*std::sin(float(i)*1.7f);break;}
    default:{const int cols=std::min(3,n),rows=(n+cols-1)/cols,row=i/cols,at=i%cols,count=std::min(cols,n-row*cols);
     s.x=count==1?0.f:.35f*(2.f*float(at)/float(count-1)-1.f);
     s.y=rows==1?0.f:.22f*(1.f-2.f*float(row)/float(rows-1));break;}
@@ -49,14 +52,14 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
    if(mode==1||mode==6)s.y+=variation*std::sin(float(i)*2.4f);
    if(mode==2||mode==3)s.y-=variation*u*u;
    if(mode==5)s.y-=.035f;
-   if(mode==2||mode==3||mode==6)s.z=.10f*std::sin(float(i)*1.9f);
+   if(mode==2||mode==3||mode==6||mode==8)s.z=.10f*std::sin(float(i)*1.9f);
   }
   if(n==1&&mode!=1&&mode!=5&&mode!=6)s.x=0;
   // Cue-specific mirrored and gently varied topology, stable for the
   // lifetime of a cue. Stack and Ground retain their semantic anchors.
   if(seed&&n>1&&n<=8){
     const float phase=float(seed%251)*2.399963f;
-    if(mode==1||mode==2||mode==3||mode==6||mode==7){
+    if(mode==1||mode==2||mode==3||mode==6||mode==7||mode==8){
       if(seed&1U)s.x=-s.x;
       if(mode==1||mode==6){s.x+=.025f*std::sin(phase+float(i)*1.7f);s.y+=.018f*std::cos(phase+float(i)*2.1f);}
       if(mode==2)s.y*=.94f+.06f*std::sin(phase);

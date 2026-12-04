@@ -42,7 +42,7 @@ template<class V> struct MotionState{
         return limit(velocity*(ms*.001f),.65f);
     }
 };
-inline bool supportedLayout(int mode){return mode>=1&&mode<=7&&mode!=5;}
+inline bool supportedLayout(int mode){return mode>=1&&mode<=8&&mode!=5;}
 inline float blendTarget(float speed,int sensitivity,int mode,bool latched){
     if(mode==3)return 1.f;
     const float factor=1.35f-.50f*float(std::clamp(sensitivity,0,100))*.01f;

@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <cstddef>
 namespace lm_lyrics_placement {
-enum class Layout:int { Legacy=0,Scatter=1,Orbit=2,Arc=3,Stack=4,Ground=5,Cinematic=6,Front=7 };
+enum class Layout:int { Legacy=0,Scatter=1,Orbit=2,Arc=3,Stack=4,Ground=5,Cinematic=6,Front=7,SpatialFlow=8 };
 enum class Tracking:int { Legacy=0,Player=1,Camera=2,World=3,Elastic=4 };
-inline Layout layout(int n){return static_cast<Layout>(std::clamp(n,0,7));}
+inline Layout layout(int n){return static_cast<Layout>(std::clamp(n,0,8));}
 inline Tracking tracking(int n){return static_cast<Tracking>(std::clamp(n,0,4));}
 struct Offset {float right=0.f,up=0.f,depth=0.f;};
 inline Offset offset(Layout mode,int index,int count,float spacing,float fov,uint64_t seed,bool depth){
@@ -24,6 +24,7 @@ inline Offset offset(Layout mode,int index,int count,float spacing,float fov,uin
       case Layout::Stack:o={0.f,-f*std::min(float(n-1)*width*.52f,3.2f),0.f};break;
       case Layout::Ground:o={std::sin(a)*width*2.2f,.12f+float(i/5)*.19f,(1.f-std::cos(a))*width};break;
       case Layout::Cinematic:o={std::sin(float(i)*2.39996f)*width*1.55f,(float(i%3)-1.f)*.49f,jitter*.42f};break;
+      case Layout::SpatialFlow:o={std::sin(float(i)*2.39996f)*width*1.4f,.35f*std::cos(float(i)*1.8f),.28f*std::sin(float(i)*1.3f)};break;
       case Layout::Front:{const int cols=std::min(3,n);const int row=i/cols,col=i%cols;const int inRow=std::min(cols,n-row*cols);o={ (float(col)-float(inRow-1)*.5f)*width, (float((n-1)/cols)*.5f-float(row))*.38f,0.f};break;}
     }
     if(!depth)o.depth=0.f;
@@ -60,6 +61,7 @@ inline SpatialSlot spatialSlot(Layout mode,size_t index,size_t count,uint64_t se
             s.vertical=.32f*std::sin(float(i)*1.6f+phase)+.12f*(.5f-u);
             break;
         }
+        case Layout::SpatialFlow:s.radial=.98f+.18f*std::sin(float(i)*2.39996f+phase);s.vertical=.38f*std::sin(float(i)*1.8f+phase);break;
         default:break;
     }
     return s;
