@@ -1515,8 +1515,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(now-motionDiagnosticStamp.load()>=250){
         motionDiagnosticView=viewSide;motionDiagnosticCamera=nativeBasisUsed?2:nativeCameraVerified?1:0;
         motionDiagnosticGlide=nativeFlightKnown?int(nativeGliding):-1;
-        motionDiagnosticSpeed=std::clamp(speed,0.f,100.f);
-        motionDiagnosticFrame=std::clamp(scene.frameMs,0.f,500.f);
+        motionDiagnosticSpeed=std::isfinite(speed)?std::clamp(speed,0.f,100.f):0.f;
+        motionDiagnosticFrame=std::isfinite(scene.frameMs)?std::clamp(scene.frameMs,0.f,500.f):0.f;
         motionDiagnosticStamp=now;
     }
     const bool cameraReset=reset||scene.cameraMotionView!=viewSide;
@@ -1589,7 +1589,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float spread=std::clamp(float(lyricV4Spread.load())*.01f,1.f,3.f);
     const float angle=std::tan(float(lyricV5Angle.load())*.00872664626f);
     const bool coneEnabled=lyricV5Cone.load()&&forwardEnabled;
-    const auto desiredFit=lm_flight::spatialFit(flightCenter,spread,coneEnabled?angle:0.f,radius,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,viewSide,predictedSpeed,scene.lowPosture);
+    auto desiredFit=lm_flight::spatialFit(flightCenter,spread,coneEnabled?angle:0.f,radius,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,viewSide,predictedSpeed,scene.lowPosture);
+    // A vertical-only flight should keep the entire page on the travel side
+    // of the crosshair. Preserve the proven vertical fit smoothly.
+    if(viewSide==0&&scene.flightVerticalWeight>.001f){
+        const float oldSpread=coneEnabled?std::clamp(std::min(angle*3.8f,radius*spread/std::max(1.f,flightCenter.z)*3.8f),.55f,1.f):.92f;
+        const auto old=lm_flight::compositionFit(flightCenter,oldSpread,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,false);
+        const float v=scene.flightVerticalWeight;
+        desiredFit.y+=(old.y-desiredFit.y)*v;
+        desiredFit.scale+=(old.scale-desiredFit.scale)*v;
+    }
     const auto fitVector=scene.flightFitSpring.update(Vec3{desiredFit.x,desiredFit.y,desiredFit.scale},dt,180.f+220.f*stabilizerStrength,cameraReset);
     const lm_flight::PackedFit flightFit{fitVector.x,fitVector.y,fitVector.z};
     const float depthIntensity=coneEnabled?float(lyricV5Depth.load())*.01f:0.f;
@@ -1777,7 +1786,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float z=std::max(.8f,local.z),x=local.x/z,y=local.y/z;
             minX=std::min(minX,x);maxX=std::max(maxX,x);minY=std::min(minY,y);maxY=std::max(maxY,y);any=true;
         }
-        const auto fit=guardFlight&&any?lm_flight::groupFit(minX,maxX,minY,maxY,frontView?.41f:.43f,viewSide==0?.285f:.27f):lm_flight::GroupFit{};
+        const auto fit=guardFlight&&any?lm_flight::groupFit(minX,maxX,minY,maxY,frontView?.41f:.43f,viewSide==0?.285f-.055f*scene.flightVerticalWeight:.27f):lm_flight::GroupFit{};
         const Vec3 correction=scene.guardianFit[lane].update({fit.x,fit.y,fit.scale},dt,190.f+150.f*stabilizerStrength,cameraReset);
         const float weight=smoothstep((adaptive-.12f)/.30f);
         if(!any||weight<=0.f)return;
