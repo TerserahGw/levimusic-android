@@ -274,7 +274,7 @@ template<class V> struct RenderFollow {
     V updateView(V camera,V visualPlayer,V predictedPlayer,V velocity,float dt,float strength,int duration,bool elastic,bool damping,bool thirdPerson,bool reset){
         const V cameraOrigin=update(camera,visualPlayer,velocity,dt,strength,duration,elastic,damping,reset);
         const float s=std::clamp(strength,0.f,1.f);
-        if(!worldKnown||reset){worldOrigin=predictedPlayer;worldKnown=true;worldWeight=thirdPerson?1.f:0.f;}
+        if(!worldKnown||reset){worldOrigin=visualPlayer;worldKnown=true;worldWeight=thirdPerson?1.f:0.f;}
         else {
             const V integrated=worldOrigin+velocity*(std::clamp(dt,0.f,100.f)*.001f);
             const float error=length(predictedPlayer-integrated);
