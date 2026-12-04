@@ -10,8 +10,8 @@ for name in ["LyricsFinder","LyricsRomanizer","LyricsStore","LyricTitle","LyricT
         s=s.replace('StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,videoUrl);','StreamInfo info=LocalEngine.captionInfo(videoUrl);')
         s=s.replace('byte[] data=stream.readNBytes(500000);','java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream(); byte[] buf=new byte[8192]; int n; while(out.size()<500000 && (n=stream.read(buf,0,Math.min(buf.length,500000-out.size())))!=-1){if(Thread.currentThread().isInterrupted())return "";out.write(buf,0,n);} byte[] data=out.toByteArray();')
         s=s.replace('    private LyricsFinder(){}','    private LyricsFinder(){}\n    static void close(){SOURCES.shutdownNow();}')
-        s=s.replace('if(raw.isEmpty()){raw=captions(videoUrl);','if(raw.isEmpty()&&!Thread.currentThread().isInterrupted()){raw=captions(videoUrl);')
-        s=s.replace('}catch(Exception ignored){/* an unavailable source does not block the rest */}','}catch(InterruptedException interrupted){Thread.currentThread().interrupt();break;}catch(Exception ignored){/* an unavailable source does not block the rest */}')
+        # Interrupt handling now belongs to shared LyricsFinder.java, not this adapter.
+        assert s.count("catch(InterruptedException interrupted)") == 1, "Shared resolver must handle interruption exactly once"
     if name=="SpotifyConverter":
         s=s.replace('private static final int MAX=100;','private static final int MAX=100;').replace('pool.invokeAll(jobs,180,TimeUnit.SECONDS)','pool.invokeAll(jobs,75,TimeUnit.SECONDS)')
         s=s.replace('if(best==null)throw new IOException','if(best==null||score<0)throw new IOException')
