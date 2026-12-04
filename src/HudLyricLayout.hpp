@@ -158,4 +158,11 @@ inline Pill interpolatePill(float previousX,float previousW,float x,float width,
 inline float alignedLeft(float anchor,float width,int alignment,float screen,float margin){
     return std::clamp(anchor-width*.5f*float(std::clamp(alignment,0,2)),margin,std::max(margin,screen-margin-width));
 }
+struct HighlightBox {float y,height;};
+inline HighlightBox highlightBox(float baseline,float font,float top,float bottom,int heightPercent,float bounce){
+    const float desired=font*1.50f*float(std::clamp(heightPercent,80,150))*.01f*(1.f+.06f*std::clamp(bounce,0.f,1.f));
+    const float height=std::min(std::max(0.f,bottom-top),desired);
+    return {std::clamp(baseline-font*.30f-height*.5f,top,std::max(top,bottom-height)),height};
+}
+
 }

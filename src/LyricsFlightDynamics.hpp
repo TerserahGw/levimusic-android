@@ -231,9 +231,11 @@ inline int detailTier(int old,float frameMs,float distance){
     if(old==1){if(frameMs>52.f||distance>32.f)return 2;if(frameMs<27.f&&distance<12.f)return 0;return 1;}
     return frameMs>52.f||distance>32.f?2:frameMs>34.f||distance>17.f?1:0;
 }
-inline float animationGain(float blend,float frameMs){
+inline float animationGain(float blend,float frameMs,int strength=85){
     // Do not suppress entrance/exit entirely; damp geometry only.
-    return 1.f-std::clamp(blend,0.f,1.f)*(.42f+.16f*std::clamp((frameMs-25.f)/35.f,0.f,1.f));
+    const float configured=float(std::clamp(strength,30,100))*.01f;
+    const float pressure=.12f*std::clamp((frameMs-25.f)/35.f,0.f,1.f);
+    return 1.f-std::clamp(blend,0.f,1.f)*(1.f-std::max(.30f,configured-pressure));
 }
 inline float scaleAtDepth(float depth,float reference){return std::clamp(depth/std::max(.5f,reference),.25f,24.f);}
 }

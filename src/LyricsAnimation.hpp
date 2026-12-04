@@ -132,10 +132,10 @@ inline Motion layered(int entrance,int idle,float ageMs,int entranceMs,int idleM
     const float t=std::max(0.f,age-float(entranceMs))*6.2831853f/float(std::clamp(idleMs,250,5000));
     const float blend=smooth((age-float(entranceMs))/250.f);
     switch(idle){
-      case 1:m.lift+=.10f*is*blend*std::sin(t);break;
-      case 2:m.tilt+=.07f*is*blend*std::sin(t+float(part)*.65f);break;
-      case 3:m.scale*=1.f+.065f*is*blend*std::sin(t);break;
-      case 4:m.scale*=1.f+.14f*is*blend*unit(beat);break;
+      case 1:m.lift+=.15f*is*blend*std::sin(t+float(part)*.45f);m.lateral+=.035f*is*blend*std::sin(t*.5f+float(part)*.3f);break;
+      case 2:m.tilt+=.09f*is*blend*std::sin(t+float(part)*.65f);m.lift+=.075f*is*blend*std::sin(t+float(part)*.65f);break;
+      case 3:m.scale*=1.f+.085f*is*blend*std::sin(t);break;
+      case 4:m.scale*=1.f+is*blend*(.035f*std::sin(t)+.14f*unit(beat));break;
     }
     return m;
 }

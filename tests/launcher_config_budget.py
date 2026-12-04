@@ -95,3 +95,6 @@ assert 'hudPresetDelete' in source and 'allSettings.set("hudPresetDelete"' in ui
 # Compact capsule settings must be routed internally, not consume launcher slots.
 for key in ("hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity"):
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys
+
+for key in ("hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricDirectorMode"):
+    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys

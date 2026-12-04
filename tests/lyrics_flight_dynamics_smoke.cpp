@@ -35,7 +35,7 @@ int main(){
  auto near=packedLocal(V{.03f,.10f,8},-.3f,.12f,.1f,.75f,.5f,false);
  auto far=packedLocal(V{.03f,.10f,32},-.3f,.12f,.1f,.75f,.5f,false);
  assert(std::abs(near.x/near.z-far.x/far.z)<.0001f&&std::abs(near.y/near.z-far.y/far.z)<.0001f);
- assert(animationGain(1,64)>.4f&&animationGain(1,64)<.5f);
+ assert(animationGain(1,64)>.72f&&animationGain(1,64)<.75f);assert(animationGain(1,16,100)==1.f);assert(animationGain(0,64)==1.f);
  assert(thirdPersonLowering(0,40,1)==0.f);
  assert(thirdPersonLowering(1,40,1)>.08f&&thirdPersonLowering(2,40,1)>.08f);
  assert(thirdPersonLowering(1,3,1)==0.f);

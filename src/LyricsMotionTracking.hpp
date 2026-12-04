@@ -7,20 +7,20 @@ namespace lm_lyrics_motion {
 template<class V> inline float length(V v){return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);}
 template<class V> inline V limit(V v,float cap){const float n=length(v);return n>cap&&n>0.f?v*(cap/n):v;}
 template<class V> struct MotionState{
-    V sample{},velocity{};int64_t time=0;float speed=0.f;bool discontinuity=false;
+    V sample{},velocity{};int64_t time=0;float speed=0.f;bool discontinuity=false,teleport=false;
     // A render frame may observe the same player tick repeatedly. Never
     // divide by frame time or decay velocity on duplicate samples.
     bool observe(V p,int64_t stamp){
-        discontinuity=false;
+        discontinuity=false;teleport=false;
         if(stamp==time)return false;
         const auto elapsed=stamp-time;
-        if(!time||elapsed<=0||elapsed>350){sample=p;time=stamp;velocity={};speed=0;discontinuity=elapsed>350;return true;}
+        if(!time||elapsed<=0||elapsed>350){teleport=time&&length(p-sample)>std::max(8.f,float(std::max<int64_t>(elapsed,0))*.10f);sample=p;time=stamp;velocity={};speed=0;discontinuity=elapsed>350;return true;}
         const float dt=float(elapsed)*.001f;
         const V delta=p-sample;
         sample=p;time=stamp;
         // Reject teleport-like displacements, while allowing fast Elytra
         // samples (up to 100 blocks/s, with a small tick jitter allowance).
-        if(length(delta)>std::max(8.f,dt*100.f)){velocity={};speed=0;discontinuity=true;return true;}
+        if(length(delta)>std::max(8.f,dt*100.f)){velocity={};speed=0;discontinuity=true;teleport=true;return true;}
         const V raw=limit(delta*(1.f/dt),100.f);
         const float blend=1.f-std::exp(-float(elapsed)/(length(raw)>speed?70.f:130.f));
         velocity=velocity+(raw-velocity)*blend;
@@ -292,6 +292,7 @@ template<class V> struct ApproachAnchor{
         return world;
     }
 };
-inline float effectFraction(float blend){return 1.f-.75f*std::clamp(blend,0.f,1.f);}
-inline float visualMotion(float blend){return 1.f-.78f*std::clamp(blend,0.f,1.f);}
+inline float effectFraction(float blend,int strength=80){return 1.f-(1.f-float(std::clamp(strength,20,100))*.01f)*std::clamp(blend,0.f,1.f); }
+inline float visualMotion(float blend){return 1.f-.25f*std::clamp(blend,0.f,1.f);}
+inline float continuityResponse(float dt,int duration){return response(dt,float(std::clamp(duration,100,800)));}
 }

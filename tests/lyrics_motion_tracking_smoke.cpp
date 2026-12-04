@@ -24,7 +24,9 @@ int main(){
  V p{};for(int i=0;i<200;++i){V target{0,0,float(i)*2};p=follow(p,target,.1f,.3f);assert(length(p-target)<=.301f);}
  m.observe({1000,0,1000},2050);assert(m.discontinuity&&m.speed==0&&length(m.velocity)==0);
  m.observe({1000,0,1000},3000);assert(m.discontinuity&&m.speed==0);
- assert(effectFraction(1)==.25f&&visualMotion(1)<.23f);
+ assert(effectFraction(1)>.79f&&effectFraction(1,20)<.21f&&visualMotion(1)>.70f);
+ assert(continuityResponse(16,800)<continuityResponse(16,100));
+ MotionState<V> gap;gap.observe({0,0,0},1000);gap.observe({1,0,0},1450);assert(gap.discontinuity&&!gap.teleport);gap.observe({1000,0,0},1500);assert(gap.teleport);
  assert(forwardDistance(40,4,24,3.f)==18.f);
  assert(forwardDistance(100,8,24,3.f)==24.f);
  ApproachAnchor<V> anchor;
