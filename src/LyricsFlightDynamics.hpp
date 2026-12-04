@@ -157,6 +157,35 @@ template<class V> inline PackedFit compositionFit(V center,float spread,float ve
     const float compress=1.f-.14f*std::clamp(compact,0.f,1.f);
     return {x,y,std::min(x,y)*(front?.94f:.93f)*compress};
 }
+// Preserve apparent spacing as the camera-to-lyric distance increases.
+// Existing radius and cone still influence the composition, but no longer
+// collapse a distant page to the minimum .55 spread.
+template<class V> inline PackedFit spatialFit(V center,float spread,float cone,float radius,float verticalWeight,float compact,int view,float speed,float posture){
+    const float energy=std::clamp((speed-3.f)/22.f,0.f,1.f);
+    const float preference=std::clamp((spread-1.f)*.5f,0.f,1.f);
+    const float room=std::clamp(radius/std::max(1.f,center.z)*3.8f,.0f,1.f);
+    const float coneWeight=std::clamp(cone*3.8f,0.f,1.f);
+    const float wanted=.90f+.19f*preference+.09f*energy+.04f*room+.03f*coneWeight;
+    const float xLimit=view==2?.39f:.42f;
+    const float yLimit=view==0?.29f:.275f;
+    const float x=std::clamp(std::min(wanted,(xLimit-std::abs(center.x))/.35f),.55f,1.18f);
+    const float targetY=(.94f+.13f*preference+.05f*std::clamp(posture,0.f,1.f))*(1.f-.20f*std::clamp(verticalWeight,0.f,1.f));
+    const float y=std::clamp(std::min(targetY,(yLimit-std::abs(center.y))/.27f),.48f,1.10f);
+    // Size is independent from layout expansion; keep the tested headroom.
+    const float scale=std::min({1.f,x,y})*(.96f-.10f*std::clamp(compact,0.f,1.f));
+    return {x,y,scale};
+}
+inline float spatialDepth(int index,int view,float intensity,float original){
+    const float phase=float(std::max(0,index))*2.399963f;
+    return original+std::clamp(intensity,0.f,1.f)*(view==2?.13f:.18f)*std::sin(phase);
+}
+inline float spatialTilt(int index,int view,float amount){
+    return std::sin(float(std::max(0,index))*2.399963f+.6f)*std::clamp(amount,0.f,1.f)*(view==2?.065f:.085f);
+}
+template<class V> inline V spreadPlayerOffset(V offset,float blend,float preference){
+    const float gain=1.f+.23f*std::clamp(blend,0.f,1.f)*std::clamp(preference,0.f,1.f);
+    return {offset.x*gain,offset.y,offset.z*gain};
+}
 template<class V> inline V composedLocal(V center,float x,float y,float z,PackedFit fit,float variation){
     const float depth=std::max(1.f,center.z*std::clamp(1.f+z*variation,.86f,1.14f));
     return {(center.x+x*fit.x)*depth,(center.y+y*fit.y)*depth,depth};
@@ -186,12 +215,13 @@ template<class V> inline V smoothAngular(V current,V target,float dt,float stabi
 // centers, with a conservative glyph margin. A uniform fit cannot make
 // different words pile up at the same screen edge.
 struct GroupFit {float x=0.f,y=0.f,scale=1.f;};
-inline GroupFit groupFit(float minX,float maxX,float minY,float maxY){
+inline GroupFit groupFit(float minX,float maxX,float minY,float maxY,float halfX=.38f,float halfY=.23f){
+    halfX=std::clamp(halfX,.20f,.45f);halfY=std::clamp(halfY,.15f,.30f);
     const float cx=(minX+maxX)*.5f,cy=(minY+maxY)*.5f;
-    const float k=std::min({1.f,.72f/std::max(.001f,maxX-minX),.42f/std::max(.001f,maxY-minY)});
+    const float k=std::min({1.f,(2.f*halfX-.04f)/std::max(.001f,maxX-minX),(2.f*halfY-.04f)/std::max(.001f,maxY-minY)});
     const float hx=(maxX-minX)*k*.5f,hy=(maxY-minY)*k*.5f;
-    const float x=std::clamp(cx,-.38f+hx,.38f-hx);
-    const float y=std::clamp(cy,-.23f+hy,.23f-hy);
+    const float x=std::clamp(cx,-halfX+hx,halfX-hx);
+    const float y=std::clamp(cy,-halfY+hy,halfY-hy);
     return {x-cx*k,y-cy*k,k};
 }
 // Optional outline/effects LOD. Do not subsample primary glyph pixels.

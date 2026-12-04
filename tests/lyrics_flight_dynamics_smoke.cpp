@@ -50,4 +50,22 @@ int main(){
  auto n=composedLocal(V{.07f,.11f,8},-.3f,.12f,.1f,fit,.3f);
  auto f=composedLocal(V{.07f,.11f,32},-.3f,.12f,.1f,fit,.3f);
  assert(std::abs(n.x/n.z-f.x/f.z)<.001f&&std::abs(n.y/n.z-f.y/f.z)<.001f);
+
+ // A distant flight page must preserve angular separation. Test all views,
+ // vertical flight and high-speed movement; no change to anchored mode.
+ for(int view=0;view<3;++view)for(float speed:{4.f,18.f,45.f,80.f}){
+     const auto a=spatialFit(V{0,0,5},1.8f,.19f,1.5f,0.f,.7f,view,speed,1.f);
+     const auto b=spatialFit(V{0,0,60},1.8f,.19f,1.5f,0.f,.7f,view,speed,1.f);
+     assert(b.x>.9f&&b.x>=a.x-.05f&&b.y>.9f);
+     const auto vert=spatialFit(V{0,.10f,30},1.8f,.19f,1.5f,1.f,.7f,view,speed,1.f);
+     assert(vert.y<=b.y&&vert.y>=.48f);
+     auto left=composedLocal(V{0,0,60},-.30f,-.12f,spatialDepth(1,view,1.f,0.f),b,.78f);
+     auto right=composedLocal(V{0,0,60},.30f,.12f,spatialDepth(2,view,1.f,0.f),b,.78f);
+     assert(right.x/right.z-left.x/left.z>.54f);
+     assert(std::abs(left.z-right.z)>.1f);
+ }
+ auto offset=spreadPlayerOffset(V{1,2,3},1.f,1.f);
+ assert(offset.x>1&&offset.y==2&&offset.z>3);
+ auto wide=groupFit(-.40f,.40f,-.25f,.25f,.43f,.285f);
+ assert(wide.scale>.98f);
 }

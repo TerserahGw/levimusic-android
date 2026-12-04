@@ -1567,11 +1567,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float radius=std::clamp(float(chosenRadius)*.1f,.8f,4.f);
     const float spread=std::clamp(float(lyricV4Spread.load())*.01f,1.f,3.f);
     const float angle=std::tan(float(lyricV5Angle.load())*.00872664626f);
-    const float packedSpread=lyricV5Cone.load()&&forwardEnabled?std::clamp(std::min(angle*3.8f,radius*spread/std::max(1.f,flightCenter.z)*3.8f),.55f,1.f):.92f;
-    const auto desiredFit=lm_flight::compositionFit(flightCenter,frontView?1.f:packedSpread,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,frontView);
+    const bool coneEnabled=lyricV5Cone.load()&&forwardEnabled;
+    const auto desiredFit=lm_flight::spatialFit(flightCenter,spread,coneEnabled?angle:0.f,radius,scene.flightVerticalWeight,float(lyricV3Compact.load())*.01f,viewSide,predictedSpeed,scene.lowPosture);
     const auto fitVector=scene.flightFitSpring.update(Vec3{desiredFit.x,desiredFit.y,desiredFit.scale},dt,180.f+220.f*stabilizerStrength,cameraReset);
     const lm_flight::PackedFit flightFit{fitVector.x,fitVector.y,fitVector.z};
-    const float variation=lyricV5Cone.load()&&forwardEnabled?float(lyricV5Depth.load())*.01f*.50f:0.f;
+    const float depthIntensity=coneEnabled?float(lyricV5Depth.load())*.01f:0.f;
+    const float variation=depthIntensity*.78f;
+    const float spreadPreference=std::clamp((spread-1.f)*.5f,0.f,1.f);
     const Vec3 playerTarget=view.position+predicted;
     const Vec3 playerOrigin=scene.playerFollow.update(playerTarget,dt,speed,stabilizerStrength,false,reset);
     const Vec3 elasticOrigin=scene.elasticFollow.update(playerTarget,dt,speed,stabilizerStrength,true,reset);
@@ -1596,6 +1598,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             }else if(flightStyle==3){
                 sz+=.08f*std::sin(float(panel.partIndex)*1.7f);
             }
+            if(!panel.reading&&panel.experienceStage==0&&panel.layoutMode!=4&&panel.layoutMode!=5)
+                sz=lm_flight::spatialDepth(panel.partIndex,viewSide,depthIntensity,sz);
             Vec3 local=lm_flight::composedLocal(flightCenter,sx,sy,sz,flightFit,variation);
             if(panel.experienceStage==2){
                 local={0.f,flightCenter.y*flightCenter.z,std::clamp(flightCenter.z,1.5f,22.f)};
@@ -1688,7 +1692,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(tracking!=Tracking::World&&(tracking!=Tracking::Legacy||lyricTrailFollow.load())){
                 const Vec3 origin=tracking==Tracking::Elastic?elasticOrigin:tracking==Tracking::Player?playerOrigin:visualPlayer;
                 target=panel.anchor+(origin-panel.spawnPlayer);
-                if(tracking==Tracking::Player||tracking==Tracking::Elastic)target=target+worldShift;
+                if(tracking==Tracking::Player||tracking==Tracking::Elastic){
+                    const Vec3 offset=panel.anchor-panel.spawnPlayer;
+                    target=origin+lm_flight::spreadPlayerOffset(offset,adaptive,spreadPreference)+worldShift;
+                }
                 // Camera-follow rotates the *world ring* around the player in yaw,
                 // not pitch. The body-relative height never drifts upwards.
                 if(tracking==Tracking::Camera){
@@ -1749,7 +1756,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float z=std::max(.8f,local.z),x=local.x/z,y=local.y/z;
             minX=std::min(minX,x);maxX=std::max(maxX,x);minY=std::min(minY,y);maxY=std::max(maxY,y);any=true;
         }
-        const auto fit=guardFlight&&any?lm_flight::groupFit(minX,maxX,minY,maxY):lm_flight::GroupFit{};
+        const auto fit=guardFlight&&any?lm_flight::groupFit(minX,maxX,minY,maxY,frontView?.41f:.43f,viewSide==0?.285f:.27f):lm_flight::GroupFit{};
         const Vec3 correction=scene.guardianFit[lane].update({fit.x,fit.y,fit.scale},dt,190.f+150.f*stabilizerStrength,cameraReset);
         const float weight=smoothstep((adaptive-.12f)/.30f);
         if(!any||weight<=0.f)return;
@@ -2086,6 +2093,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(layered&&leaving){tilt+=exitMotion.tilt;scale*=exitMotion.scale;}
         const float motionDamping=panel.motionSlotValid?lm_flight::animationGain(lyricV3Readability.load()?panelFlight:0.f,scene.frameMs)*(1.f-.55f*panelFlight*stabilizerStrength):1.f;
         tilt*=motionDamping;scale=baseScale+(scale-baseScale)*motionDamping;
+        if(panel.layoutMode==8&&!panel.reading&&panel.experienceStage==0&&!leaving)
+            tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricV2Rotation.load()*.01f)*(.35f+.65f*panelFlight);
         const Vec3 basisUp=panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp;
         const Vec3 right=panel.right*std::cos(tilt)+basisUp*std::sin(tilt);
         const Vec3 up=basisUp*std::cos(tilt)-panel.right*std::sin(tilt);
