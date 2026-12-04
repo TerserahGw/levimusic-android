@@ -785,31 +785,35 @@ int main(){
     }
     // Beta2: start, fast motion, stop and restart without recreating the
     // active cue, including an instrumental stage and every camera.
-    lyricV3Mode=0;lyricLayoutMode=2;lyricTrackingMode=2;lyricV4Style=1;
-    for(int side:{-1,0,1})for(bool instrumental:{false,true}){
+    lyricV3Mode=0;lyricLayoutMode=2;lyricV4Style=1;lyricTrailFollow=true;
+    for(int mode:{0,1,2,3,4})for(int side:{-1,0,1})for(bool instrumental:{false,true}){
+        lyricTrackingMode=mode;
         scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
         const std::string cue=instrumental?"♫":"ONE TWO THREE";
         const std::string track=instrumental?"beta2 instrumental":"beta2 lyrics";
         const auto stamp=nowMs();int64_t reveal=0;uint64_t cueSerial=0;
-        bool fastSeen=false,stopSeen=false;
+        bool fastSeen=false,stopSeen=false;Vec3 fixedAnchor{};
+        const std::span<const GlyphMesh> note=instrumental?std::span<const GlyphMesh>(visualNotes):std::span<const GlyphMesh>{};
         for(int i=0;i<100;++i){
             const bool fast=i>=20&&i<55;
             if(fast)pose.position.z+=1.6f;
             pose.time=stamp+50*i;
             cam=pose.position+Vec3{0,1.6f,5.f*float(side)};ptr(rp,profile->camera,cam);
-            publish(cue,0,20000,1800+50*i,true,{}, {},0,{},track,instrumental,instrumental?2:0,0);
+            publish(cue,0,20000,1800+50*i,true,{},note,0,{},track,instrumental,instrumental?2:0,0);
             if(scene.lastFrame)scene.lastFrame=nowMs()-50;
             renderHook(renderer.data(),screen.data(),nullptr);
-            fastSeen|=fast&&scene.movementBlend>.6f;
+            fastSeen|=fast&&(mode==3?scene.movement.speed>20.f:scene.movementBlend>.6f);
             stopSeen|=i>75&&scene.movementBlend<.1f;
             if(!scene.panels.empty()&&scene.panels.front().appeared){
                 const auto& panel=scene.panels.front();
-                if(!reveal){reveal=panel.appeared;cueSerial=scene.serial;}
+                if(!reveal){reveal=panel.appeared;cueSerial=scene.serial;fixedAnchor=panel.visualAnchor;}
                 assert(panel.appeared==reveal&&scene.serial==cueSerial);
+                if(mode==3)assert(magnitude2(panel.visualAnchor-fixedAnchor)<.0001f);
                 assert(std::isfinite(panel.visualAnchor.z)&&std::isfinite(panel.animationAge));
                 assert(declared<=32000*4);
             }
         }
+        if(!(reveal&&fastSeen&&stopSeen))std::fprintf(stderr,"Beta2 fixture mode=%d side=%d instrumental=%d reveal=%lld fast=%d stop=%d\n",mode,side,int(instrumental),static_cast<long long>(reveal),int(fastSeen),int(stopSeen));
         assert(reveal&&fastSeen&&stopSeen);
     }
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;

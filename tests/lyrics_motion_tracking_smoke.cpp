@@ -88,4 +88,5 @@ int main(){
  assert(transitionWeight(.2f,0,0,16)>.9f&&transitionWeight(.2f,.2f,1,16)<1.f);
  PlayerFollow<V> player,elastic;player.update({},16,0,.8f,false,true);elastic.update({},16,0,.8f,true,true);auto pa=player.update({0,0,10},16,30,.8f,false,false);auto ea=elastic.update({0,0,10},16,30,.8f,true,false);assert(pa.z>ea.z&&pa.z<=10.f&&ea.z>=6.f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
+ RelativeContinuity<V> relative;relative.update({0,0,2},1.f,16,0,300,false);auto mid=relative.update({1,0,6},2.f,16,1,300,false);assert(mid.x>0&&mid.x<.1f&&relative.scale>1.f&&relative.scale<1.1f);for(int i=0;i<150;++i)mid=relative.update({1,0,6},2.f,16,.2f,300,false);assert(length(mid-V{1,0,6})<.01f&&std::abs(relative.scale-2.f)<.01f);
 }

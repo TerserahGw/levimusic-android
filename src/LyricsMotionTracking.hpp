@@ -224,9 +224,19 @@ template<class V> struct AnchorContinuity {
     }
     void record(V target){value=target;known=true;}
 };
-inline float transitionWeight(float current,float previous,float old,float dt){
+// Filter relative placement, not absolute world travel. Retain a separate
+// rendered scale so speed changes cannot restart the vocal animation.
+template<class V> struct RelativeContinuity {
+    V offset{};float scale=1.f;bool known=false;
+    V update(V target,float wantedScale,float dt,float envelope,int duration,bool reset){
+        if(!known||reset){offset=target;scale=wantedScale;known=true;return offset;}
+        const float w=response(dt,float(std::clamp(duration,100,800))*(.35f+.65f*std::clamp(envelope,0.f,1.f)));
+        offset=mix(offset,target,w);scale+=(wantedScale-scale)*w;return offset;
+    }
+};
+inline float transitionWeight(float current,float previous,float old,float dt,int duration=300){
     const float impulse=std::clamp(std::abs(current-previous)*14.f,0.f,1.f);
-    return std::max(impulse,old*std::exp(-std::clamp(dt,0.f,200.f)/330.f));
+    return std::max(impulse,old*std::exp(-std::clamp(dt,0.f,200.f)/float(std::clamp(duration,100,800))));
 }
 // World-space follow is independent of camera translation and yaw.
 // Limit positional lag continuously instead of snapping at a speed threshold.
