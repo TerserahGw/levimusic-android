@@ -91,5 +91,6 @@ int main(){
  RelativeContinuity<V> relative;relative.update({0,0,2},1.f,16,0,300,false);auto mid=relative.update({1,0,6},2.f,16,1,300,false);assert(mid.x>0&&mid.x<.1f&&relative.scale>1.f&&relative.scale<1.1f);for(int i=0;i<150;++i)mid=relative.update({1,0,6},2.f,16,.2f,300,false);assert(length(mid-V{1,0,6})<.01f&&std::abs(relative.scale-2.f)<.01f);
  RenderFollow<V> rf,ef;rf.update({}, {}, {},16,.8f,350,false,true,true);ef.update({}, {}, {},16,.8f,350,true,true,true);
  for(int i=1;i<160;++i){const V cam{0,0,float(i)*.5f};const V tick{0,0,float(i/5)*2.5f};const auto p=rf.update(cam,tick,{0,0,50},10,.8f,350,false,true,false);const auto e=ef.update(cam,tick,{0,0,50},10,.8f,350,true,true,false);assert(std::isfinite(p.z)&&std::isfinite(e.z));if(i>40){assert(length(p-cam)<3.f&&length(e-cam)<4.f&&e.z<p.z);}}
- for(int i=0;i<150;++i)rf.update({0,0,80},{0,0,80},{},16,.8f,350,false,true,false);assert(length(rf.residual)<.01f&&length(rf.inertia)<.01f);
+ for(int i=0;i<150;++i){rf.update({0,0,80},{0,0,80},{},16,.8f,350,false,true,false);}
+ assert(length(rf.residual)<.01f&&length(rf.inertia)<.01f);
 }
