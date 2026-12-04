@@ -185,6 +185,20 @@ struct Pose{float pitch=0,yaw=0;uintptr_t player=0,world=0;int64_t time=0;Vec3 p
 using FlightFlagFn=bool(*)(const void*);
 inline FlightFlagFn nativeIsGliding=nullptr,nativeOnGround=nullptr;
 inline bool nativeCameraVerified=false;
+inline std::atomic<int64_t> motionDiagnosticStamp{0};
+inline std::atomic<int> motionDiagnosticView{-1},motionDiagnosticCamera{0},motionDiagnosticGlide{-1};
+inline std::atomic<float> motionDiagnosticSpeed{0.f},motionDiagnosticFrame{0.f};
+inline std::string motionDiagnostics(){
+    const auto stamp=motionDiagnosticStamp.load();
+    if(!enabled.load())return "3D diagnostics: disabled";
+    if(!stamp||nowMs()-stamp>2000)return "3D diagnostics: waiting for world frame";
+    const auto camera=motionDiagnosticCamera.load(),glide=motionDiagnosticGlide.load(),view=motionDiagnosticView.load();
+    return std::string("Camera: ")+(camera==2?"Native":camera==1?"Fallback (rejected)":"Fallback (unavailable)")+
+        " | View: "+(view==0?"First":view==1?"Back":view==2?"Front":"Unknown")+
+        " | Elytra: "+(glide==1?"Gliding":glide==0?"Normal":"Estimated")+
+        " | "+std::to_string(int(motionDiagnosticSpeed.load()+.5f))+" b/s | "+
+        std::to_string(int(motionDiagnosticFrame.load()+.5f))+" ms";
+}
 inline Pose pose;
 inline std::atomic<int64_t> lastPlayerTick{0};
 inline std::atomic<uintptr_t> lastPlayerWorld{0};
@@ -1498,6 +1512,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     basisView.yaw=scene.renderAngles.yaw;basisView.pitch=scene.renderAngles.pitch;
     bool nativeBasisUsed=false;
     const auto rawBasis=checkedCameraBasis(rp,cameraBasis(basisView,cam,thirdView?1:0),nativeBasisUsed);
+    if(now-motionDiagnosticStamp.load()>=250){
+        motionDiagnosticView=viewSide;motionDiagnosticCamera=nativeBasisUsed?2:nativeCameraVerified?1:0;
+        motionDiagnosticGlide=nativeFlightKnown?int(nativeGliding):-1;
+        motionDiagnosticSpeed=std::clamp(speed,0.f,100.f);
+        motionDiagnosticFrame=std::clamp(scene.frameMs,0.f,500.f);
+        motionDiagnosticStamp=now;
+    }
     const bool cameraReset=reset||scene.cameraMotionView!=viewSide;
     scene.cameraMotionView=viewSide;
     scene.cameraMotion.update(rawBasis.forward,rawBasis.right,trackingYaw(basisView,cam),dt,stability,cameraReset);
@@ -2500,6 +2521,7 @@ inline bool inWorld(){
     return lastPlayerWorld.load()!=0&&nowMs()-lastPlayerTick.load()<1800;
 }
 inline void shutdown(){
+    motionDiagnosticStamp=0;
     request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;
     lm_immersive::request(false);
     std::lock_guard lock(lifecycle);

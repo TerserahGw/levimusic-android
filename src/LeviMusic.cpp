@@ -2436,7 +2436,7 @@ constexpr std::array<SettingRow,215> quickSettings{{
     {"lyricV4TravelTime","Forward look-ahead (0.1 sec)",16,1,8,false},
     {"lyricV4Distance","Maximum forward distance (blocks)",16,6,24,false},
     {"lyricV4Near","Minimum readable distance (0.1 block)",16,15,50,false},
-    {"lyricV4Spread","Flight spread (%)",16,100,300,false},
+    {"lyricV4Spread","Spatial spread (%)",16,100,300,false},
     {"lyricV4Stability","Motion stability (%)",16,0,100,false},
     {"lyricV5Cone","Dynamic cone placement",16,0,1,true},
     {"lyricV5Vertical","Vertical motion adaptation",16,0,1,true},
@@ -3005,7 +3005,7 @@ public:
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(useBridge_?"Bridge":standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_);
-        if(web)out+=",\"listeningStats\":"+jsonQuoted(stats);
+        if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
@@ -5475,7 +5475,7 @@ private:
                 withAlpha(ambientSecondary,30),19.f);
             box({l.outer.x+21*u,l.outer.y+17*u,3*u,25*u},ambientSoft,2.f);
             text(l.outer.x+34*u,l.outer.y+35*u,"AURELIS / SETTINGS",18*u,C_TEXT,32);
-            text(l.outer.x+34*u,l.outer.y+52*u,"Changes are saved automatically",9.2f*u,C_DIM,48);
+            text(l.outer.x+34*u,l.outer.y+52*u,settingsPage==16?lm_world3d::motionDiagnostics():"Changes are saved automatically",8.6f*u,C_DIM,90);
             box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
             
