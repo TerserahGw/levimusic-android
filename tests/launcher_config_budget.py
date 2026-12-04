@@ -74,3 +74,11 @@ assert 'if(k=="hudLyricPadding")' in source and 'allSettings.set("hudLyricPaddin
 assert 'if(k=="hudLyricWrap")' in source and 'allSettings.set("hudLyricWrap"' in ui and "hudLyricWrap" not in keys
 assert 'if(k=="hudLyricExitMs")' in source and 'allSettings.set("hudLyricExitMs"' in ui and "hudLyricExitMs" not in keys
 assert 'if(k=="hudLyricEmphasis")' in source and 'allSettings.set("hudLyricEmphasis"' in ui and "hudLyricEmphasis" not in keys
+
+# Beta4 internal preferences retain native registration budget.
+assert 'if(k=="hudFullKaraoke")' in source and 'allSettings.set("hudFullKaraoke"' in ui and "hudFullKaraoke" not in keys
+assert 'if(k=="hudInactiveOpacity")' in source and 'allSettings.set("hudInactiveOpacity"' in ui and "hudInactiveOpacity" not in keys
+assert 'if(k=="hudHighlightMs")' in source and 'allSettings.set("hudHighlightMs"' in ui and "hudHighlightMs" not in keys
+assert 'if(k=="hudKaraokeStyle")' in source and 'allSettings.set("hudKaraokeStyle"' in ui and "hudKaraokeStyle" not in keys
+assert 'if(k=="settingsAdvancedMode")' in source and 'allSettings.set("settingsAdvancedMode"' in ui and "settingsAdvancedMode" not in keys
+assert 'if(k=="hudContextLyrics")' in source and 'allSettings.set("hudContextLyrics"' in ui and "hudContextLyrics" not in keys

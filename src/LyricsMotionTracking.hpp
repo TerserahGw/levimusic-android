@@ -228,6 +228,19 @@ inline float transitionWeight(float current,float previous,float old,float dt){
     const float impulse=std::clamp(std::abs(current-previous)*14.f,0.f,1.f);
     return std::max(impulse,old*std::exp(-std::clamp(dt,0.f,200.f)/330.f));
 }
+// World-space follow is independent of camera translation and yaw.
+// Limit positional lag continuously instead of snapping at a speed threshold.
+template<class V> struct PlayerFollow {
+    Spring<V> origin;
+    V update(V target,float dt,float speed,float strength,bool elastic,bool reset){
+        const float settle=(elastic?240.f:120.f)+(elastic?170.f:95.f)*std::clamp(strength,0.f,1.f);
+        V v=origin.update(target,dt,settle,reset);
+        const float lag=(elastic?.55f:.25f)+std::clamp(speed,0.f,80.f)*(elastic?.10f:.045f);
+        const V delta=target-v;
+        if(length(delta)>lag){v=target-limit(delta,lag);origin.value=v;}
+        return v;
+    }
+};
 // Shared parallax shift in angular space. Keep the whole packed page
 // together and avoid independent per-word visibility corrections.
 template<class V> inline V cameraParallax(V smoothed,V forward,V right,V up){

@@ -22,6 +22,10 @@ template<class Measure> inline std::vector<Row> wrap(const std::string& text,flo
     return {{text.substr(0,cut),0},{text.substr(start),start}};
 }
 inline size_t safePrefix(const std::string& s,size_t n){n=std::min(n,s.size());while(n>0&&n<s.size()&&(static_cast<unsigned char>(s[n])&0xc0)==0x80)--n;return n;}
+inline size_t progressPrefix(const std::string& text,size_t begin,size_t end,float progress){
+    begin=safePrefix(text,begin);end=safePrefix(text,std::max(begin,end));size_t count=0;for(size_t i=begin;i<end;i=next(text,i))++count;
+    size_t n=size_t(std::floor(float(count)*std::clamp(progress,0.f,1.f)));while(n--&&begin<end)begin=next(text,begin);return begin;
+}
 inline float alignedLeft(float anchor,float width,int alignment,float screen,float margin){
     return std::clamp(anchor-width*.5f*float(std::clamp(alignment,0,2)),margin,std::max(margin,screen-margin-width));
 }

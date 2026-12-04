@@ -629,7 +629,7 @@ int main(){
     lyricV2Motion=false;lyricV2Echo=false;lyricV2Glitch=false;lyricV2WordSize=0;lyricV2Next=false;lyricV2Persistent=false;
     // Movement fixture: all supported layouts, three camera perspectives,
     // high-speed translation across the old 32-block reset distance.
-    lyricV3Enabled=true;lyricV3Mode=0;lyricV3Lag=3;lyricTrackingMode=1;
+    lyricV3Enabled=true;lyricV3Mode=0;lyricV3Lag=3;lyricTrackingMode=2;
     lyricV5Dynamic=false;lyricV5Cone=false;
     for(int mode:{1,2,3,4,6,7})for(int cameraSide:{-1,0,1}){
         lyricLayoutMode=mode;scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.time=nowMs()-1000;
@@ -655,7 +655,7 @@ int main(){
     }
     // Each mode uses a readable camera-facing target across all three views.
     for(int style=0;style<4;++style)for(int side:{-1,0,1}){
-        lyricV4Style=style;lyricLayoutMode=2;lyricTrackingMode=1;scene=Scene{};
+        lyricV4Style=style;lyricLayoutMode=2;lyricTrackingMode=2;scene=Scene{};
         pose.position={100,65,200};pose.yaw=0;
         publish("FLIGHT APPROACH TEST",0,12000,1800,false,{}, {},0,{},"flight fixture",false);
         const int64_t stamp=nowMs();
@@ -679,7 +679,7 @@ int main(){
     lyricV5Dynamic=true;lyricV5Cone=true;lyricV5Guardian=true;
     lyricV4Style=1;
     for(auto motion:{Vec3{0,4.3f,0},Vec3{0,-11,0},Vec3{0,-3,31.8f},Vec3{0,0,70}})for(int side:{-1,0,1}){
-        scene=Scene{};lyricLayoutMode=2;lyricTrackingMode=1;
+        scene=Scene{};lyricLayoutMode=2;lyricTrackingMode=2;
         pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
         const bool glide=std::hypot(motion.x,motion.z)>20;
         lyricV5Glide=0; // automatic posture inference, not manual override
@@ -711,7 +711,7 @@ int main(){
     // Real log representative speeds, default Approach, backward flight,
     // abrupt reversal and uneven 20-64 ms render intervals.
     for(int side:{-1,0,1}){
-        scene=Scene{};lyricLayoutMode=1;lyricTrackingMode=1;pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
+        scene=Scene{};lyricLayoutMode=1;lyricTrackingMode=2;pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
         publish("ONE TWO THREE FOUR FIVE SIX",0,12000,1800,false,{}, {},0,{},"flight log fixture",false);
         const auto stamp=nowMs();
         for(int i=0;i<100;++i){
@@ -730,7 +730,7 @@ int main(){
     }
     // Same-cue flight perspective changes: check the emitted mesh and
     // reveal timestamp continuity, not only the panel anchor.
-    lyricLayoutMode=1;lyricTrackingMode=1;lyricV4Style=1;lyricV3Mode=0;
+    lyricLayoutMode=1;lyricTrackingMode=2;lyricV4Style=1;lyricV3Mode=0;
     lyricV5Dynamic=true;lyricV5Guardian=true;lyricV5Glide=2;scene=Scene{};
     pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
     publish("ONE TWO THREE",0,12000,1800,false,{}, {},0,{},"flight camera fixture",false);
@@ -764,6 +764,21 @@ int main(){
     lyricV5Glide=0;lyricV4Style=0;
     lyricV3Mode=3;lyricTrackingMode=3;lyricLayoutMode=2;scene=Scene{};pose.time=nowMs();
     renderHook(renderer.data(),screen.data(),nullptr);assert(scene.movementBlend==0.f);
+    // Player and Elastic preserve their own shared world-space layout
+    // through high speed and stop, independently from camera facing.
+    for(int tracking:{1,4}){
+        scene=Scene{};lyricTrackingMode=tracking;lyricLayoutMode=2;pose.position={100,65,200};pose.yaw=0;
+        publish("ONE TWO THREE FOUR",0,12000,1800,false,{}, {},0,{},"world tracking fixture",false);
+        const auto stamp=nowMs();
+        for(int i=0;i<60;++i){
+            if(i<30)pose.position.z+=1.6f;
+            pose.time=stamp+50*i;cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);
+            if(scene.lastFrame)scene.lastFrame=nowMs()-50;
+            renderHook(renderer.data(),screen.data(),nullptr);
+            for(const auto& p:scene.panels)assert(!p.motionOffsetValid&&std::isfinite(p.visualAnchor.z)&&magnitude2(p.visualAnchor-pose.position)<900.f);
+        }
+        assert(!scene.panels.empty());
+    }
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));

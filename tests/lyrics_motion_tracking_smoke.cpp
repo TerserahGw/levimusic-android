@@ -84,5 +84,6 @@ int main(){
  auto stop=path.update({},3000,16,.8f,true);assert(length(stop)==0.f);
  AnchorContinuity<V> continuity;continuity.record({0,0,3});auto next=continuity.update({.3f,-.2f,18},16,1,false);assert(next.x>0&&next.x<.03f&&next.z<5.f);for(int i=0;i<100;++i)next=continuity.update({.3f,-.2f,18},16,.5f,false);assert(length(next-V{.3f,-.2f,18})<.01f);
  assert(transitionWeight(.2f,0,0,16)>.9f&&transitionWeight(.2f,.2f,1,16)<1.f);
+ PlayerFollow<V> player,elastic;player.update({},16,0,.8f,false,true);elastic.update({},16,0,.8f,true,true);auto pa=player.update({0,0,10},16,30,.8f,false,false);auto ea=elastic.update({0,0,10},16,30,.8f,true,false);assert(pa.z>ea.z&&pa.z<=10.f&&ea.z>=6.f);
  assert(supportedLayout(1)&&supportedLayout(7)&&!supportedLayout(0)&&!supportedLayout(5));
 }
