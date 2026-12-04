@@ -1190,13 +1190,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         // Scatter / Orbit / Arc / Cinematic now occupy actual world sectors,
         // including the far side of the player. Ground/Stack/Front stay readable.
-        const bool playerArc=thirdPerson&&lyricAroundPlayer.load()&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6);
+        const bool playerArc=thirdPerson&&lyricAroundPlayer.load()&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6||advancedMode==8);
         std::vector<Vec3> advancedPositions;
         if(advancedMode){
             advancedPositions.reserve(slots.size());
             for(size_t i=0;i<slots.size();++i){
                 auto& s=slots[i];const float z=visibleDistance*(1.f+s.z);
-                 if(!thirdPerson&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6)){
+                 if(!thirdPerson&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6||advancedMode==8)){
                      const float spread=std::clamp(float(chosenArc)/60.f,.70f,1.18f);
                      const float variation=.045f*std::sin(float(serial%97)*2.39996f);
                      s.x=std::clamp(s.x*spread+variation,-.43f,.43f);

@@ -2556,7 +2556,7 @@ constexpr std::array<SettingRow,215> quickSettings{{
     {"lyricEndingStyle","Ending style",13,0,3,false},
     {"lyricTransitionMs","Transition duration (ms)",13,250,1200,false},
     {"lyricPreview","Preview (8 seconds, idle)",13,0,1,true},
-    {"lyricLayoutMode","Layout",12,0,7,false},
+    {"lyricLayoutMode","Layout",12,0,8,false},
     {"lyricAroundPlayer","Third person: surrounding world layout",12,0,1,true},
     {"lyricTypography","Typography",10,0,3,false},
     {"lyricOutlineStrength","Shadow / outline intensity (%)",10,0,100,false},
@@ -3271,7 +3271,7 @@ public:
             .config("lyricFocusMode","3D Focus Mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusMode","0"),"0","4")
             .config("lyricFocusStrength","3D Focus Strength",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusStrength","65"),"0","100")
             .config("lyricEnvironment","Environmental Lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyricEnvironment","false"))
-            .config("lyricLayoutMode","3D Layout",pl::modmenu::ConfigType::SliderInt,remembered("lyricLayoutMode","0"),"0","7")
+            .config("lyricLayoutMode","3D Layout",pl::modmenu::ConfigType::SliderInt,remembered("lyricLayoutMode","0"),"0","8")
             .config("lyricTrackingMode","3D Tracking mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingMode","0"),"0","4")
             .config("lyricSpacing","3D Adaptive spacing (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricSpacing","65"),"0","100")
             .config("lyricTrackingSmoothness","3D Tracking smoothness (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingSmoothness","75"),"0","100")
@@ -4139,7 +4139,7 @@ private:
             lm_world3d::lyricEnvironment=v=="true"||v=="1";
             lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
         } else if(k=="lyricLayoutMode") {
-            try{lm_world3d::lyricLayoutMode=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+            try{lm_world3d::lyricLayoutMode=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
         } else if(k=="lyricTrackingMode") {
             try{lm_world3d::lyricTrackingMode=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
         } else if(k=="lyricSpacing") {
@@ -5561,7 +5561,7 @@ private:
                         else if(settingKey=="lyricTypography")displayValue=std::array<const char*,4>{"Original","Soft Shadow","Neon Outline","Clean"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricFocusMode")displayValue=std::array<const char*,5>{"Default","Active Word","Spotlight","Progressive","Minimal"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="hudKaraokeStyle")displayValue=std::array<const char*,4>{"Instant","Smooth Fade","Progressive","Aurora Capsule"}[size_t(std::clamp(value,0,3))];
-                        else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,8>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View"}[size_t(std::clamp(value,0,7))];
+                        else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,9>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,6>{"Palette","Solid","Gradient","Rainbow","Album","Custom"}[size_t(std::clamp(value,0,5))];
