@@ -847,6 +847,39 @@ int main(){
         if(!(reveal&&maximumStep<1.5f))std::fprintf(stderr,"Beta4 mode=%d side=%d turn=%d instrumental=%d step=%f\n",mode,side,int(turn),int(instrumental),maximumStep);
         assert(reveal&&maximumStep<1.5f);
     }
+    // Beta5 matrix: all tracking modes, perspectives, movement types, camera
+    // turning and vocal/instrumental cues with real renderer calls (360 cases).
+    lyricV3Mode=0;lyricLayoutMode=6;lyricV4Style=3;lyricTrailFollow=true;
+    const float speeds[]={0.f,2.8f,6.5f,12.f,10.f,32.f};
+    for(int mode:{0,1,2,3,4})for(int side:{-1,0,1})for(int movement=0;movement<6;++movement)for(bool turn:{false,true})for(bool instrumental:{false,true}){
+        lyricTrackingMode=mode;scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
+        const auto stamp=nowMs();const std::span<const GlyphMesh> note=instrumental?std::span<const GlyphMesh>(visualNotes):std::span<const GlyphMesh>{};
+        const std::string track="beta5 "+std::to_string(mode)+std::to_string(side)+std::to_string(movement)+std::to_string(turn)+std::to_string(instrumental);
+        Vec3 actual=pose.position,fixed{},previous{};int64_t reveal=0;bool known=false;float maxStep=0.f;
+        for(int i=0;i<110;++i){
+            const float speed=i>=15&&i<75?speeds[movement]:0.f;
+            if(movement==4)actual.y+=speed*.02f;else actual.z+=speed*.02f;
+            if(i%3==0){pose.position=actual;pose.time=stamp+20*i;pose.yaw=turn?float(i)*.30f:0.f;pose.pitch=turn?12.f*std::sin(float(i)*.04f):0.f;}
+            const float rad=(turn?float(i)*.30f:0.f)*.01745329252f;
+            cam=actual+Vec3{std::sin(rad)*5.f*float(side),1.6f+float(side)*(turn?.35f*std::sin(float(i)*.05f):0.f),std::cos(rad)*5.f*float(side)};ptr(rp,profile->camera,cam);
+            publish(instrumental?"♫":"ONE TWO THREE",0,20000,1800+i*20,true,{},note,0,{},track,instrumental,instrumental?2:0,0);
+            if(scene.lastFrame)scene.lastFrame=nowMs()-20;
+            renderHook(renderer.data(),screen.data(),nullptr);
+            if(!scene.panels.empty()&&scene.panels.front().appeared){
+                const auto& p=scene.panels.front();if(!reveal){reveal=p.appeared;fixed=p.visualAnchor;}
+                assert(p.appeared==reveal&&std::isfinite(p.animationAge)&&std::isfinite(p.visualAnchor.z));
+                if(mode==3)assert(magnitude2(p.visualAnchor-fixed)<.0001f);
+                if(p.screenContinuity.known&&mode!=2&&mode!=3&&side!=0){
+                    const auto a=p.screenContinuity.value;
+                    if(known)maxStep=std::max(maxStep,std::hypot(a.x-previous.x,a.y-previous.y));
+                    previous=a;known=true;assert(p.screenFit>0.f&&p.screenFit<=1.f);
+                }else known=false;
+                assert(declared<=32000*4);
+            }
+        }
+        if(!reveal||maxStep>.65f)std::fprintf(stderr,"Beta5 matrix mode=%d side=%d motion=%d turn=%d instrument=%d step=%f\n",mode,side,movement,int(turn),int(instrumental),maxStep);
+        assert(reveal&&maxStep<=.65f);
+    }
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));

@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -47,6 +48,10 @@ inline std::vector<size_t> alignedTokenEnds(
     return ends;
 }
 
+// Keep combining marks and variation selectors with the preceding base glyph.
+inline bool continuationMark(uint32_t cp){return (cp>=0x0300&&cp<=0x036F)||(cp>=0x1AB0&&cp<=0x1AFF)||(cp>=0x1DC0&&cp<=0x1DFF)||(cp>=0x20D0&&cp<=0x20FF)||(cp>=0xFE00&&cp<=0xFE0F)||(cp>=0xFE20&&cp<=0xFE2F)||(cp>=0x3099&&cp<=0x309A)||(cp>=0x1F3FB&&cp<=0x1F3FF)||(cp>=0xE0100&&cp<=0xE01EF);}
+inline uint32_t tokenCodepoint(std::string_view s,size_t& i){const unsigned char a=s[i++];if(a<128)return a;unsigned n=a>=0xF0&&a<=0xF4?3U:a>=0xE0&&a<=0xEF?2U:a>=0xC2&&a<=0xDF?1U:0U;uint32_t cp=a&((1U<<(6U-n))-1U);while(n--&&i<s.size()&&(static_cast<unsigned char>(s[i])&0xC0)==0x80)cp=(cp<<6)|(static_cast<unsigned char>(s[i++])&63);return cp;}
+inline size_t completeGlyphPrefix(std::string_view line,size_t end){end=std::min(end,line.size());bool joined=false;while(end<line.size()){size_t next=end;const uint32_t cp=tokenCodepoint(line,next);if(continuationMark(cp)||joined||cp==0x200D){joined=cp==0x200D;end=next;}else break;}return end;}
 inline std::string revealedText(std::string_view line,
                                 const std::vector<WordCue>& words,int positionMs){
     if(words.empty())return std::string(line); // ordinary line-timed LRC
@@ -55,7 +60,7 @@ inline std::string revealedText(std::string_view line,
     if(visible>=words.size())return std::string(line);
     // Prefer exact provider token boundaries for syllables as well as CJK.
     const auto exact=alignedTokenEnds(line,words);
-    if(exact.size()==words.size())return std::string(line.substr(0,exact[visible-1]));
+    if(exact.size()==words.size())return std::string(line.substr(0,completeGlyphPrefix(line,exact[visible-1])));
 
     // Prefer the original text's word boundaries; provider tokens can have
     // punctuation errors, so do not rebuild lyrics from their text field.
@@ -98,7 +103,7 @@ inline std::string revealedText(std::string_view line,
               (static_cast<unsigned char>(line[index])&0xC0)==0x80)++index;
         ++characters;
     }
-    return std::string(line.substr(0,index));
+    return std::string(line.substr(0,completeGlyphPrefix(line,index)));
 }
 
 inline int sourceWordIndex(int displayIndex,int displayCount,int sourceCount){

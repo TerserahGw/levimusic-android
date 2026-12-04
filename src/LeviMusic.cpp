@@ -2847,9 +2847,10 @@ class LeviMusic {
     };
     LyricRequest lyricRequest_,lyricPrefetchRequest_;
     bool lyricPrefetchPending_=false;
-    std::string prefetchedLyricId_;
+    std::string prefetchedLyricId_,prefetchedTitle_,prefetchedArtist_;
+    bool prefetchedStandalone_=false,prefetchedRomanized_=false;
     std::vector<Lyric> prefetchedLyrics_,prefetchedDisplay_;
-    std::chrono::steady_clock::time_point prefetchedLyricAt_{};
+    std::chrono::steady_clock::time_point prefetchedLyricAt_{},prefetchRequestedAt_{};
     uint64_t lyricSerial_=0;
     bool lyricPending_=false;
     std::condition_variable lyricCv_;
@@ -3740,7 +3741,8 @@ private:
                 }
             }
             auto shown=found;
-            if(romanizeLyrics_){
+            const bool requestedRomanization=romanizeLyrics_.load();
+            if(requestedRomanization){
 #if defined(LEVI_STANDALONE)
                 if(req.standalone&&aurelisFallback_&&std::none_of(shown.begin(),shown.end(),[](const Lyric& l){return !l.romanized.empty();}))aurelisRomanize(scope.env,req.server,shown,req.language);
 #endif
@@ -3749,11 +3751,11 @@ private:
             {
                 std::lock_guard lock(mu_);
                 if(shutdown_)return;
-                if(req.serial==0){if(!found.empty()){prefetchedLyricId_=req.track.id;prefetchedLyrics_=std::move(found);prefetchedDisplay_=std::move(shown);prefetchedLyricAt_=std::chrono::steady_clock::now();}continue;}
+                if(req.serial==0){if(!found.empty()){prefetchedLyricId_=req.track.id;prefetchedTitle_=req.track.title;prefetchedArtist_=req.track.artist;prefetchedStandalone_=req.standalone;prefetchedRomanized_=requestedRomanization;prefetchedLyrics_=std::move(found);prefetchedDisplay_=std::move(shown);prefetchedLyricAt_=std::chrono::steady_clock::now();}continue;}
                 if(req.serial!=lyricSerial_)continue;
                 // A verified current-track lookup can upgrade a provisional line result;
                 // do not downgrade an already visible word-timed result on failure.
-                const auto coverage=[](const std::vector<Lyric>& lines){size_t n=0;for(const auto& line:lines)n+=line.words.size();return n;};
+                const auto coverage=[](const std::vector<Lyric>& lines){size_t n=0,rich=0;for(const auto& line:lines){n+=line.words.size();rich+=!line.words.empty();}return std::pair<size_t,size_t>{rich*1000/std::max<size_t>(1,lines.size()),n};};
                 if(req.preferred==0&&!req.rebuild&&!lyricsDisplayBase_.empty()&&(found.empty()||coverage(found)<coverage(lyricsSource_)))continue;
                 lyricsSource_=std::move(found);lyricsDisplayBase_=std::move(shown);applyLyricOffsetLocked();
                 lyric_.clear();
@@ -3784,7 +3786,8 @@ private:
     }
     void prefetchNextLyrics(const Track& track,const std::string& key,bool standalone){
         if(!lyricSmartPrefetch_||track.id.empty()||track.title.empty()||localTrack(track))return;
-        {std::lock_guard lock(mu_);if(lyricPrefetchPending_||lyricPrefetchRequest_.track.id==track.id||(prefetchedLyricId_==track.id&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)))return;
+        {std::lock_guard lock(mu_);const auto now=std::chrono::steady_clock::now();if(lyricPrefetchPending_||(lyricPrefetchRequest_.track.id==track.id&&now-prefetchRequestedAt_<std::chrono::seconds(45))||(prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==romanizeLyrics_.load()&&now-prefetchedLyricAt_<std::chrono::minutes(5)))return;
+            prefetchRequestedAt_=now;
             lyricPrefetchRequest_={track,0,key,0};lyricPrefetchRequest_.standalone=standalone;
 #if defined(LEVI_STANDALONE)
             lyricPrefetchRequest_.server=chruBase_;lyricPrefetchRequest_.language=romanizationLanguage_;
@@ -3804,7 +3807,7 @@ private:
             lyricRequest_.language=romanizationLanguage_;
 #endif
             lyricRequest_.preferred=lyricPreferred_;lastLyricTrack_=lyricRequest_;
-            if(lyricSmartPrefetch_&&lyricPreferred_==0&&prefetchedLyricId_==track.id&&duration>0&&!prefetchedLyrics_.empty()&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)){
+            if(lyricSmartPrefetch_&&lyricPreferred_==0&&prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==romanizeLyrics_.load()&&duration>0&&!prefetchedLyrics_.empty()&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)){
                 const int tail=prefetchedLyrics_.back().ms;if(tail>duration*.5f&&tail<=duration+1000){lyricsSource_=prefetchedLyrics_;lyricsDisplayBase_=prefetchedDisplay_;applyLyricOffsetLocked();}
             }
             lyricPrefetchPending_=false;lyricPrefetchRequest_={};
@@ -5945,6 +5948,7 @@ private:
                         const auto activeRange=activeWord?lm_hud_layout::activeRange(row.text,row.offset,old.size(),sung.size()):lm_hud_layout::WordRange{};
                         constexpr uint32_t highlightColors[]={0xB8E6FFU,0xFFDC91U,0xFFAFD7U,0xFFFFFFU};
                         const uint32_t wordColor=highlightColors[hudCapsuleWordColor_.load()];
+                        float pillLeft=0.f,pillRight=0.f;
                         if(!reading&&activeWord){
                             const auto range=lm_hud_layout::activeRange(row.text,row.offset,old.size(),sung.size());
                             if(range.end>range.begin){
@@ -5967,6 +5971,7 @@ private:
                                         const float pillBottom=hasReading?std::min(y+height-inset,textLayout.mainBottom+fs*.17f):y+height-inset;
                                         const auto rect=lm_hud_layout::glyphPill(textLayout.mainTop,textLayout.mainBottom,fs,y+inset,pillBottom,hudCapsuleWordHeight_,bounce);
                                         box({bx,rect.y,right-bx,rect.height},withAlpha(wordColor,int(opacity*255.f*hudCapsuleWordOpacity_.load()*.01f)),rect.height*.5f);
+                                        pillLeft=bx;pillRight=right;
                                     }
                                 }
                             }
@@ -5978,10 +5983,13 @@ private:
                             const size_t past=activeWord?priorEnd:sungEnd;
                             const size_t activeEnd=activeWord?sungEnd:past;
                             auto run=[&](size_t begin,size_t finish,uint32_t color,float a,bool ink){if(finish<=begin)return;const float px=x+hudWidth(row.text.substr(0,begin),fs);const auto value=row.text.substr(begin,finish-begin);capsuleInk(px,baseline,value,fs,a,color,ink);};
-                            run(0,past,0U,opacity,false);
-                            const float wordAge=activeWord?float(elapsed-item->words[shown-1].startMs):0.f;
-                            const bool pillSettled=!reading&&activeRange.end>activeRange.begin&&wordAge>=float(hudHighlightMs_.load());
-                            run(past,activeEnd,pillSettled?0x183649U:wordColor,opacity,pillSettled);
+                            auto covered=[&](size_t begin,size_t finish){return !reading&&finish>begin&&lm_hud_layout::pillCovers(pillLeft,pillRight,x+hudWidth(row.text.substr(0,begin),fs),hudWidth(row.text.substr(begin,finish-begin),fs));};
+                            size_t previousStart=past;
+                            if(activeWord&&shown>1&&!reading){const auto before=lm_timing::revealedText(value,item->words,item->words[shown-2].startMs-1);previousStart=lm_hud_layout::safePrefix(row.text,before.size()>row.offset?before.size()-row.offset:0);previousStart=std::min(previousStart,past);}
+                            run(0,previousStart,0U,opacity,false);
+                            const bool previousInk=covered(previousStart,past);run(previousStart,past,previousInk?0x183649U:0U,opacity,previousInk);
+                            const bool activeInk=covered(activeRange.begin,activeRange.end);
+                            run(past,activeEnd,activeInk?0x183649U:wordColor,opacity,activeInk);
                             run(activeEnd,row.text.size(),0x9098A8U,opacity*std::max(.35f,hudInactiveOpacity_.load()*.01f),false);
                         }
                     };

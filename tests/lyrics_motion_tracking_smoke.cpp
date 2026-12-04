@@ -96,4 +96,5 @@ int main(){
  RenderFollow<V> orbit;const V stationary{100,65,200};orbit.updateView({100,66.6f,205},stationary,stationary,{},16,.8f,350,true,true,true,true);
  for(int n=0;n<200;++n){const float a=float(n)*.06f;const auto p=orbit.updateView(stationary+V{5.f*std::sin(a),1.6f,5.f*std::cos(a)},stationary,stationary,{},16,.8f,350,true,true,true,false);assert(length(p-stationary)<.001f);}
  for(int n=0;n<100;++n){const V actual=stationary+V{0,0,float(n)*.48f};const auto p=orbit.updateView(actual+V{0,1.6f,5},actual,actual,{0,0,30},16,.8f,350,false,true,true,false);assert(length(p-actual)<3.f);}
+ ProjectionOrigin<V> eye;eye.update({}, {},16,.85f,true);for(int i=0;i<100;++i){auto p=eye.update({0,0,float(i)*.48f},{0,0,30},16,.85f,false);assert(std::isfinite(p.z)&&length(p-V{0,0,float(i)*.48f})<=1.101f);}
 }

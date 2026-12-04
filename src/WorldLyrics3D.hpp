@@ -574,6 +574,7 @@ struct Scene{
     float movementBlend=0.f,transitionEnvelope=0.f,previousBlend=0.f,previousSpeed=0.f;
     lm_lyrics_motion::PlayerFollow<Vec3> playerFollow,elasticFollow;
     lm_lyrics_motion::RenderFollow<Vec3> renderPlayer,renderElastic;
+    lm_lyrics_motion::ProjectionOrigin<Vec3> thirdEye;
     lm_lyrics_motion::Spring<Vec3> trajectoryShift;
     int previousTracking=-1;
     lm_lyrics_motion::VisualPlayer<Vec3> visualPlayer;
@@ -1106,11 +1107,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float distance=std::sqrt(magnitude2(cam-(view.position+Vec3{0,1.6f,0})));
         if(distance>2.5f)detectedView=dot(cam-view.position,Vec3{-std::sin(yawRadians),0,std::cos(yawRadians)})>0.f?2:1;
     }
-    if(reset||scene.perspective<0||!adaptiveAllowed||(adaptive<.015f&&targetBlend==0.f&&scene.transitionEnvelope<.02f)){scene.perspective=detectedView;scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
+    const bool stablePerspective=lyricUniversalStabilizer.load()&&!cameraFlight&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.perspective>0||detectedView>0)&&scene.serial==serial;
+    if(reset||scene.perspective<0||(!stablePerspective&&(!adaptiveAllowed||(adaptive<.015f&&targetBlend==0.f&&scene.transitionEnvelope<.02f)))){scene.perspective=detectedView;scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
     else if(detectedView!=scene.perspective){
         if(scene.perspectiveCandidate!=detectedView){scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
         scene.perspectiveHold+=frameDelta;
-        if(scene.perspectiveHold>=180.f){scene.perspective=detectedView;scene.perspectiveHold=0.f;scene.flightKnown=false;}
+        if(scene.perspectiveHold>=(stablePerspective?150.f:180.f)){scene.perspective=detectedView;scene.perspectiveHold=0.f;scene.flightKnown=false;}
     }else scene.perspectiveHold=0.f;
     const int viewSide=scene.perspective;
     const bool thirdView=viewSide!=0;
@@ -1552,10 +1554,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     basisView.yaw=scene.renderAngles.yaw;basisView.pitch=scene.renderAngles.pitch;
     bool nativeBasisUsed=false;
     Pose projectionView=basisView;
-    if(thirdView&&!cameraFlight&&lyricUniversalStabilizer.load()){
-        projectionView.position=view.position+predicted;
+    if(thirdView&&!cameraFlight&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&lyricUniversalStabilizer.load()){
+        projectionView.position=scene.thirdEye.update(view.position+predicted,velocity,dt,lyricThirdStabilization.load()*.01f,reset||trackingChanged||scene.cameraMotionView==0);
         projectionView.position.y+=(eyeHeight-1.6f)*adaptive;
     }
+    else scene.thirdEye={};
     const auto rawBasis=checkedCameraBasis(rp,cameraBasis(projectionView,cam,thirdView?1:0),nativeBasisUsed);
     if(now-motionDiagnosticStamp.load()>=250){
         motionDiagnosticView=viewSide;motionDiagnosticCamera=nativeBasisUsed?2:nativeCameraVerified?1:0;
@@ -1980,7 +1983,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto safety=transformed.fit(halfX,halfY);
         correction={correction.x*safety.scale+safety.x,correction.y*safety.scale+safety.y,correction.z*safety.scale};
         for(auto& [p,a]:visible){
-            const float k=std::clamp(correction.z,.12f,1.f);
+            const float k=std::clamp(correction.z,.0001f,1.f);
             p->screenFit=k;p->visualAnchor=cam+cameraWorld(rawBasis,{(a.x*k+correction.x)*a.z,(a.y*k+correction.y)*a.z,a.z});
             // Facing is the projection basis; internal animation is untouched.
             p->right=rawBasis.right;p->spawnUp=rawBasis.up;p->facing=rawBasis.forward*(-1.f);

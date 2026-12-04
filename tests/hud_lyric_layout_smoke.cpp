@@ -1,3 +1,4 @@
+#include "../src/WordTiming.hpp"
 #include "../src/HudLyricLayout.hpp"
 #include <cassert>
 int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWidth("WWWW"));assert(truncate("日本語",2)=="日本…");assert(safePrefix("日本語",4)==3);assert(progressPrefix("日本語",0,9,.5f)==3);assert(progressPrefix("abc",1,3,1.f)==3);auto rows=wrap("wide words here",3.f,2,fallbackWidth);assert(rows.size()==2&&rows[1].offset>0);assert(std::abs(alignedLeft(500,360,1,1000,10)-320)<.001f);assert(alignedLeft(10,500,1,1000,10)==10);assert(alignedLeft(990,500,2,1000,10)==490);  {const auto a=lm_hud_layout::activeRange("hello world",0,5,11);assert(a.begin==6&&a.end==11);}
@@ -35,4 +36,6 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
    }}
   {auto b=highlightBox(30.f,12.f,5.f,45.f,115,0.f);assert(b.height>20.f&&b.y+b.height<=45.f&&b.y>30.f-12.f*1.05f);auto small=highlightBox(8.f,20.f,3.f,18.f,150,1.f);assert(small.y>=3.f&&small.y+small.height<=18.f);}
   {auto t=capsuleTextLayout(0,42,13,9,true);auto pill=glyphPill(t.mainTop,t.mainBottom,13,1,t.mainBottom+2,115,0);assert(t.mainY<t.readingY&&pill.y<=t.mainTop&&pill.y+pill.height>=t.mainBottom);auto one=capsuleTextLayout(0,42,13,9,false);assert(one.mainY>t.mainY);}
+  assert(pillCovers(10,30,12,14)&&!pillCovers(10,30,29,20));
+  {const std::string composed="か\u3099き";assert(lm_timing::completeGlyphPrefix(composed,3)==6);}
 }

@@ -285,6 +285,20 @@ template<class V> struct RenderFollow {
         lastOrigin=mix(cameraOrigin,worldOrigin+inertia,worldWeight);lastKnown=true;return lastOrigin;
     }
 };
+// Independent eye origin for the third-person fallback camera basis.
+// Do not use camera orbit translation as a proxy for player travel.
+template<class V> struct ProjectionOrigin {
+    V value{};bool known=false;
+    V update(V target,V velocity,float dt,float strength,bool reset){
+        if(!known||reset){value=target;known=true;return value;}
+        const V advance=value+velocity*(std::clamp(dt,0.f,100.f)*.001f);
+        const V error=target-advance;
+        const float gain=1.f+std::min(2.f,length(error)*.8f);
+        value=mix(advance,target,response(dt,(70.f+100.f*std::clamp(strength,0.f,1.f))/gain));
+        // Soft-limit prediction lag to a small eye displacement.
+        value=target+limit(value-target,1.1f);return value;
+    }
+};
 // Shared parallax shift in angular space. Keep the whole packed page
 // together and avoid independent per-word visibility corrections.
 template<class V> inline V cameraParallax(V smoothed,V forward,V right,V up){
