@@ -2697,7 +2697,7 @@ class LeviMusic {
     int selected_=-1,page_=0,volume_=75,elapsed_=0,total_=0;
     std::string catalogQuery_,catalogSource_,catalogTitle_,catalogSubtitle_,catalogArt_,catalogError_,hintQuery_,hintJson_="[]",hintFirst_;
     int searchEpoch_=0,pendingCollectionSaveEpoch_=-1,collectionSavePages_=0;
-    std::string collectionSaveTitle_;
+    std::string collectionSaveTitle_,collectionSaveArtist_,collectionSaveArt_;
     std::atomic<int> classicSearchCategory_{0};
     std::atomic<bool> catalogMore_{false},catalogBusy_{false};
     int repeatMode_=1; // 0 off, 1 all, 2 one; playlists loop by default.
@@ -2913,7 +2913,7 @@ public:
         if(shutdown_||query.empty()||query.size()>1500||jobs_.size()>=30)return false;
         if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
         else {
-            ++searchEpoch_;classicCollectionMenu_.clear();pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();collectionRefreshName_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
+            ++searchEpoch_;classicCollectionMenu_.clear();pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();collectionSaveArtist_.clear();collectionSaveArt_.clear();collectionRefreshName_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
             searchCache_.clear();if(rightTab_==0){results_.clear();page_=0;selected_=-1;}
             resetClassicBulkLocked();hintQuery_.clear();hintJson_="[]";hintFirst_.clear();
             std::erase_if(jobs_,[](const Job& j){return j.action==Action::Search||j.action==Action::Suggest;});
@@ -2929,9 +2929,9 @@ public:
             if(!saveableCatalogEntity(id)||!savedCollectionName("@browse:"+id.substr(7)).empty())return false;
             auto item=std::find_if(searchCache_.begin(),searchCache_.end(),[&](const Track& t){return t.id==id;});
             if(item==searchCache_.end())return false;
-            const auto title=item->title;
+            const auto title=item->title,artist=item->artist,art=item->art;
             if(!queueSearchLocked("@browse:"+id.substr(7)))return false;
-            collectionSaveTitle_=title;pendingCollectionSaveEpoch_=searchEpoch_;
+            collectionSaveTitle_=title;collectionSaveArtist_=artist;collectionSaveArt_=art;pendingCollectionSaveEpoch_=searchEpoch_;
         }else{
             if(!saveableCatalogQuery(catalogQuery_)||catalogBusy_||!catalogError_.empty()||!savedCollectionName(catalogQuery_).empty())return false;
             collectionSaveTitle_=catalogTitle_;pendingCollectionSaveEpoch_=searchEpoch_;
@@ -3047,10 +3047,10 @@ public:
             return enqueue(Action::PlaylistDelete,name);
         }
         if(action=="refreshCollection"){
-            std::string source,title;
-            {std::lock_guard metaLock(collectionMetaMu_);auto i=collectionMeta_.find(value);if(i==collectionMeta_.end())return false;source=i->second.source;title=i->second.title;}
+            std::string source,title,artist,art;
+            {std::lock_guard metaLock(collectionMetaMu_);auto i=collectionMeta_.find(value);if(i==collectionMeta_.end())return false;source=i->second.source;title=i->second.title;artist=i->second.artist;art=i->second.art;}
             if(!queueSearchLocked(source))return false;
-            collectionRefreshName_=value;collectionSaveTitle_=title;pendingCollectionSaveEpoch_=searchEpoch_;
+            collectionRefreshName_=value;collectionSaveTitle_=title;collectionSaveArtist_=artist;collectionSaveArt_=art;pendingCollectionSaveEpoch_=searchEpoch_;
             info_="Refreshing collection";return true;
         }
         if(action=="playCollection"){
@@ -3593,10 +3593,9 @@ private:
             file.flush();if(!file)return false;
             file.close();if(!file||std::filesystem::file_size(tmp)>64'000'000)return false;
             if(std::filesystem::exists(path)){
-                std::filesystem::remove(backup);std::filesystem::rename(path,backup);
+                std::filesystem::copy_file(path,backup,std::filesystem::copy_options::overwrite_existing);
             }
-            try{std::filesystem::rename(tmp,path);}
-            catch(...){if(std::filesystem::exists(backup))std::filesystem::rename(backup,path);throw;}
+            std::filesystem::rename(tmp,path);
             return true;
         }catch(...){return false;}
     }
@@ -7016,7 +7015,7 @@ private:
                             pendingCollectionSaveEpoch_=-1;
                             if(!saveableCatalogQuery(catalogQuery_)||catalogBusy_||catalogMore_||!catalogError_.empty()){info_="Collection save incomplete";break;}
                             name=collectionSaveTitle_.empty()?catalogTitle_:collectionSaveTitle_;
-                            refresh=collectionRefreshName_;meta={catalogQuery_,name,catalogSubtitle_,catalogArt_};
+                            refresh=collectionRefreshName_;meta={catalogQuery_,name,catalogSubtitle_.empty()?collectionSaveArtist_:catalogSubtitle_,catalogArt_.empty()?collectionSaveArt_:catalogArt_};
                             std::set<std::string> seen;for(const auto& t:searchCache_)if(!t.id.empty()&&!catalogEntity(t.id)&&seen.insert(t.id).second)songs.push_back(t);
                         }
                         name.erase(std::remove_if(name.begin(),name.end(),[](unsigned char ch){return ch<32||ch==127;}),name.end());
