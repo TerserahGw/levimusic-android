@@ -2,7 +2,7 @@
 #include <cassert>
 int main(){
  std::map<std::string,std::string> fresh;lm_defaults::seedFresh(fresh);
- assert(fresh.size()==95&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
+ assert(fresh.size()==96&&fresh.at("lyricGlobalScale")=="100"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
  assert(fresh.at("hudKaraokeStyle")=="3");
  std::map<std::string,std::string> legacy{{"hudKaraokeStyle","4"},{"hudLyricX","42"}};lm_defaults::migrateHud(legacy);assert(legacy.at("hudKaraokeStyle")=="3"&&legacy.at("hudLyricX")=="42");
  for(int i=0;i<=3;++i)assert(lm_defaults::capsuleStyle(i)==i);
