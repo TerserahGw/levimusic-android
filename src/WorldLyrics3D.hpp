@@ -56,6 +56,8 @@ inline std::atomic<uint64_t> generation{0};
 inline std::atomic<int> lyricDistanceTenths{22},lyricScatterFov{60};
 inline std::atomic<int> lyricHeightTenths{0};
 inline std::atomic<int> lyricVerticalRangeTenths{2},lyricFontPercent{115};
+// Global scale multiplies the existing camera-specific typography settings.
+inline std::atomic<int> lyricGlobalScale{100};
 inline std::atomic<int> otherDistanceTenths{18},otherHeightTenths{0};
 inline std::atomic<int> otherVerticalRangeTenths{4},otherFontPercent{140};
 inline std::atomic<int> otherArcSpread{360};
@@ -1134,12 +1136,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool thirdView=viewSide!=0;
     const int chosenLayout=experienceStage==1&&lyricIntroPlacement.load()==0?7:lyricLayoutMode.load();
     const int chosenDistance=thirdView?otherDistanceTenths.load():lyricDistanceTenths.load();
-    const int chosenFont=thirdView?otherFontPercent.load():lyricFontPercent.load();
+    const int chosenFont=std::clamp((thirdView?otherFontPercent.load():lyricFontPercent.load())*lyricGlobalScale.load()/100,30,400);
     const int chosenHeight=thirdView?otherHeightTenths.load():lyricHeightTenths.load();
     const int chosenArc=thirdView?otherArcSpread.load():lyricScatterFov.load();
     const int chosenRadius=lyricV2Radius.load();
     const int chosenRange=thirdView?otherVerticalRangeTenths.load():lyricVerticalRangeTenths.load();
-    const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||
+    const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||scene.layoutFont!=chosenFont||
         (chosenLayout&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.layoutSpacing!=lyricSpacing.load()||scene.flightSpacing!=lyricV5Spacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.viewSide!=viewSide||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange||scene.layoutRadius!=chosenRadius)));
     if(relayout)scene.transitionEnvelope=std::max(scene.transitionEnvelope,.85f);
     const bool newCue=scene.serial!=serial||hardReset||relayout;
@@ -1203,8 +1205,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             wordAt[k]=wordIndex;
         }
         scene.displayWords=wordIndex+1;
-        const int fontPercent=std::clamp(thirdPerson?otherFontPercent.load():
-            lyricFontPercent.load(),60,200);
+        const int fontPercent=chosenFont;
         const int advancedMode=chosenLayout;
         scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.flightSpacing=lyricV5Spacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;scene.layoutAroundPlayer=lyricAroundPlayer.load();scene.layoutDistance=chosenDistance;scene.layoutFont=chosenFont;scene.layoutHeight=chosenHeight;scene.layoutArc=chosenArc;scene.layoutRange=chosenRange;scene.layoutRadius=chosenRadius;scene.viewSide=viewSide;scene.currentPage=0;scene.pageChangedAt=observed;
         float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
@@ -1457,12 +1458,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.directorDriven=basePanel.directorDriven;panel.directorBand=basePanel.directorBand;
                 panel.layoutMode=basePanel.layoutMode;panel.layoutPage=basePanel.layoutPage;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
                 panel.partCount=basePanel.partCount;panel.cueStart=start;panel.cueEnd=end;
-                panel.fontPercent=std::max(42,fontPercent*62/100);
+                panel.fontPercent=std::max(18,fontPercent*62/100);
                 panel.letters=lm_timing::utf8Length(readings[i]);panel.wordCount=1;
                 panel.sourceWord=basePanel.sourceWord;
                 panel.pixelScale=.011f;panel.width=float(panel.letters)*6.f*panel.pixelScale*
                     float(panel.fontPercent)*.01f;
-                panel.anchor=basePanel.anchor+Vec3{0,-.30f-float(i%2)*.06f,0};
+                panel.anchor=basePanel.anchor+Vec3{0,(-.30f-float(i%2)*.06f)*std::clamp(float(fontPercent)/115.f,.30f,3.5f),0};
                 panel.visualAnchor=panel.anchor;panel.spawnPlayer=view.position;
                 panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=basePanel.spawnUp;
                 panel.facing=basePanel.facing;panel.right=basePanel.right;
@@ -1920,7 +1921,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             (position>=float(panel.revealPosition)&&
              shouldReveal(now,scene.words.empty()?std::min(now,panel.born):panel.born,
                           false,freshPulse)))){
-        if(panel.sourceWord>=0&&panel.layoutMode==0){
+        // Third-person following panels are prepositioned by the same solver used
+        // for visible words. Re-rolling their anchor here would bypass that solver
+        // for one frame and pull the word toward the player on the next frame.
+        const bool thirdFollowing=thirdView&&tracking!=lm_lyrics_placement::Tracking::World&&
+            (tracking!=lm_lyrics_placement::Tracking::Legacy||lyricTrailFollow.load());
+        if(panel.sourceWord>=0&&panel.layoutMode==0&&!thirdFollowing){
             // A timed word chooses its own world anchor at its actual timestamp.
             // Already revealed words retain their anchor and orientation.
             const bool thirdPerson=magnitude2(cam-(view.position+Vec3{0,1.6f,0}))>6.25f;
@@ -1955,6 +1961,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.visualAnchor=best;
             panel.spawnPlayer=view.position;panel.spawnCamera=cam;panel.spawnYaw=trackingYaw(view,cam);
             panel.cameraLocal=cameraLocal(liveBasis,best-cam);panel.cameraLocalValid=true;
+            // The new anchor invalidates projection history from the unrevealed panel.
+            panel.continuity={};panel.relativeContinuity={};panel.screenContinuity={};panel.finalProjection={};
+            panel.motionOffsetValid=false;panel.recovering=false;panel.recoveryLocal={};panel.recoveryWorld={};
+            panel.screenFit=1.f;panel.continuityScale=1.f;panel.renderedScaleKnown=false;
             panel.visualLift=0.f;
             panel.facing=normalized(cam-best);
             panel.right=normalized({panel.facing.z,0,-panel.facing.x});
