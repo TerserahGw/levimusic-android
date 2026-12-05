@@ -78,4 +78,9 @@ public class DiscoveryTest {
         assertTrue(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length<900000);
         assertTrue(result.getBoolean("partial"));assertFalse(result.getBoolean("hasMore"));
     }
+    @Test public void browseSectionKeysAreStrict()throws Exception{
+        assertEquals("artist",InnerTubeCatalog.entityKind("UCabcdefgh~EgWKAQ%3D"));
+        assertEquals("",InnerTubeCatalog.entityKind("UCabcdefgh~https://bad"));
+        assertEquals("",InnerTubeCatalog.entityKind("UCabcdefgh~x y"));
+    }
 }

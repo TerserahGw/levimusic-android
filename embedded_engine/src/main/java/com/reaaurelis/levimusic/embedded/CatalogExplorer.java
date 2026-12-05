@@ -29,10 +29,14 @@ final class CatalogExplorer {
             kind=input.substring(5,at);term=input.substring(at+1).trim();
             if(filter(kind).isEmpty()||term.isEmpty()||term.length()>512)return empty("Invalid search");
         }
-        Session x=more?sessions.get(input):new Session();
+        Session cached=sessions.get(input);
+        if(!more&&cached!=null&&cached.rows.length()>0&&System.nanoTime()-cached.time<java.util.concurrent.TimeUnit.MINUTES.toNanos(2))return response(cached);
+        Session x=more?cached:new Session();
         if(x==null||more&&(x.cursor.isEmpty()||System.nanoTime()-x.time>java.util.concurrent.TimeUnit.MINUTES.toNanos(10)))return empty("Search expired; refresh");
         String cursor=x.cursor;
-        JSONObject request=browse?new JSONObject().put("browseId",term):new JSONObject().put("query",term).put("params",filter(kind));
+        JSONObject request;
+        if(browse){int split=term.indexOf('~');request=new JSONObject().put("browseId",split<0?term:term.substring(0,split));if(split>=0)request.put("params",term.substring(split+1));}
+        else request=new JSONObject().put("query",term).put("params",filter(kind));
         InnerTubeCatalog.Page page=InnerTubeCatalog.parse(client.request(browse?"browse":"search",request,more?cursor:null),kind);
         if(Thread.currentThread().isInterrupted())return "";
         int old=x.rows.length();
@@ -45,7 +49,9 @@ final class CatalogExplorer {
         if(cursor.equals(x.cursor)||old==x.rows.length()||x.rows.length()>=2000)x.cursor="";
         x.time=System.nanoTime();
         sessions.put(input,x);while(sessions.size()>6)sessions.remove(sessions.keySet().iterator().next());
-        return new JSONObject().put("ok",true).put("tracks",x.rows).put("name",x.title)
+        return response(x);
+    }
+    private static String response(Session x)throws Exception{return new JSONObject().put("ok",true).put("tracks",x.rows).put("name",x.title)
             .put("subtitle",x.subtitle).put("art",x.art).put("source","ytmusic").put("hasMore",!x.cursor.isEmpty()).toString();
     }
     static String empty(String error)throws Exception{return new JSONObject().put("ok",false).put("tracks",new JSONArray()).put("error",error).put("hasMore",false).toString();}

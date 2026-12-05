@@ -73,6 +73,7 @@ final class InnerTubeCatalog {
             .put("art","https://i.ytimg.com/vi/"+id+"/hqdefault.jpg").put("durationMs",ms).put("album",album(meta)).put("albumId",metadataId(meta,"MPRE")).put("artistId",metadataId(meta,"UC")).put("source","ytmusic");
     }
     static String entityKind(String id){
+        int split=id.indexOf('~');if(split>=0){String params=id.substring(split+1);if(!params.matches("[A-Za-z0-9_%+=/-]{1,900}"))return "";id=id.substring(0,split);}
         if(!id.matches("[A-Za-z0-9_-]{4,150}"))return "";
         if(id.startsWith("MPRE"))return "album";
         if(id.startsWith("MPAD")||id.startsWith("MPSP")||id.startsWith("MPSL"))return "collection";
@@ -146,6 +147,20 @@ final class InnerTubeCatalog {
                 JSONObject r=obj(o,key);
                 if(r!=null&&heading.isEmpty()){heading=bound(text(obj(r,"title")),200);subtitle=bound(text(obj(r,"subtitle")),350);art=artwork(r);}
             }
+            JSONObject carousel=obj(o,"musicCarouselShelfRenderer");
+            if(carousel==null)carousel=obj(o,"musicImmersiveCarouselShelfRenderer");
+            if(carousel!=null&&category.equals("browse")){
+                JSONObject header=at(carousel,"header","musicCarouselShelfBasicHeaderRenderer");
+                String label=bound(text(obj(header,"title")),100);
+                JSONObject more=at(header,"moreContentButton","buttonRenderer","navigationEndpoint","browseEndpoint");
+                if(more==null)more=at(header,"moreContentButton","buttonRenderer","command","browseEndpoint");
+                String id=value(more,"browseId"),params=value(more,"params");
+                if(!id.isEmpty()&&!params.isEmpty()&&!label.isEmpty()){
+                    String key=id+"~"+params;
+                    if(!entityKind(key).isEmpty())add(new JSONObject().put("id","browse:"+key).put("kind","collection").put("title","All "+label).put("artist","Browse full section").put("art",""));
+                }
+                walk(carousel.optJSONArray("contents"),depth+1);return;
+            }
             for(String key:new String[]{"musicShelfRenderer","musicShelfContinuation","musicPlaylistShelfRenderer","musicPlaylistShelfContinuation","playlistPanelRenderer","playlistPanelContinuation"}){
                 JSONObject shelf=obj(o,key);if(shelf!=null){if(token.isEmpty())token=continuation(shelf);walk(shelf.optJSONArray("contents"),depth+1);return;}
             }
@@ -158,7 +173,7 @@ final class InnerTubeCatalog {
             for(String key:new String[]{"contents","content","tabs","tabRenderer","tabbedSearchResultsRenderer","sectionListRenderer",
                 "singleColumnBrowseResultsRenderer","twoColumnBrowseResultsRenderer","secondaryContents","continuationContents",
                 "onResponseReceivedActions","onResponseReceivedCommands","appendContinuationItemsAction","continuationItems",
-                "singleColumnMusicWatchNextResultsRenderer","tabbedRenderer","watchNextTabbedResultsRenderer","musicQueueRenderer","playlistPanelVideoWrapperRenderer","primaryRenderer","musicCarouselShelfRenderer","musicCardShelfRenderer","gridRenderer","musicGridRenderer","header","musicHeaderRenderer","musicResponsiveHeaderRenderer","musicImmersiveHeaderRenderer","musicDetailHeaderRenderer","musicEditablePlaylistDetailHeaderRenderer","musicShelfRenderer","musicTwoRowItemRenderer","items"})
+                "singleColumnMusicWatchNextResultsRenderer","tabbedRenderer","watchNextTabbedResultsRenderer","musicQueueRenderer","playlistPanelVideoWrapperRenderer","primaryRenderer","musicCarouselShelfRenderer","musicCardShelfRenderer","gridRenderer","musicGridRenderer","musicImmersiveCarouselShelfRenderer","gridContinuation","musicShelfContinuation","sectionListContinuation","header","musicHeaderRenderer","musicResponsiveHeaderRenderer","musicImmersiveHeaderRenderer","musicDetailHeaderRenderer","musicEditablePlaylistDetailHeaderRenderer","musicShelfRenderer","musicTwoRowItemRenderer","items"})
                 walk(o.opt(key),depth+1);
         }
     }

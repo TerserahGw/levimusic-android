@@ -106,7 +106,7 @@ public final class LocalEngine {
     }
     private static String scrollSearch(String input,boolean more)throws Exception{
         boolean browse=input.startsWith("@browse:");String category="songs",query=input,filter="videos";
-        if(browse){query=input.substring(8);category="browse";if(InnerTubeCatalog.entityKind(query).isEmpty())return CatalogExplorer.empty("Invalid collection");}
+        if(browse){query=input.substring(8);category="browse";if(InnerTubeCatalog.entityKind(query).isEmpty()||query.contains("~"))return CatalogExplorer.empty("Collection requires music catalog");}
         else if(input.startsWith("@cat:")){int sep=input.indexOf(':',5);if(sep<0)return CatalogExplorer.empty("Invalid category");category=input.substring(5,sep);query=input.substring(sep+1);if(CatalogExplorer.filter(category).isEmpty())return CatalogExplorer.empty("Invalid category");
             filter=category.equals("videos")?"videos":category.equals("songs")?"music_songs":category.equals("artists")?"channels":category.equals("playlists")?"playlists":"music_albums";
         }
@@ -115,7 +115,7 @@ public final class LocalEngine {
         if(!more){
             if(browse){
                 if(query.startsWith("VL")){org.schabi.newpipe.extractor.playlist.PlaylistExtractor ext=ServiceList.YouTube.getPlaylistExtractor("https://www.youtube.com/playlist?list="+query.substring(2));ext.fetchPage();x.title=clean(ext.getName(),200);x.extractor=ext;}
-                else if(query.startsWith("UC")){org.schabi.newpipe.extractor.channel.ChannelTabExtractor ext=ServiceList.YouTube.getChannelTabExtractorFromId(query,"videos");ext.fetchPage();x.extractor=ext;}
+                else if(query.startsWith("UC")){org.schabi.newpipe.extractor.channel.tabs.ChannelTabExtractor ext=ServiceList.YouTube.getChannelTabExtractorFromId(query,"videos");ext.fetchPage();x.extractor=ext;}
                 else return CatalogExplorer.empty("Music collection unavailable");
             }else{SearchExtractor ext=ServiceList.YouTube.getSearchExtractor(query,Collections.singletonList(filter),"");ext.fetchPage();x.extractor=ext;}
         }
@@ -275,7 +275,12 @@ public final class LocalEngine {
         SpotifyLink link=SpotifyLink.parse(input);
         if(link==null){
             // URLs and Spotify conversion preserve the existing validated paths.
-            if(input.startsWith("https://")||input.startsWith("http://"))return youtubeSearch(input);
+            if(input.startsWith("https://")||input.startsWith("http://")){
+                Uri uri=Uri.parse(input);List<String> path=uri.getPathSegments();
+                if("https".equals(uri.getScheme())&&YOUTUBE_HOSTS.contains(uri.getHost())&&path.size()==2&&("browse".equals(path.get(0))||"channel".equals(path.get(0)))&&!InnerTubeCatalog.entityKind(path.get(1)).isEmpty())
+                    return typedSearch("@browse:"+path.get(1),false);
+                return youtubeSearch(input);
+            }
             MusicSourceManager manager=discovery;
             if(manager==null)return youtubeSearch(input);
             boolean more=input.startsWith("@more:");String query=more?input.substring(6):input;
@@ -294,7 +299,7 @@ public final class LocalEngine {
     }
     private static void cancelSearchThread(Thread thread){
         if(thread==null)return;okhttp3.Call call=calls.get(thread);if(call!=null)call.cancel();
-        InnerTubeClient c=musicClient;if(c!=null)c.cancelThread(thread);
+        InnerTubeClient c=musicClient;if(c!=null)c.cancelThread(thread);HostedCatalogFallback.cancelThread(thread);
     }
     private static JSONArray fallbackHints(String query)throws Exception{
         if(cancelled||Thread.currentThread().isInterrupted())return new JSONArray();

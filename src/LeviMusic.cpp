@@ -6658,8 +6658,8 @@ private:
         };
         bool standaloneWasPlaying=false;
         bool sawWorld=false,lastInWorld=false,pausedForWorld=false;
-        std::string pendingDiscoveryTicket,pendingDiscoveryQuery,lastHintRequest;
-        int pendingDiscoveryEpoch=-1;
+        std::string pendingDiscoveryTicket,pendingDiscoveryQuery,lastHintRequest,collectionPlay;
+        int pendingDiscoveryEpoch=-1,collectionEpoch=-1,collectionPages=0;
         auto hintAt=std::chrono::steady_clock::now();
         auto finishDiscovery=[&](const std::string& raw){
             auto envelope=makeJson(env,raw);if(!envelope)return;
@@ -6681,6 +6681,10 @@ private:
             if(!source.empty())catalogSource_=source;if(!heading.empty())catalogTitle_=heading;if(!subtitle.empty())catalogSubtitle_=subtitle;if(!art.empty())catalogArt_=art;catalogError_=error;catalogMore_=more;catalogBusy_=false;
             if(rightTab_==0){results_=searchCache_;if(!pendingDiscoveryQuery.starts_with("@more:")){selected_=-1;page_=0;}}
             contentChanged_=std::chrono::steady_clock::now();
+            if(!collectionPlay.empty()&&collectionEpoch==searchEpoch_){
+                if(catalogMore_&&catalogError_.empty()&&collectionPages++<32&&queueSearchLocked(catalogQuery_,true))return;
+                if(jobs_.size()<30){jobs_.push_front({Action::PlayCollection,collectionPlay});cv_.notify_one();}collectionPlay.clear();
+            }
         };
         while(true){
             Job job{};bool hasJob=false;
@@ -6836,7 +6840,7 @@ private:
                 switch(job.action){
                     case Action::Search:{
                         {std::lock_guard lock(mu_);if(job.positionMs!=searchEpoch_)break;}
-                        pendingDiscoveryQuery=job.query;pendingDiscoveryEpoch=job.positionMs;
+                        pendingDiscoveryQuery=job.query;pendingDiscoveryEpoch=job.positionMs;if(collectionEpoch!=searchEpoch_){collectionPlay.clear();collectionPages=0;}
                         if(job.query=="offline"){
                             auto found=offlineTracks(self_.getConfigDir()/"music");
                             std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){searchCache_=std::move(found);if(rightTab_==0)results_=searchCache_;catalogBusy_=false;catalogMore_=false;}
@@ -6864,7 +6868,8 @@ private:
                     }
                     case Action::PlayCollection:{
                         {std::lock_guard lock(mu_);if(!catalogQuery_.starts_with("@browse:")||catalogBusy_)break;
-                            std::vector<Track> songs;for(const auto& t:searchCache_)if(!catalogEntity(t.id))songs.push_back(t);
+                            if(catalogMore_&&catalogError_.empty()&&collectionPages<32){collectionPlay=job.query;collectionEpoch=searchEpoch_;++collectionPages;if(queueSearchLocked(catalogQuery_,true)){info_="Loading collection tracks";break;}collectionPlay.clear();}
+                            collectionPages=0;std::vector<Track> songs;for(const auto& t:searchCache_)if(!catalogEntity(t.id))songs.push_back(t);
                             if(songs.empty())break;
                             playlistOrder_=songs;shuffle_=job.query=="shuffle";if(shuffle_){std::mt19937 rng(std::random_device{}());std::shuffle(songs.begin(),songs.end(),rng);}
                             results_=songs;queueTracks_=songs;selected_=0;standalonePlaylistQueue_=true;standaloneQueueSelection_=false;
