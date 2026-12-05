@@ -30,7 +30,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"hudCapsuleIntensity","100"},
         {"hudContextLyrics","true"},
         {"hudHighlightMs","49"},
-        {"hudKaraokeStyle","4"},
+        {"hudKaraokeStyle","3"},
         {"hudLyricAlign","1"},
         {"hudLyricBackdrop","0"},
         {"hudLyricColor","0"},

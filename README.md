@@ -56,7 +56,7 @@ The following features describe **1.8.2 Stable**.
 - **Music experience:** configurable song intro, ending, eight instrumental styles, in-world idle preview, Dynamic Lyrics Focus and optional environmental response.
 - **Presets:** Chill, Normal, Hype, Dreamy, Minimal, Custom and three reusable user slots.
 - **Audio reactivity (Bridge / Embedded Media3):** FFT frequency analysis, onset detection, confidence-gated tempo estimation, reactive pulse, bounce, glow, RGB split, particles, trail, Spectrum Ring, PCM Waveform and Auto Director. Measured visualizers fall back when PCM data is unavailable.
-- **Customizable HUD:** independent 2D lyric position, size (60–200%), opacity, alignment, four colors, background and outline; six music HUD themes, movable music HUD, optional cover, artist and progress display, and twelve configurable keyboard actions. Full-line karaoke offers dimmed upcoming words, Instant, Smooth Fade, Progressive and Aurora Capsule styles. Aurora uses a fixed 58% screen width and fixed height for the chosen settings, with one active lyric, timed two-part splitting or horizontal scrolling, animated highlights, optional timestamp and spectrum bars. Other styles can show previous/next lyrics. Includes Lyric Float, romanization and transition controls, and three reusable HUD preset slots.
+- **Customizable HUD:** independent 2D lyric position, size (60–200%), opacity, alignment, four colors, background and outline; six music HUD themes, movable music HUD, optional cover, artist and progress display, and twelve configurable keyboard actions. Full-line karaoke offers dimmed upcoming words, Instant, Smooth Fade, Progressive and Capsule Highlight styles. Capsule Highlight uses configurable fixed dimensions, with one active lyric, timed two-part splitting or horizontal scrolling, animated highlights, optional timestamp and spectrum bars. Other styles can show previous/next lyrics. Includes Lyric Float, romanization and transition controls, and three reusable HUD preset slots.
 
 ### Audio & interface
 
@@ -125,7 +125,7 @@ The signed ARM64 release passed automated build and validation checks. Visual qu
 - **Modern UI does not open:** switch Menu Renderer to Classic in LeviLauncher Mod Menu.
 - **No 3D lyrics:** check the exact ARM64 game build and the 3D lyrics setting. Try Classic/Fancy graphics and use 2D HUD lyrics if necessary. [3D technical notes](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.2-stable/docs/WORLD_LYRICS_3D.md).
 - **Missing lyrics:** try another source in Lyrics Studio. Word timing and romanization depend on available metadata.
-- **Aurora Capsule:** choose HUD Lyrics → Full Karaoke → Aurora Capsule. Width, wrapping and previous/next controls are intentionally unavailable in this style; position, font size and opacity remain configurable.
+- **Capsule Highlight:** choose HUD Lyrics → Full Karaoke → Capsule Highlight. Width, wrapping and previous/next controls are intentionally unavailable in this style; position, font size and opacity remain configurable.
 - **Missing device songs:** enable the Bridge, grant audio permission and refresh Local Storage.
 - **Elytra jitter or camera stutter:** try a Flight Stabilizer preset or adjust the Custom strength under movement/flight settings, try a simpler placement and reduce optional visual effects. Enable Flight Debug Log for reproducible motion issues.
 - **Slow playback or FPS drops:** try the Efficiency engine profile, reduce 3D effect quality/intensity, select a simpler placement or disable 3D lyrics while troubleshooting.

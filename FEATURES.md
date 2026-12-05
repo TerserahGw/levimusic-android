@@ -72,13 +72,13 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 - Independent depth, spacing and vertical spread controls refine the flight composition across first person and both third-person perspectives. Camera Follow uses camera-relative packing; Player and Elastic Follow retain world-relative motion with bounded trajectory lead. World Anchored retains its fixed positions.
 - Guarded read-only native camera and Elytra detection is limited to the verified Minecraft 1.26.66.1 binary. Other builds use existing estimates and fallback behavior. Diagnostic logging is available. No music-driven camera manipulation is included.
 
-### HUD Karaoke & Aurora Capsule
+### HUD Karaoke & Capsule Highlight
 
-- Full-line karaoke shows upcoming words dimmed and highlights sung words using the selected color. Styles: Instant, Smooth Fade, Progressive and Aurora Capsule.
-- Aurora Capsule uses a fixed 58% viewport width and a fixed height for the selected font size, padding and romanization settings; lyric changes do not resize it. It stays visible in the normal HUD context during pause, instrumental gaps and missing lyrics when enabled.
+- Full-line karaoke shows upcoming words dimmed and highlights sung words using the selected color. Styles: Instant, Smooth Fade, Progressive and Capsule Highlight.
+- Capsule Highlight uses a configurable fixed viewport width and a fixed height for the selected font size, padding and romanization settings; lyric changes do not resize it. It stays visible in the normal HUD context during pause, instrumental gaps and missing lyrics when enabled.
 - Only the current lyric is displayed; short lines are centered, longer lines may be split into two sequential parts at suitable word/cue boundaries, and lines that do not fit scroll horizontally. Part changes use a short slide/crossfade. Word highlights follow source timestamps; line-only timing uses proportional progress.
 - Optional elapsed time and spectrum bars, smooth cover-color transitions, and romanized readings. Instrumental symbols use authentic end timing where available and a conservative estimate for unusually long line-only gaps; this is not real-time vocal detection.
-- Other karaoke styles retain optional previous/next lyrics, width, wrapping and alignment controls. Aurora hides incompatible controls instead of deleting saved settings.
+- Other karaoke styles retain optional previous/next lyrics, width, wrapping and alignment controls. Capsule Highlight hides incompatible controls instead of deleting saved settings.
 - HUD appearance options include Fade, Slide, Scale, Smooth and Lyric Float; romanized visibility and size (40–100%), reading gap, transition (0–1000 ms), slide, width, padding, character limit, exit timing, background rounding, music-panel opacity and equalizer visibility where applicable.
 - Three reusable HUD preset slots, built-in preview presets and approximate Modern UI previews. Text widths are measured using cached Android Paint approximations; exact launcher rendering may vary.
 

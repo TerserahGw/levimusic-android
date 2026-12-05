@@ -2490,7 +2490,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudFullKaraoke","Full line karaoke",15,0,1,true},
     {"hudInactiveOpacity","Inactive word opacity (%)",15,10,90,false},
     {"hudHighlightMs","Highlight smoothing (ms)",15,0,500,false},
-    {"hudKaraokeStyle","Karaoke style",15,0,4,false},
+    {"hudKaraokeStyle","Karaoke style",15,0,3,false},
     {"settingsAdvancedMode","Advanced settings mode",6,0,1,true},
     {"hudContextLyrics","Previous and next lyric",15,0,1,true},
     {"hudPresetSlot","Custom HUD preset slot",15,1,3,false},
@@ -3824,9 +3824,11 @@ private:
             if(k=="hudPresetSave"){std::string values="1";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));persistSetting(slot,values);return;}
             const std::string values=remembered(slot.c_str(),"");if(!values.starts_with("1,"))return;
             std::vector<std::pair<std::string,int>> parsed;size_t at=2;
-            try{for(const auto& row:quickSettings)if(eligible(row)){if(at>=values.size()&&std::string_view(row.key).starts_with("hudCapsule"))continue;const auto end=values.find(',',at);const auto token=values.substr(at,end==std::string::npos?end:end-at);size_t consumed=0;int x=std::stoi(token,&consumed);if(consumed!=token.size()||x<row.low||x>row.high)return;parsed.emplace_back(row.key,x);at=end==std::string::npos?values.size():end+1;}if(at!=values.size())return;}catch(...){return;}
+            try{for(const auto& row:quickSettings)if(eligible(row)){if(at>=values.size()&&std::string_view(row.key).starts_with("hudCapsule"))continue;const auto end=values.find(',',at);const auto token=values.substr(at,end==std::string::npos?end:end-at);size_t consumed=0;int x=std::stoi(token,&consumed);if(std::string_view(row.key)=="hudKaraokeStyle"&&x==4)x=3; if(consumed!=token.size()||x<row.low||x>row.high)return;parsed.emplace_back(row.key,x);at=end==std::string::npos?values.size():end+1;}if(at!=values.size())return;}catch(...){return;}
             for(const auto& [key,x]:parsed)setConfig(key,std::to_string(x));return;
         }
+        // Both historical Capsule IDs (3 and 4) now select the original highlight capsule.
+        if(k=="hudKaraokeStyle"){try{const int style=std::clamp(std::stoi(std::string(v)),0,3);hudKaraokeStyle_=style;persistSetting(k,std::to_string(style));}catch(...){}return;}
         if(k=="hudPresetSlot"){try{int x=std::clamp(std::stoi(std::string(v)),1,3);hudPresetSlot_=x;persistSetting(k,std::to_string(x));}catch(...){}return;}
         // LeviLauncher HUD Editor reports dragged coordinates as decimal
         // surface pixels, while the regular sliders store 0..100 percent.
@@ -4455,8 +4457,6 @@ private:
             try{hudInactiveOpacity_=std::clamp(std::stoi(std::string(v)),10,90);}catch(...){}
         } else if(k=="hudHighlightMs") {
             try{hudHighlightMs_=std::clamp(std::stoi(std::string(v)),0,500);}catch(...){}
-        } else if(k=="hudKaraokeStyle") {
-            try{hudKaraokeStyle_=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
         } else if(k=="settingsAdvancedMode") {
             settingsAdvancedMode_=v=="true"||v=="1";
         } else if(k=="hudContextLyrics") {
@@ -4560,7 +4560,7 @@ private:
         if((k=="hudInactiveOpacity"||k=="hudHighlightMs"||k=="hudKaraokeStyle")&&!hudFullKaraoke_)return false;
         if(k=="hudHighlightMs"&&hudKaraokeStyle_!=1&&hudKaraokeStyle_<3)return false;
         if(k.starts_with("hudCapsule")&&!(hudFullKaraoke_&&hudKaraokeStyle_>=3))return false;
-        if(k.starts_with("hudCapsuleWord")&&hudKaraokeStyle_!=4)return false;
+        if(k.starts_with("hudCapsuleWord")&&hudKaraokeStyle_!=3)return false;
         if(hudFullKaraoke_&&hudKaraokeStyle_>=3&&
            (k=="hudLyricWidth"||k=="hudLyricWrap"||k=="hudContextLyrics"||k=="hudLyricAlign"||
             k=="hudLyricMotion"||k=="hudLyricSlide"||k=="hudLyricExitMs"||k=="hudLyricEmphasis"||
@@ -5740,7 +5740,7 @@ private:
                         else if(settingKey=="hudCapsuleWordColor")displayValue=std::array<const char*,4>{"Aqua","Gold","Rose","White"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricDirectorMode")displayValue=std::array<const char*,4>{"Auto","Chill","Balanced","Energetic"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="hudCapsuleOverflow")displayValue=std::array<const char*,3>{"Smart Split","Smooth Scroll","Auto"}[size_t(std::clamp(value,0,2))];
-                        else if(settingKey=="hudKaraokeStyle")displayValue=std::array<const char*,5>{"Instant","Smooth Fade","Progressive","Aurora Karaoke","Capsule Highlight"}[size_t(std::clamp(value,0,4))];
+                        else if(settingKey=="hudKaraokeStyle")displayValue=std::array<const char*,4>{"Instant","Smooth Fade","Progressive","Capsule Highlight"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,9>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
@@ -5821,12 +5821,11 @@ private:
             // No background: white text + black multi-pass outline.
             // LRC lines remain until the NEXT timestamp, never a fixed 5-second cutoff.
             // Keep synchronized lyrics above the compact HUD even when world text is active.
-            // Aurora has a dedicated, fixed-size viewport; it must never inherit
+            // Capsule has a dedicated, fixed-size viewport; it must never inherit
             // the generic HUD width, wrapping, contextual lyrics or line fade.
             if(lyricsOn_ && hudLyrics_ && hudFullKaraoke_ && hudKaraokeStyle_>=3){
                 const bool independent=hudLyricFree_.load();
                 const bool reserveReading=romanizeLyrics_&&hudLyricRomanized_;
-                const bool aurora=hudKaraokeStyle_==3;
                 const float intensity=hudCapsuleIntensity_.load()*.01f;
                 const float width=lm_hud_layout::capsuleWidth(l.w,hudCapsuleLength_.load(),hudLyricSize_.load());
                 const float padding=std::min(width*.045f,std::max(2.f,7.f*u*hudLyricPadding_.load()*.01f*hudLyricSize_.load()*.01f));
@@ -5839,17 +5838,16 @@ private:
                 const float rawY=independent?l.h*hudLyricY_.load()*.01f:
                     (hudLyricPosition_.load()>=2?l.mini.y+l.mini.h+18.f*u:l.mini.y-height-3.f*u);
                 const float y=std::clamp(rawY,4.f*u,std::max(4.f*u,l.h-height-4.f*u));
-                struct AuroraPalette {uint32_t deep=0,soft=0,secondary=0;int64_t tick=0;};
-                static AuroraPalette colors;
+                struct CapsulePalette {uint32_t soft=0,secondary=0;int64_t tick=0;};
+                static CapsulePalette colors;
                 const int64_t now=lm_world3d::nowMs();
                 const float colorBlend=colors.tick==0?1.f:1.f-std::exp(-float(std::clamp<int64_t>(now-colors.tick,0,250))/230.f);
-                colors.deep=mixColor(colors.deep,ambientDeep,colorBlend);
                 colors.soft=mixColor(colors.soft,ambientSoft,colorBlend);
                 colors.secondary=mixColor(colors.secondary,ambientSecondary,colorBlend);
                 colors.tick=now;
-                box({left,y,width,height},withAlpha(aurora?colors.deep:0x16191fU,int(alpha*235.f)),height*.5f);
+                box({left,y,width,height},withAlpha(0x16191fU,int(alpha*235.f)),height*.5f);
                 const float inset=std::min(1.5f*u,height*.05f);
-                box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*(aurora?(20.f+8.f*intensity*std::sin(float(now%6000)*.0010472f)):7.f))),height*.5f-inset);
+                box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*7.f)),height*.5f-inset);
                 const bool accessories=width>220.f*u;
                 const float side=accessories&&(hudShowProgress_||hudShowEqualizer_)?std::min(width*.22f,std::max(40.f*u,hudWidth("00:00:00",9.f*u)+padding)):0.f;
                 const float contentLeft=left+side+padding,contentWidth=std::max(1.f,width-2.f*(side+padding));
@@ -5942,8 +5940,6 @@ private:
                         if(!timed){capsuleInk(x,baseline,row.text,fs,opacity,0U,false);return;}
                         const size_t sungEnd=lm_hud_layout::safePrefix(row.text,sung.size()>row.offset?sung.size()-row.offset:0);
                         const size_t priorEnd=lm_hud_layout::safePrefix(row.text,old.size()>row.offset?old.size()-row.offset:0);
-                        size_t n=sungEnd;
-                        if(aurora&&shown){const auto& cue=item->words[shown-1];const float fraction=std::clamp(float(elapsed-cue.startMs)/float(std::max(1,cue.endMs-cue.startMs)),0.f,1.f);n=lm_hud_layout::progressPrefix(row.text,priorEnd,sungEnd,fraction);}
                         const bool activeWord=shown&&elapsed<item->words[shown-1].endMs;
                         const auto activeRange=activeWord?lm_hud_layout::activeRange(row.text,row.offset,old.size(),sung.size()):lm_hud_layout::WordRange{};
                         constexpr uint32_t highlightColors[]={0xB8E6FFU,0xFFDC91U,0xFFAFD7U,0xFFFFFFU};
@@ -5966,8 +5962,7 @@ private:
                                     }
                                 }
                                 if(right>bx){
-                                    if(aurora)box({bx,baseline-fs*1.05f,right-bx,fs*1.27f},withAlpha(colors.secondary,int(opacity*(95.f+65.f*intensity))),fs*.62f);
-                                    else {const float age=float(elapsed-item->words[shown-1].startMs);const float bounce=animation_?std::sin(std::clamp(age/180.f,0.f,1.f)*3.14159265f)*intensity:0.f;
+                                    {const float age=float(elapsed-item->words[shown-1].startMs);const float bounce=animation_?std::sin(std::clamp(age/180.f,0.f,1.f)*3.14159265f)*intensity:0.f;
                                         const float pillBottom=hasReading?std::min(y+height-inset,textLayout.mainBottom+fs*.17f):y+height-inset;
                                         const auto rect=lm_hud_layout::glyphPill(textLayout.mainTop,textLayout.mainBottom,fs,y+inset,pillBottom,hudCapsuleWordHeight_,bounce);
                                         box({bx,rect.y,right-bx,rect.height},withAlpha(wordColor,int(opacity*255.f*hudCapsuleWordOpacity_.load()*.01f)),rect.height*.5f);
@@ -5976,9 +5971,7 @@ private:
                                 }
                             }
                         }
-                        if(aurora){capsuleInk(x,baseline,row.text,fs,opacity*hudInactiveOpacity_.load()*.01f,0U,false);
-                            if(n)capsuleInk(x,baseline,row.text.substr(0,n),fs,opacity,0U,false);
-                        }else{
+                        {
                             // Paint each state once, avoiding translucent overdraw and character fills.
                             const size_t past=activeWord?priorEnd:sungEnd;
                             const size_t activeEnd=activeWord?sungEnd:past;

@@ -1107,7 +1107,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float distance=std::sqrt(magnitude2(cam-(view.position+Vec3{0,1.6f,0})));
         if(distance>2.5f)detectedView=dot(cam-view.position,Vec3{-std::sin(yawRadians),0,std::cos(yawRadians)})>0.f?2:1;
     }
-    const bool stablePerspective=lyricUniversalStabilizer.load()&&!cameraFlight&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.perspective>0||detectedView>0)&&scene.serial==serial;
+    // Debounce ambiguous perspective classification across cue boundaries and tracking modes.
+    const bool stablePerspective=lyricUniversalStabilizer.load()&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.perspective>0||detectedView>0);
     if(reset||scene.perspective<0||(!stablePerspective&&(!adaptiveAllowed||(adaptive<.015f&&targetBlend==0.f&&scene.transitionEnvelope<.02f)))){scene.perspective=detectedView;scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
     else if(detectedView!=scene.perspective){
         if(scene.perspectiveCandidate!=detectedView){scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
@@ -1544,7 +1545,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     basisView.position.y+=(eyeHeight-1.6f)*adaptive;
     const float boost=lyricElytraBoost.load()*.01f*std::clamp((speed-10.f)/24.f,0.f,1.f)*std::max(.25f,scene.lowPosture);
     const float baseStabilizer=lm_lyrics_motion::stabilizerLevel(lyricFlightPreset.load(),lyricFlightStabilizer.load(),speed,scene.lowPosture);
-    const float thirdStrength=thirdView&&!cameraFlight&&lyricUniversalStabilizer.load()?lyricThirdStabilization.load()*.01f:0.f;
+    const float thirdStrength=thirdView&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&lyricUniversalStabilizer.load()?lyricThirdStabilization.load()*.01f:0.f;
     const float targetStabilizer=std::clamp(std::max(baseStabilizer+(1.f-baseStabilizer)*boost,thirdStrength),0.f,1.f);
     if(reset)scene.stabilizerEffective=targetStabilizer;
     else scene.stabilizerEffective+=(targetStabilizer-scene.stabilizerEffective)*lm_lyrics_motion::response(dt,260.f);
@@ -1859,8 +1860,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if((local.z<=.8f&&!sharedFollow)||tracking==lm_lyrics_placement::Tracking::World){panel.continuity={};panel.relativeContinuity={};panel.continuityScale=1.f;continue;}
         const float safeDepth=std::max(.8f,local.z);const Vec3 target{local.x/safeDepth,local.y/safeDepth,local.z};
         const float envelope=std::max(scene.transitionEnvelope,panel.recovering?.45f:0.f);
-        if(cameraFlight&&panel.motionSlotValid&&panel.appeared&&(envelope>.015f||relayout)){
-            const float transition=relayout?std::max(.65f,envelope):envelope;
+        if(cameraFlight&&panel.motionSlotValid&&panel.appeared&&(lyricUniversalStabilizer.load()||envelope>.015f||relayout)){
+            // Keep a small continuity floor at rest instead of dropping the filter at a threshold.
+            const float floor=lyricUniversalStabilizer.load()?.25f:0.f;
+            const float transition=relayout?std::max(.65f,envelope):std::max(floor,envelope);
             const Vec3 filtered=panel.continuity.update(target,dt,transition,reset||trackingChanged||!panel.continuity.known);
             const Vec3 corrected=lm_lyrics_motion::mix(target,filtered,smoothstep(transition*4.f));
             panel.visualAnchor=cam+cameraWorld(rawBasis,{corrected.x*corrected.z,corrected.y*corrected.z,corrected.z});
@@ -1959,7 +1962,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         std::vector<std::pair<Panel*,Vec3>> visible;
         for(auto& p:panels){
             p.screenFit=1.f;
-            if(!p.appeared||p.layoutPage!=page)continue;
+            // Reserve the full packed page before word reveal; Legacy keeps its timed world anchors.
+            if(p.layoutPage!=page||(!p.appeared&&(!p.layoutMode||!p.motionSlotValid)))continue;
             const Vec3 local=cameraLocal(rawBasis,p.visualAnchor-cam);
             // Behind-camera world-ring words remain out of view when stationary.
             // During motion, use their own packed slots instead of collapsing them.
@@ -1981,7 +1985,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         lm_flight::ScreenBounds transformed;
         if(bounds.any){transformed.add((bounds.minX+bounds.maxX)*.5f*correction.z+correction.x,(bounds.minY+bounds.maxY)*.5f*correction.z+correction.y,(bounds.maxX-bounds.minX)*.5f*correction.z,(bounds.maxY-bounds.minY)*.5f*correction.z);}
         const auto safety=transformed.fit(halfX,halfY);
-        correction={correction.x*safety.scale+safety.x,correction.y*safety.scale+safety.y,correction.z*safety.scale};
+        const Vec3 safeCorrection{correction.x*safety.scale+safety.x,correction.y*safety.scale+safety.y,correction.z*safety.scale};
+        // Do not teleport an entire page when a glyph enters the safe-area bounds.
+        // Retain immediate recovery only on genuine scene/tracking resets.
+        correction=lm_lyrics_motion::mix(correction,safeCorrection,(reset||trackingChanged)?1.f:lm_lyrics_motion::response(dt,120.f));
+        scene.thirdGuardianFit[lane].value=correction;
         for(auto& [p,a]:visible){
             const float k=std::clamp(correction.z,.0001f,1.f);
             p->screenFit=k;p->visualAnchor=cam+cameraWorld(rawBasis,{(a.x*k+correction.x)*a.z,(a.y*k+correction.y)*a.z,a.z});
