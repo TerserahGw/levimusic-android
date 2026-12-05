@@ -33,6 +33,8 @@ public final class LocalEngine {
     private static volatile boolean cancelled;
     private static volatile InnerTubeClient musicClient;
     private static volatile MusicSourceManager discovery;
+    private static volatile CatalogExplorer explorer;
+    private static volatile DiscoveryDispatcher dispatcher;
     private static final ThreadLocal<Long> deadline=new ThreadLocal<>();
     // Bounded session-only metadata cache. Never cache signed stream URLs here.
     private static final int CACHE_LIMIT=16;
@@ -122,6 +124,7 @@ public final class LocalEngine {
                 }
             });
             musicClient=new InnerTubeClient();discovery=new MusicSourceManager(new InnerTubeSource(musicClient),LocalEngine::newPipeTextSearch);
+            explorer=new CatalogExplorer(musicClient);dispatcher=new DiscoveryDispatcher((q,mode)->{configureDiscovery(Integer.toString(mode));return search(q);});
             ready=true;return true;
         }catch(Exception|LinkageError e){Log.w(TAG,"Initialization failed",e);close();return false;}
         }
@@ -211,9 +214,21 @@ public final class LocalEngine {
             return LyricsFinder.find(hostContext,title,artist,Math.max(0,j.optInt("duration")),url,language,j.optInt("source",0)).toString();
         }catch(Exception|LinkageError e){return failed("Lyrics",e);}
     }
+    public static String startDiscovery(String input){try{if(cancelled||!initialize())return "";DiscoveryDispatcher d=dispatcher;return d==null?"":d.start(input);}catch(Exception|LinkageError e){return failed("Discovery start",e);}}
+    public static String pollDiscovery(String ignored){DiscoveryDispatcher d=dispatcher;return d==null?"":d.poll();}
+    public static String suggestDiscovery(String input){if(cancelled||!initialize())return "";DiscoveryDispatcher d=dispatcher;return d==null?"":d.suggest(input);}
+    public static String pollSuggestions(String ignored){DiscoveryDispatcher d=dispatcher;return d==null?"":d.pollHints();}
     public static String search(String input){
         if(cancelled||!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
-        input=input.trim();SpotifyLink link=SpotifyLink.parse(input);
+        input=input.trim();
+        boolean typedMore=input.startsWith("@more:");String typed=typedMore?input.substring(6):input;
+        if(typed.startsWith("@cat:")||typed.startsWith("@browse:")){
+            CatalogExplorer ex=explorer;
+            if(typed.startsWith("@cat:videos:")){String q=typed.substring(12);try{return newPipeTextSearch(q,typedMore);}catch(Exception|LinkageError e){return failed("Video search",e);}}
+            try{if(ex!=null)return ex.query(typed,typedMore);}catch(Exception|LinkageError e){return failed("Typed catalog",e);}
+            return "";
+        }
+        SpotifyLink link=SpotifyLink.parse(input);
         if(link==null){
             // URLs and Spotify conversion preserve the existing validated paths.
             if(input.startsWith("https://")||input.startsWith("http://"))return youtubeSearch(input);
@@ -320,7 +335,7 @@ public final class LocalEngine {
         return AudioTuning.quality(s.getAverageBitrate(),mode,f.contains("m4a")||f.contains("aac"));
     }
     public static synchronized void close(){
-        ready=false;cancel();MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
+        ready=false;cancel();DiscoveryDispatcher dd=dispatcher;dispatcher=null;if(dd!=null)dd.close();explorer=null;MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }

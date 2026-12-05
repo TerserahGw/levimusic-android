@@ -43,4 +43,19 @@ public class DiscoveryTest {
         manager.mode(2);assertEquals("newpipe",new JSONObject(manager.search("song",false)).getString("source"));
         manager.mode(1);assertEquals("ytmusic",new JSONObject(manager.search("song",false)).getString("source"));
     }
+    @Test public void typedEntitiesNeverBecomePlayableTracks()throws Exception{
+        JSONObject title=new JSONObject().put("runs",new JSONArray().put(new JSONObject().put("text","Album")));
+        JSONObject tile=new JSONObject().put("title",title).put("navigationEndpoint",new JSONObject().put("browseEndpoint",new JSONObject().put("browseId","MPREb_test")));
+        JSONObject root=new JSONObject().put("contents",new JSONArray().put(new JSONObject().put("musicTwoRowItemRenderer",tile)).put(row("abcdefghijk","Song")));
+        assertEquals("browse:MPREb_test",InnerTubeCatalog.parse(root,"albums").tracks.getJSONObject(0).getString("id"));
+        assertEquals(1,InnerTubeCatalog.parse(root,"songs").tracks.length());
+        assertEquals(2,InnerTubeCatalog.parse(root,"browse").tracks.length());
+        assertEquals("",InnerTubeCatalog.entityKind("https://evil.example"));
+    }
+    @Test public void suggestionsBoundAndDedup()throws Exception{
+        JSONObject r=new JSONObject().put("searchSuggestionRenderer",new JSONObject().put("navigationEndpoint",new JSONObject().put("searchEndpoint",new JSONObject().put("query","hello world"))));
+        JSONObject root=new JSONObject().put("contents",new JSONArray().put(r).put(r));
+        assertEquals(1,InnerTubeCatalog.suggestions(root).length());
+        assertEquals("hello world",InnerTubeCatalog.suggestions(root).getString(0));
+    }
 }

@@ -7,8 +7,9 @@ import java.util.*;
 /** Parse only recognized catalog rows; never interpret arbitrary watch endpoints as songs. */
 final class InnerTubeCatalog {
     static final class Page {
-        final JSONArray tracks;final String continuation;
-        Page(JSONArray tracks,String continuation){this.tracks=tracks;this.continuation=continuation;}
+        final JSONArray tracks;final String continuation;final String title;
+        Page(JSONArray tracks,String continuation){this(tracks,continuation,"");}
+        Page(JSONArray tracks,String continuation,String title){this.tracks=tracks;this.continuation=continuation;this.title=title;}
     }
     private static JSONObject obj(JSONObject o,String key){return o==null?null:o.optJSONObject(key);}
     private static JSONObject at(JSONObject o,String... path){for(String key:path)o=obj(o,key);return o;}
@@ -69,6 +70,49 @@ final class InnerTubeCatalog {
         return new JSONObject().put("id",id).put("title",name).put("artist",by)
             .put("art","https://i.ytimg.com/vi/"+id+"/hqdefault.jpg").put("durationMs",ms).put("album",album(meta)).put("source","ytmusic");
     }
+    static String entityKind(String id){
+        if(!id.matches("[A-Za-z0-9_-]{4,150}"))return "";
+        if(id.startsWith("MPRE"))return "album";
+        if(id.startsWith("UC")||id.startsWith("MPLA"))return "artist";
+        if(id.startsWith("VL"))return "playlist";
+        return "";
+    }
+    private static String artwork(JSONObject r){
+        JSONObject thumb=at(r,"thumbnail","musicThumbnailRenderer","thumbnail");
+        if(thumb==null)thumb=at(r,"thumbnailRenderer","musicThumbnailRenderer","thumbnail");
+        JSONArray a=thumb==null?null:thumb.optJSONArray("thumbnails");
+        if(a==null)return "";
+        for(int i=Math.min(a.length(),16)-1;i>=0;i--){
+            String u=value(a.optJSONObject(i),"url");
+            if(u.startsWith("https://")&&u.length()<=1000)return u;
+        }return "";
+    }
+    private static JSONObject entity(JSONObject r,boolean tile)throws Exception{
+        JSONObject title=tile?obj(r,"title"):column(r,0),meta=tile?obj(r,"subtitle"):column(r,1);
+        String id=value(at(r,"navigationEndpoint","browseEndpoint"),"browseId");
+        if(id.isEmpty())id=value(at(first(runs(title)),"navigationEndpoint","browseEndpoint"),"browseId");
+        String kind=entityKind(id), name=bound(text(title),400).trim();
+        if(kind.isEmpty()||name.isEmpty())return null;
+        return new JSONObject().put("id","browse:"+id).put("kind",kind).put("title",name)
+            .put("artist",bound(text(meta),350)).put("art",artwork(r));
+    }
+    static JSONArray suggestions(JSONObject root)throws Exception{
+        JSONArray out=new JSONArray();Set<String> seen=new HashSet<>();
+        collectSuggestions(root,0,new int[]{0},seen,out);return out;
+    }
+    private static void collectSuggestions(Object node,int depth,int[] visits,Set<String> seen,JSONArray out)throws Exception{
+        if(node==null||depth>18||visits[0]++>3000||out.length()>=8)return;
+        if(node instanceof JSONArray){JSONArray a=(JSONArray)node;for(int i=0;i<a.length()&&out.length()<8;i++)collectSuggestions(a.opt(i),depth+1,visits,seen,out);return;}
+        if(!(node instanceof JSONObject))return;JSONObject o=(JSONObject)node;
+        JSONObject r=obj(o,"searchSuggestionRenderer");
+        if(r!=null){
+            String q=value(at(r,"navigationEndpoint","searchEndpoint"),"query");
+            if(q.isEmpty())q=text(obj(r,"suggestion"));q=bound(q.trim(),180);
+            if(!q.isEmpty()&&q.indexOf('\n')<0&&q.indexOf('\r')<0&&seen.add(q))out.put(q);
+            return;
+        }
+        for(String key:new String[]{"contents","content","searchSuggestionsSectionRenderer","items"})collectSuggestions(o.opt(key),depth+1,visits,seen,out);
+    }
     private static String continuation(JSONObject shelf){
         JSONArray c=shelf.optJSONArray("continuations");
         if(c!=null)for(int i=0;i<Math.min(8,c.length());i++){
@@ -77,14 +121,25 @@ final class InnerTubeCatalog {
         }return "";
     }
     private static final class Walker {
-        final JSONArray tracks=new JSONArray();final Set<String> ids=new HashSet<>();int visits;String token="";
+        final JSONArray tracks=new JSONArray();final Set<String> ids=new HashSet<>();int visits;String token="",heading="";final String category;
+        Walker(String category){this.category=category;}
+        void add(JSONObject item)throws Exception{if(item!=null&&ids.add(item.optString("id")))tracks.put(item);}
         void walk(Object node,int depth)throws Exception{
             if(node==null||depth>24||visits++>=16000||tracks.length()>=100)return;
             if(node instanceof JSONArray){JSONArray a=(JSONArray)node;for(int i=0;i<a.length()&&tracks.length()<100&&visits<16000;i++)walk(a.opt(i),depth+1);return;}
             if(!(node instanceof JSONObject))return;JSONObject o=(JSONObject)node;
-            for(String key:new String[]{"musicResponsiveListItemRenderer","playlistPanelVideoRenderer"}){
-                JSONObject r=obj(o,key);if(r!=null){JSONObject song=row(r,key.equals("playlistPanelVideoRenderer"));
-                    if(song!=null&&ids.add(song.optString("id")))tracks.put(song);return;}
+            for(String key:new String[]{"musicResponsiveListItemRenderer","playlistPanelVideoRenderer","musicTwoRowItemRenderer"}){
+                JSONObject r=obj(o,key);if(r!=null){
+                    boolean tile=key.equals("musicTwoRowItemRenderer");
+                    JSONObject e=entity(r,tile);
+                    if(e!=null&&(category.equals("browse")||category.equals(e.optString("kind")+"s")))add(e);
+                    if(!tile&&(category.equals("songs")||category.equals("videos")||category.equals("browse")))add(row(r,key.equals("playlistPanelVideoRenderer")));
+                    return;
+                }
+            }
+            for(String key:new String[]{"musicDetailHeaderRenderer","musicImmersiveHeaderRenderer","musicResponsiveHeaderRenderer","musicVisualHeaderRenderer","musicEditablePlaylistDetailHeaderRenderer"}){
+                JSONObject r=obj(o,key);
+                if(r!=null&&heading.isEmpty())heading=bound(text(obj(r,"title")),200);
             }
             for(String key:new String[]{"musicShelfRenderer","musicShelfContinuation","musicPlaylistShelfRenderer","musicPlaylistShelfContinuation","playlistPanelRenderer","playlistPanelContinuation"}){
                 JSONObject shelf=obj(o,key);if(shelf!=null){if(token.isEmpty())token=continuation(shelf);walk(shelf.optJSONArray("contents"),depth+1);return;}
@@ -98,9 +153,10 @@ final class InnerTubeCatalog {
             for(String key:new String[]{"contents","content","tabs","tabRenderer","tabbedSearchResultsRenderer","sectionListRenderer",
                 "singleColumnBrowseResultsRenderer","twoColumnBrowseResultsRenderer","secondaryContents","continuationContents",
                 "onResponseReceivedActions","onResponseReceivedCommands","appendContinuationItemsAction","continuationItems",
-                "singleColumnMusicWatchNextResultsRenderer","tabbedRenderer","watchNextTabbedResultsRenderer","musicQueueRenderer","playlistPanelVideoWrapperRenderer","primaryRenderer","musicCarouselShelfRenderer"})
+                "singleColumnMusicWatchNextResultsRenderer","tabbedRenderer","watchNextTabbedResultsRenderer","musicQueueRenderer","playlistPanelVideoWrapperRenderer","primaryRenderer","musicCarouselShelfRenderer","musicCardShelfRenderer","gridRenderer","musicGridRenderer","header","musicHeaderRenderer","musicResponsiveHeaderRenderer","musicImmersiveHeaderRenderer","musicDetailHeaderRenderer","musicEditablePlaylistDetailHeaderRenderer","musicShelfRenderer","musicTwoRowItemRenderer","items"})
                 walk(o.opt(key),depth+1);
         }
     }
-    static Page parse(JSONObject root)throws Exception{Walker w=new Walker();w.walk(root,0);return new Page(w.tracks,w.token);}
+    static Page parse(JSONObject root)throws Exception{return parse(root,"songs");}
+    static Page parse(JSONObject root,String category)throws Exception{Walker w=new Walker(category);w.walk(root,0);return new Page(w.tracks,w.token,w.heading);}
 }
