@@ -132,7 +132,12 @@ public final class LocalEngine {
             if(row!=null&&!row.optString("title").isEmpty()&&x.seen.add(row.optString("id")))x.tracks.put(row);
         }
         x.next=page.getNextPage();if(x.next!=null&&(x.tracks.length()>=2000||old==x.tracks.length())){pipeSessions.remove(input);return CatalogExplorer.empty("Collection continuation incomplete; refresh to retry");}
-        pipeSessions.put(input,x);while(pipeSessions.size()>6)pipeSessions.remove(pipeSessions.keySet().iterator().next());
+        pipeSessions.put(input,x);
+        int total=0;for(CatalogSession s:pipeSessions.values())total+=s.tracks.length();
+        while(pipeSessions.size()>1&&(pipeSessions.size()>6||total>4000)){
+            String victim=null;for(String key:pipeSessions.keySet())if(!key.equals(input)){victim=key;break;}
+            if(victim==null)break;total-=pipeSessions.remove(victim).tracks.length();
+        }
         return new JSONObject().put("ok",true).put("tracks",x.tracks).put("name",x.title).put("source","newpipe").put("hasMore",x.next!=null).toString();
     }
     private static final String HOST="https://www.youtube.com/watch?v=";
