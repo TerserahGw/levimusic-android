@@ -1117,8 +1117,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(distance>2.5f)detectedView=dot(cam-view.position,Vec3{-std::sin(yawRadians),0,std::cos(yawRadians)})>0.f?2:1;
     }
     // Debounce ambiguous perspective classification across cue boundaries and tracking modes.
-    const bool stablePerspective=lyricUniversalStabilizer.load()&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.perspective>0||detectedView>0);
-    if(reset||scene.perspective<0||(!stablePerspective&&(!adaptiveAllowed||(adaptive<.015f&&targetBlend==0.f&&scene.transitionEnvelope<.02f)))){scene.perspective=detectedView;scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
+    const bool fixedLegacy=selectedTracking==int(lm_lyrics_placement::Tracking::Legacy)&&!lyricTrailFollow.load();
+    const bool stablePerspective=lyricUniversalStabilizer.load()&&!fixedLegacy&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.perspective>0||detectedView>0);
+    const float eyeDistance=std::sqrt(magnitude2(cam-(view.position+Vec3{0,eyeHeight,0})));
+    // A clear camera switch at a new, stationary cue should select its font immediately;
+    // ambiguous threshold crossings and active flight continue to use debounce.
+    const bool clearNewView=scene.serial!=serial&&adaptive<.015f&&targetBlend==0.f&&
+        ((detectedView==0&&eyeDistance<1.35f)||(detectedView>0&&eyeDistance>3.5f));
+    if(reset||scene.perspective<0||clearNewView||(!stablePerspective&&(!adaptiveAllowed||(adaptive<.015f&&targetBlend==0.f&&scene.transitionEnvelope<.02f)))){scene.perspective=detectedView;scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
     else if(detectedView!=scene.perspective){
         if(scene.perspectiveCandidate!=detectedView){scene.perspectiveCandidate=detectedView;scene.perspectiveHold=0.f;}
         scene.perspectiveHold+=frameDelta;
