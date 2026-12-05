@@ -9,7 +9,7 @@
   var open = false, tab = 'playing', pending = false, stopped = false, connected = false, timer = null, handshakeTimer = null, handshakeBusy = false, last = '';
   var inGameProbe = window.__LM_OREUI_DIAGNOSTIC === true;
   var preview = inGameProbe || /(?:\?|&)levimusicPreview=1(?:&|$)/.test(location.search);
-  var state = {version:1, title:'LeviMusic', artist:'Aurelis Online', playing:false, compact:true, animation:true, elapsed:0, duration:0, repeat:0, shuffle:false, volume:75, tracks:[], queue:[], playlists:[], lyrics:[], settings:{}, palette:['#435372','#39425a','#a7bbef']};
+  var state = {version:1, title:'Aurelis Lyra', artist:'Embedded Music', playing:false, compact:true, animation:true, elapsed:0, duration:0, repeat:0, shuffle:false, volume:75, tracks:[], queue:[], playlists:[], lyrics:[], settings:{}, palette:['#435372','#39425a','#a7bbef']};
   var safe = function (v) { return String(v == null ? '' : v); };
   function node(tag, cls, txt) {
     var n = document.createElement(tag); if (cls) n.className = cls;
@@ -195,7 +195,7 @@
   }
   function render(force){
     if(!root)return;root.classList.toggle('lm-compact',!!state.compact);root.classList.toggle('lm-no-motion',state.animation===false);applyPalette(state);
-    var miniTitle=mini.querySelector('.lm-mini-title');if(miniTitle)miniTitle.textContent=inGameProbe&&!open?'LeviMusic UI test':(state.title||'LeviMusic');
+    var miniTitle=mini.querySelector('.lm-mini-title');if(miniTitle)miniTitle.textContent=inGameProbe&&!open?'LeviMusic UI test':(state.title||'Aurelis Lyra');
     showStatus(preview?(inGameProbe?'Gameface visual test • simulated controls':'Design preview • simulated data'):connected?'Native connection ready':'Waiting for native Gameface bindings');
     nav.querySelectorAll('button').forEach(function(b){b.classList.toggle('lm-selected',b.getAttribute('data-tab')===tab);});
     var signature=JSON.stringify([tab,state.volume,state.title,state.artist,state.art,state.playing,state.repeat,state.shuffle,state.compact,state.animation,state.playlists,state.activePlaylist,state.playlistTracks,state.tracks,state.queue,state.settings]);
@@ -212,13 +212,13 @@
   function mount(){
     if(root||!document.body)return;
     var style=node('style');style.textContent=CSS;document.head.appendChild(style);
-    root=node('div','lm-root');mini=button('',function(){setOpen(!open,true);},'lm-mini');mini.appendChild(icon('music'));mini.appendChild(node('span','lm-mini-title','LeviMusic'));
+    root=node('div','lm-root');mini=button('',function(){setOpen(!open,true);},'lm-mini');mini.appendChild(icon('music'));mini.appendChild(node('span','lm-mini-title','Aurelis Lyra'));
     // The native preloader HUD remains the single in-game launcher. Keep this
     // internal button for state/ARIA plumbing only; it must not duplicate or
     // replace the established LeviMusic HUD.
     mini.style.display='none';
     panel=node('div','lm-panel');panel.setAttribute('aria-label','LeviMusic player');panel.setAttribute('aria-hidden','true');
-    var header=node('header','lm-header');var brand=node('div');append(brand,[node('strong','','LeviMusic'),node('small','lm-muted','AURELIS ONLINE / 1.7.2 BETA3')]);append(header,[brand,iconButton('close','Close',function(){setOpen(false,true);},'lm-icon')]);
+    var header=node('header','lm-header');var brand=node('div');append(brand,[node('strong','','Aurelis Lyra'),node('small','lm-muted','AURELIS ONLINE / 1.7.2 BETA3')]);append(header,[brand,iconButton('close','Close',function(){setOpen(false,true);},'lm-icon')]);
     nav=node('nav','lm-nav');[['playing','music','Playing'],['search','search','Search'],['queue','queue','Queue'],['library','library','Library'],['lyrics','lyrics','Lyrics'],['settings','settings','Settings']].forEach(function(n){var b=button('',function(){select(n[0]);});b.appendChild(icon(n[1]));b.appendChild(node('span','',n[2]));b.setAttribute('aria-label',n[2]);b.setAttribute('data-tab',n[0]);nav.appendChild(b);});
     content=node('main','lm-content');status=node('footer','lm-status','Native bindings pending');append(panel,[header,nav,content,status]);append(root,[panel,mini]);document.body.appendChild(root);
     document.addEventListener('keydown',function(e){if(open&&e.key==='Escape'){setOpen(false,true);e.stopPropagation();}});

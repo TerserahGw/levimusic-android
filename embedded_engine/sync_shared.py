@@ -1,6 +1,6 @@
-"""Build the embedded runtime from the SAME lyric parsers/providers and Spotify matcher as Bridge."""
+"""Build the embedded runtime from shared lyric parsers/providers and Spotify matcher."""
 from pathlib import Path
-src=Path(__file__).resolve().parent.parent/"companion/app/src/main/java/com/reaaurelis/levimusic/bridge"
+src=Path(__file__).resolve().parent.parent/"shared/java/com/reaaurelis/levimusic/bridge"
 dst=Path(__file__).resolve().parent/"build/generated/shared/com/reaaurelis/levimusic/embedded"
 dst.mkdir(parents=True,exist_ok=True)
 for name in ["LyricsFinder","LyricsRomanizer","LyricsStore","LyricTitle","LyricText","WordTimedQrc","WordTimedTtml","WordTimedYrc","SpotifyLink","SpotifyConverter","RecordingMatcher","AudioFormat","AudioTuning"]:

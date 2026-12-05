@@ -48,7 +48,7 @@
 #include <random>
 
 namespace {
-constexpr const char* TAG = "LeviMusic";
+constexpr const char* TAG = "Aurelis Lyra";
 constexpr const char* MODULE = "levimusic.player";
 constexpr const char* API = "https://api.audius.co/v1";
 constexpr const char* APP_NAME = "LeviMusicBedrock";
@@ -1618,43 +1618,8 @@ std::string resolveStreamUrl(JNIEnv* env, const std::string& url) {
 
 // All MediaPlayer method calls occur on a single attached worker thread.
 
-constexpr int BRIDGE_PORT=38771;
-std::string bridgeGet(const std::string& path,const std::string& token) {
-    if(token.size()!=48)return {};
-    for(char c:token)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return {};
-    int fd=::socket(AF_INET,SOCK_STREAM,0);
-    if(fd<0)return {};
-    // External searches run on the native worker and may take several seconds.
-    const int timeoutMs=path.rfind("/v1/search?",0)==0?240000:
-                       path.rfind("/v1/lyrics?",0)==0?26000:
-                       path.rfind("/v1/offline/save?",0)==0?180000:
-                       path.rfind("/v1/playlist/import?",0)==0?240000:
-                       path.rfind("/v1/playlist/",0)==0||path.rfind("/v1/queue",0)==0?15000:
-                       path.rfind("/v1/play?",0)==0?3500:1500;
-    timeval timeout{};timeout.tv_sec=timeoutMs/1000;
-    timeout.tv_usec=(timeoutMs%1000)*1000;
-    setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));
-    setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
-    sockaddr_in address{};address.sin_family=AF_INET;
-    address.sin_port=htons(BRIDGE_PORT);
-    inet_pton(AF_INET,"127.0.0.1",&address.sin_addr);
-    std::string body;
-    if(::connect(fd,reinterpret_cast<sockaddr*>(&address),sizeof(address))==0) {
-        std::string request="GET "+path+" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nX-LeviMusic-Token: "+token+"\r\n\r\n";
-        if(::send(fd,request.data(),request.size(),MSG_NOSIGNAL)>0) {
-            char buf[4096];
-            while(body.size()<16*1024*1024) {
-                ssize_t got=::recv(fd,buf,sizeof(buf),0);
-                if(got<=0)break;
-                body.append(buf,static_cast<size_t>(got));
-            }
-        }
-    }
-    ::close(fd);
-    if(body.rfind("HTTP/1.1 200",0)!=0)return {};
-    size_t pos=body.find("\r\n\r\n");
-    return pos!=std::string::npos?body.substr(pos+4):std::string{};
-}
+// Legacy call sites fail closed: Lyra never opens a companion socket.
+std::string bridgeGet(const std::string&,const std::string&) { return {}; }
 
 std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source,int limit=5000) {
     std::vector<Track> tracks;
@@ -2593,7 +2558,6 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"menuRenderer","Menu renderer: Classic / Modern",3,0,1,false},
     {"performanceMode","Adaptive performance",6,0,1,true},
     {"engineProfile","Engine: Efficiency / Balanced / Performance",6,0,2,false},
-    {"embeddedEngine","Embedded engine (unpaired)",6,0,1,true},
     {"engineWarmup","Engine warm-up",6,0,1,true},
     {"smartPrefetch","Smart prefetch",6,0,1,true},
     {"asyncPreparation","Async audio preparation",6,0,1,true},
@@ -2611,9 +2575,9 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"eqBand7","EQ 4000 Hz (dB)",7,-12,12,false},
     {"eqBand8","EQ 8000 Hz (dB)",7,-12,12,false},
     {"eqBand9","EQ 16000 Hz (dB)",7,-12,12,false},
-    {"normalization","Loudness normalization [Bridge / Media3]",4,0,1,true},
-    {"ambientReactive","Reactive ambient [Bridge / Media3]",4,0,1,true},
-    {"lyricBeats","Audio Reactive (Bridge / Media3)",14,0,1,true},
+    {"normalization","Loudness normalization [Embedded Media3]",4,0,1,true},
+    {"ambientReactive","Reactive ambient [Embedded Media3]",4,0,1,true},
+    {"lyricBeats","Audio Reactive (Embedded Media3)",14,0,1,true},
     {"audioProfile","Reactive profile",14,0,3,false},
     {"audioBassSensitivity","Bass sensitivity (%)",14,0,100,false},
     {"audioMidSensitivity","Mid sensitivity (%)",14,0,100,false},
@@ -2626,9 +2590,9 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"audioParticles","Reactive particles",14,0,1,true},
     {"audioTrail","Reactive trail",14,0,1,true},
     {"audioWave","Reactive wave / instrumental",14,0,1,true},
-    {"crossfade","Crossfade [Bridge / Embedded]",4,0,1,true},
+    {"crossfade","Crossfade [Embedded Media3]",4,0,1,true},
     {"crossfadeSeconds","Crossfade duration (seconds)",4,1,10,false},
-    {"immersiveSound","Immersive Sound [Bridge / Media3]",4,0,1,true},
+    {"immersiveSound","Immersive Sound [Embedded Media3]",4,0,1,true},
     {"immersiveMode","Environment: Auto / Cave / Underwater",4,0,2,false},
     {"compactUi","Compact UI [WIP]",3,0,1,true},
     {"hudCapsuleLength","Capsule length (% of old width)",15,30,150,false},
@@ -2875,7 +2839,7 @@ class LeviMusic {
     std::string bandsCsv()const{std::string out;for(size_t i=0;i<eqBands_.size();++i){if(i)out+=',';out+=std::to_string(eqBands_[i].load());}return out;}
     std::atomic<bool> normalization_{false},ambientReactive_{false};
     std::atomic<float> ambientLevel_{0.f};
-    std::string query_="lofi", title_="LeviMusic", artist_="Online Music";
+    std::string query_="lofi", title_="Aurelis Lyra", artist_="Online Music";
     std::string info_="Tap to open your music library", lyric_, apiKey_, bridgeKey_;
 #if defined(LEVI_STANDALONE)
     std::string chruBase_="https://aurelis-symphony.go.altare.global";
@@ -2956,11 +2920,8 @@ class LeviMusic {
     std::map<std::string,std::vector<Track>> localPlaylists_;
     bool restoringSettings_=false;
     std::atomic<int> lyricPresetSlot_{1};
-#if defined(LEVI_STANDALONE)
-    std::atomic<bool> useBridge_{false},lyricsBelow_{false},floatingLyrics_{false};
-#else
-    std::atomic<bool> useBridge_{true},lyricsBelow_{false},floatingLyrics_{false};
-#endif
+    const std::atomic<bool> useBridge_{false}; // immutable Embedded-only routing
+    std::atomic<bool> lyricsBelow_{false},floatingLyrics_{false};
     std::chrono::steady_clock::time_point lyricChanged_{std::chrono::steady_clock::now()};
     std::chrono::steady_clock::time_point bridgePositionStamp_{std::chrono::steady_clock::now()};
     std::chrono::steady_clock::time_point playerPositionStamp_{std::chrono::steady_clock::now()};
@@ -3114,7 +3075,7 @@ public:
         if(shutdown_||jobs_.size()>=30)return false;
         auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
         auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
-        if(action=="pair"){if(!value.empty()&&!validToken(value))return false;webPairStatus_=1;return enqueue(Action::Pair,value);}
+        if(action=="pair")return false;
         if(web&&action=="playlistDelete"&&value!="Offline"&&!libraryReadOnly(value)&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
         if(web&&action=="playlistRename"&&setting!="Offline"&&!libraryReadOnly(std::string(setting))&&!libraryReadOnly(value)&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
         if(action=="offlineCancel")return enqueue(Action::OfflineCancel);
@@ -3253,9 +3214,8 @@ public:
                savedSettings_["chruServer"]=="http://127.0.0.1:8080")
                 savedSettings_["chruServer"]="https://aurelis-symphony.go.altare.global";
 #endif
-            std::ifstream keyFile(self_.getConfigDir()/"bridge.token");
-            std::string saved;
-            if(keyFile>>saved && validToken(saved))bridgeKey_=saved;
+            // Preserve the old token file for rollback, but never read it.
+            for(const char* key:{"useBridge","bridgeKey","embeddedEngine"}) savedSettings_.erase(key);
             if(!readLocalPlaylists(self_.getConfigDir()/"playlists.dat"))
                 readLocalPlaylists(self_.getConfigDir()/"playlists.dat.bak");
             std::filesystem::create_directories(self_.getConfigDir()/"music");
@@ -3264,7 +3224,7 @@ public:
             auto image=lm_world3d::findImage();autoModernDefault_=image.selected&&image.selected->name=="1.26.66.1";
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
         }catch(...){}
-        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " unified loaded, vm=%p",(void*)vm_);
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " embedded-only loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
     }
     bool enable(){
@@ -3277,11 +3237,10 @@ public:
         // The pinned preloader rejects modules with more than 128 configs.
         // Beta2 advanced settings live in quickSettings / in-game UI and are
         // restored from savedSettings_, not registered again with the loader.
-        bool ok=pl::modmenu::ModuleBuilder(MODULE,"LeviMusic - Aurelis Online")
+        bool ok=pl::modmenu::ModuleBuilder(MODULE,"Aurelis Lyra")
             .modId(self_.getId()).defaultEnabled(true).hideInHudEditor(false)
-            .description("Native music HUD with local Embedded Engine and optional Bridge.")
+            .description("Native music HUD with a self-contained Embedded Engine.")
             .config("volume","Volume",pl::modmenu::ConfigType::SliderInt,remembered("volume","75"),"0","100")
-            .config("bridgeKey","Bridge Key (copy from companion app)",pl::modmenu::ConfigType::Text,"")
             .config("lyricBelow","Show lyric bubble below HUD",pl::modmenu::ConfigType::Toggle,remembered("lyricBelow","false"))
             .config("floatingLyrics","Legacy 2D lyric scatter",pl::modmenu::ConfigType::Toggle,remembered("floatingLyrics","false"))
             .config("worldLyrics3D","3D Floating Lyrics (client-only)",pl::modmenu::ConfigType::Toggle,remembered("worldLyrics3D","true"))
@@ -3342,7 +3301,7 @@ public:
             .config("lyricExitAnimation","3D Exit Animation",pl::modmenu::ConfigType::Toggle,remembered("lyricExitAnimation","true"))
             .config("lyricSmoothTransition","3D Smooth Transition",pl::modmenu::ConfigType::Toggle,remembered("lyricSmoothTransition","true"))
             .config("lyricTrailFollow","3D Lyrics Follow Player and Rise",pl::modmenu::ConfigType::Toggle,remembered("lyricTrailFollow","true"))
-            .config("lyricBeats","3D Audio Reactive (Bridge / Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
+            .config("lyricBeats","3D Audio Reactive (Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
             .config("audioProfile","3D Reactive profile",pl::modmenu::ConfigType::SliderInt,remembered("audioProfile","1"),"0","3")
             .config("audioBassSensitivity","3D Bass sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioBassSensitivity","75"),"0","100")
             .config("audioMidSensitivity","3D Mid sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioMidSensitivity","50"),"0","100")
@@ -3377,19 +3336,18 @@ public:
             .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","5")
             .config("panelTop","Menu Distance from Top (%)",pl::modmenu::ConfigType::SliderInt,remembered("panelTop","15"),"12","32")
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
-            .config("normalization","Loudness normalization (Bridge / Media3)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
-            .config("ambientReactive","Reactive ambient (Bridge / Media3)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
+            .config("normalization","Loudness normalization (Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
+            .config("ambientReactive","Reactive ambient (Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
             .config("engineWarmup","Embedded engine warm-up",pl::modmenu::ConfigType::Toggle,remembered("engineWarmup","true"))
             .config("asyncPreparation","Async audio preparation",pl::modmenu::ConfigType::Toggle,remembered("asyncPreparation","true"))
             .config("smartPrefetch","Smart prefetch",pl::modmenu::ConfigType::Toggle,remembered("smartPrefetch","true"))
             .config("embeddedMedia3","Experimental embedded Media3",pl::modmenu::ConfigType::Toggle,remembered("embeddedMedia3","true"))
-            .config("embeddedEngine","Embedded engine (unpaired)",pl::modmenu::ConfigType::Toggle,remembered("embeddedEngine","true"))
             .config("aurelisFallback","Aurelis API fallback",pl::modmenu::ConfigType::Toggle,remembered("aurelisFallback","true"))
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
-            .config("crossfade","Experimental Crossfade [Bridge / Embedded]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
+            .config("crossfade","Experimental Crossfade [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
             .config("audioQuality","Audio quality: 0 Auto / 1 Low / 2 Normal / 3 High",pl::modmenu::ConfigType::SliderInt,remembered("audioQuality","0"),"0","3")
             .config("eqPreset","Equalizer preset: Flat / Bass / Vocal / Rock / Pop",pl::modmenu::ConfigType::SliderInt,remembered("eqPreset","0"),"0","4")
             .config("eqBand0","EQ 31 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand0","0"),"-12","12")
@@ -3403,12 +3361,12 @@ public:
             .config("eqBand8","EQ 8000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand8","0"),"-12","12")
             .config("eqBand9","EQ 16000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand9","0"),"-12","12")
             .config("crossfadeSeconds","Crossfade duration (seconds)",pl::modmenu::ConfigType::SliderInt,remembered("crossfadeSeconds","5"),"1","10")
-            .config("immersiveSound","Immersive Sound [Bridge / Media3]",pl::modmenu::ConfigType::Toggle,remembered("immersiveSound","false"))
+            .config("immersiveSound","Immersive Sound [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("immersiveSound","false"))
             .config("immersiveMode","Immersive Environment (0 Auto / 1 Cave / 2 Underwater)",pl::modmenu::ConfigType::SliderInt,remembered("immersiveMode","0"),"0","2")
             .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
                 instance().setConfig(k,v);
             }).registerModule();
-        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (118 launcher configs)");return false;}
+        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (116 launcher configs)");return false;}
         __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " module registered; restoring settings");
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
         lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
@@ -3477,7 +3435,7 @@ private:
         } catch(...) {return nullptr;}
     }
     static jstring JNICALL webClipboard(JNIEnv* e,jclass) {
-        try{if(instance().enabled_&&instance().webVisible_)return toJava(e,clipboardToken(e));}catch(...){}return toJava(e,"");
+        return toJava(e,"");
     }
     static jstring JNICALL webSnapshot(JNIEnv* e,jclass) {
         try {return toJava(e,instance().oreSnapshot(true));}
@@ -4023,7 +3981,7 @@ private:
         } else if(k=="embeddedMedia3") {
             embeddedMedia3_=v=="true"||v=="1";
         } else if(k=="embeddedEngine") {
-            embeddedEnabled_=v=="true"||v=="1";cv_.notify_all();
+            (void)v; embeddedEnabled_=true;
         } else if(k=="aurelisFallback") {
             aurelisFallback_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="engineProfile") {
@@ -4314,11 +4272,7 @@ private:
         } else if(k=="floatingLyrics") {
             floatingLyrics_=v=="true"||v=="1";
         } else if(k=="useBridge") {
-#if defined(LEVI_UNIFIED)
-            (void)v;
-#else
-            useBridge_=v=="true"||v=="1";
-#endif
+            (void)v; // legacy configuration cannot enable Bridge
         } else if(k=="lyricBelow") {
             lyricsBelow_=v=="true"||v=="1";
             if(remembered("hudLyricPosition","").empty())hudLyricPosition_=lyricsBelow_?2:0;
@@ -4505,9 +4459,7 @@ private:
                 }
             } else
 #endif
-            if(k=="bridgeKey"){
-                if(!v.empty())bridgeKey_=std::string(v).substr(0,100);
-            }
+            if(k=="bridgeKey"){ (void)v; }
             else if(k=="apiKey")apiKey_=std::string(v).substr(0,200);
             else if(k=="hud")hud_=v=="1"||v=="true";
             else if(k=="lyrics")lyricsOn_=v=="1"||v=="true";
@@ -5072,14 +5024,6 @@ private:
             {std::lock_guard lock(mu_);settingsOpen_=true;
                 typing_=false;contentChanged_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
-#if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
-        }else if(l.pair.contains(e.x,e.y)&&!useBridge_){
-            if(browserEnabled_)addJob(Action::OpenBrowser);
-            else update("Embedded browser disabled","Standalone",
-                        "Enable the experimental WebView in mod settings first");
-#endif
-        }else if(l.pair.contains(e.x,e.y)){
-            addJob(Action::Pair);
         }else if(l.tabSearch.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
                 rightTab_=0;libraryMode_=0;results_=searchCache_;page_=0;selected_=-1;typing_=false;
@@ -5394,7 +5338,7 @@ private:
         reserveHudLyricSpace(l,hudLyrics_&&!hudLyricFree_,hudLyricPosition_);
         if(!l.ok())return;
         pl::modmenu::HudEditorElement hudElement;
-        hudElement.elementId="compact-player";hudElement.displayName="LeviMusic HUD";
+        hudElement.elementId="compact-player";hudElement.displayName="Aurelis Lyra HUD";
         hudElement.positionKeyX="hudX";hudElement.positionKeyY="hudY";
         hudElement.snapGroup="levimusic";hudElement.x=l.mini.x;hudElement.y=l.mini.y;
         hudElement.width=l.mini.w;hudElement.height=l.mini.h;
@@ -5873,7 +5817,7 @@ private:
                 const int end=item&&nextCue!=INT32_MAX?lm_hud_layout::capsuleEnd(item->ms,nextCue,item->endMs,lastWordEnd,lm_timing::utf8Length(item->line)):
                     (item?(lastWordEnd>item->ms?lm_hud_layout::capsuleEnd(item->ms,INT32_MAX,item->endMs,lastWordEnd,0):item->endMs>item->ms?item->endMs:INT32_MAX):0);
                 if(item&&(elapsed>=end||item->line.empty()))item=nullptr;
-                const std::string fallback=timedLyrics.empty()?(title.empty()?"LeviMusic":title):"♪";
+                const std::string fallback=timedLyrics.empty()?(title.empty()?"Aurelis Lyra":title):"♪";
                 auto capsuleInk=[&](float x,float y0,const std::string& value,float fs,float a,uint32_t color,bool flat){
                     if(!flat)outlineText(x,y0,value,fs,a,color,true);
                     else text(x,y0,value,fs,withAlpha(color,int(a*255.f)),value.size());
@@ -6197,23 +6141,10 @@ private:
             withAlpha(ambientSoft,118),2.f);
         box({l.outer.x+14*u,l.outer.y+12*u,31*u,31*u},withAlpha(ambientCard,246),10.f);
         icon("audio-lines",l.outer.x+20*u,l.outer.y+18*u,19*u);
-        text(l.outer.x+57*u,l.outer.y+31*u,"LEVI MUSIC",15.5f*u,C_TEXT);
+        text(l.outer.x+57*u,l.outer.y+31*u,"AURELIS LYRA",15.5f*u,C_TEXT);
         text(l.outer.x+57*u,l.outer.y+47*u,
              "v" LEVI_BUILD_VERSION "  •  By. Rea De Aurelis",9.2f*u,
              withAlpha(ambientSoft,230));
-#if defined(LEVI_STANDALONE)
-        if(!streamingBridge){
-            box(l.pair,withAlpha(ambientCard,238),10.f);
-            icon("sparkles",l.pair.x+8*u,l.pair.y+7*u,16*u);
-            text(l.pair.x+28*u,l.pair.y+20*u,"AUTO",8.6f*u,C_TEXT,6);
-        }
-#endif
-        if(streamingBridge){
-            box(l.pair,withAlpha(ambientCard,238),10.f);
-            icon("radio",l.pair.x+8*u,l.pair.y+7*u,16*u);
-            text(l.pair.x+28*u,l.pair.y+20*u,"LIVE",8.8f*u,C_TEXT,6);
-
-        }
         box(l.settings,withAlpha(ambientCard,238),10.f);
         icon("settings-2",l.settings.x+6*u,l.settings.y+6*u,18*u);
         box(l.close,withAlpha(ambientCard,238),10.f);
@@ -6506,7 +6437,7 @@ private:
     }
     void process(){
         EnvScope scope(vm_);
-        if(!scope){update("LeviMusic","Android","Java VM unavailable");return;}
+        if(!scope){update("Aurelis Lyra","Android","Java VM unavailable");return;}
         JNIEnv* env=scope.env;
         lm_embedded::Engine embedded(env,enabled_);
         HybridPlayer player(embedded);
@@ -6795,23 +6726,7 @@ private:
             finalizeTrack(tr,resume,key,offline);
         };
         bool standaloneWasPlaying=false;
-        auto lastBridge=std::chrono::steady_clock::now()-std::chrono::seconds(2);
-        auto lastAutoBridge=std::chrono::steady_clock::now()-std::chrono::seconds(10);
-        auto lastQueue=std::chrono::steady_clock::now()-std::chrono::seconds(3);
-#if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
-        auto lastBeat=std::chrono::steady_clock::now()-std::chrono::seconds(3);
-        auto lastImmersiveSent=std::chrono::steady_clock::now()-std::chrono::seconds(4);
-        bool beatSent=false;
-        int lastImmersive=-1;
-#endif
         bool sawWorld=false,lastInWorld=false,pausedForWorld=false,pausedBridge=false;
-        std::string previousId,previousTitle,previousArtist,previousProvider,previousArt;
-        bool lastBridgeConnected=false;
-        int bridgeHealthFailures=0;
-        int lastFade=-1,lastFadeSeconds=-1,lastNormalize=-1,lastAmbient=-1,lastQuality=-1;
-        std::string lastBands;auto tuningSentAt=std::chrono::steady_clock::time_point{};
-        auto audioSentAt=std::chrono::steady_clock::now()-std::chrono::seconds(30);
-        auto fadeSentAt=std::chrono::steady_clock::now()-std::chrono::seconds(30);
         while(true){
             Job job{};bool hasJob=false;
             {
@@ -6920,513 +6835,7 @@ private:
                 }
                 }
             }
-#if defined(LEVI_UNIFIED)
-            const auto engineNow=std::chrono::steady_clock::now();
-            if(engineNow-lastAutoBridge>std::chrono::seconds(4)){
-                lastAutoBridge=engineNow;
-                std::string candidate=automaticBridgeToken(env);
-                if(!validToken(candidate)){std::lock_guard lock(mu_);candidate=bridgeKey_;}
-                const bool alive=validToken(candidate)&&!bridgeGet("/v1/health",candidate).empty();
-                if(alive){
-                    bridgeHealthFailures=0;
-                    bool switched=!useBridge_.exchange(true);
-                    if(switched){lastFade=-1;lastFadeSeconds=-1;lastNormalize=-1;lastAmbient=-1;lastQuality=-1;}
-                    {std::lock_guard lock(mu_);bridgeKey_=candidate;}
-                    try{
-                        std::filesystem::create_directories(self_.getConfigDir());
-                        std::ofstream file(self_.getConfigDir()/"bridge.token",std::ios::trunc);
-                        if(file)file<<candidate;
-                    }catch(...){}
-                    if(switched){
-                        player.release(env);embedded.reset();offlineBusy_=false;standaloneSource_=0;pendingTrack={};relatedTrack.clear();embeddedLoading_=false;embeddedDsp_=false;
-                        update("Bridge connected","Aurelis Symphony","Engine switched automatically");
-                    }
-                }else if(useBridge_&&++bridgeHealthFailures>=3){
-                    bridgeHealthFailures=0;useBridge_=false;lastBridgeConnected=false;
-                    {std::lock_guard lock(mu_);playlistNames_={"Offline"};for(const auto& item:localPlaylists_)playlistNames_.push_back(item.first);activePlaylist_.clear();results_.clear();searchCache_.clear();selected_=-1;libraryMode_=1;}
-                    standaloneSource_=0;update("Standalone active","Bridge unavailable","Embedded engine available without pairing");
-                }
-            }
-#endif
-            if(useBridge_) {
-                std::string key;
-                {std::lock_guard lock(mu_);key=bridgeKey_;}
-#if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
-                const auto immersiveNow=std::chrono::steady_clock::now();
-                const int norm=normalization_?1:0,reactive=((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load()))?1:0;
-                if(!key.empty()&&(norm!=lastNormalize||reactive!=lastAmbient||immersiveNow-audioSentAt>std::chrono::seconds(10))){
-                    audioSentAt=immersiveNow;lastNormalize=norm;lastAmbient=reactive;
-                    bridgeGet("/v1/audio-options?normalize="+std::to_string(norm)+"&ambient="+std::to_string(reactive),key);
-                }
-                const auto bands=bandsCsv();int q=audioQuality_;
-                if(!key.empty()&&(lastQuality!=q||lastBands!=bands||immersiveNow-tuningSentAt>std::chrono::seconds(10))){
-                    lastQuality=q;lastBands=bands;tuningSentAt=immersiveNow;bridgeGet("/v1/tuning?quality="+std::to_string(q)+"&bands="+encode(env,bands),key);
-                }
-                const int fade=crossfade_?1:0,seconds=crossfadeSeconds_.load();
-                if(!key.empty()&&(fade!=lastFade||seconds!=lastFadeSeconds||immersiveNow-fadeSentAt>std::chrono::seconds(10))){
-                    fadeSentAt=immersiveNow;
-                    lastFade=fade;lastFadeSeconds=seconds;
-                    bridgeGet("/v1/crossfade?enabled="+std::to_string(fade)+"&seconds="+std::to_string(seconds),key);
-                }
-                if(!key.empty()&&(desiredEnvironment!=lastImmersive||
-                   immersiveNow-lastImmersiveSent>std::chrono::seconds(3))){
-                    const auto value=lm_immersive::name(
-                        static_cast<lm_immersive::Environment>(desiredEnvironment));
-                    if(!bridgeGet("/v1/immersive?environment="+encode(env,value),key).empty()){
-                        lastImmersive=desiredEnvironment;
-                        lastImmersiveSent=immersiveNow;
-                    }
-                }
-#endif
-#if !defined(LEVI_UNIFIED)
-                if(std::chrono::steady_clock::now()-lastAutoBridge>std::chrono::seconds(8)){
-                    lastAutoBridge=std::chrono::steady_clock::now();
-                    const std::string found=automaticBridgeToken(env);
-                    if(validToken(found)&&found!=key&&!bridgeGet("/v1/health",found).empty()){
-                        key=found;
-                        try{
-                            std::filesystem::create_directories(self_.getConfigDir());
-                            std::ofstream file(self_.getConfigDir()/"bridge.token",std::ios::trunc);
-                            if(file)file<<found;
-                        }catch(...){}
-                        {std::lock_guard lock(mu_);bridgeKey_=found;}
-                        update("LeviMusic connected","Android Bridge","Connected automatically");
-                    }
-                }
-#endif
-#if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
-            lm_world3d::experimentalBeats=false;
-            lm_world3d::beatState=0;
-#else
-            const bool wantBeat=lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load()
-                &&useBridge_.load();
-            if(!wantBeat&&useBridge_.load())lm_world3d::beatState=0;
-            else if(key.empty())lm_world3d::beatState=2;
-            auto beatNow=std::chrono::steady_clock::now();
-            if(!key.empty()&&(wantBeat!=beatSent||
-                (wantBeat&&beatNow-lastBeat>std::chrono::milliseconds(180)))){
-                std::string payload=bridgeGet(wantBeat?"/v1/beat?enabled=1":"/v1/beat?enabled=0",key);
-                lastBeat=beatNow;
-                if(!payload.empty()){
-                    beatSent=wantBeat;
-                    auto root=makeJson(env,payload);
-                    if(root){
-                        const bool available=optString(env,root,"available")=="true";
-                        const bool needPermission=optString(env,root,"permissionRequired")=="true";
-                        lm_world3d::beatState=needPermission?1:(available?3:2);
-                        try{lm_world3d::beatStrength=available?
-                            std::clamp(std::stof(optString(env,root,"strength")),0.f,1.f):0.f;}
-                        catch(...){lm_world3d::beatStrength=0.f;}
-                        if(available)try{
-                            auto next=std::stoull(optString(env,root,"beatCount"));
-                            if(next!=lm_world3d::beatPulseSerial.load()){
-                                lm_world3d::beatPulseSerial=next;
-                                lm_world3d::beatPulseTime=lm_world3d::nowMs();
-                            }
-                        }catch(...){}
-                        if(available)lm_world3d::beatUpdated=lm_world3d::nowMs();
-                        lm_world3d::audioSpectrumReady=false;
-                        if(available&&optString(env,root,"spectrumAvailable")=="true")try{
-                            lm_world3d::publishVisualSignal(lm_lyrics_visualizer::decode(optString(env,root,"bands"),optString(env,root,"trace")));
-                            lm_world3d::publishSpectrum(std::stof(optString(env,root,"bass")),std::stof(optString(env,root,"mid")),std::stof(optString(env,root,"treble")),std::stof(optString(env,root,"onset")),std::stof(optString(env,root,"bpm")),std::stof(optString(env,root,"confidence")),std::stoull(optString(env,root,"beatCount")));
-                        }catch(...){}
-                        env->DeleteLocalRef(root);
-                    }
-                }
-            }
-#endif
-                if(hasJob) {
-                    std::string action;
-                    switch(job.action) {
-                        case Action::Pair: {
-                            const std::string candidate=validToken(job.query)?job.query:clipboardToken(env);
-                            if(validToken(candidate) && !bridgeGet("/v1/health",candidate).empty()){
-                                try{
-                                    std::filesystem::create_directories(self_.getConfigDir());
-                                    std::ofstream file(self_.getConfigDir()/"bridge.token",std::ios::trunc);
-                                    if(file)file<<candidate;
-                                } catch(...) {}
-                                {std::lock_guard lock(mu_);bridgeKey_=candidate;}
-                                key=candidate;webPairStatus_=2;
-                                update("LeviMusic connected","Android Bridge",
-                                       "Pairing saved. Search and playlists ready.");
-                            }else{
-                                webPairStatus_=3;
-                                update("Pairing unsuccessful","LeviMusic Bridge",
-                                       "Copy key in the APK, then tap PAIR here");
-                            }
-                            break;
-                        }
-                        case Action::PlaylistList: {
-                            if(key.empty()){update("Bridge not paired","Playlists","Tap PAIR after copying from app");break;}
-                            const auto reply=bridgeGet("/v1/playlists"+
-                                (job.query.empty()?std::string{}:
-                                ("?query="+encode(env,job.query))),key);
-                            auto names=parsePlaylistNames(env,reply);
-                            {std::lock_guard lock(mu_);playlistNames_=std::move(names);
-                                libraryMode_=1;page_=0;selected_=-1;
-                                results_.clear();
-                            }
-                            if(reply.empty())update("Playlists unavailable","Bridge connection","Open companion and retry");
-                            break;
-                        }
-                        case Action::PlaylistOpen: {
-                            if(key.empty())break;
-                            auto reply=bridgeGet("/v1/playlist/tracks?name="+encode(env,job.query),key);
-                            auto songs=parseBridgeSearch(env,reply,5000);
-                            loadTrackCovers(env,songs);
-                            {std::lock_guard lock(mu_);results_=std::move(songs);
-                                libraryMode_=2;activePlaylist_=job.query;
-                                page_=0;selected_=-1;
-                            }
-                            if(reply.empty())update("Playlist unavailable",job.query,"Check the Bridge app");
-                            break;
-                        }
-                        case Action::PlaylistPlay: {
-                            if(key.empty())break;
-                            std::string playlist;
-                            {std::lock_guard lock(mu_);playlist=activePlaylist_;}
-                            if(!playlist.empty()){
-                                auto reply=bridgeGet("/v1/playlist/play?name="+encode(env,playlist)
-                                           +"&index="+encode(env,job.query),key);
-                                auto root=makeJson(env,reply);
-                                bool accepted=root&&optString(env,root,"accepted")=="true";
-                                if(root)env->DeleteLocalRef(root);
-                                if(!accepted)update("Playlist play failed",playlist,"Retry from the app");
-                            }
-                            break;
-                        }
-                        case Action::PlaylistCreate: {
-                            if(key.empty())break;
-                            if(job.query.empty()){update("Name required","New playlist","Enter a name");break;}
-                            bool importing=job.query.rfind("https://",0)==0||(job.query.rfind("spotify:playlist:",0)==0||job.query.rfind("spotify:album:",0)==0);
-                            auto reply=importing?bridgeGet("/v1/playlist/import?url="+
-                                encode(env,canonicalSpotifyShare(job.query)),key):bridgeGet("/v1/playlist/create?name="+
-                                encode(env,job.query),key);
-                            auto root=makeJson(env,reply);
-                            bool accepted=root&&optString(env,root,"accepted")=="true";
-                            std::string importedName=importing&&root?optString(env,root,"name"):job.query;
-                            if(root)env->DeleteLocalRef(root);
-                            if(!accepted)update("Playlist creation failed",job.query,"Check name or app");
-                            auto names=parsePlaylistNames(env,bridgeGet("/v1/playlists",key));
-                            {std::lock_guard lock(mu_);playlistNames_=std::move(names);
-                                libraryMode_=1;page_=0;query_.clear();selected_=-1;
-                                if(accepted)activePlaylist_=importedName;
-                            }
-                            break;
-                        }
-                        case Action::PlaylistRename:
-                        case Action::PlaylistDelete:{
-                            std::string old=job.query,newName;
-                            if(job.action==Action::PlaylistRename){
-                                auto split=old.find('\n');if(split==std::string::npos)break;
-                                newName=old.substr(split+1);old.resize(split);
-                            }
-                            if(old=="Offline"){
-                                update("Offline playlist is automatic",old,"Manage saved tracks instead");break;
-                            }
-                            auto path=job.action==Action::PlaylistRename?
-                                "/v1/playlist/rename?name="+encode(env,old)+"&newName="+encode(env,newName):
-                                "/v1/playlist/delete?name="+encode(env,old);
-                            auto reply=bridgeGet(path,key);
-                            auto root=makeJson(env,reply);
-                            bool accepted=root&&optString(env,root,"accepted")=="true";
-                            if(root)env->DeleteLocalRef(root);
-                            if(!accepted){update("Playlist change failed",old,"Check the Bridge app");break;}
-                            auto names=parsePlaylistNames(env,bridgeGet("/v1/playlists",key));
-                            {std::lock_guard lock(mu_);playlistNames_=std::move(names);
-                                if(activePlaylist_==old)activePlaylist_=newName;
-                                libraryMode_=1;page_=0;query_.clear();selected_=-1;}
-                            update("Playlist updated",old,"Saved locally");break;
-                        }
-                        case Action::PlaylistAdd: {
-                            std::string name,id=job.query;
-                            {std::lock_guard lock(mu_);name=activePlaylist_;}
-                            if(name.empty()||id.empty()){
-                                update("Choose a playlist and song","Playlists",
-                                       "Open a playlist once, then select a search song and tap +");
-                                break;
-                            }
-                            auto reply=bridgeGet("/v1/playlist/add?name="+encode(env,name)
-                                   +"&id="+encode(env,id),key);
-                            auto root=makeJson(env,reply);
-                            bool accepted=root&&optString(env,root,"accepted")=="true";
-                            if(root)env->DeleteLocalRef(root);
-                            update(accepted?"Added to playlist":"Add failed",name,
-                                   accepted?"Song saved":"Check the playlist and Bridge");
-                            break;
-                        }
-                        case Action::QueueEdit:{
-                            auto split=job.query.find('\n');if(split==std::string::npos||key.empty())break;
-                            auto op=job.query.substr(0,split),id=job.query.substr(split+1);std::string before;
-                            if(op=="move"){auto at=id.find('\n');if(at==std::string::npos)break;before=id.substr(at+1);id.resize(at);}
-                            auto reply=bridgeGet("/v1/queue/"+op+"?id="+encode(env,id)+"&before="+encode(env,before)+"&name="+encode(env,id),key);
-                            auto root=makeJson(env,reply);if(root){std::lock_guard lock(mu_);info_=optString(env,root,"message");env->DeleteLocalRef(root);}
-                            auto updated=parseBridgeSearch(env,bridgeGet("/v1/queue",key));{std::lock_guard lock(mu_);queueTracks_=std::move(updated);}
-                            break;
-                        }
-                        case Action::BatchManage:{
-                            auto split=job.query.find('\n');if(split==std::string::npos||key.empty())break;auto op=job.query.substr(0,split);auto tracks=batchTracks(job.query);
-                            if(op=="favorite")bridgeGet("/v1/playlist/create?name=Favorites",key);
-                            for(size_t i=0;i<tracks.size();){
-                                std::string ids;while(i<tracks.size()&&ids.size()+tracks[i].id.size()<1800){if(!ids.empty())ids+=',';ids+=tracks[i++].id;}
-                                if(ids.empty()){++i;continue;}
-                                bridgeGet("/v1/batch?op="+std::string(op=="favorite"?"add":op)+"&name="+encode(env,op=="favorite"?"Favorites":job.context)+"&source="+encode(env,job.context)+"&ids="+encode(env,ids),key);
-                                if(op=="download")offlineBusy_=true;
-                            }
-                            if(op=="remove"){auto updated=parseBridgeSearch(env,bridgeGet("/v1/playlist/tracks?name="+encode(env,job.context),key));std::lock_guard lock(mu_);if(activePlaylist_==job.context)results_=std::move(updated);}
-                            break;
-                        }
-                        case Action::DownloadControl:if(!key.empty())bridgeGet("/v1/download/"+job.query,key);break;
-                        case Action::OfflineCancel:if(!key.empty())bridgeGet("/v1/download/cancel",key);break;
-                        case Action::OfflineSave:{
-                            if(key.empty()){update("Bridge unavailable","Offline","Open the Bridge app");break;}
-                            std::string name;{std::lock_guard lock(mu_);name=activePlaylist_;}
-                            auto reply=bridgeGet("/v1/download/add?id="+encode(env,job.query)+"&name="+encode(env,name),key);
-                            auto root=makeJson(env,reply);
-                            bool accepted=root&&optString(env,root,"accepted")=="true";
-                            auto message=root?optString(env,root,"message"):"Bridge download timed out";
-                            if(root)env->DeleteLocalRef(root);
-                            offlineBusy_=accepted;{std::lock_guard lock(mu_);offlineStatus_=message;}
-                            break;
-                        }
-                        case Action::PlaylistRemove: {
-                            std::string name;
-                            {std::lock_guard lock(mu_);name=activePlaylist_;}
-                            if(name.empty()||job.query.empty())break;
-                            auto reply=bridgeGet("/v1/playlist/remove?name="+encode(env,name)
-                                +"&id="+encode(env,job.query),key);
-                            auto root=makeJson(env,reply);
-                            bool accepted=root&&optString(env,root,"accepted")=="true";
-                            if(root)env->DeleteLocalRef(root);
-                            if(accepted){
-                                auto songs=parseBridgeSearch(env,bridgeGet(
-                                    "/v1/playlist/tracks?name="+encode(env,name),key));
-                                loadTrackCovers(env,songs);
-                                std::lock_guard lock(mu_);
-                                results_=std::move(songs);
-                                page_=std::min(page_,std::max(0,int(results_.size())-1));
-                                selected_=-1;
-                            }else update("Remove failed",name,"Retry from the playlist");
-                            break;
-                        }
-                        case Action::QueueRefresh:{
-                            if(key.empty())break;
-                            const auto payload=bridgeGet("/v1/queue",key);
-                            if(!payload.empty()){
-                                auto songs=parseBridgeSearch(env,payload);
-                                loadTrackCovers(env,songs);
-                                std::lock_guard lock(mu_);
-                                queueTracks_=std::move(songs);
-                            }
-                            break;
-                        }
-                        case Action::QueueAdd:
-                        case Action::QueueRemove:
-                        case Action::QueuePlay:{
-                            if(key.empty()||job.query.empty())break;
-                            const std::string type=job.action==Action::QueueAdd?"add":
-                                job.action==Action::QueueRemove?"remove":"play";
-                            const auto payload=bridgeGet("/v1/queue/"+type+
-                                                       "?id="+encode(env,job.query),key);
-                            auto json=makeJson(env,payload);
-                            bool ok=json && optString(env,json,"accepted")=="true";
-                            std::string message=json?optString(env,json,"message"):"Bridge offline";
-                            if(json)env->DeleteLocalRef(json);
-                            if(!ok){
-                                std::lock_guard lock(mu_);
-                                info_=message.empty()?"Unable to edit Up Next":message;
-                            }
-                            auto updated=parseBridgeSearch(env,bridgeGet("/v1/queue",key));
-                            loadTrackCovers(env,updated);
-                            {std::lock_guard lock(mu_);queueTracks_=std::move(updated);}
-                            lastQueue=std::chrono::steady_clock::now();
-                            break;
-                        }
-                        case Action::PlayPause: {
-                            bool currentlyPlaying;
-                            {std::lock_guard lock(mu_);currentlyPlaying=playing_;}
-                            action=currentlyPlaying?"pause":"play";
-                            break;
-                        }
-                        case Action::Next: action="next";break;
-                        case Action::Previous: action="previous";break;
-                        case Action::RepeatCycle: action="repeat_cycle";break;
-                        case Action::ShuffleToggle: {
-                            bool allowed;{std::lock_guard lock(mu_);allowed=bridgePlaylistQueue_;}
-                            if(!allowed){update("Shuffle needs a playlist","Now Playing",
-                                "Start a saved playlist before enabling shuffle");break;}
-                            action="shuffle_toggle";break;
-                        }
-                        case Action::Seek:
-                            if(job.positionMs>=0)
-                                action="seek&position="+std::to_string(job.positionMs);
-                            break;
-                        case Action::Search: {
-                            const bool more=job.query.starts_with("@more:");
-                            if(!more){std::lock_guard lock(mu_);catalogQuery_=job.query;catalogMore_=false;catalogBusy_=false;}
-                            if(job.query.empty()){
-                                std::lock_guard lock(mu_);
-                                results_.clear();selected_=-1;page_=0;
-                            } else if(!key.empty()){
-                                std::string query=canonicalSpotifyShare(job.query);query.resize(std::min(query.size(),query.starts_with("@more:")?size_t(166):(query.starts_with("https://")||query.starts_with("spotify:"))?size_t(2048):size_t(160)));
-                                update("Searching",job.query,"Searching via LeviMusic companion...");
-                                std::string reply=bridgeGet("/v1/search?query="+encode(env,query),key);
-                                auto found=parseBridgeSearch(env,reply);
-                                auto meta=makeJson(env,reply);catalogMore_=meta&&optString(env,meta,"hasMore")=="true";if(meta)env->DeleteLocalRef(meta);catalogBusy_=false;
-                                if(more&&found.empty())break;
-                                loadTrackCovers(env,found);
-                                bool foundAny=!found.empty();
-                                if(!foundAny){
-                                    if(reply.empty())update("Search unavailable",job.query,"Bridge offline / request timed out");
-                                    else update("No search results",job.query,"Try another title, check connectivity");
-                                } else update("Search results",job.query,std::to_string(found.size())+" songs ready to play");
-                                {
-                                    std::lock_guard lock(mu_);
-                                    results_=std::move(found);
-                                    searchCache_=results_;
-                                    libraryMode_=0;
-                                    if(!more){selected_=-1;page_=0;}
-                                }
-                            } else {
-                                catalogBusy_=false;catalogMore_=false;
-                                update("Bridge Key missing","Open LeviMusic settings","Paste the pairing key from the APK");
-                            }
-                            break;
-                        }
-                        case Action::Stop: action="pause";break;
-                        case Action::Select: {
-                            std::string selectedId=job.query;
-                            {
-                                std::lock_guard lock(mu_);
-                                if(selectedId.empty() && selected_>=0 &&
-                                   selected_<static_cast<int>(results_.size()))
-                                    selectedId=results_[static_cast<size_t>(selected_)].id;
-                            }
-                            if(!selectedId.empty()&&!key.empty()){
-                                std::string reply=bridgeGet("/v1/play?id="+encode(env,selectedId),key);
-                                auto answer=makeJson(env,reply);
-                                bool accepted=answer && optString(env,answer,"accepted")=="true";
-                                if(answer)env->DeleteLocalRef(answer);
-                                if(!accepted)update("Play request failed","LeviMusic Bridge",
-                                    "Open the companion app and retry the track");
-                            }
-                            break;
-                        }
-                        case Action::OpenBrowser: break;
-                        case Action::SetVolume: break;
-                    }
-                    if(!action.empty() && !key.empty()) {
-                        auto answer=bridgeGet("/v1/control?action="+action,key);
-                        if(answer.empty()) {
-                            __android_log_print(ANDROID_LOG_WARN,TAG,"Companion media command failed: %s",action.c_str());
-                            update("Bridge command failed",action,"Check APK running / pairing key");
-                        }
-                    }
-                }
-                auto now=std::chrono::steady_clock::now();
-                if(offlineBusy_&&!key.empty()){
-                    static thread_local auto poll=std::chrono::steady_clock::time_point{};
-                    if(now-poll>std::chrono::seconds(1)){poll=now;auto json=makeJson(env,bridgeGet("/v1/download/status",key));if(json){offlineBusy_=optString(env,json,"busy")=="true";{std::lock_guard lock(mu_);offlineStatus_=optString(env,json,"title")+" "+optString(env,json,"message");}env->DeleteLocalRef(json);}}
-                }
-                if(now-lastQueue>std::chrono::milliseconds(1450)) {
-                    bool showingQueue;
-                    {std::lock_guard lock(mu_);showingQueue=open_&&rightTab_==1&&libraryMode_==3;}
-                    bool needsLyricsPrefetch=false;{std::lock_guard lock(mu_);needsLyricsPrefetch=lyricSmartPrefetch_&&playing_&&total_>0&&total_-elapsed_<45000&&total_-elapsed_>10000;}
-                    if((showingQueue||needsLyricsPrefetch) && !key.empty()){
-                        auto reply=bridgeGet("/v1/queue",key);
-                        if(!reply.empty()){
-                            auto queue=parseBridgeSearch(env,reply);
-                            Track nextTrack;{std::lock_guard lock(mu_);queueTracks_=std::move(queue);if(repeatMode_!=2&&queueTracks_.size()>1)nextTrack=queueTracks_[1];}
-                            if(needsLyricsPrefetch)prefetchNextLyrics(nextTrack,key,false);
-                        }
-                        lastQueue=now;
-                    }
-                }
-                if(now-lastBridge>std::chrono::milliseconds(700)) {
-                    lastBridge=now;
-                    BridgeState state;
-                    if(!key.empty())state=decodeBridge(env,bridgeGet("/v1/status",key));
-                    if(state.connected&&!state.listeningStats.empty()){std::lock_guard lock(mu_);listeningStats_=state.listeningStats;}
-                    countedPlaying=false;listeningTick=std::chrono::steady_clock::now();
-                    if(!state.connected) {
-                        if(lastBridgeConnected || previousTitle!="") {
-                            previousId.clear();previousTitle.clear();previousArtist.clear();previousProvider.clear();previousArt.clear();
-                        }
-                        lastBridgeConnected=false;
-                        {
-                            std::lock_guard lock(mu_);
-                            title_="LeviMusic";
-                            artist_="Spotify / YouTube Music";
-                            info_=key.empty()?"Paste Bridge Key in LeviMusic settings":
-                                  "Start LeviMusic Bridge; grant Notification Access";
-                            playing_=false;elapsed_=0;total_=0;lyric_.clear();lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();coverImageId_.clear();coverImageId_.clear();++lyricSerial_;
-                        }
-                    } else if(!state.available) {
-                        lastBridgeConnected=true;
-                        previousId.clear();previousTitle.clear();previousArtist.clear();previousProvider.clear();
-                        {
-                            std::lock_guard lock(mu_);
-                            title_="Choose a song";
-                            artist_="Spotify / YouTube Music";
-                            info_="Start music in the official app";
-                            playing_=false;elapsed_=0;total_=0;lyric_.clear();lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();++lyricSerial_;
-                        }
-                    } else {
-                        lastBridgeConnected=true;
-                        const bool changed=state.id!=previousId||state.title!=previousTitle ||
-                                          state.artist!=previousArtist || state.provider!=previousProvider;
-                        if(changed) {
-                            previousId=state.id;
-                            previousTitle=state.title;previousArtist=state.artist;previousProvider=state.provider;
-                            {
-                                std::lock_guard lock(mu_);
-                                lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();
-                            }
-                        }
-                        {
-                            std::lock_guard lock(mu_);
-                            title_=state.title.empty()?"Unknown track":state.title;
-                            artist_=state.artist.empty()?state.provider:state.artist;
-                            info_=state.message.empty()?state.provider+" • Music session connected":state.message;
-                            playing_=state.playing;elapsed_=state.elapsed;total_=state.duration;ambientLevel_=state.playing&&ambientReactive_?state.ambient:0.f;
-                            repeatMode_=state.repeatMode=="one"?2:state.repeatMode=="off"?0:1;
-                            shuffle_=state.shuffle;bridgePlaylistQueue_=state.queueMode=="playlist";
-                            bridgePositionStamp_=std::chrono::steady_clock::now();
-                        }
-                        if(state.art!=previousArt || changed){
-                            previousArt=state.art;
-                            bool good=false;std::string imageId;
-                            if(!state.art.empty()){
-                                Track cover;cover.art=state.art;std::vector<Track> one{cover};
-                                loadTrackCovers(env,one);imageId=one.front().imageId;good=!imageId.empty();
-                            }
-                            {
-                                std::lock_guard lock(mu_);
-                                coverImageId_=good?imageId:"";
-                                coverUrl_=state.art;
-                            }
-                        }
-                        if(changed && !state.title.empty()) {
-                            Track track;
-                            track.id=state.id;track.title=state.title;track.artist=state.artist;
-                            queueLyrics(track,state.duration,key);
-                        }
-                        std::string current;
-                        {
-                            std::lock_guard lock(mu_);
-                            for(const auto& line:lyrics_) {
-                                if(line.ms>state.elapsed)break;
-                                current=line.line;
-                            }
-                            if(current!=lyric_) {
-                                lyric_=std::move(current);
-                                lyricChanged_=std::chrono::steady_clock::now();
-                            }
-                        }
-                    }
-                }
-            } else {
+            { // Embedded playback only; companion discovery and dispatch removed.
             if(!warmingAttempted&&engineProfile_!=0&&engineWarmup_&&embeddedEnabled_&&!hasJob&&std::chrono::steady_clock::now()>=warmAt){
                 warmingAttempted=true;if(embedded.warm())embedded.call("playback","{\"cmd\":\"warm\"}");
             }
@@ -7662,7 +7071,7 @@ private:
                         {std::lock_guard lock(mu_);
                             playing_=false;elapsed_=0;total_=0;lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();
                         }
-                        update("LeviMusic","Stopped","Choose a song to play");break;
+                        update("Aurelis Lyra","Stopped","Choose a song to play");break;
                     case Action::SetVolume:{
                         int v;{std::lock_guard lock(mu_);v=volume_;}
                         player.setVolume(env,v);break;
@@ -7933,22 +7342,7 @@ private:
                         break;
                     }
 #endif
-                    case Action::Pair:
-#if defined(LEVI_UNIFIED)
-                    {
-                        std::string candidate=validToken(job.query)?job.query:clipboardToken(env);
-                        if(!validToken(candidate))candidate=automaticBridgeToken(env);
-                        if(validToken(candidate)&&!bridgeGet("/v1/health",candidate).empty()){
-                            {std::lock_guard lock(mu_);bridgeKey_=candidate;}
-                            player.release(env);embedded.reset();offlineBusy_=false;standaloneSource_=0;pendingTrack={};relatedTrack.clear();embeddedLoading_=false;embeddedDsp_=false;
-                            useBridge_=true;bridgeHealthFailures=0;webPairStatus_=2;
-                            try{std::filesystem::create_directories(self_.getConfigDir());std::ofstream file(self_.getConfigDir()/"bridge.token",std::ios::trunc);if(file)file<<candidate;}catch(...){}
-                            update("Bridge connected","Aurelis Symphony","Engine switched automatically");
-                        }else {webPairStatus_=3;update("Standalone active","Bridge not detected",
-                                    "Open LeviMusic - Aurelis Symphony, then retry");}
-                        break;
-                    }
-#endif
+                    case Action::Pair: break; // obsolete legacy action
 #if !defined(LEVI_STANDALONE)
                     case Action::PlaylistList:case Action::PlaylistOpen:
                     case Action::PlaylistPlay:case Action::PlaylistCreate:case Action::PlaylistRename:
@@ -8019,10 +7413,6 @@ private:
                 }
             }
             } // Native Standalone or legacy Audius mode.
-        }
-        if(useBridge_){
-            std::string key;{std::lock_guard lock(mu_);key=bridgeKey_;}
-            if(!key.empty())bridgeGet("/v1/game-exit",key);
         }
         if(!useBridge_){reportListening(true);if(!recoveryPending)saveRecovery(player.position(env),player.duration(env));}
         player.release(env);embedded.reset();

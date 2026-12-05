@@ -140,7 +140,7 @@ public final class MusicPanel {
                 w.destroy();}catch(Throwable ignored){}
         }
         if(notify&&wasActive){
-            if(reason==0&&d!=null)try{Toast.makeText(d.getContext(),"LeviMusic Web UI failed — Classic UI active",Toast.LENGTH_SHORT).show();}catch(Throwable ignored){}
+            if(reason==0&&d!=null)try{Toast.makeText(d.getContext(),"Aurelis Lyra Web UI failed — Classic UI active",Toast.LENGTH_SHORT).show();}catch(Throwable ignored){}
             try{nativeState(reason);}catch(Throwable ignored){}
         }
     }
@@ -151,9 +151,6 @@ public final class MusicPanel {
         @JavascriptInterface public boolean startInSearch(){synchronized(GATE){return current()&&search;}}
         @JavascriptInterface public void ready(){
             synchronized(GATE){if(current()&&!ready){ready=true;Log.i(TAG,"HTML mounted and ready");nativeState(1);}}
-        }
-        @JavascriptInterface public String clipboardKey(){
-            synchronized(GATE){return current()&&ready?nativeClipboard():"";}
         }
         @JavascriptInterface public String snapshot(){
             synchronized(GATE){return current()?nativeSnapshot():"{}";}

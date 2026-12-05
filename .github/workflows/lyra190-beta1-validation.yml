@@ -1,16 +1,15 @@
-name: LeviMusic 1.8.3 Beta3 build and release
+name: Aurelis Lyra 1.9.0 Beta1 validation (no release)
 on:
   push:
-    branches: ['beta/1.8.3-spatial']
-  workflow_dispatch:
+    branches: ['work/1.9.0-beta1']
 permissions:
-  contents: write
+  contents: read
 concurrency:
-  group: beta1833-validation-${{ github.ref }}
+  group: lyra190-beta1-validation-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
-    if: github.ref == 'refs/heads/beta/1.8.3-spatial'
+    if: github.ref == 'refs/heads/work/1.9.0-beta1'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code and version tags
@@ -23,16 +22,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(cat VERSION)" == 1.8.3 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 3 ]]
+          [[ "$(cat VERSION)" == 1.9.0 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 1 ]]
           {
-            echo "version=1.8.3"
-            echo "display_version=1.8.3-Beta3"
-            echo "tag=v1.8.3-Beta3"
+            echo "version=1.9.0"
+            echo "display_version=1.9.0-Beta1"
+            echo "tag=v1.9.0-Beta1"
             echo "channel=beta"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify launcher module registration budget
         run: python3 tests/launcher_config_budget.py
+
+      - name: Verify fresh-install default configuration
+        run: g++ -std=c++20 -O2 tests/default_settings_smoke.cpp -o /tmp/levimusic-defaults && /tmp/levimusic-defaults
 
       - name: Verify HUD lyric layout
         run: |
@@ -72,9 +74,9 @@ jobs:
       - name: Verify PCM spectrum, bands and tempo
         run: |
           mkdir -p /tmp/levimusic-spectrum
-          javac -encoding UTF-8 -d /tmp/levimusic-spectrum companion/app/src/main/java/com/reaaurelis/levimusic/bridge/PcmSpectrum.java tests/PcmSpectrumSmoke.java
+          javac -encoding UTF-8 -d /tmp/levimusic-spectrum shared/java/com/reaaurelis/levimusic/bridge/PcmSpectrum.java tests/PcmSpectrumSmoke.java
           java -cp /tmp/levimusic-spectrum PcmSpectrumSmoke
-          diff <(tail -n +2 companion/app/src/main/java/com/reaaurelis/levimusic/bridge/PcmSpectrum.java) <(tail -n +2 embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/PcmSpectrum.java)
+          diff <(tail -n +2 shared/java/com/reaaurelis/levimusic/bridge/PcmSpectrum.java) <(tail -n +2 embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/PcmSpectrum.java)
 
       - name: Verify lyric experience timeline and motion
         run: |
@@ -166,18 +168,18 @@ jobs:
       - name: Verify Spotify link parser and recording matcher
         run: |
           mkdir -p build/spotify-test
-          javac -encoding UTF-8 -d build/spotify-test companion/app/src/main/java/com/reaaurelis/levimusic/bridge/SpotifyLink.java tests/SpotifyLinkSmoke.java
+          javac -encoding UTF-8 -d build/spotify-test shared/java/com/reaaurelis/levimusic/bridge/SpotifyLink.java tests/SpotifyLinkSmoke.java
           java -cp build/spotify-test SpotifyLinkSmoke
-          javac -encoding UTF-8 -d build/spotify-test companion/app/src/main/java/com/reaaurelis/levimusic/bridge/RecordingMatcher.java tests/RecordingMatcherSmoke.java
+          javac -encoding UTF-8 -d build/spotify-test shared/java/com/reaaurelis/levimusic/bridge/RecordingMatcher.java tests/RecordingMatcherSmoke.java
           java -cp build/spotify-test RecordingMatcherSmoke
 
       - name: Verify word-timed QRC conversion
         run: |
           mkdir -p build/qrc-test
           javac -encoding UTF-8 -d build/qrc-test \
-            companion/app/src/main/java/com/reaaurelis/levimusic/bridge/WordTimedQrc.java \
-            companion/app/src/main/java/com/reaaurelis/levimusic/bridge/WordTimedTtml.java \
-            companion/app/src/main/java/com/reaaurelis/levimusic/bridge/LyricTitle.java \
+            shared/java/com/reaaurelis/levimusic/bridge/WordTimedQrc.java \
+            shared/java/com/reaaurelis/levimusic/bridge/WordTimedTtml.java \
+            shared/java/com/reaaurelis/levimusic/bridge/LyricTitle.java \
             tests/QrcParserSmoke.java tests/TtmlParserSmoke.java tests/LyricTitleSmoke.java
           java -cp build/qrc-test com.reaaurelis.levimusic.bridge.QrcParserSmoke
           java -cp build/qrc-test com.reaaurelis.levimusic.bridge.TtmlParserSmoke
@@ -185,7 +187,7 @@ jobs:
 
       - name: Verify native YRC parser
         run: |
-          javac -encoding UTF-8 -d /tmp/yrc companion/app/src/main/java/com/reaaurelis/levimusic/bridge/WordTimedYrc.java tests/WordTimedYrcSmoke.java
+          javac -encoding UTF-8 -d /tmp/yrc shared/java/com/reaaurelis/levimusic/bridge/WordTimedYrc.java tests/WordTimedYrcSmoke.java
           java -cp /tmp/yrc com.reaaurelis.levimusic.bridge.WordTimedYrcSmoke
 
       - name: Verify offline audio and LRC spacing
@@ -193,13 +195,13 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror tests/offline_audio_smoke.cpp -o /tmp/levimusic-offline-smoke
           /tmp/levimusic-offline-smoke
           mkdir -p build/offline-test
-          javac -encoding UTF-8 -d build/offline-test companion/app/src/main/java/com/reaaurelis/levimusic/bridge/AudioFormat.java companion/app/src/main/java/com/reaaurelis/levimusic/bridge/LyricText.java tests/LyricTextSmoke.java
+          javac -encoding UTF-8 -d build/offline-test shared/java/com/reaaurelis/levimusic/bridge/AudioFormat.java shared/java/com/reaaurelis/levimusic/bridge/LyricText.java tests/LyricTextSmoke.java
           java -cp build/offline-test com.reaaurelis.levimusic.bridge.LyricTextSmoke
 
       - name: Verify equalizer and quality profiles
         run: |
           mkdir -p build/tuning-test
-          javac -encoding UTF-8 -d build/tuning-test companion/app/src/main/java/com/reaaurelis/levimusic/bridge/AudioTuning.java tests/AudioTuningSmoke.java
+          javac -encoding UTF-8 -d build/tuning-test shared/java/com/reaaurelis/levimusic/bridge/AudioTuning.java tests/AudioTuningSmoke.java
           java -cp build/tuning-test com.reaaurelis.levimusic.bridge.AudioTuningSmoke
 
       - name: Compile browser Java into self-contained DEX
@@ -278,96 +280,6 @@ jobs:
       - name: Compile and package unified .levipack
         run: cmake --build build --target levipack --parallel 2
 
-      - name: Setup Java for Android companion
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Prepare pinned Orpheon runtime and test extensions
-        run: |
-          bash scripts/prepare_orpheon_runtime.sh
-          gradle -p companion :orpheon-runtime:test --no-daemon
-
-      - name: Restore permanent Android release signing key
-        id: signing
-        env:
-          KEY_B64: ${{ secrets.LEVIMUSIC_KEYSTORE_B64 }}
-          PASSWORD: ${{ secrets.LEVIMUSIC_SIGNING_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "$KEY_B64" || -z "$PASSWORD" ]]; then
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Permanent APK signing is not configured. Test APK only; release will be blocked."
-            echo 'Run: bash scripts/setup_apk_signing_termux.sh (from authenticated Termux)' >> "$GITHUB_STEP_SUMMARY"
-          else
-            file="$RUNNER_TEMP/levimusic-release.jks"
-            printf '%s' "$KEY_B64" | base64 --decode > "$file"
-            chmod 600 "$file"
-            keytool -list -keystore "$file" -storetype PKCS12 -storepass "$PASSWORD" -alias levimusic >/dev/null
-            echo "LEVIMUSIC_KEYSTORE_FILE=$file" >> "$GITHUB_ENV"
-            echo "LEVIMUSIC_SIGNING_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-            echo 'Release keystore restored securely from GitHub Actions Secrets.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Build Android companion APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${{ steps.signing.outputs.enabled }}" == 'true' ]]; then
-            gradle -p companion :app:assembleRelease --no-daemon
-          else
-            gradle -p companion :app:assembleDebug --no-daemon
-          fi
-
-      - name: Prepare and verify companion APK
-        shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.display_version }}
-        run: |
-          set -euo pipefail
-          if [[ "${{ steps.signing.outputs.enabled }}" == 'true' ]]; then
-            file="companion/app/build/outputs/apk/release/app-release.apk"
-            output="build/LeviMusic-Bridge-${VERSION}.apk"
-          else
-            file="companion/app/build/outputs/apk/debug/app-debug.apk"
-            output="build/LeviMusic-Bridge-UNSIGNED-TEST-${VERSION}.apk"
-          fi
-          cp "$file" "$output"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$output"
-          ls -lh "$output"
-
-      - name: Verify release signing continuity and manifest
-        if: steps.signing.outputs.enabled == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.display_version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          apk="build/LeviMusic-Bridge-${VERSION}.apk"
-          sdk="$ANDROID_HOME/build-tools/35.0.0"
-          "$sdk/zipalign" -c -P 16 4 "$apk"
-          mkdir -p "$RUNNER_TEMP/previous-release"
-          gh release download v1.7.4 --pattern 'LeviMusic-Bridge-1.7.4.apk' --dir "$RUNNER_TEMP/previous-release"
-          old="$RUNNER_TEMP/previous-release/LeviMusic-Bridge-1.7.4.apk"
-          cert() { "$sdk/apksigner" verify --print-certs "$1" | grep -F 'certificate SHA-256 digest:'; }
-          [[ "$(cert "$old")" == "$(cert "$apk")" ]] || { echo 'Release certificate changed'; exit 1; }
-          "$sdk/aapt" dump badging "$apk" > build/bridge-badging.txt
-          grep -F "package: name='com.reaaurelis.levimusic.bridge'" build/bridge-badging.txt
-          if grep -Fq 'application-debuggable' build/bridge-badging.txt; then echo 'Debuggable APK rejected'; exit 1; fi
-          if grep -Eq "uses-permission: name='android.permission.(REQUEST_INSTALL_PACKAGES|QUERY_ALL_PACKAGES|SYSTEM_ALERT_WINDOW|MANAGE_EXTERNAL_STORAGE)'" build/bridge-badging.txt; then echo 'Unexpected high-risk permission'; exit 1; fi
-          echo 'Verified signing certificate continuity, manifest and APK alignment.' >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload companion APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: LeviMusic-Bridge-Android
-          path: build/LeviMusic-Bridge-*.apk
-          if-no-files-found: error
-
       - name: Name and verify the installable package
         id: package
         env:
@@ -376,7 +288,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release_file="build/LeviMusic-${VERSION}-arm64-v8a.levipack"
+          release_file="build/Aurelis-Lyra-${VERSION}-arm64-v8a.levipack"
           source_file="$release_file"
           if [[ ! -f "$source_file" ]]; then
             mapfile -t candidates < <(find build -maxdepth 1 -type f -name 'LeviMusic-*-arm64-v8a.levipack' -print)
@@ -397,30 +309,7 @@ jobs:
       - name: Upload artifact for every successful build
         uses: actions/upload-artifact@v4
         with:
-          name: LeviMusic-${{ steps.version.outputs.display_version }}-arm64-v8a
+          name: Aurelis-Lyra-${{ steps.version.outputs.display_version }}-arm64-v8a
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 
-      - name: Upload signed Bridge APK for testing
-        if: steps.signing.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: LeviMusic-Bridge-${{ steps.version.outputs.display_version }}
-          path: build/LeviMusic-Bridge-${{ steps.version.outputs.display_version }}.apk
-          if-no-files-found: error
-
-
-      - name: Publish Beta3 after all automated validations
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ steps.package.outputs.file }}
-          SIGNED: ${{ steps.signing.outputs.enabled }}
-          TAG: ${{ steps.version.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$SIGNED" == true && "$TAG" == v1.8.3-Beta3 ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/beta/1.8.3-spatial" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          [[ -s "$PACKAGE" && -s build/LeviMusic-Bridge-1.8.3-Beta3.apk ]]
-          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
-          gh release create "$TAG" "$PACKAGE" build/LeviMusic-Bridge-1.8.3-Beta3.apk --target "$GITHUB_SHA" --title "LeviMusic - Aurelis Online v1.8.3 Beta3" --notes-file release-notes/v1.8.3-Beta3.md --prerelease --latest=false

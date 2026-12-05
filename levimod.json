@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.7.1",
+  "version": "1.9.0",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -9,9 +9,9 @@
     "1.26.66.1"
   ],
   "info": {
-    "name": "LeviMusic - Aurelis Online",
+    "name": "Aurelis Lyra",
     "author": "Liliyana Rea de Aurelis",
-    "summary": "Unified client-side music player: Aurelis fallback works without pairing and Bridge mode activates automatically when paired.",
+    "summary": "Self-contained client-side music player with synchronized 3D lyrics and an Embedded Engine.",
     "description": "Client-side music player with synchronized lyrics for LeviLauncher Android.",
     "homepage_url": "https://github.com/TerserahGw/levimusic-android",
     "tags": [
@@ -26,7 +26,7 @@
       "*.levipack"
     ],
     "labels": {
-      "LeviMusic-1.7.1-arm64-v8a.levipack": "Unified stable"
+      "Aurelis-Lyra-1.9.0-Beta1-arm64-v8a.levipack": "Embedded-only beta"
     }
   },
   "changelog": ""
