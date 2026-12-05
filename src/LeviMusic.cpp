@@ -7,6 +7,7 @@
 #include "HudLyricLayout.hpp"
 #include "DefaultSettings.hpp"
 #include "LyraMigration.hpp"
+#include "LyraLibraryStorage.hpp"
 #include "LyraRecommendations.hpp"
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
@@ -2760,7 +2761,7 @@ class LeviMusic {
     std::atomic<bool> lyricsRebuild_{false};
     std::map<std::string,std::string> savedSettings_;
     std::map<std::string,std::vector<Track>> localPlaylists_;
-    struct CollectionMeta {std::string source,title,artist,art;};
+    using CollectionMeta=lm_library::CollectionMeta;
     mutable std::mutex collectionMetaMu_;
     std::map<std::string,CollectionMeta> collectionMeta_;
     std::string collectionRefreshName_,classicCollectionMenu_;
@@ -3564,35 +3565,9 @@ private:
             if(!std::filesystem::is_regular_file(path)||
                std::filesystem::file_size(path)>64'000'000)return false;
             std::ifstream file(path,std::ios::binary);
-            std::string header;size_t count=0;
-            if(!(file>>header>>count)||(header!="LMPL1"&&header!="LMPL2")||count>500)return false;
             std::map<std::string,CollectionMeta> metadata;
-            std::set<std::string> identities;
             std::map<std::string,std::vector<Track>> loaded;
-            for(size_t i=0;i<count;++i){
-                std::string name;size_t size=0;
-                if(!(file>>std::quoted(name)>>size)||name.empty()||name.size()>120||size>5000)
-                    return false;
-                if(header=="LMPL2"){
-                    CollectionMeta m;
-                    if(!(file>>std::quoted(m.source)>>std::quoted(m.title)>>std::quoted(m.artist)>>std::quoted(m.art))||
-                       m.source.size()>1100||m.title.size()>400||m.artist.size()>350||m.art.size()>1000)return false;
-                    if(!m.source.empty()){
-                        if(!saveableCatalogQuery(m.source)||!identities.insert(m.source).second)return false;
-                        metadata.emplace(name,std::move(m));
-                    }
-                }
-                auto& songs=loaded[name];
-                for(size_t j=0;j<size;++j){
-                    Track track;
-                    if(!(file>>std::quoted(track.id)>>std::quoted(track.title)>>
-                         std::quoted(track.artist)>>std::quoted(track.art))||
-                       track.id.empty()||track.id.size()>350||track.title.size()>400||
-                       track.artist.size()>350||track.art.size()>1000)return false;
-                    songs.push_back(std::move(track));
-                }
-            }
-            if(loaded.size()!=count)return false;
+            if(!lm_library::read(file,loaded,metadata))return false;
             {std::lock_guard lock(collectionMetaMu_);collectionMeta_=std::move(metadata);}
             localPlaylists_=std::move(loaded);return true;
         }catch(...){return false;}
@@ -3603,18 +3578,7 @@ private:
             auto path=dir/"playlists.dat",tmp=dir/"playlists.dat.tmp";
             auto backup=dir/"playlists.dat.bak";
             std::ofstream file(tmp,std::ios::binary|std::ios::trunc);
-            file<<"LMPL2 "<<localPlaylists_.size()<<'\n';
-            std::lock_guard metadataLock(collectionMetaMu_);
-            for(const auto& [name,songs]:localPlaylists_){
-                file<<std::quoted(name)<<' '<<songs.size()<<'\n';
-                const auto it=collectionMeta_.find(name);
-                const CollectionMeta empty{};
-                const auto& m=it==collectionMeta_.end()?empty:it->second;
-                file<<std::quoted(m.source)<<' '<<std::quoted(m.title)<<' '<<std::quoted(m.artist)<<' '<<std::quoted(m.art)<<'\n';
-                for(const auto& song:songs)
-                    file<<std::quoted(song.id)<<' '<<std::quoted(song.title)<<' '
-                        <<std::quoted(song.artist)<<' '<<std::quoted(song.art)<<'\n';
-            }
+            {std::lock_guard metadataLock(collectionMetaMu_);if(!lm_library::write(file,localPlaylists_,collectionMeta_))return false;}
             file.flush();if(!file)return false;
             file.close();if(!file||std::filesystem::file_size(tmp)>64'000'000)return false;
             if(std::filesystem::exists(path)){
