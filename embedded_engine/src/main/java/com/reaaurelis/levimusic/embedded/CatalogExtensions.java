@@ -1,0 +1,59 @@
+package com.reaaurelis.levimusic.embedded;
+
+import okhttp3.HttpUrl;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+
+/** Declarative HTTPS catalog endpoints, not arbitrary executable plug-ins.
+ * Explicitly enabled by the user; receive only the public text search query.
+ * Playback resolution, credentials, local files and game state stay outside.
+ */
+final class CatalogExtensions {
+    private static final Map<String,Long> retryAt=new LinkedHashMap<>();
+    private CatalogExtensions(){}
+    static String endpoint(String input){
+        if(input==null||input.length()>300)return "";
+        HttpUrl url=HttpUrl.parse(input);
+        if(url==null||!url.isHttps()||!url.username().isEmpty()||!url.password().isEmpty()||
+            url.query()!=null||url.fragment()!=null||input.indexOf('@')>=0||input.indexOf('\\')>=0)return "";
+        String host=url.host();
+        if(host.equals("localhost")||host.endsWith(".localhost")||host.endsWith(".local")||
+            host.indexOf(':')>=0||host.matches("[0-9.]+")||!host.contains("."))return "";
+        return url.toString();
+    }
+    private static synchronized boolean available(String url){
+        return System.nanoTime()>=retryAt.getOrDefault(url,Long.MIN_VALUE);
+    }
+    private static synchronized void failed(String url){
+        retryAt.put(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(60));
+        while(retryAt.size()>16)retryAt.remove(retryAt.keySet().iterator().next());
+    }
+    static String search(String query,JSONArray slots,String original){
+        if(query==null||query.isEmpty()||query.length()>512||query.startsWith("@")||
+            query.contains("://")||query.startsWith("spotify:")||slots==null)return original;
+        Set<String> seen=new HashSet<>();
+        // At most one additional network attempt per search; cooling-down
+        // providers are skipped so the next enabled slot can be used.
+        for(int i=0;i<Math.min(2,slots.length());i++){
+            if(Thread.currentThread().isInterrupted())return original;
+            String url=endpoint(slots.optString(i));
+            if(url.isEmpty()||!seen.add(url)||!available(url))continue;
+            String result=HostedCatalogFallback.search(query,url,original);
+            if(Thread.currentThread().isInterrupted())return original;
+            if(!Objects.equals(result,original))try{
+                JSONObject response=new JSONObject(result);
+                JSONArray rows=response.optJSONArray("tracks");
+                if(rows!=null&&rows.length()>0){
+                    response.put("source","extension");
+                    synchronized(CatalogExtensions.class){retryAt.remove(url);}
+                    return response.toString();
+                }
+            }catch(Exception ignored){}
+            failed(url);
+            break;
+        }
+        return original;
+    }
+}
