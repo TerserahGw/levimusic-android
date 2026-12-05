@@ -890,7 +890,7 @@ int main(){
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
     // Global size updates the current cue without moving fixed anchors.
     lyricTrackingMode=3;lyricTrailFollow=false;
-    for(int side=0;side<=1;++side)for(int layout=0;layout<=8;++layout){
+    for(int side:{-1,0,1})for(int layout=0;layout<=8;++layout){
         scene=Scene{};lyricGlobalScale=100;lyricLayoutMode=layout;
         pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();
         cam=pose.position+Vec3{0,1.6f,float(side)*5.f};ptr(rp,profile->camera,cam);
