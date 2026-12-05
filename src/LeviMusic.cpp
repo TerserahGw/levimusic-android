@@ -2397,6 +2397,12 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"asyncPreparation","Async audio preparation",6,0,1,true},
     {"embeddedMedia3","Embedded Media3 (experimental)",6,0,1,true},
     {"aurelisFallback","Aurelis API fallback",6,0,1,true},
+    {"extensionEdit0","Catalog source 1 - edit HTTPS URL",6,0,1,true},
+    {"extensionToggle0","Catalog source 1 - enable",6,0,1,true},
+    {"extensionDelete0","Catalog source 1 - remove",6,0,1,true},
+    {"extensionEdit1","Catalog source 2 - edit HTTPS URL",6,0,1,true},
+    {"extensionToggle1","Catalog source 2 - enable",6,0,1,true},
+    {"extensionDelete1","Catalog source 2 - remove",6,0,1,true},
     {"audioQuality","Audio quality: Auto / Low / Normal / High",4,0,3,false},
     {"eqPreset","Equalizer preset: Flat / Bass / Vocal / Rock / Pop",7,0,4,false},
     {"eqBand0","EQ 31 Hz (dB)",7,-12,12,false},
@@ -2758,6 +2764,7 @@ class LeviMusic {
     mutable std::mutex collectionMetaMu_;
     std::map<std::string,CollectionMeta> collectionMeta_;
     std::string collectionRefreshName_,classicCollectionMenu_;
+    int classicExtensionEdit_=-1;
     std::vector<std::string> classicLibraryLocked()const{
         std::set<std::string> albums;{std::lock_guard lock(collectionMetaMu_);for(const auto& [name,m]:collectionMeta_)if(m.source.starts_with("@browse:MPRE"))albums.insert(name);}
         return visibleLibrary(playlistNames_,localFolder_,albums);
@@ -2923,6 +2930,16 @@ public:
     }
     // A save is bound to one catalog session. Switching searches cancels the
     // pending import rather than saving a different collection.
+    bool queueCollectionRefreshLocked(const std::string& name){
+        std::string source,title,artist,art;
+        {std::lock_guard metaLock(collectionMetaMu_);auto i=collectionMeta_.find(name);if(i==collectionMeta_.end())return false;source=i->second.source;title=i->second.title;artist=i->second.artist;art=i->second.art;}
+        if(pendingCollectionSaveEpoch_==searchEpoch_||!queueSearchLocked(source))return false;
+        collectionRefreshName_=name;collectionSaveTitle_=title;collectionSaveArtist_=artist;collectionSaveArt_=art;pendingCollectionSaveEpoch_=searchEpoch_;
+        info_="Refreshing collection";return true;
+    }
+    bool hasCollectionMetadata(const std::string& name)const{
+        std::lock_guard lock(collectionMetaMu_);return collectionMeta_.contains(name);
+    }
     bool queueCollectionSaveLocked(const std::string& id){
         if(shutdown_||jobs_.size()>=30||pendingCollectionSaveEpoch_==searchEpoch_)return false;
         if(!id.empty()){
@@ -2948,6 +2965,26 @@ public:
             return "@cat:"+std::string(DiscoveryCategories[category])+":"+q;
         return q;
     }
+    bool extensionCommand(std::string_view action,std::string_view setting,const std::string& value){
+        if(setting!="0"&&setting!="1")return false;
+        const std::string slot(setting),urlKey="extensionUrl"+slot,enableKey="extensionEnabled"+slot;
+        if(action=="extensionSet"){
+            if(value.size()>300||!value.starts_with("https://")||value.size()<=8||value.find_first_of(" @?#\\\r\t")!=std::string::npos)return false;
+            persistSetting(enableKey,"false");persistSetting(urlKey,value);
+        }else if(action=="extensionEnable"){
+            if((value!="true"&&value!="false")||remembered(urlKey.c_str(),"").empty())return false;
+            persistSetting(enableKey,value);
+        }else if(action=="extensionRemove"){persistSetting(enableKey,"false");persistSetting(urlKey,"");}
+        else return false;
+        return true;
+    }
+    bool finishClassicExtension(const std::string& value){
+        int slot=-1;{std::lock_guard lock(mu_);slot=classicExtensionEdit_;classicExtensionEdit_=-1;if(slot>=0)query_.clear();}
+        if(slot<0)return false;
+        const bool ok=extensionCommand("extensionSet",std::to_string(slot),value);
+        {std::lock_guard lock(mu_);info_=ok?"Catalog source saved disabled; enable explicitly":"Invalid HTTPS catalog URL";}
+        return true;
+    }
     bool oreCommand(std::string_view action,std::string value={},std::string_view setting={},bool web=false){
         if(!enabled_||value.size()>(action=="batchManage"?size_t(1000000):size_t(2048))||(value.find('\n')!=std::string::npos&&action!="batchManage"&&action!="queueEdit")||value.find('\0')!=std::string::npos)return false;
         if(action=="hostReady")return value=="true";
@@ -2960,18 +2997,7 @@ public:
             paint();return true;
         }
         if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
-        if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove")){
-            if(setting!="0"&&setting!="1")return false;
-            const std::string slot(setting),urlKey="extensionUrl"+slot,enableKey="extensionEnabled"+slot;
-            if(action=="extensionSet"){
-                if(value.size()>300||!value.starts_with("https://")||value.size()<=8||value.find_first_of(" @?#\\\r\t")!=std::string::npos)return false;
-                persistSetting(enableKey,"false");persistSetting(urlKey,value);
-            }else if(action=="extensionEnable"){
-                if((value!="true"&&value!="false")||remembered(urlKey.c_str(),"").empty())return false;
-                persistSetting(enableKey,value);
-            }else{persistSetting(enableKey,"false");persistSetting(urlKey,"");}
-            return true;
-        }
+        if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"))return extensionCommand(action,setting,value);
         if(action=="setting"){
             if(web){
                 if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
@@ -3046,13 +3072,7 @@ public:
             auto name=savedCollectionName(source);if(name.empty())return false;
             return enqueue(Action::PlaylistDelete,name);
         }
-        if(action=="refreshCollection"){
-            std::string source,title,artist,art;
-            {std::lock_guard metaLock(collectionMetaMu_);auto i=collectionMeta_.find(value);if(i==collectionMeta_.end())return false;source=i->second.source;title=i->second.title;artist=i->second.artist;art=i->second.art;}
-            if(!queueSearchLocked(source))return false;
-            collectionRefreshName_=value;collectionSaveTitle_=title;collectionSaveArtist_=artist;collectionSaveArt_=art;pendingCollectionSaveEpoch_=searchEpoch_;
-            info_="Refreshing collection";return true;
-        }
+        if(action=="refreshCollection")return queueCollectionRefreshLocked(value);
         if(action=="playCollection"){
             if(!catalogQuery_.starts_with("@browse:")||catalogBusy_||(value!="all"&&value!="shuffle"))return false;
             return enqueue(Action::PlayCollection,value);
@@ -4536,6 +4556,7 @@ private:
         }
     }
     bool visibleSettingRow(const SettingRow& row)const{
+        if(std::string_view(row.key).starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
         const std::string_view k=row.key;
         if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
@@ -4555,6 +4576,9 @@ private:
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
+        const std::string_view extensionKey=row.key;
+        if(extensionKey.starts_with("extensionToggle"))return remembered(("extensionEnabled"+std::string(1,extensionKey.back())).c_str(),"false")=="true";
+        if(extensionKey.starts_with("extension"))return 0;
         const std::string_view k=row.key;
         if(k=="hud"){std::lock_guard lock(mu_);return hud_;}
         if(k=="worldLyrics3D")return worldLyrics3D_;
@@ -4996,7 +5020,7 @@ private:
         }
         if(settingsOpen){
             if(l.close.contains(e.x,e.y)||!l.outer.contains(e.x,e.y)){
-                std::lock_guard lock(mu_);settingsOpen_=false;bindingAction_=-1;
+                std::lock_guard lock(mu_);settingsOpen_=false;bindingAction_=-1;classicExtensionEdit_=-1;typing_=false;
             }else if(settingsAdvanced(l).contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);settingsOpen_=false;open_=false;
                     panelToggled_=std::chrono::steady_clock::now();}
@@ -5030,6 +5054,19 @@ private:
                             const Rect area=settingsContentRow(l,visible);
                             ++categoryIndex;
                             if(!area.contains(e.x,e.y))continue;
+                            const std::string_view key=row.key;
+                            if(key.starts_with("extension")){
+                                const std::string slot(1,key.back());
+                                if(key.starts_with("extensionEdit")){
+                                    const auto url=remembered(("extensionUrl"+slot).c_str(),"");
+                                    {std::lock_guard lock(mu_);classicExtensionEdit_=slot[0]-'0';query_=url;typing_=true;info_="Enter HTTPS URL; press Enter to save disabled";}
+                                    pl::input::showKeyboard();
+                                }else if(key.starts_with("extensionToggle")){
+                                    const bool on=quickValue(row)!=0;
+                                    if(!extensionCommand("extensionEnable",slot,on?"false":"true")){std::lock_guard lock(mu_);info_="Set catalog URL first";}
+                                }else if(key.starts_with("extensionDelete"))extensionCommand("extensionRemove",slot,"");
+                                break;
+                            }
                             const int old=quickValue(row);int value=old;
                             if(std::string_view(row.key)=="menuRenderer")value=1-old;
                             else if(row.toggle)value=1-old;
@@ -5154,7 +5191,7 @@ private:
                 pl::input::showKeyboard();
             }else if(tab==3 && mode==1 && l.savedCreate.contains(e.x,e.y)){
                 std::string name;
-                {std::lock_guard lock(mu_);if((!localFolder_.empty()&&localFolder_!="@playlists")||librarySearchTyping_)return true;name=query_;typing_=false;}
+                {std::lock_guard lock(mu_);if((!localFolder_.empty()&&localFolder_!="@playlists"&&renameTarget_.empty())||librarySearchTyping_)return true;name=query_;typing_=false;}
                 pl::input::hideKeyboard();
                 std::string old;
                 {std::lock_guard lock(mu_);old=renameTarget_;renameTarget_.clear();}
@@ -5172,7 +5209,7 @@ private:
                 std::string id,name;
                 bool plus=false,minus=false,playlistAdd=false,playlistRemove=false,offlineSave=false,queueUp=false,queueDown=false,saveCollection=false,collectionMenuHandled=false;std::string removeCollectionName;
                 int lyricTarget=-1;
-                bool renamePlaylist=false,deletePlaylist=false;
+                bool renamePlaylist=false,deletePlaylist=false,refreshPlaylist=false;
                 {
                     std::lock_guard lock(mu_);
                     auto visible=classicLibraryLocked();
@@ -5211,6 +5248,7 @@ private:
                         if(tab==3&&mode==1&&name!="Offline"&&!libraryReadOnly(name)&&!name.starts_with(LocalFolderPrefix)&&name!="@back"){
                             deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
                             renamePlaylist=!deletePlaylist&&e.x>l.rows[i].x+l.rows[i].w-70*l.s;
+                            refreshPlaylist=!deletePlaylist&&!renamePlaylist&&e.x>l.rows[i].x+l.rows[i].w-105*l.s&&hasCollectionMetadata(name);
                         }
                         else if(mode==2)id=results_[static_cast<size_t>(index)].id;
                         break;
@@ -5238,6 +5276,8 @@ private:
                                 while(!localFolder_.empty()&&localFolder_.back()==' ')localFolder_.pop_back();
                             }else localFolder_=name.substr(LocalFolderPrefix.size());
                             page_=0;selected_=-1;query_.clear();typing_=false;librarySearchTyping_=false;
+                        }else if(refreshPlaylist){
+                            std::lock_guard lock(mu_);queueCollectionRefreshLocked(name);
                         }else if(renamePlaylist){
                             {std::lock_guard lock(mu_);renameTarget_=name;query_=name;typing_=true;librarySearchTyping_=false;}
                             pl::input::showKeyboard();
@@ -5275,6 +5315,7 @@ private:
         }
         if(editing){if(submit){
             pl::input::hideKeyboard();
+            if(finishClassicExtension(query)){paint();return true;}
             int mode;bool librarySearch;std::string old;
             {std::lock_guard lock(mu_);mode=libraryMode_;librarySearch=rightTab_==3&&librarySearchTyping_;old=renameTarget_;renameTarget_.clear();}
             if(librarySearch){if(!query.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+query);}
@@ -5318,6 +5359,7 @@ private:
         }
         if(editing&&e.isKeyDown){if(submit){
             pl::input::hideKeyboard();
+            if(finishClassicExtension(query)){paint();return true;}
             int mode;bool librarySearch;std::string old;
             {std::lock_guard lock(mu_);mode=libraryMode_;librarySearch=rightTab_==3&&librarySearchTyping_;old=renameTarget_;renameTarget_.clear();}
             if(librarySearch){if(!query.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+query);}
@@ -5696,7 +5738,14 @@ private:
                     box(row,withAlpha(ambientCard,categoryIndex%2?196:218),10.f);
                     text(row.x+14*u,row.y+row.h*.60f,item.label,10.9f*u,C_TEXT,45);
                     const int value=quickValue(item);
-                    if(std::string_view(item.key)=="menuRenderer"){
+                    const std::string_view extensionKey=item.key;
+                    if(extensionKey.starts_with("extensionEdit")||extensionKey.starts_with("extensionDelete")){
+                        const std::string slot(1,extensionKey.back());
+                        const auto url=remembered(("extensionUrl"+slot).c_str(),"");
+                        std::string label=extensionKey.starts_with("extensionDelete")?"REMOVE":url.empty()?"ADD":"EDIT";
+                        box({row.x+row.w-87*u,row.y+6*u,74*u,row.h-12*u},withAlpha(ambientAccent,180),8.f);
+                        text(row.x+row.w-80*u,row.y+row.h*.60f,label,10.f*u,C_TEXT,10);
+                    }else if(std::string_view(item.key)=="menuRenderer"){
                         const Rect pill{row.x+row.w-120*u,row.y+6*u,107*u,row.h-12*u};
                         box(pill,withAlpha(ambientAccent,180),11.f);
                         text(pill.x+9*u,pill.y+pill.h*.62f,value?"MODERN":"CLASSIC",10.f*u,C_TEXT,10);
@@ -6461,7 +6510,9 @@ private:
                          libraryLabel(playlistNames[index],localFolder),11.8f*u,
                          withAlpha(C_TEXT,static_cast<uint8_t>(255.f*in)),58);
                     if(playlistNames[index].starts_with(LocalFolderPrefix)||playlistNames[index]=="@back")icon("chevron-right",row.x+row.w-29*u,row.y+5*u,17*u);
-                    else if(playlistNames[index]!="Offline"&&!libraryReadOnly(playlistNames[index])){icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);}
+                    else if(playlistNames[index]!="Offline"&&!libraryReadOnly(playlistNames[index])){
+                        if(hasCollectionMetadata(playlistNames[index]))text(row.x+row.w-103*u,row.y+18*u,"SYNC",8.f*u,C_MINT,5);
+                        icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);}
                 }
                 drawPage(playlistNames.size(),"PLAYLISTS");
             }else if(libraryMode==2){
