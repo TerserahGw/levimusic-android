@@ -18,7 +18,7 @@ public final class RecordingMatcher {
         return norm(s.replaceAll("(?iu)[\\[(（【]\\s*(?:official\\s+(?:music\\s+)?(?:video|audio|lyric(?:s)?(?:\\s+video)?)|lyrics?|audio|mv|pv|visualizer|hd|4k|字幕|歌詞|公式|ミュージックビデオ)\\s*[\\])）】]"," ")
             .replaceAll("(?iu)\\s*[-–—|]\\s*(?:official\\s+(?:music\\s+)?(?:video|audio)|lyrics?|audio|mv|pv|visualizer)\\s*$",""));
     }
-    private static final String[] VARIANTS={"live","acoustic","remix","remaster","instrumental","karaoke","cover","sped up","slowed","nightcore","reverb","extended","radio edit","demo","clean","explicit","piano version","orchestra","8d","lofi","lo fi","ライブ","カバー","弾き語り","アコースティック","リミックス"};
+    private static final String[] VARIANTS={"live","acoustic","remix","remaster","instrumental","karaoke","cover","sped up","slowed","nightcore","reverb","extended","radio edit","demo","clean","explicit","piano version","orchestra","8d","lofi","lo fi","mashup","tribute","reaction","fanmade","fan made","8 bit","full album","メドレー","ライブ","カバー","弾き語り","アコースティック","リミックス"};
     private static boolean word(String text,String key){
         return (" "+text+" ").contains(" "+key+" ")||(key.codePoints().anyMatch(c->c>127)&&text.contains(key));
     }
