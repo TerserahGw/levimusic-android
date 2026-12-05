@@ -39,14 +39,14 @@ public final class LocalEngine {
     private static final long CACHE_TTL=TimeUnit.MINUTES.toNanos(2);
     private static final class Entry {final String json;final long at;Entry(String json){this.json=json;at=System.nanoTime();}}
     private static final LinkedHashMap<String,Entry> catalogCache=new LinkedHashMap<>(16,.75f,true);
-    private static synchronized String cached(String key){Entry e=catalogCache.get(key);if(e==null)return null;if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);return null;}return e.json;}
-    private static synchronized String remember(String key,String json,int count){if(!cancelled&&count>0&&json.length()<=180000){catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}
+    private static String cached(String key){synchronized(catalogCache){Entry e=catalogCache.get(key);if(e==null)return null;if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);return null;}return e.json;}}
+    private static String remember(String key,String json,int count){synchronized(catalogCache){if(!cancelled&&count>0&&json.length()<=180000){catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}}
     private static final Set<String> YOUTUBE_HOSTS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("www.youtube.com","youtube.com","m.youtube.com","music.youtube.com","youtu.be")));
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
     private static void begin(){deadline.set(System.nanoTime()+TimeUnit.SECONDS.toNanos(20));}
     public static void cancel(){cancelled=true;InnerTubeClient music=musicClient;if(music!=null)music.cancel();EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
-    private static boolean ready;
+    private static volatile boolean ready;
     private static volatile AsyncPlayback audio;
     private static volatile EmbeddedDownloads downloads;
     public static String offline(String input){
@@ -88,8 +88,9 @@ public final class LocalEngine {
     }
     private static final String HOST="https://www.youtube.com/watch?v=";
     private LocalEngine(){}
-    public static synchronized boolean initialize(){
+    public static boolean initialize(){
         if(ready)return true;
+        synchronized(LocalEngine.class){if(ready)return true;
         try{
             cancelled=false;http=new OkHttpClient.Builder().connectTimeout(8,TimeUnit.SECONDS)
                 .readTimeout(12,TimeUnit.SECONDS).callTimeout(18,TimeUnit.SECONDS)
@@ -123,6 +124,7 @@ public final class LocalEngine {
             musicClient=new InnerTubeClient();discovery=new MusicSourceManager(new InnerTubeSource(musicClient),LocalEngine::newPipeTextSearch);
             ready=true;return true;
         }catch(Exception|LinkageError e){Log.w(TAG,"Initialization failed",e);close();return false;}
+        }
     }
     private static String id(String value){
         if(value==null)return "";
@@ -168,10 +170,24 @@ public final class LocalEngine {
         if(cancelled||!initialize())throw new IOException("Closed");
         begin();try{return StreamInfo.getInfo(ServiceList.YouTube,url);}finally{deadline.remove();}
     }
+    public static String configureDiscovery(String input){
+        try{if(!initialize())return "";MusicSourceManager manager=discovery;if(manager!=null)manager.mode(Integer.parseInt(input));return "ok";}
+        catch(Exception|LinkageError ignored){return "";}
+    }
     static List<MusicCatalog.Song> spotifyCandidates(String query)throws Exception{
         if(cancelled||!initialize()||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
+        List<MusicCatalog.Song> found=new ArrayList<>();Set<String> seen=new HashSet<>();
+        MusicSourceManager manager=discovery;
+        if(manager!=null){JSONArray rows=manager.musicCandidates(query);
+            for(int i=0;i<Math.min(rows.length(),12);i++){
+                JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("id");
+                long duration=row.optLong("durationMs",0);
+                if(!VIDEO_ID.matcher(id).matches()||duration<=0||!seen.add(id))continue;
+                found.add(new MusicCatalog.Song(id,row.optString("title"),row.optString("artist"),HOST+id,row.optString("art"),duration,row.optString("album"),null,""));
+            }
+        }
+        if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
         begin();try{
-            List<MusicCatalog.Song> found=new ArrayList<>();Set<String> seen=new HashSet<>();
             SearchExtractor extractor=ServiceList.YouTube.getSearchExtractor(query,Collections.singletonList("videos"),"");
             extractor.fetchPage();
             for(InfoItem entry:extractor.getInitialPage().getItems()){
@@ -180,10 +196,10 @@ public final class LocalEngine {
                 if(id.isEmpty()||item.getDuration()<=0||!seen.add(id))continue;
                 found.add(new MusicCatalog.Song(id,item.getName(),item.getUploaderName(),HOST+id,
                     "https://i.ytimg.com/vi/"+id+"/hqdefault.jpg",item.getDuration()*1000L));
-                if(found.size()>=25)break;
+                if(found.size()>=35)break;
             }
             return found;
-        }finally{deadline.remove();}
+        }catch(Exception|LinkageError error){if(found.isEmpty())throw error;return found;}finally{deadline.remove();}
     }
     public static String lyrics(String input){
         if(cancelled||!initialize())return "";
@@ -304,7 +320,7 @@ public final class LocalEngine {
         return AudioTuning.quality(s.getAverageBitrate(),mode,f.contains("m4a")||f.contains("aac"));
     }
     public static synchronized void close(){
-        ready=false;cancel();MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();catalogCache.clear();AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
+        ready=false;cancel();MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }

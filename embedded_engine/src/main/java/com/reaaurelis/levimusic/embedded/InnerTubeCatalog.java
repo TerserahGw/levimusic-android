@@ -44,6 +44,13 @@ final class InnerTubeCatalog {
         }
         return "";
     }
+    private static String album(JSONObject metadata){
+        JSONArray a=runs(metadata);if(a==null)return "";
+        for(int i=0;i<Math.min(a.length(),30);i++){
+            JSONObject run=a.optJSONObject(i);String browse=value(at(run,"navigationEndpoint","browseEndpoint"),"browseId");
+            if(browse.startsWith("MPRE"))return bound(value(run,"text"),200);
+        }return "";
+    }
     private static long duration(JSONObject metadata){
         JSONArray a=runs(metadata);if(a==null)return 0;
         for(int i=0;i<a.length();i++){String t=value(a.optJSONObject(i),"text").trim();if(!t.matches("(?:[0-9]{1,2}:)?[0-9]{1,2}:[0-9]{2}"))continue;
@@ -60,7 +67,7 @@ final class InnerTubeCatalog {
         long ms=duration(panel?obj(r,"lengthText"):meta);
         if(ms==0&&!panel){JSONArray fixed=r.optJSONArray("fixedColumns");ms=duration(at(first(fixed),"musicResponsiveListItemFixedColumnRenderer","text"));}
         return new JSONObject().put("id",id).put("title",name).put("artist",by)
-            .put("art","https://i.ytimg.com/vi/"+id+"/hqdefault.jpg").put("durationMs",ms).put("source","ytmusic");
+            .put("art","https://i.ytimg.com/vi/"+id+"/hqdefault.jpg").put("durationMs",ms).put("album",album(meta)).put("source","ytmusic");
     }
     private static String continuation(JSONObject shelf){
         JSONArray c=shelf.optJSONArray("continuations");
@@ -91,7 +98,7 @@ final class InnerTubeCatalog {
             for(String key:new String[]{"contents","content","tabs","tabRenderer","tabbedSearchResultsRenderer","sectionListRenderer",
                 "singleColumnBrowseResultsRenderer","twoColumnBrowseResultsRenderer","secondaryContents","continuationContents",
                 "onResponseReceivedActions","onResponseReceivedCommands","appendContinuationItemsAction","continuationItems",
-                "singleColumnMusicWatchNextResultsRenderer","tabbedRenderer","watchNextTabbedResultsRenderer","musicQueueRenderer"})
+                "singleColumnMusicWatchNextResultsRenderer","tabbedRenderer","watchNextTabbedResultsRenderer","musicQueueRenderer","playlistPanelVideoWrapperRenderer","primaryRenderer","musicCarouselShelfRenderer"})
                 walk(o.opt(key),depth+1);
         }
     }

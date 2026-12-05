@@ -10,8 +10,8 @@ import org.json.JSONObject;
 /** Anonymous public music catalog transport, never a player or credential provider. */
 final class InnerTubeClient {
     private static final String ORIGIN="https://music.youtube.com";
-    // WEB_REMIX protocol revision; a rejected revision fails closed to NewPipe.
-    private static final String VERSION="1.20250219.01.00";
+    // Public web client version convention; rejection falls back instead of trying authenticated clients.
+    private static String version(){return "1."+java.time.LocalDate.now(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)+".01.00";}
     private final OkHttpClient http;
     InnerTubeClient(){
         http=new OkHttpClient.Builder().connectTimeout(3,TimeUnit.SECONDS)
@@ -24,7 +24,8 @@ final class InnerTubeClient {
         if(!endpoint.equals("search")&&!endpoint.equals("next")&&!endpoint.equals("browse")&&!endpoint.equals("music/get_search_suggestions"))
             throw new IOException("Unsupported catalog endpoint");
         if(continuation!=null&&continuation.length()>8192)throw new IOException("Invalid continuation");
-        JSONObject client=new JSONObject().put("clientName","WEB_REMIX").put("clientVersion",VERSION).put("hl","en");
+        String version=version();
+        JSONObject client=new JSONObject().put("clientName","WEB_REMIX").put("clientVersion",version).put("hl","en");
         payload.put("context",new JSONObject().put("client",client));
         okhttp3.HttpUrl.Builder url=okhttp3.HttpUrl.get(ORIGIN+"/youtubei/v1/"+endpoint).newBuilder()
             .addQueryParameter("prettyPrint","false");
@@ -33,7 +34,8 @@ final class InnerTubeClient {
         }
         okhttp3.Request request=new okhttp3.Request.Builder().url(url.build())
             .header("Origin",ORIGIN).header("Referer",ORIGIN+"/")
-            .header("X-YouTube-Client-Name","67").header("X-YouTube-Client-Version",VERSION)
+            .header("X-YouTube-Client-Name","67").header("X-YouTube-Client-Version",version)
+            .header("X-Goog-Api-Format-Version","1").header("User-Agent","Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
             .post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
         try(okhttp3.Response response=http.newCall(request).execute()){
             if(!response.isSuccessful()||response.body()==null)throw new IOException("Catalog HTTP "+response.code());
