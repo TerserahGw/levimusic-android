@@ -1,26 +1,6 @@
-# LeviMusic - Aurelis Online — Feature Guide
+# Aurelis Lyra — Feature Guide (1.9.0 Beta1 development)
 
-Current stable: [v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3). See the [README](README.md) for installation and compatibility.
-
-## Playback engine support
-
-| Feature | Bridge | Embedded |
-| --- | --- | --- |
-| Online search and public playlist imports | Yes | Yes |
-| Public Spotify track, playlist and album links | Yes | Yes (matching supported recordings) |
-| Optional Spotify-related source extensions | Yes | No |
-| Playback without companion | No | Yes |
-| Media3 playback | Yes | Enabled by default; MediaPlayer fallback |
-| Offline music and available synced lyrics | Yes | Yes |
-| Local Storage device folder scanning | Yes (permission required) | No |
-| Queue management, playlists and smart collections | Yes | Yes |
-| Listening statistics | Local to Bridge | Local to Embedded |
-| 10-band PCM EQ / loudness / immersive processing | Media3 | Media3 only |
-| Experimental crossfade | Yes | Async playback path |
-| Audio-reactive 3D lyrics and measured visualizers | Supported PCM | Media3 PCM; unavailable with legacy MediaPlayer fallback |
-| Cross-source duplicate recording checks | Yes | ID-based checks; not full parity |
-
-Aurelis Symphony is an optional hosted fallback, not a third full-featured library engine. Availability depends on the active source, network and Android playback backend.
+The current published stable is [LeviMusic v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3). Beta1 is Embedded-only and retains supported features from 1.8.3. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain; external source extensions and device-wide storage scanning are planned, not implemented in Beta1.
 
 ## Library & discovery
 
@@ -31,23 +11,23 @@ The reorganized Library separates personal collections, smart mixes, offline/dev
 - Discover Mix depends on collected related-track candidates and may be empty at first. It is not a cloud recommendation service.
 - Listening time uses actual elapsed playback time rather than seek distance; day buckets use UTC. Daily, last 7 days, last 30 days and all-time summaries are available.
 - Artist and album exploration uses search and available metadata, with public album links supported. A complete provider-native artist discography is not guaranteed.
-- Queue edits, multi-select, downloads and sorting are exposed through different controls in Bridge App, Modern and Classic UI; not every control has identical UI parity.
+- Queue edits, multi-select, downloads and sorting are exposed through different controls in Modern and Classic UI; not every control has identical UI parity.
 
 ## Offline downloads
 
-Save supported online audio with available synchronized lyrics and romanization; manage downloaded songs from Offline. Embedded also supports manually placed audio and same-stem LRC files in its configuration `music/` directory. Downloads are serialized with retry handling. Pause generally takes effect between tracks; canceling pending tracks does not guarantee that an active Bridge transfer stops immediately. Android codec support and provider availability determine playable formats. Local Storage is read-only and does not copy or delete original device music.
+Save supported online audio with available synchronized lyrics and romanization; manage downloaded songs from Offline. Embedded also supports manually placed audio and same-stem LRC files in its configuration `music/` directory. Downloads are serialized with retry handling. Pause generally takes effect between tracks; active transfers may take time to cancel. Android codec support and provider availability determine playable formats. Local Storage is read-only and does not copy or delete original device music.
 
 ## Audio
 
-Equalizer bands: 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz. Each supports -12 to +12 dB. Presets: Flat, Bass Boost, Vocal, Rock and Pop. PCM DSP requires Bridge or Embedded Media3; the legacy MediaPlayer fallback does not provide the same DSP.
+Equalizer bands: 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz. Each supports -12 to +12 dB. Presets: Flat, Bass Boost, Vocal, Rock and Pop. PCM DSP requires Embedded Media3; the legacy MediaPlayer fallback does not provide the same DSP.
 
-Quality profiles (Auto, Low, Normal, High) select supported stream bitrates; Auto is a selection heuristic, not continuous network-adaptive streaming. Crossfade is experimental and off by default, with 1–10 second duration (default 5 seconds). Playback preparation, prefetch and recovery reduce interruptions but do not guarantee true gapless transitions.
+Quality profiles (Auto, Low, Normal, High) select supported stream bitrates; Auto is a selection heuristic, not continuous network-adaptive streaming. Crossfade is experimental (fresh settings may enable it), with 1–10 second duration (default 5 seconds). Playback preparation, prefetch and recovery reduce interruptions but do not guarantee true gapless transitions.
 
 Immersive Sound includes Auto/Cave/Underwater modes. Automatic detection requires compatible native game bindings. Loudness normalization and reactive ambient also depend on the active audio processor.
 
 ## Lyrics & UI
 
-Word timing is retained from supported provider data, including AMLL and native NetEase YRC; improved recording matching, source resolution and lyric prefetching are available for Bridge and Embedded. When word timing is unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.3-stable/docs/WORLD_LYRICS_3D.md).
+Word timing is retained from supported provider data, including AMLL and native NetEase YRC; improved recording matching, source resolution and lyric prefetching are available for Embedded. When word timing is unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.3-stable/docs/WORLD_LYRICS_3D.md).
 
 ### 3D Lyrics Studio (v1.8.3 Stable)
 

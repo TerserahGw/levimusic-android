@@ -10,7 +10,9 @@
 #include <string>
 namespace levimusic_icons {
 struct SvgIcon { const char* name; const char* svg; };
-inline constexpr std::array<SvgIcon,27> icons = {{
+inline constexpr std::array<SvgIcon,28> icons = {{
+    // Original Aurelis Lyra mark; not part of the Lucide icon set.
+    {"lyra-brand",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4c1 8 3 12 8 15 5-3 7-7 8-15M7 5h10M9 5v10m3-10v14m3-14v10M8 20h8"/></svg>)lvsvg"},
     {"play",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /> </svg>)lvsvg"},
     {"pause",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" /> </svg>)lvsvg"},
     {"skip-back",R"lvsvg(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F4FFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" > <path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z" /> <path d="M3 20V4" /> </svg>)lvsvg"},

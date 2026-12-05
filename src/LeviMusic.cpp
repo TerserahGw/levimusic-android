@@ -1,4 +1,4 @@
-// LeviMusic for LeviLauncher Android: Bridge and Aurelis-powered Standalone.
+// Aurelis Lyra for LeviLauncher Android: Embedded-only music and lyrics.
 #include <pl/Mod.hpp>
 #include <pl/ModMenu.hpp>
 #include <pl/Input.hpp>
@@ -1388,35 +1388,10 @@ std::string cleanLyricTitle(const std::string& original) {
     return out.substr(start,end-start+1);
 }
 
-std::string bridgeGet(const std::string& path,const std::string& token);
-
 std::vector<Lyric> searchLyrics(JNIEnv* env,const Track& tr,int duration=0,
-                                const std::string& bridgeKey={},int preferred=0) {
+                                const std::string& legacyKey={},int preferred=0) {
     if(tr.title.empty())return {};
-    // First try a user-imported LRC for the exact currently playing track.
-    if(!bridgeKey.empty()) {
-        std::string response=bridgeGet("/v1/lyrics?title="+encode(env,tr.title)+
-             "&artist="+encode(env,tr.artist)+"&duration="+std::to_string(duration)+
-             "&id="+encode(env,tr.id)+"&source="+std::to_string(preferred),bridgeKey);
-        if(!response.empty()) {
-            jobject root=makeJson(env,response);
-            if(root){
-                std::string raw=optString(env,root,"syncedLyrics");
-                std::string romanized=optString(env,root,"romanizedLyrics");
-                env->DeleteLocalRef(root);
-                auto local=parseLrc(raw);
-                auto reading=parseLrc(romanized);
-                size_t i=0,j=0;
-                while(i<local.size()&&j<reading.size()){
-                    if(std::abs(local[i].ms-reading[j].ms)<=15){
-                        local[i].romanized=reading[j].line;++i;++j;
-                    }else if(local[i].ms<reading[j].ms)++i;
-                    else ++j;
-                }
-                if(!local.empty())return local;
-            }
-        }
-    }
+    (void)legacyKey; // Embedded LyricsFinder handles local and provider LRC.
     if(preferred!=0)return {};
     // Then use LRCLIB's exact-match endpoint when title, artist and duration are known.
     if(duration>0&&!tr.artist.empty()) {
@@ -1618,10 +1593,7 @@ std::string resolveStreamUrl(JNIEnv* env, const std::string& url) {
 
 // All MediaPlayer method calls occur on a single attached worker thread.
 
-// Legacy call sites fail closed: Lyra never opens a companion socket.
-std::string bridgeGet(const std::string&,const std::string&) { return {}; }
-
-std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source,int limit=5000) {
+std::vector<Track> parseCatalogSearch(JNIEnv* env,const std::string& source,int limit=5000) {
     std::vector<Track> tracks;
     jobject root=makeJson(env,source);
     if(!root)return tracks;
@@ -1631,10 +1603,10 @@ std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source,int l
         jmethodID size=cls?env->GetMethodID(cls,"length","()I"):nullptr;
         jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
         jint count=size?env->CallIntMethod(array,size):0;
-        if(clearException(env,"Bridge results count"))count=0;
+        if(clearException(env,"Catalog results count"))count=0;
         for(jint i=0;item && i<std::min(count,limit);i++) {
             jobject object=env->CallObjectMethod(array,item,i);
-            if(clearException(env,"Bridge result")||!object)continue;
+            if(clearException(env,"Catalog result")||!object)continue;
             Track song;
             song.id=optString(env,object,"id");
             song.title=optString(env,object,"title");
@@ -1649,66 +1621,6 @@ std::vector<Track> parseBridgeSearch(JNIEnv* env,const std::string& source,int l
     env->DeleteLocalRef(root);
     return tracks;
 }
-
-std::vector<std::string> parsePlaylistNames(JNIEnv* env,const std::string& body) {
-    // Offline is an automatic Bridge library, just like Standalone's local
-    // library. Keep it discoverable even while the Bridge repairs stale
-    // playlist metadata from the actual downloaded/imported audio files.
-    std::vector<std::string> names{"Offline"};
-    jobject root=makeJson(env,body);
-    if(!root)return names;
-    jobject array=optArray(env,root,"playlists");
-    if(array) {
-        jclass cls=env->FindClass("org/json/JSONArray");
-        jmethodID count=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-        jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-        int size=count?env->CallIntMethod(array,count):0;
-        for(int i=0;i<std::min(5000,size);i++){
-            jobject obj=item?env->CallObjectMethod(array,item,i):nullptr;
-            if(obj){std::string name=optString(env,obj,"name");
-                if(!name.empty()&&std::none_of(names.begin(),names.end(),
-                    [&](const std::string& saved){return saved==name;}))
-                    names.push_back(std::move(name));
-                env->DeleteLocalRef(obj);
-            }
-        }
-        if(cls)env->DeleteLocalRef(cls);
-        env->DeleteLocalRef(array);
-    }
-    clearException(env,"playlist JSON");
-    env->DeleteLocalRef(root);
-    return names;
-}
-struct BridgeState {
-    bool connected=false,available=false,playing=false;
-    bool shuffle=false;
-    std::string id,title,artist,provider,message,art,repeatMode,queueMode,listeningStats;
-    int elapsed=0,duration=0;
-    float ambient=0.f;
-};
-BridgeState decodeBridge(JNIEnv* env,const std::string& response) {
-    BridgeState result;
-    auto root=makeJson(env,response);
-    if(!root)return result;
-    result.connected=true;
-    result.available=optString(env,root,"available")=="true";
-    result.playing=optString(env,root,"playing")=="true";
-    result.title=optString(env,root,"title");
-    result.id=optString(env,root,"id");
-    result.artist=optString(env,root,"artist");
-    result.provider=optString(env,root,"provider");
-    result.message=optString(env,root,"message");
-    result.art=optString(env,root,"art");
-    result.shuffle=optString(env,root,"shuffle")=="true";
-    result.repeatMode=optString(env,root,"repeatMode");
-    result.queueMode=optString(env,root,"queueMode");result.listeningStats=optString(env,root,"listeningStats");
-    try{result.ambient=std::clamp(std::stof(optString(env,root,"ambientLevel")),0.f,1.f);}catch(...){}
-    try{result.elapsed=std::max(0,std::stoi(optString(env,root,"positionMs")));}catch(...){}
-    try{result.duration=std::max(0,std::stoi(optString(env,root,"durationMs")));}catch(...){}
-    env->DeleteLocalRef(root);
-    return result;
-}
-
 
 bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,const std::string& localBytes={}){
     if(localBytes.empty()&&(url.rfind("https://",0)!=0 || url.size()>2048))return false;
@@ -2127,95 +2039,6 @@ std::string shorten(const std::string& value,size_t bytes) {
     size_t n=bytes>3?bytes-3:bytes;
     while(n>0 && (static_cast<unsigned char>(value[n])&0xC0u)==0x80u)--n;
     return value.substr(0,n)+"...";
-}
-
-bool validToken(const std::string& v) {
-    if(v.size()!=48)return false;
-    for(char c:v)if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')))return false;
-    return true;
-}
-std::string clipboardToken(JNIEnv* env) {
-    jclass thread=env->FindClass("android/app/ActivityThread");
-    if(!thread||clearException(env,"clipboard thread"))return {};
-    jmethodID method=env->GetStaticMethodID(thread,"currentApplication","()Landroid/app/Application;");
-    jobject app=method?env->CallStaticObjectMethod(thread,method):nullptr;
-    if(!app||clearException(env,"clipboard application")){env->DeleteLocalRef(thread);return {};}
-    jclass context=env->GetObjectClass(app);
-    jmethodID getService=env->GetMethodID(context,"getSystemService","(Ljava/lang/String;)Ljava/lang/Object;");
-    jstring name=env->NewStringUTF("clipboard");
-    jobject service=getService?env->CallObjectMethod(app,getService,name):nullptr;
-    if(clearException(env,"clipboard service"))service=nullptr;
-    std::string token;
-    if(service) {
-        jclass manager=env->GetObjectClass(service);
-        jmethodID getClip=env->GetMethodID(manager,"getPrimaryClip","()Landroid/content/ClipData;");
-        jobject clip=getClip?env->CallObjectMethod(service,getClip):nullptr;
-        if(clip&&!clearException(env,"clipboard clip")) {
-            jclass cl=env->GetObjectClass(clip);
-            jmethodID count=env->GetMethodID(cl,"getItemCount","()I");
-            jmethodID item=env->GetMethodID(cl,"getItemAt","(I)Landroid/content/ClipData$Item;");
-            if(count&&item&&env->CallIntMethod(clip,count)>0) {
-                jobject one=env->CallObjectMethod(clip,item,0);
-                if(one) {
-                    jclass itemCl=env->GetObjectClass(one);
-                    jmethodID getText=env->GetMethodID(itemCl,"getText","()Ljava/lang/CharSequence;");
-                    jobject chars=getText?env->CallObjectMethod(one,getText):nullptr;
-                    if(chars) {
-                        jclass charCl=env->GetObjectClass(chars);
-                        jmethodID toString=env->GetMethodID(charCl,"toString","()Ljava/lang/String;");
-                        jstring str=toString?(jstring)env->CallObjectMethod(chars,toString):nullptr;
-                        token=fromJava(env,str);
-                        if(str)env->DeleteLocalRef(str);
-                        env->DeleteLocalRef(charCl);env->DeleteLocalRef(chars);
-                    }
-                    env->DeleteLocalRef(itemCl);env->DeleteLocalRef(one);
-                }
-            }
-            env->DeleteLocalRef(cl);env->DeleteLocalRef(clip);
-        }
-        env->DeleteLocalRef(manager);env->DeleteLocalRef(service);
-    }
-    if(name)env->DeleteLocalRef(name);
-    env->DeleteLocalRef(context);env->DeleteLocalRef(app);env->DeleteLocalRef(thread);
-    clearException(env,"clipboard cleanup");
-    return validToken(token)?token:std::string{};
-}
-
-std::string automaticBridgeToken(JNIEnv* env){
-    // The companion provider checks Binder's caller UID against Minecraft.
-    // A separate Android app cannot read the key simply by calling the URI.
-    std::vector<jobject> refs;
-    auto keep=[&](jobject ref){if(ref)refs.push_back(ref);return ref;};
-    auto done=[&](std::string value){
-        clearException(env,"automatic bridge token");
-        for(auto it=refs.rbegin();it!=refs.rend();++it)env->DeleteLocalRef(*it);
-        return validToken(value)?value:std::string{};
-    };
-    jclass thread=(jclass)keep(env->FindClass("android/app/ActivityThread"));
-    if(!thread||clearException(env,"bridge ActivityThread"))return done({});
-    auto current=env->GetStaticMethodID(thread,"currentApplication","()Landroid/app/Application;");
-    if(!current||clearException(env,"bridge currentApplication"))return done({});
-    jobject app=keep(env->CallStaticObjectMethod(thread,current));
-    if(!app||clearException(env,"bridge application"))return done({});
-    jclass context=(jclass)keep(env->GetObjectClass(app));
-    auto getResolver=env->GetMethodID(context,"getContentResolver","()Landroid/content/ContentResolver;");
-    if(!getResolver||clearException(env,"bridge resolver method"))return done({});
-    jobject resolver=keep(env->CallObjectMethod(app,getResolver));
-    if(!resolver||clearException(env,"bridge resolver"))return done({});
-    jclass resolverClass=(jclass)keep(env->GetObjectClass(resolver));
-    auto call=env->GetMethodID(resolverClass,"call","(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/os/Bundle;)Landroid/os/Bundle;");
-    if(!call||clearException(env,"bridge provider method"))return done({});
-    jstring authority=(jstring)keep(env->NewStringUTF("com.reaaurelis.levimusic.bridge.token"));
-    jstring method=(jstring)keep(env->NewStringUTF("getToken"));
-    jobject answer=keep(env->CallObjectMethod(resolver,call,authority,method,nullptr,nullptr));
-    if(!answer||clearException(env,"bridge provider call"))return done({});
-    jclass bundle=(jclass)keep(env->GetObjectClass(answer));
-    auto getString=env->GetMethodID(bundle,"getString","(Ljava/lang/String;)Ljava/lang/String;");
-    if(!getString||clearException(env,"bridge token method"))return done({});
-    jstring field=(jstring)keep(env->NewStringUTF("token"));
-    jstring value=(jstring)keep(env->CallObjectMethod(answer,getString,field));
-    if(!value||clearException(env,"bridge token value"))return done({});
-    return done(fromJava(env,value));
 }
 
 /**
@@ -2869,7 +2692,6 @@ class LeviMusic {
     bool lyricsAutoScroll_=true;
     // The Android dialog is experimental. Never remove the classic UI until JS is ready.
     std::atomic<bool> webVisible_{false},webSearchWanted_{false},modernMenu_{false},webStopping_{false};
-    std::atomic<int> webPairStatus_{0};
     bool webAttempted_=false;
     jclass webClass_=nullptr;
     struct WebCommand {std::string action,setting,value;};
@@ -3008,7 +2830,7 @@ public:
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
-        if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(useBridge_?"Bridge":standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"paired\":"+std::string(boolean(useBridge_.load()))+",\"pairStatus\":"+std::to_string(webPairStatus_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
+        if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_);
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics());
         out+=",\"playlists\":[";
@@ -3216,8 +3038,13 @@ public:
 #endif
             // Preserve the old token file for rollback, but never read it.
             for(const char* key:{"useBridge","bridgeKey","embeddedEngine"}) savedSettings_.erase(key);
-            if(!readLocalPlaylists(self_.getConfigDir()/"playlists.dat"))
-                readLocalPlaylists(self_.getConfigDir()/"playlists.dat.bak");
+            auto dir=self_.getConfigDir();
+            bool loaded=readLocalPlaylists(dir/"playlists.dat");
+            if(!loaded)loaded=readLocalPlaylists(dir/"playlists.dat.bak");
+            // Never replace a corrupt existing library with a migration.
+            if(loaded||(!std::filesystem::exists(dir/"playlists.dat")&&!std::filesystem::exists(dir/"playlists.dat.bak"))){
+                EnvScope migration(vm_);if(migration)importLegacyPlaylistBackup(migration.env);
+            }
             std::filesystem::create_directories(self_.getConfigDir()/"music");
             {std::ifstream counts(self_.getConfigDir()/"play-counts.dat");std::string id;int count;while(localPlayCounts_.size()<5000&&counts>>std::quoted(id)>>count)if(id.size()<351&&count>0)localPlayCounts_[id]=std::min(count,1000000);}
             {std::ifstream data(self_.getConfigDir()/"listening-v1.dat");long long day=0,ms=0;data>>listeningTotal_;listeningTotal_=std::max(0LL,listeningTotal_);while(listeningDays_.size()<32&&data>>day>>ms)if(day>0&&ms>=0&&ms<=86400000LL)listeningDays_[day]=ms;}
@@ -3434,9 +3261,6 @@ private:
             return activity;
         } catch(...) {return nullptr;}
     }
-    static jstring JNICALL webClipboard(JNIEnv* e,jclass) {
-        return toJava(e,"");
-    }
     static jstring JNICALL webSnapshot(JNIEnv* e,jclass) {
         try {return toJava(e,instance().oreSnapshot(true));}
         catch(...) {return toJava(e,"{}");}
@@ -3494,12 +3318,11 @@ private:
             if(!panel||clearException(e,"MusicPanel load"))break;
             JNINativeMethod methods[]={
                 {const_cast<char*>("nativeActivity"),const_cast<char*>("()Landroid/app/Activity;"),reinterpret_cast<void*>(webActivity)},
-                {const_cast<char*>("nativeClipboard"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(webClipboard)},
                 {const_cast<char*>("nativeSnapshot"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(webSnapshot)},
                 {const_cast<char*>("nativeCommand"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),reinterpret_cast<void*>(webCommand)},
                 {const_cast<char*>("nativeState"),const_cast<char*>("(I)V"),reinterpret_cast<void*>(webState)}
             };
-            if(e->RegisterNatives(panel,methods,5)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
+            if(e->RegisterNatives(panel,methods,4)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
             webClass_=static_cast<jclass>(e->NewGlobalRef(panel));
             ok=webClass_!=nullptr;
             if(!ok)e->UnregisterNatives(panel);
@@ -3640,6 +3463,68 @@ private:
             catch(...){if(std::filesystem::exists(backup))std::filesystem::rename(backup,path);throw;}
             return true;
         }catch(...){return false;}
+    }
+    // Explicit offline migration: copy a legacy export into the existing config folder.
+    // Read-only input; merge by name and track ID, keep original data and reject malformed exports.
+    void importLegacyPlaylistBackup(JNIEnv* env){
+        auto dir=self_.getConfigDir(), input=dir/"LeviMusic-playlists-backup.json";
+        if(!std::filesystem::is_regular_file(input))return;
+        auto bytes=std::filesystem::file_size(input);
+        if(bytes==0||bytes>16'000'000)return;
+        std::ifstream file(input,std::ios::binary);
+        std::string json(static_cast<size_t>(bytes),'\0');
+        if(!file.read(json.data(),static_cast<std::streamsize>(bytes)))return;
+        if(env->PushLocalFrame(32)<0){clearException(env,"Lyra migration frame");return;}
+        struct Frame{JNIEnv* e;~Frame(){clearException(e,"Lyra migration");e->PopLocalFrame(nullptr);}} frame{env};
+        auto root=makeJson(env,json);
+        if(!root||optString(env,root,"format")!="levimusic-playlists-1")return;
+        auto list=optArray(env,root,"playlists");
+        if(!list)return;
+        auto cls=env->FindClass("org/json/JSONArray");
+        if(!cls||clearException(env,"migration array class"))return;
+        auto length=env->GetMethodID(cls,"length","()I");
+        auto get=env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;");
+        if(!length||!get||clearException(env,"migration methods"))return;
+        int count=env->CallIntMethod(list,length);
+        if(clearException(env,"migration count")||count<0||count>500)return;
+        auto merged=localPlaylists_;size_t added=0,skipped=0;
+        auto validId=[](const std::string& id){
+            return id.size()==11&&std::all_of(id.begin(),id.end(),[](unsigned char c){
+                return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-';
+            });
+        };
+        for(int i=0;i<count;++i){
+            auto item=env->CallObjectMethod(list,get,i);
+            if(clearException(env,"migration playlist")||!item)return;
+            std::string name=optString(env,item,"name");auto tracks=optArray(env,item,"tracks");
+            if(name.empty()||name.size()>120||name.find_first_of("\r\n\0",0,3)!=std::string::npos||!tracks)return;
+            int n=env->CallIntMethod(tracks,length);
+            if(clearException(env,"migration tracks")||n<0||n>5000)return;
+            // Generated collections are not valid editable destinations. Preserve history under a separate name.
+            if(name=="Offline"||libraryReadOnly(name)||name.starts_with("@"))name="Imported - "+name;
+            if(name.size()>120)return;
+            if(!merged.contains(name)&&merged.size()>=500)return;
+            auto& dest=merged[name];std::set<std::string> ids;
+            for(const auto& t:dest)ids.insert(t.id);
+            for(int j=0;j<n;++j){
+                auto song=env->CallObjectMethod(tracks,get,j);
+                if(clearException(env,"migration song")||!song)return;
+                Track t;t.id=optString(env,song,"id");t.title=optString(env,song,"title");
+                t.artist=optString(env,song,"artist");t.art=optString(env,song,"art");
+                env->DeleteLocalRef(song);
+                if(!validId(t.id)){++skipped;continue;} // retain unsupported source IDs in original export
+                if(t.title.empty()||t.title.size()>400||t.artist.size()>350||t.art.size()>1000)return;
+                if(t.art.rfind("https://",0)!=0)t.art.clear();
+                if(ids.insert(t.id).second){if(dest.size()>=5000)return;dest.push_back(std::move(t));++added;}
+            }
+            env->DeleteLocalRef(tracks);env->DeleteLocalRef(item);
+        }
+        if(merged.size()!=localPlaylists_.size()||added){
+            auto previous=std::move(localPlaylists_);localPlaylists_=std::move(merged);
+            if(!saveLocalPlaylists()){localPlaylists_=std::move(previous);return;}
+        }
+        __android_log_print(ANDROID_LOG_INFO,TAG,"Legacy playlist import: %zu new tracks, %zu unsupported source IDs retained in backup",added,skipped);
+        // Keep the source file, even after successful import, for rollback and unsupported tracks.
     }
     std::vector<Lyric> sharedEmbeddedLyrics(JNIEnv* env,const LyricRequest& req){
         if(env->PushLocalFrame(16)<0){clearException(env,"lyric local frame");return {};}
@@ -5409,7 +5294,6 @@ private:
         const float panelFade=animation_?(legacyOpen?panelProgress:1.f-panelProgress):1.f;
         const bool panelVisible=legacyOpen||(!native&&animation_&&panelAge<.24f);
         const float u=panelVisible?l.m:l.s;
-        const bool streamingBridge=useBridge_.load();
         const bool compact=compactUi_.load();
         const float tick=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const auto ambientPalette=lm_oreui::paletteFor(coverUrl);
@@ -6140,7 +6024,7 @@ private:
         box({l.outer.x+3*u,l.outer.y+3*u,l.outer.w-6*u,1.2f*u},
             withAlpha(ambientSoft,118),2.f);
         box({l.outer.x+14*u,l.outer.y+12*u,31*u,31*u},withAlpha(ambientCard,246),10.f);
-        icon("audio-lines",l.outer.x+20*u,l.outer.y+18*u,19*u);
+        icon("lyra-brand",l.outer.x+20*u,l.outer.y+18*u,19*u);
         text(l.outer.x+57*u,l.outer.y+31*u,"AURELIS LYRA",15.5f*u,C_TEXT);
         text(l.outer.x+57*u,l.outer.y+47*u,
              "v" LEVI_BUILD_VERSION "  •  By. Rea De Aurelis",9.2f*u,
@@ -6216,8 +6100,7 @@ private:
         icon("shuffle",l.shuffle.x+8*u,l.shuffle.y+8*u,18*u);
         icon("volume-2",l.left.x+16*u,l.left.y+l.left.h-14*u,12*u);
         text(l.left.x+34*u,l.left.y+l.left.h-4*u,
-             streamingBridge?("AUTOPLAY NEXT • BRIDGE"):
-#if defined(LEVI_STANDALONE)
+             #if defined(LEVI_STANDALONE)
              ("AURELIS • "+std::to_string(volume)+"%"),
 #else
              ("AUDIUS • "+std::to_string(volume)+"%"),
@@ -6445,11 +6328,11 @@ private:
             if(!embeddedEnabled_){catalogMore_=false;return std::vector<Track>{};}
             auto reply=embedded.call(operation,canonicalSpotifyShare(input));if(reply.empty()){catalogMore_=false;return std::vector<Track>{};}
             if(std::string_view(operation)=="search"){auto meta=makeJson(env,reply);catalogMore_=meta&&optString(env,meta,"hasMore")=="true";if(meta)env->DeleteLocalRef(meta);}
-            return parseBridgeSearch(env,reply,limit);
+            return parseCatalogSearch(env,reply,limit);
         };
         auto localPlaylist=[&](const std::string& url){
             ImportedPlaylist result;
-            if(embeddedEnabled_){auto json=embedded.call("search",canonicalSpotifyShare(url));result.tracks=parseBridgeSearch(env,json,5000);
+            if(embeddedEnabled_){auto json=embedded.call("search",canonicalSpotifyShare(url));result.tracks=parseCatalogSearch(env,json,5000);
                 if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");result.partial=optString(env,root,"partial")=="true";env->DeleteLocalRef(root);}
                     if(result.name.empty())result.name="Imported Playlist";return result;}}
             if(enabled_&&aurelisFallback_&&youtubeUrl(url))return importYoutubePlaylist(env,url);return result;
@@ -6726,7 +6609,7 @@ private:
             finalizeTrack(tr,resume,key,offline);
         };
         bool standaloneWasPlaying=false;
-        bool sawWorld=false,lastInWorld=false,pausedForWorld=false,pausedBridge=false;
+        bool sawWorld=false,lastInWorld=false,pausedForWorld=false;
         while(true){
             Job job{};bool hasJob=false;
             {
@@ -6777,24 +6660,14 @@ private:
             if(!sawWorld&&inWorld){sawWorld=true;lastInWorld=true;}
             else if(sawWorld&&inWorld!=lastInWorld){
                 if(!inWorld){
-                    if(useBridge_){
-                        std::string key;bool wasPlaying;
-                        {std::lock_guard lock(mu_);key=bridgeKey_;wasPlaying=playing_;}
-                        if(wasPlaying&&!key.empty()&&
-                           !bridgeGet("/v1/control?action=pause",key).empty()){
-                            pausedForWorld=true;pausedBridge=true;
-                        }
-                    }else if(player.isPlaying(env)){
-                        player.toggle(env);pausedForWorld=true;pausedBridge=false;
+                    if(player.isPlaying(env)){
+                        player.toggle(env);pausedForWorld=true;
                         std::lock_guard lock(mu_);playing_=false;
                     }
                     __android_log_print(ANDROID_LOG_INFO,TAG,
                         "world exited; playback auto-pause=%d",int(pausedForWorld));
                 }else if(pausedForWorld){
-                    if(pausedBridge){
-                        std::string key;{std::lock_guard lock(mu_);key=bridgeKey_;}
-                        if(!key.empty())bridgeGet("/v1/control?action=play",key);
-                    }else if(!player.isPlaying(env)&&player.position(env)>0)player.toggle(env);
+                    if(!player.isPlaying(env)&&player.position(env)>0)player.toggle(env);
                     pausedForWorld=false;
                     __android_log_print(ANDROID_LOG_INFO,TAG,"world entered; playback resumed");
                 }
@@ -6861,7 +6734,7 @@ private:
             if(!relatedTrack.empty()){
                 auto data=embedded.call("playback","{\"cmd\":\"relatedResult\",\"id\":"+jsonQuoted(relatedTrack)+"}");
                 if(!data.empty()){
-                    auto suggestions=parseBridgeSearch(env,data,12);std::lock_guard lock(mu_);
+                    auto suggestions=parseCatalogSearch(env,data,12);std::lock_guard lock(mu_);
                     if(!standalonePlaylistQueue_&&playingTrack.id==relatedTrack){
                         std::set<std::string> heard;auto recent=localPlaylists_.find("Recently Played");if(recent!=localPlaylists_.end())for(size_t i=0;i<std::min<size_t>(35,recent->second.size());++i)heard.insert(recent->second[i].id);
                         for(const auto& item:suggestions)if(!heard.contains(item.id)){std::erase_if(discoveryTracks_,[&](const Track& t){return t.id==item.id;});discoveryTracks_.insert(discoveryTracks_.begin(),item);if(discoveryTracks_.size()>100)discoveryTracks_.resize(100);}

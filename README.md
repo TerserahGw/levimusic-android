@@ -9,3 +9,7 @@ Beta1 targets an Embedded-only architecture: NewPipeExtractor and Media3 (Androi
 See [Beta1 development and acceptance checklist](docs/1.9.0-BETA1-DEVELOPMENT.md). The hybrid discovery, extensions and adaptive UI are later beta milestones.
 
 GPLv3. Respect media rights and provider terms. Not affiliated with Mojang or Microsoft.
+
+## Upgrading from LeviMusic
+
+Existing Embedded data stays in its existing configuration directory. To import supported online tracks from the old Bridge, use its **Export backup** control and copy `LeviMusic-playlists-backup.json` into the existing mod configuration folder before launching Lyra. Import merges by playlist name and YouTube ID; unsupported source IDs and Bridge-private files remain in the original export/app. Keep a backup and do not uninstall the old app before exporting. See the [migration guide](docs/1.9.0-BETA1-DEVELOPMENT.md).
