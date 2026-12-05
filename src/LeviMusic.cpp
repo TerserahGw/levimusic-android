@@ -2867,6 +2867,14 @@ public:
             }
             out+="}";
         }
+        if(web){
+            out+=",\"extensions\":[";
+            for(int i=0;i<2;++i){if(i)out+=',';const auto slot=std::to_string(i);
+                out+="{\"url\":"+jsonQuoted(remembered(("extensionUrl"+slot).c_str(),""))+
+                    ",\"enabled\":"+boolean(remembered(("extensionEnabled"+slot).c_str(),"false")=="true")+"}";
+            }
+            out+="]";
+        }
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         for(const auto& row:quickSettings){
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
@@ -2946,6 +2954,18 @@ public:
             paint();return true;
         }
         if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
+        if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove")){
+            if(setting!="0"&&setting!="1")return false;
+            const std::string slot(setting),urlKey="extensionUrl"+slot,enableKey="extensionEnabled"+slot;
+            if(action=="extensionSet"){
+                if(value.size()>300||!value.starts_with("https://")||value.size()<=8||value.find_first_of(" @?#\\\r\t")!=std::string::npos)return false;
+                persistSetting(enableKey,"false");persistSetting(urlKey,value);
+            }else if(action=="extensionEnable"){
+                if((value!="true"&&value!="false")||remembered(urlKey.c_str(),"").empty())return false;
+                persistSetting(enableKey,value);
+            }else{persistSetting(enableKey,"false");persistSetting(urlKey,"");}
+            return true;
+        }
         if(action=="setting"){
             if(web){
                 if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
@@ -3286,7 +3306,7 @@ public:
             .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
                 instance().setConfig(k,v);
             }).registerModule();
-        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (116 launcher configs)");return false;}
+        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (117 launcher configs)");return false;}
         __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " module registered; restoring settings");
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
         lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
@@ -6943,7 +6963,14 @@ private:
                         }
                         std::string server;{std::lock_guard lock(mu_);if(aurelisFallback_)server=chruBase_;}
                         std::string discoveryInput=job.query;{std::lock_guard lock(mu_);if(job.positionMs==searchEpoch_&&!collectionRefreshName_.empty()&&job.query.starts_with("@browse:"))discoveryInput="@refresh:"+job.query;}
-                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(discoveryInput))+",\"mode\":"+std::to_string(discoveryMode_.load())+",\"server\":"+jsonQuoted(server)+"}";
+                        std::string extensions="[";
+                        for(int i=0;i<2;++i){const auto slot=std::to_string(i);
+                            if(remembered(("extensionEnabled"+slot).c_str(),"false")!="true")continue;
+                            auto url=remembered(("extensionUrl"+slot).c_str(),"");if(url.empty())continue;
+                            if(extensions.size()>1)extensions+=',';extensions+=jsonQuoted(url);
+                        }
+                        extensions+="]";
+                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(discoveryInput))+",\"mode\":"+std::to_string(discoveryMode_.load())+",\"server\":"+jsonQuoted(server)+",\"extensions\":"+extensions+"}";
                         pendingDiscoveryTicket=embedded.call("startDiscovery",request);
                         if(pendingDiscoveryTicket.empty()){std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){catalogError_="Discovery unavailable";catalogBusy_=false;catalogMore_=false;if(pendingCollectionSaveEpoch_==searchEpoch_){pendingCollectionSaveEpoch_=-1;info_="Collection save failed: discovery unavailable";}}}
                         break;
