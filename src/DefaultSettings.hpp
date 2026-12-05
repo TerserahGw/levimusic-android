@@ -67,6 +67,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"lyricFlightPreset","0"},
         {"lyricFlightStabilizer","100"},
         {"lyricFocusMode","2"},
+        {"lyricGlobalScale","100"},
         {"lyricFontSize","125"},
         {"lyricFxColorMode","2"},
         {"lyricFxDirection","0"},
