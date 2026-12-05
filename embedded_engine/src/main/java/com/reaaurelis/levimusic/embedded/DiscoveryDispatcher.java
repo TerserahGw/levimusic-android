@@ -3,7 +3,7 @@ import java.util.concurrent.*;
 import org.json.*;
 /** Latest-request-wins discovery. Never wait for network on the native playback worker. */
 final class DiscoveryDispatcher {
-    interface Search {String run(String query,int mode,String fallbackServer)throws Exception;}
+    interface Search {String run(String query,int mode,String fallbackServer,JSONArray extensions)throws Exception;}
     interface Cancel {void cancel(Thread thread);}
     interface Hints {JSONArray run(String query)throws Exception;}
     private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"LyraDiscovery");t.setDaemon(true);return t;});
@@ -18,14 +18,14 @@ final class DiscoveryDispatcher {
     DiscoveryDispatcher(Search search,Cancel cancel,Hints fallbackHints){this.search=search;this.cancel=cancel;this.fallbackHints=fallbackHints;}
     synchronized String start(String input)throws Exception{
         if(closed)return "";
-        JSONObject req=new JSONObject(input);String q=req.optString("query");int mode=req.optInt("mode");String server=req.optString("server");
+        JSONObject req=new JSONObject(input);String q=req.optString("query");int mode=req.optInt("mode");String server=req.optString("server");JSONArray slots=req.optJSONArray("extensions");final JSONArray extensions=slots==null?new JSONArray():slots;
         if(q.isEmpty()||q.length()>2048)return "";
         long ticket=++generation;result="";
         if(current!=null){current.cancel(true);cancel.cancel(searchThread);}
         current=worker.submit(()->{
             searchThread=Thread.currentThread();
             String data="";
-            try{if(!Thread.currentThread().isInterrupted())data=search.run(q,mode,server);}catch(Exception|LinkageError ignored){}finally{searchThread=null;}
+            try{if(!Thread.currentThread().isInterrupted())data=search.run(q,mode,server,extensions);}catch(Exception|LinkageError ignored){}finally{searchThread=null;}
             synchronized(this){
                 if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
                 try{result=new JSONObject().put("ticket",Long.toString(ticket)).put("result",bounded(data)).toString();}
