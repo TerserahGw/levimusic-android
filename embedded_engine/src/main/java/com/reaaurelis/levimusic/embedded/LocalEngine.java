@@ -131,7 +131,7 @@ public final class LocalEngine {
             }else if(category.equals("albums")||category.equals("artists")||category.equals("playlists"))row=pipeEntity(entry,category);
             if(row!=null&&!row.optString("title").isEmpty()&&x.seen.add(row.optString("id")))x.tracks.put(row);
         }
-        x.next=page.getNextPage();if(x.tracks.length()>=2000||old==x.tracks.length())x.next=null;
+        x.next=page.getNextPage();if(x.next!=null&&(x.tracks.length()>=2000||old==x.tracks.length())){pipeSessions.remove(input);return CatalogExplorer.empty("Collection continuation incomplete; refresh to retry");}
         pipeSessions.put(input,x);while(pipeSessions.size()>6)pipeSessions.remove(pipeSessions.keySet().iterator().next());
         return new JSONObject().put("ok",true).put("tracks",x.tracks).put("name",x.title).put("source","newpipe").put("hasMore",x.next!=null).toString();
     }
@@ -327,7 +327,12 @@ public final class LocalEngine {
         try{return CatalogExplorer.empty(more?"Continuation unavailable; refresh to retry":"Catalog unavailable or no results");}catch(Exception ignored){return "";}
     }
     private static String discoverySearch(String input,int mode,String server)throws Exception{
-        configureDiscovery(Integer.toString(mode));String raw=search(input);
+        configureDiscovery(Integer.toString(mode));
+        if(input.startsWith("@refresh:@browse:")){
+            input=input.substring(9);CatalogExplorer x=explorer;if(x!=null)x.invalidate(input);
+            synchronized(typedProviders){typedProviders.remove(input);}
+        }
+        String raw=search(input);
         if(cancelled||Thread.currentThread().isInterrupted()||input.startsWith("@")||server.isEmpty())return raw;
         JSONObject result=raw==null||raw.isEmpty()?new JSONObject():new JSONObject(raw);JSONArray rows=result.optJSONArray("tracks");
         if(rows!=null&&rows.length()>0)return raw;
