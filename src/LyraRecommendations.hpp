@@ -10,6 +10,8 @@ inline std::string artistKey(std::string s){
     for(char& c:s)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
     for(const std::string suffix:{" - topic"," topic"," vevo"," official"})
         if(s.ends_with(suffix)){s.resize(s.size()-suffix.size());break;}
+    auto first=s.find_first_not_of(" \t\r\n"),last=s.find_last_not_of(" \t\r\n");
+    s=first==std::string::npos?std::string{}:s.substr(first,last-first+1);
     if(s=="unknown"||s=="unknown artist"||s=="<unknown>")s.clear();
     return s;
 }
@@ -25,19 +27,31 @@ template<class T> std::map<std::string,int> affinity(const std::vector<T>& favor
 // Preserve provider ranking, then lightly prefer known artists and diversify repeated artists.
 template<class T> std::vector<T> rank(const std::vector<T>& candidates,const std::set<std::string>& excluded,
     const std::map<std::string,int>& taste,size_t limit,const std::string& seedArtist={}){
-    std::vector<T> pool,out;auto seen=excluded;
-    for(const auto& t:candidates)if(pool.size()<150&&!t.id.empty()&&!t.id.starts_with("browse:")&&seen.insert(t.id).second)pool.push_back(t);
+    struct Candidate {T track;std::string artist;int affinity=0;size_t position=0;};
+    std::vector<Candidate> pool;std::vector<T> out;auto seen=excluded;
+    std::set<std::pair<std::string,std::string>> recordingNames;
+    for(const auto& t:candidates)if(pool.size()<150&&!t.id.empty()&&!t.id.starts_with("browse:")&&seen.insert(t.id).second){
+        auto key=artistKey(t.artist);
+        // Exact normalized title+artist only: do not merge remixes or live variants.
+        if constexpr(requires { t.title; }){
+            auto title=t.title;
+            for(char& ch:title)if(ch>='A'&&ch<='Z')ch=char(ch-'A'+'a');
+            if(!key.empty()&&!title.empty()&&!recordingNames.emplace(key,title).second)continue;
+        }
+        auto it=taste.find(key);
+        pool.push_back({t,std::move(key),it==taste.end()?0:it->second,pool.size()});
+    }
     std::map<std::string,int> used;auto seed=artistKey(seedArtist);
     while(!pool.empty()&&out.size()<limit){
         size_t best=0;int bestScore=-100000;
         for(size_t i=0;i<pool.size();++i){
-            auto key=artistKey(pool[i].artist);auto it=taste.find(key);
-            int score=60-static_cast<int>(i)*2+(it==taste.end()?0:it->second);
+            const auto& key=pool[i].artist;
+            int score=60-static_cast<int>(pool[i].position)*2+pool[i].affinity;
             if(!key.empty()){if(key==seed)score+=8;score-=used[key]*14;}
             if(score>bestScore){bestScore=score;best=i;}
         }
-        auto key=artistKey(pool[best].artist);if(!key.empty())++used[key];
-        out.push_back(std::move(pool[best]));pool.erase(pool.begin()+static_cast<std::ptrdiff_t>(best));
+        const auto& key=pool[best].artist;if(!key.empty())++used[key];
+        out.push_back(std::move(pool[best].track));pool.erase(pool.begin()+static_cast<std::ptrdiff_t>(best));
     }
     return out;
 }
