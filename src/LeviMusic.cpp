@@ -6325,7 +6325,7 @@ private:
                             const bool saved=!savedCollectionName("@browse:"+songs[n].id.substr(7)).empty();
                             box({row.x+row.w-44*u,row.y+3*u,41*u,row.h-6*u},withAlpha(ambientAccent,210),6.f);
                             text(row.x+row.w-40*u,row.y+17*u,saved?"REMOVE":"SAVE",7.5f*u,C_TEXT,7);
-                        }else icon("ellipsis",row.x+row.w-27*u,row.y+5*u,18*u);
+                        }else for(int k=0;k<3;++k)disc(row.x+row.w-(25-k*6)*u,row.y+row.h*.5f,1.6f*u,C_TEXT);
                     }else icon("chevron-right",row.x+row.w-27*u,row.y+5*u,18*u);
                 }else if(classicBulk&&!isRadio){
                     icon(chosen?"check":"plus",row.x+row.w-28*u,row.y+5*u,18*u);
@@ -7024,7 +7024,7 @@ private:
                         name=first==std::string::npos?std::string{}:name.substr(first,last-first+1);
                         // Reject oversized or reserved names instead of truncating UTF-8
                         // or overwriting an existing collection.
-                        if(name.empty()||name.size()>96||name=="Offline"||libraryReadOnly(name)||name.starts_with("@")||songs.empty()||songs.size()>5000){
+                        if(name.empty()||name.size()>96||name=="Offline"||name=="Favorites"||libraryReadOnly(name)||name.starts_with("@")||songs.empty()||songs.size()>5000){
                             std::lock_guard lock(mu_);info_="Collection save failed: unsupported name or size";break;}
                         if(!refresh.empty())name=refresh;
                         auto existing=savedCollectionName(meta.source);
@@ -7032,7 +7032,7 @@ private:
                         if((!existing.empty()&&!replacing)||(!refresh.empty()&&!replacing)||
                            (!replacing&&(localPlaylists_.contains(name)||localPlaylists_.size()>=500))){
                             std::lock_guard lock(mu_);info_="Collection already exists or Library is full";break;}
-                        if(meta.source.size()>1100||meta.title.size()>400||meta.artist.size()>350||meta.art.size()>1000){
+                        if(meta.source.size()>1100||meta.title.size()>400||meta.artist.size()>350||meta.art.size()>1000||std::any_of(songs.begin(),songs.end(),[](const Track& t){return t.id.size()>350||t.title.size()>400||t.artist.size()>350||t.art.size()>1000;})){
                             std::lock_guard lock(mu_);info_="Collection metadata exceeds storage bounds";break;}
                         const auto count=songs.size();
                         std::vector<Track> previous;CollectionMeta previousMeta;
