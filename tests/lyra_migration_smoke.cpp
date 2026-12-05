@@ -14,12 +14,15 @@ int main(){
     assert(added==1&&lib.at("Favorites").size()==2&&lib.at("Favorites")[0].title=="Existing");
     assert(merge(lib,"Favorites",incoming,added)&&added==1);
     auto old=lib.at("Favorites").size();
-    assert(!merge(lib,"Favorites",{{"zzzzzzzzzzz","Okay","",""},{"bad","Invalid","",""}},added));
+    const std::vector<Track> invalid{{"zzzzzzzzzzz","Okay","",""},{"bad","Invalid","",""}};
+    assert(!merge(lib,"Favorites",invalid,added));
     assert(lib.at("Favorites").size()==old&&added==1);
     assert(!merge(lib,"Bad\nName",{},added));
     std::vector<Track> huge;
     for(int i=0;i<5000;++i){auto id=std::to_string(i);id=std::string(11-id.size(),'0')+id;huge.push_back({id,"Song","",""});}
     assert(merge(lib,"Full",huge,added));
-    assert(!merge(lib,"Full",{{"newtrack123","Overflow","",""}},added)&&lib.at("Full").size()==5000);
+    const std::vector<Track> overflow{{"newtrack123","Overflow","",""}};
+    assert(!merge(lib,"Full",overflow,added));
+    assert(lib.at("Full").size()==5000);
     assert(merge(lib,"Empty",{},added));
 }
