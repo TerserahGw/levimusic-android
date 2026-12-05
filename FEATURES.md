@@ -1,6 +1,6 @@
 # LeviMusic - Aurelis Online — Feature Guide
 
-Current stable: [v1.8.2](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.2). See the [README](README.md) for installation and compatibility.
+Current stable: [v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3). See the [README](README.md) for installation and compatibility.
 
 ## Playback engine support
 
@@ -47,38 +47,38 @@ Immersive Sound includes Auto/Cave/Underwater modes. Automatic detection require
 
 ## Lyrics & UI
 
-Word timing is retained from supported provider data; when unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.2-stable/docs/WORLD_LYRICS_3D.md).
+Word timing is retained from supported provider data, including AMLL and native NetEase YRC; improved recording matching, source resolution and lyric prefetching are available for Bridge and Embedded. When word timing is unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.3-stable/docs/WORLD_LYRICS_3D.md).
 
-### 3D Lyrics Studio (v1.8.2 Stable)
+### 3D Lyrics Studio (v1.8.3 Stable)
 
 - Animation: Classic, Edit, Karaoke, Cinematic, Typewriter, Wave, Impact, Elastic and Drift. Independent entrance, idle and exit controls. Bitmap glyphs support character animation; shaped Unicode remains grouped to preserve text shaping.
 - Placement: Legacy, Scatter, Orbit, Arc, Vertical Stack, Ground, Cinematic, Front View and Spatial Flow; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground is feet-relative, not terrain-aware.
 - Tracking: Player, Camera, World Anchored, Elastic and Legacy; configurable spacing, depth, anti-overlap and smoothing.
-- Visual effects: simulated glow, RGB split, sparkle particles and motion trails; solid, gradient, rainbow, album, custom and three-stop Aurora gradient colors; timestamp-triggered lyric sparkles, refined soft glow and depth shadow; four typography treatments and adaptive quality.
+- Visual effects: simulated glow, RGB split, sparkle particles and motion trails; solid, gradient, rainbow, album, custom and three-stop Aurora gradient colors; timestamp-triggered lyric sparkles, refined soft glow and depth shadow; four typography treatments and selectable adaptive visual quality profiles.
 - Experience: optional intro, ending, instrumental styles, live preview, dynamic lyric focus and environmental response. Presets include six built-in intensity profiles and three reusable custom slots.
 - Audio reactive: FFT bands, onset and confidence-gated tempo; pulse, bounce, reactive glow/split/particles/trail, Spectrum Ring and PCM Waveform. Auto Director smoothly adjusts intensity using measured audio energy. Requires supported PCM; fallback does not invent spectrum data.
 
 - Timing and effects: improved CJK segmentation, configurable grouping, active-word emphasis, next-line preview, previous-cue controls, Echo, Glitch and Dissolve.
 - Motion: adaptive high-speed placement, predicted player motion, adjustable forward distance and flight cone, inferred low posture, camera inertia, recovery and optional Flight Debug Log. Ground and World Anchored keep distinct behavior.
 
-### HUD (v1.8.2 Stable)
+### HUD (v1.8.3 Stable)
 
 The music HUD has six themes, size and position controls, and optional cover, artist and progress display. The lyric overlay can be positioned independently using horizontal/vertical sliders, with size, opacity, alignment, four text colors, background and outline controls. Legacy attached positions remain available.
 
 ### Flight & Motion
 
 - Flight Stabilizer presets: Custom, Responsive, Balanced and Cinematic. Custom strength is adjustable from 0–100% (default 80%).
-- Speed-adaptive angular, vertical, turn and depth damping, render-frame prediction and smooth recovery help reduce movement-induced jitter.
+- Universal motion stabilization, speed-adaptive angular, vertical, turn and depth damping, render-frame prediction and smooth recovery help reduce movement-induced jitter. Packed-page reservation, third-person framing and bounded final projection correction reduce abrupt layout changes in supported tracking modes.
 - Independent depth, spacing and vertical spread controls refine the flight composition across first person and both third-person perspectives. Camera Follow uses camera-relative packing; Player and Elastic Follow retain world-relative motion with bounded trajectory lead. World Anchored retains its fixed positions.
 - Guarded read-only native camera and Elytra detection is limited to the verified Minecraft 1.26.66.1 binary. Other builds use existing estimates and fallback behavior. Diagnostic logging is available. No music-driven camera manipulation is included.
 
-### HUD Karaoke & Aurora Capsule
+### HUD Karaoke & Capsule Highlight
 
-- Full-line karaoke shows upcoming words dimmed and highlights sung words using the selected color. Styles: Instant, Smooth Fade, Progressive and Aurora Capsule.
-- Aurora Capsule uses a fixed 58% viewport width and a fixed height for the selected font size, padding and romanization settings; lyric changes do not resize it. It stays visible in the normal HUD context during pause, instrumental gaps and missing lyrics when enabled.
+- Full-line karaoke shows upcoming words dimmed and highlights sung words using the selected color. Styles: Instant, Smooth Fade, Progressive and Capsule Highlight. Aurora Karaoke has been removed; older capsule settings are mapped to Capsule Highlight.
+- Capsule Highlight uses a configurable fixed viewport width and a fixed height for the selected font size, padding and romanization settings; lyric changes do not resize it. It stays visible in the normal HUD context during pause, instrumental gaps and missing lyrics when enabled.
 - Only the current lyric is displayed; short lines are centered, longer lines may be split into two sequential parts at suitable word/cue boundaries, and lines that do not fit scroll horizontally. Part changes use a short slide/crossfade. Word highlights follow source timestamps; line-only timing uses proportional progress.
 - Optional elapsed time and spectrum bars, smooth cover-color transitions, and romanized readings. Instrumental symbols use authentic end timing where available and a conservative estimate for unusually long line-only gaps; this is not real-time vocal detection.
-- Other karaoke styles retain optional previous/next lyrics, width, wrapping and alignment controls. Aurora hides incompatible controls instead of deleting saved settings.
+- Other karaoke styles retain optional previous/next lyrics, width, wrapping and alignment controls. Capsule Highlight hides incompatible controls instead of deleting saved settings.
 - HUD appearance options include Fade, Slide, Scale, Smooth and Lyric Float; romanized visibility and size (40–100%), reading gap, transition (0–1000 ms), slide, width, padding, character limit, exit timing, background rounding, music-panel opacity and equalizer visibility where applicable.
 - Three reusable HUD preset slots, built-in preview presets and approximate Modern UI previews. Text widths are measured using cached Android Paint approximations; exact launcher rendering may vary.
 
@@ -86,7 +86,7 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 
 - Reorganized Modern and Classic settings, contextual visibility, Basic/Advanced preference, Modern settings search and section reset.
 - Retains Classic per-category scroll and Modern navigation/scroll during the game session, with settings saved locally across restarts. UI navigation is session-scoped, not a permanent navigation bookmark.
-- Cached lyric layouts and scrolling metrics, adaptive effect/geometry budgets, distance/frame-pressure LOD and optimized timestamp lookup. These changes reduce avoidable work but do not guarantee a particular FPS or RAM usage.
+- Cached lyric layouts and scrolling metrics, adaptive effect/geometry budgets, distance/frame-pressure LOD, cue snapshot reuse, fewer per-frame allocations and optimized timestamp lookup. These changes reduce avoidable work but do not guarantee a particular FPS or RAM usage.
 
 Native camera orientation is approximate; player and blocks may occlude world text. Shader bloom, terrain-aware occlusion and asynchronous FFT are not included. Test visual quality and frame rate on the exact device and game build.
 
