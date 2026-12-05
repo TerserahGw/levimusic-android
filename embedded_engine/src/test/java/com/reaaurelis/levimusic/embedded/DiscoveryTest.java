@@ -89,6 +89,14 @@ public class DiscoveryTest {
         assertEquals(original,CatalogExtensions.search("spotify:track:test",slots,original));
         assertEquals(original,CatalogExtensions.search("song",new JSONArray(),original));
     }
+    @Test public void extensionNetworkBoundariesAndHealth()throws Exception{
+        for(String address:new String[]{"127.0.0.1","10.0.0.1","192.168.1.1","172.16.0.1","100.64.0.1","169.254.1.1","::1","fc00::1","fe80::1"})
+            assertFalse(address,HostedCatalogFallback.publicAddress(java.net.InetAddress.getByName(address)));
+        assertTrue(HostedCatalogFallback.publicAddress(java.net.InetAddress.getByName("8.8.8.8")));
+        JSONArray slots=new JSONArray().put("https://catalog.example");
+        JSONObject response=new JSONObject(CatalogExtensions.report("{\"tracks\":[]}",slots));
+        assertEquals("Not tested",response.getJSONArray("extensionHealth").getJSONObject(0).getString("status"));
+    }
     @Test public void browseSectionKeysAreStrict()throws Exception{
         assertEquals("artist",InnerTubeCatalog.entityKind("UCabcdefgh~EgWKAQ%3D"));
         assertEquals("",InnerTubeCatalog.entityKind("UCabcdefgh~https://bad"));
