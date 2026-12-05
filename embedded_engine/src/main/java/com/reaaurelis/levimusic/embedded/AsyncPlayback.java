@@ -45,8 +45,11 @@ final class AsyncPlayback {
     }
     private final HandlerThread thread=new HandlerThread("LeviMusicAudio",android.os.Process.THREAD_PRIORITY_AUDIO);
     private final Handler handler;
-    private final ExecutorService resolver=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"LeviMusicResolve");t.setDaemon(true);return t;});
-    private final ExecutorService recommendations=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"LeviMusicRelated");t.setDaemon(true);return t;});
+    private static ThreadPoolExecutor boundedWorker(String name,int capacity){
+        return new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(capacity),r->{Thread t=new Thread(r,name);t.setDaemon(true);return t;});
+    }
+    private final ThreadPoolExecutor resolver=boundedWorker("LeviMusicResolve",2);
+    private final ThreadPoolExecutor recommendations=boundedWorker("LeviMusicRelated",1);
     private volatile Context context;
     private volatile String snapshot="{\"state\":\"idle\"}";
     private volatile boolean closed;
@@ -105,6 +108,7 @@ final class AsyncPlayback {
         final String next=j.optString("id");final long ticket=++generation;
         if(pending!=null)pending.cancel(true);
         if(prefetchTask!=null&&!next.equals(prefetchId)){prefetchTask.cancel(true);prefetchId="";prefetched="";}
+        resolver.purge();
         snapshot="{\"state\":\"loading\"}";
         handler.post(()->{
             if(closed||ticket!=generation)return;
@@ -176,6 +180,7 @@ final class AsyncPlayback {
     synchronized void prefetch(String next){
         if(closed||next==null||next.isEmpty()||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||SystemClock.elapsedRealtime()-prefetchAt<45000)))return;
         if(prefetchTask!=null)prefetchTask.cancel(true);
+        resolver.purge();
         prefetchId=next;prefetched="";prefetchAt=0;
         prefetchTask=resolver.submit(()->{
             if(closed||Thread.currentThread().isInterrupted())return;
@@ -189,6 +194,7 @@ final class AsyncPlayback {
         if(!force&&video.equals(relatedId)&&relatedTask!=null&&!relatedTask.isDone())return;
         relatedId=video;relatedResult="";long ticket=++relatedGeneration;
         if(relatedTask!=null)relatedTask.cancel(true);
+        recommendations.purge();
         relatedTask=recommendations.submit(()->{
             if(closed||Thread.currentThread().isInterrupted())return;
             String result=LocalEngine.related(video);
@@ -221,7 +227,7 @@ final class AsyncPlayback {
     }
     synchronized void stop(){
         final long ticket=++generation;if(pending!=null)pending.cancel(true);if(prefetchTask!=null)prefetchTask.cancel(true);
-        prefetched="";prefetchId="";snapshot="{\"state\":\"idle\"}";
+        resolver.purge();prefetched="";prefetchId="";snapshot="{\"state\":\"idle\"}";
         handler.post(()->{if(ticket!=generation)return;activeGeneration=ticket;release(incoming);incoming=null;finishFade();release(current);current=null;id=backend="";state="idle";publish();});
     }
     synchronized void close(){
