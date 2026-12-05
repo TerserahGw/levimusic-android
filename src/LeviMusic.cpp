@@ -2328,6 +2328,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricDistance","Distance (0.1 block)",1,12,60,false},
     {"lyricHeight","Spawn height (0.1 block)",1,0,30,false},
     {"lyricVerticalRange","Vertical range (0.1 block)",1,0,15,false},
+    {"lyricGlobalScale","3D Lyrics Size (%)",12,50,200,false},
     {"lyricFontSize","Text size (%)",1,60,200,false},
     {"lyricScatterFov","Scatter FOV (degrees)",1,0,140,false},
     {"firstPlacement","Legacy layout: grid / fan / stagger",1,0,2,false},
@@ -3111,6 +3112,7 @@ public:
             .config("lyricDistance","First Person Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricDistance","22"),"12","60")
             .config("lyricHeight","First Person Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricHeight","0"),"0","30")
             .config("lyricVerticalRange","First Person Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricVerticalRange","2"),"0","15")
+            .config("lyricGlobalScale","3D Lyrics Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricGlobalScale","100"),"50","200")
             .config("lyricFontSize","First Person Font Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFontSize","115"),"60","200")
             .config("lyricScatterFov","First Person Scatter FOV (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("lyricScatterFov","60"),"0","140")
             .config("firstPlacement","First Person Layout (0 grid / 1 fan / 2 staggered)",pl::modmenu::ConfigType::SliderInt,remembered("firstPlacement","0"),"0","2")
@@ -4138,6 +4140,8 @@ private:
             try{lm_world3d::lyricHeightTenths=std::clamp(std::stoi(std::string(v)),0,30);}catch(...){}
         } else if(k=="lyricVerticalRange") {
             try{lm_world3d::lyricVerticalRangeTenths=std::clamp(std::stoi(std::string(v)),0,15);}catch(...){}
+        } else if(k=="lyricGlobalScale") {
+            try{lm_world3d::lyricGlobalScale=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
         } else if(k=="lyricFontSize") {
             try{lm_world3d::lyricFontPercent=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
         } else if(k=="lyricTrailFollow") {
@@ -4447,7 +4451,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -4570,6 +4574,7 @@ private:
         if(k=="lyricDistance")return lm_world3d::lyricDistanceTenths;
         if(k=="lyricHeight")return lm_world3d::lyricHeightTenths;
         if(k=="lyricVerticalRange")return lm_world3d::lyricVerticalRangeTenths;
+        if(k=="lyricGlobalScale")return lm_world3d::lyricGlobalScale;
         if(k=="lyricFontSize")return lm_world3d::lyricFontPercent;
         if(k=="lyricScatterFov")return lm_world3d::lyricScatterFov;
         if(k=="firstPlacement")return lm_world3d::firstPlacement;
