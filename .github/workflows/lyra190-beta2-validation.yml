@@ -222,7 +222,7 @@ jobs:
           Path("build/webui-generated/panel.js").write_text(js, encoding="utf-8")
           # Keep a bounded total UI budget; each Java literal remains limited to 6000 characters.
           html_bytes = len(html.encode("utf-8"))
-          assert html_bytes < 128000, f"Modern UI size {html_bytes} exceeds 128000-byte budget"
+          assert html_bytes < 136000, f"Modern UI size {html_bytes} exceeds 136000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"

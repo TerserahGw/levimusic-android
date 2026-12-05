@@ -4949,6 +4949,7 @@ private:
             {std::lock_guard lock(mu_);settingsOpen_=true;
                 typing_=false;contentChanged_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
+        }else if(l.pair.contains(e.x,e.y)){addJob(Action::Radio);
         }else if(l.tabSearch.contains(e.x,e.y)){
             {std::lock_guard lock(mu_);
                 rightTab_=0;libraryMode_=0;results_=searchCache_;page_=0;selected_=-1;typing_=false;
@@ -5018,7 +5019,14 @@ private:
             }
             if(bulkHandled){}
             else if(tab==1&&e.y>l.right.y+48*l.s&&e.y<l.right.y+73*l.s&&e.x>l.right.x+l.right.w-95*l.s){addJob(Action::QueueEdit,"clear\n");}
-            else if(tab==0 && l.searchBox.contains(e.x,e.y)){
+            else if(tab==0&&Rect{l.right.x+10*l.s,l.right.y+74*l.s,95*l.s,25*l.s}.contains(e.x,e.y)){
+                classicSearchCategory_=(classicSearchCategory_.load()+1)%5;
+                std::string q;{std::lock_guard lock(mu_);q=query_;if(q.empty()&&catalogQuery_.starts_with("@cat:")){auto colon=catalogQuery_.find(':',5);if(colon!=std::string::npos)q=catalogQuery_.substr(colon+1);}else if(q.empty()&&!catalogQuery_.starts_with("@"))q=catalogQuery_;}
+                if(!q.empty())addJob(Action::Search,q);
+            }else if(tab==0&&Rect{l.right.x+109*l.s,l.right.y+74*l.s,l.right.w-119*l.s,25*l.s}.contains(e.x,e.y)){
+                std::string q,action;{std::lock_guard lock(mu_);if(catalogQuery_.starts_with("@browse:"))action=e.x>l.right.x+l.right.w*.75f?"shuffle":"all";else if(hintQuery_==query_)q=hintFirst_;if(!q.empty()){query_=q;typing_=false;}}
+                if(!action.empty())addJob(Action::PlayCollection,action);else if(!q.empty()){pl::input::hideKeyboard();addJob(Action::Search,q);}
+            }else if(tab==0 && l.searchBox.contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);if(!typing_)query_.clear();typing_=true;resetClassicBulkLocked();}
                 pl::input::showKeyboard();
             }else if(tab==0 && l.searchGo.contains(e.x,e.y)){
@@ -5275,7 +5283,7 @@ private:
         std::string title,artist,info,query,lyric,coverImage,coverUrl,worldTrack;
         std::vector<Track> tracks,queueTracks;
         std::vector<std::string> playlistNames;
-        std::string localFolder;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
+        std::string localFolder,discoveryHeading,discoveryHint,discoveryError;bool browseOpen=false;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
         std::string activePlaylist;
         std::vector<Lyric> timedLyrics;
         float lyricAge=100.f;
@@ -5290,6 +5298,7 @@ private:
             title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;worldTrack=lyricTrackKey_;
             if(open_&&!modernMenu_&&!webVisible_){if(rightTab_==0||(rightTab_==3&&libraryMode_==2))tracks=results_;if(rightTab_==1)queueTracks=queueTracks_;if(rightTab_==3&&libraryMode_==1)playlistNames=visibleLibrary(playlistNames_,localFolder_);localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
+            discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
             if(worldLyrics3D_||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
@@ -6069,6 +6078,7 @@ private:
         text(l.outer.x+57*u,l.outer.y+47*u,
              "v" LEVI_BUILD_VERSION "  •  By. Rea De Aurelis",9.2f*u,
              withAlpha(ambientSoft,230));
+        box(l.pair,withAlpha(ambientCard,238),10.f);text(l.pair.x+7*u,l.pair.y+20*u,"RADIO",9.5f*u,C_TEXT,6);
         box(l.settings,withAlpha(ambientCard,238),10.f);
         icon("settings-2",l.settings.x+6*u,l.settings.y+6*u,18*u);
         box(l.close,withAlpha(ambientCard,238),10.f);
@@ -6194,7 +6204,9 @@ private:
                 text(labelX,row.y+std::min(row.h-3*u,30*u),
                      (songs[n].artist.empty()||libraryLower(songs[n].artist)=="unknown artist"||libraryLower(songs[n].artist)=="<unknown>")?(songs[n].id.starts_with("offline:")?"Offline":songs[n].id.starts_with("local_")?"Local Storage":songs[n].id.starts_with("spotify:")?"Spotify":"YouTube"):songs[n].artist,8.8f*u,
                      withAlpha(C_DIM,static_cast<uint8_t>(255.f*rowIn)),maxChars);
-                if(classicBulk&&!isRadio){
+                if(catalogEntity(songs[n].id)){
+                    icon("chevron-right",row.x+row.w-27*u,row.y+5*u,18*u);
+                }else if(classicBulk&&!isRadio){
                     icon(chosen?"check":"plus",row.x+row.w-28*u,row.y+5*u,18*u);
                 }else if(isRadio && n>0){
                     icon("chevron-up",row.x+row.w-110*u,row.y+5*u,18*u);
@@ -6226,11 +6238,13 @@ private:
                  11.9f*u,typing?C_TEXT:C_DIM,63);
             box(l.searchGo,withAlpha(ambientAccent,220),10.f);
             icon("search",l.searchGo.x+13*u,l.searchGo.y+7*u,20*u);
-            if(!classicBulk)text(l.right.x+15*u,l.right.y+115*u,"SEARCH RESULTS",10*u,C_DIM,22);
+            Rect cat{l.right.x+10*u,l.right.y+74*u,95*u,25*u};box(cat,withAlpha(ambientCard,230),7.f);text(cat.x+6*u,cat.y+17*u,std::string(DiscoveryLabels[classicSearchCategory_.load()])+" >",9*u,C_TEXT,14);
+            if(browseOpen||!discoveryHint.empty()){Rect hint{l.right.x+109*u,l.right.y+74*u,l.right.w-119*u,25*u};box(hint,withAlpha(ambientCard,230),7.f);if(browseOpen){text(hint.x+6*u,hint.y+17*u,"PLAY ALL",9*u,C_TEXT,12);text(l.right.x+l.right.w*.76f,hint.y+17*u,"SHUFFLE",8*u,C_TEXT,8);}else text(hint.x+6*u,hint.y+17*u,discoveryHint,9*u,C_TEXT,32);}
+            if(!classicBulk)text(l.right.x+15*u,l.right.y+115*u,discoveryHeading.empty()?"SEARCH RESULTS":discoveryHeading,10*u,C_DIM,24);
             drawBulk(false);
             if(tracks.empty()){
                 text(l.right.x+18*u,l.right.y+169*u,
-                     "Search for a song to start your radio.",12*u,C_DIM,57);
+                     catalogBusy_?"Searching...":discoveryError.empty()?"Search for a song to start your radio.":discoveryError,12*u,C_DIM,57);
             }else drawSongs(tracks,false,true,false);
         }else if(rightTab==1){
             text(l.right.x+15*u,l.right.y+64*u,
