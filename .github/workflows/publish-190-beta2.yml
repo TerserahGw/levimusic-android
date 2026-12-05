@@ -1,0 +1,57 @@
+name: Publish validated Aurelis Lyra 1.9.0 Beta2
+on:
+  push:
+    branches: ['publish/1.9.0-beta2']
+    paths: ['.github/workflows/publish-190-beta2.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-lyra-190-beta2
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1251049a4e9deb46770e5e6f289685591f2b2d2a
+      - name: Publish verified embedded-only package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: 1251049a4e9deb46770e5e6f289685591f2b2d2a
+          VERIFIED_RUN: '47529654286'
+          TAG: v1.9.0-Beta2
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .head_sha)" == "$VERIFIED_SHA" ]]
+          for i in $(seq 1 90); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .status)"
+            if [[ "$state" == completed ]]; then break; fi
+            sleep 10
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .conclusion)" == success ]]
+          for step in "Verify recommendation ranking and replay exclusion" "Build isolated embedded music engine" "Compile and package unified .levipack" "Name and verify the installable package"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" --jq ".jobs[].steps[] | select(.name == \"$step\") | .conclusion" | grep -x success
+          done
+          mkdir -p release-assets
+          gh run download "$VERIFIED_RUN" --name Aurelis-Lyra-1.9.0-Beta2-arm64-v8a --dir release-assets
+          pack=release-assets/Aurelis-Lyra-1.9.0-Beta2-arm64-v8a.levipack
+          test -s "$pack"
+          test "$(find release-assets -type f | wc -l)" -eq 1
+          unzip -t "$pack"
+          unzip -p "$pack" manifest.json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"]=="Aurelis Lyra" and d["version"]=="1.9.0" and d["entry"]=="liblevimusic.so"'
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
+          cat > release-notes.txt <<'NOTES'
+          - Added hybrid YouTube Music discovery with NewPipe fallback and source preferences.
+          - Added categorized search, suggestions, artist/album/playlist browsing, and collection playback.
+          - Improved Spotify matching, radio, Smart Mix recommendations, and duplicate filtering.
+          - Optimized asynchronous search, continuation, caching, and cancellation in Classic and Modern UI.
+          
+          **Note:** This is an Embedded-only prerelease. Live provider availability and in-game behavior may vary; real-device testing is still required.
+          NOTES
+          gh release create "$TAG" "$pack" --target "$VERIFIED_SHA" --title "Aurelis Lyra v1.9.0 Beta2" --notes-file release-notes.txt --prerelease --latest=false
+          gh release view "$TAG" --json url,tagName,isPrerelease,assets
