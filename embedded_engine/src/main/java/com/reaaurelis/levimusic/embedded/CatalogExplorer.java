@@ -20,6 +20,7 @@ final class CatalogExplorer {
             default:return "";
         }
     }
+    synchronized void invalidate(String input){sessions.remove(input);}
     synchronized String query(String input,boolean more)throws Exception{
         boolean browse=input.startsWith("@browse:");String kind,term;
         if(browse){kind="browse";term=input.substring(8);if(InnerTubeCatalog.entityKind(term).isEmpty())return empty("Invalid collection");}
@@ -46,7 +47,7 @@ final class CatalogExplorer {
         if(!page.title.isEmpty())x.title=page.title;
         if(!page.subtitle.isEmpty())x.subtitle=page.subtitle;if(!page.art.isEmpty())x.art=page.art;
         x.cursor=page.continuation;
-        if(cursor.equals(x.cursor)||old==x.rows.length()||x.rows.length()>=2000)x.cursor="";
+        if(!x.cursor.isEmpty()&&(cursor.equals(x.cursor)||old==x.rows.length()||x.rows.length()>=2000)){sessions.remove(input);return empty("Collection continuation incomplete; refresh to retry");}
         x.time=System.nanoTime();
         sessions.put(input,x);while(sessions.size()>6)sessions.remove(sessions.keySet().iterator().next());
         return response(x);
