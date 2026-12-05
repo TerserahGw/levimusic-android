@@ -224,6 +224,27 @@ template<class V> struct AnchorContinuity {
     }
     void record(V target){value=target;known=true;}
 };
+// Final projection guard: bound only discontinuous screen-space corrections,
+// never world travel. Small normal motion passes through unchanged.
+template<class V> struct FinalProjection {
+    V value{};float scale=1.f;bool known=false;
+    V update(V target,float wantedScale,float dt,float turn,bool reset){
+        if(!std::isfinite(target.x)||!std::isfinite(target.y)||!std::isfinite(target.z)||!std::isfinite(wantedScale)){
+            return value;
+        }
+        if(!known||reset){value=target;scale=wantedScale;known=true;return value;}
+        const float seconds=std::clamp(dt,0.f,50.f)*.001f;
+        const float speed=2.4f+std::clamp(turn,0.f,30.f)*.06f;
+        const V angular=limit(V{target.x-value.x,target.y-value.y,0.f},speed*seconds);
+        value.x+=angular.x;value.y+=angular.y;
+        // Relative depth allowance keeps long-range Elytra movement responsive.
+        const float depthStep=(8.f+.8f*std::max(1.f,value.z))*seconds;
+        value.z+=std::clamp(target.z-value.z,-depthStep,depthStep);
+        const float scaleStep=2.5f*seconds;
+        scale+=std::clamp(wantedScale-scale,-scaleStep,scaleStep);
+        return value;
+    }
+};
 // Filter relative placement, not absolute world travel. Retain a separate
 // rendered scale so speed changes cannot restart the vocal animation.
 template<class V> struct RelativeContinuity {

@@ -109,7 +109,7 @@ Keep the APK and LeviPack on the same release version. To access local device mu
 - Added Flight Stabilizer presets and improved motion, Elytra tracking and spatial placement across all three camera views.
 - Added Spatial Flow, Aurora gradient and lyric sparkles; refined word animations, glow and shadows.
 - Added native camera and Elytra detection for Minecraft 1.26.66.1, with fallback and diagnostics.
-- Added full-line HUD Karaoke and compact Aurora Capsule with fixed sizing, timed splitting, scrolling and animated highlights.
+- Added full-line HUD Karaoke and compact capsule lyrics with fixed sizing, timed splitting, scrolling and animated highlights.
 - Expanded HUD customization with Lyric Float, reusable presets, romanization, transitions and layout controls.
 - Reorganized Modern and Classic settings, with Basic/Advanced modes and improved session persistence.
 - Optimized rendering, lyric timing and Unicode grouping; fixed standalone HUD updates and other bugs.
@@ -149,3 +149,10 @@ The Android companion and Embedded Engine use Java, NewPipeExtractor and Android
 Licensed under [GNU GPL v3](LICENSE). See [third-party licenses and acknowledgments](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.2-stable/THIRD_PARTY_LICENSES.md). Respect media rights and applicable source-provider terms.
 
 LeviMusic is an unofficial community mod, not affiliated with Mojang, Microsoft or the LeviLauncher maintainers.
+
+
+### v1.8.3 Stable development (unreleased)
+- Unified Capsule Highlight with compatibility for historical HUD configurations.
+- Perspective debounce, pre-reserved packed lyric pages and bounded final screen correction for supported following modes.
+- Improved seek handling, idle animation onset and reduced per-frame cue copies and temporary allocations.
+- World Anchored and fixed Legacy retain their original world positions. Device verification is still required.

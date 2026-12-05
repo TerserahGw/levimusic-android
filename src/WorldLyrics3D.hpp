@@ -448,7 +448,8 @@ inline void publish(std::string_view value,int start=0,int end=0,int position=0,
     const bool changedInstrumental=currentInstrumental!=instrumental||currentExperienceStage!=experienceStage||currentExperienceStyle!=experienceStyle;
     const bool jump=cueSampleAt.load()!=0&&lm_lyrics_animation::discontinuity(predicted,float(position));
     const uint64_t seek=requestedSeek.load(std::memory_order_relaxed);
-    const bool explicitChange=changedTrack||seek!=seenSeek;
+    // A large discontinuity within the same cue is a seek even in Classic mode.
+    const bool explicitChange=changedTrack||seek!=seenSeek||(jump&&!changedInstrumental&&previousStart==std::max(0,start));
     seenSeek=seek;
     if(explicitChange)++explicitEpoch;
     if(explicitChange||jump)++timelineEpoch;
@@ -549,6 +550,8 @@ struct Panel{
     lm_lyrics_motion::RelativeContinuity<Vec3> relativeContinuity;
     float continuityScale=1.f,screenFit=1.f;
     lm_lyrics_motion::AnchorContinuity<Vec3> screenContinuity;
+    lm_lyrics_motion::FinalProjection<Vec3> finalProjection;
+    bool screenCandidate=false;
     float lastRenderedScale=1.f;bool renderedScaleKnown=false;
     lm_lyrics_motion::ApproachAnchor<Vec3> approach;
     int motionStyle=-1,motionView=-1;
@@ -1030,12 +1033,18 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     Pose view;
     {std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
     if(!view.world||!view.time||now-view.time>1500)return;
-    std::string text,reading;std::vector<lm_timing::WordCue> words;
+    // Immutable cue payload is copied only when publish changes its serial.
+    // Clock/playing/preview state is still sampled under the lock every frame.
+    struct CueSnapshot {uint64_t serial=0;bool known=false;std::string text,reading;std::vector<lm_timing::WordCue> words;};
+    static thread_local CueSnapshot snapshot;
+    const auto& text=snapshot.text;const auto& reading=snapshot.reading;const auto& words=snapshot.words;
     std::shared_ptr<const std::vector<GlyphMesh>> meshes,nextMeshes;uint64_t serial,epoch,explicitChangeEpoch;
     uint32_t publishedStyle=0;int nextStart=0;
     int start,end,sampledPosition,experienceStage,experienceStyle;int64_t sampledAt;bool playing;
     {std::unique_lock lock(lyricsMutex,std::try_to_lock);if(!lock)return;
-     text=currentLine;reading=currentReading;words=currentWords;meshes=currentMeshes;nextMeshes=currentNextMeshes;nextStart=currentNextStart;publishedStyle=currentStyle;serial=lyricSerial;epoch=timelineEpoch;explicitChangeEpoch=explicitEpoch;
+     serial=lyricSerial;
+     if(!snapshot.known||snapshot.serial!=serial){snapshot.text=currentLine;snapshot.reading=currentReading;snapshot.words=currentWords;snapshot.serial=serial;snapshot.known=true;}
+     meshes=currentMeshes;nextMeshes=currentNextMeshes;nextStart=currentNextStart;publishedStyle=currentStyle;epoch=timelineEpoch;explicitChangeEpoch=explicitEpoch;
      experienceStage=currentExperienceStage;experienceStyle=currentExperienceStyle;start=cueStartMs.load();end=cueEndMs.load();sampledPosition=cuePositionMs.load();sampledAt=cueSampleAt.load();playing=cuePlaying.load();}
     if(text.empty())renderStage=2;
     auto* rp=read<void*>(renderer,profile->rendererPlayer);
@@ -1175,7 +1184,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const bool thirdPerson=thirdView;
         const bool fromInstrument=!hardReset&&!relayout&&experienceStage==0&&std::any_of(scene.previous.begin(),scene.previous.end(),[](const Panel& p){return p.experienceStage==2&&p.appeared;});
         const std::string display=meshes?text:latinDisplay(text);
-        scene.words=std::move(words);
+        scene.words=words;
         const int characters=(publishedStyle>>8)&15,groupWords=(publishedStyle>>12)&15;
         const bool phrase=(publishedStyle&(1U<<16))!=0;
         const auto parts=meshes?unicodeParts(display,scene.words,characters?characters:3,groupWords?groupWords:1,phrase):
@@ -1459,7 +1468,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(relayout&&!relayoutHistory.empty())for(auto& panel:scene.panels){
             auto old=std::find_if(relayoutHistory.begin(),relayoutHistory.end(),[&](const Panel& p){return p.partIndex==panel.partIndex&&p.reading==panel.reading&&p.sourceWord==panel.sourceWord;});
             if(old!=relayoutHistory.end()&&old->appeared){panel.appeared=old->appeared;panel.appearedPosition=old->appearedPosition;panel.animationAge=old->animationAge;panel.visibleAlpha=old->visibleAlpha;panel.wordEmphasis=old->wordEmphasis;panel.wordEmphases=old->wordEmphases;
-                panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.screenContinuity=old->screenContinuity;panel.screenFit=old->screenFit;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
+                panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.screenContinuity=old->screenContinuity;panel.finalProjection=old->finalProjection;panel.screenFit=old->screenFit;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
                 panel.directorBand=old->directorBand;panel.directorDriven=old->directorDriven;panel.entryStrength=old->entryStrength;panel.instrumentHandoff=old->instrumentHandoff;
                 panel.recoveryLocal=old->recoveryLocal;panel.recoveryWorld=old->recoveryWorld;panel.recoveryScale=old->recoveryScale;panel.recovering=old->recovering;
                 panel.trailAnchor=old->trailAnchor;panel.trailPrevious=old->trailPrevious;panel.trailStamp=old->trailStamp;panel.trailReady=old->trailReady;
@@ -1536,8 +1545,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float followDt=1.f-std::exp(-dt*.001f*7.f);
     const float liftDt=1.f-std::exp(-dt/135.f);
     int newestWord=-1;
-    for(size_t i=0;i<scene.words.size();++i)
-        if(position>=float(scene.words[i].startMs))newestWord=int(i);
+    // Word cues are normally sorted; reverse scan preserves the prior last-match semantics.
+    for(size_t i=scene.words.size();i>0;--i)if(position>=float(scene.words[i-1].startMs)){newestWord=int(i-1);break;}
     const auto tracking=lm_lyrics_placement::tracking(lyricTrackingMode.load());
     const bool trackingChanged=scene.previousTracking!=selectedTracking;scene.previousTracking=selectedTracking;
     // Avoid a raw/predicted pose switch as movement crosses a threshold.
@@ -1956,17 +1965,18 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool thirdGuard=thirdView&&sharedFollow&&lyricV5Guardian.load()&&lyricScreenFraming.load()>0;
     const float framing=lyricScreenFraming.load()*.01f;
     auto frameThird=[&](std::vector<Panel>& panels,int lane){
-        if(!thirdGuard){for(auto& p:panels){p.screenFit=1.f;p.screenContinuity={};}scene.thirdGuardianFit[lane]={};return;}
+        if(!thirdGuard){for(auto& p:panels){p.screenFit=1.f;p.screenCandidate=false;p.screenContinuity={};}scene.thirdGuardianFit[lane]={};return;}
         int page=0;for(const auto& p:panels)if(p.appeared&&!p.reading)page=std::max(page,p.layoutPage);
         lm_flight::ScreenBounds bounds;
-        std::vector<std::pair<Panel*,Vec3>> visible;
+        // Two passes over the same panel storage; no per-frame temporary vector.
         for(auto& p:panels){
-            p.screenFit=1.f;
+            p.screenFit=1.f;p.screenCandidate=false;
             // Reserve the full packed page before word reveal; Legacy keeps its timed world anchors.
             if(p.layoutPage!=page||(!p.appeared&&(!p.layoutMode||!p.motionSlotValid)))continue;
             const Vec3 local=cameraLocal(rawBasis,p.visualAnchor-cam);
             // Behind-camera world-ring words remain out of view when stationary.
             // During motion, use their own packed slots instead of collapsing them.
+            if(adaptive<.04f&&local.z<.35f){p.screenContinuity={};continue;}
             if(local.z<=.8f&&adaptive<.08f&&!p.screenContinuity.known)continue;
             const float sx=p.motionSlotValid?(frontView?p.motionFront.x:p.motionSlot.x):(.16f*float((p.partIndex%3)-1));
             const float sy=p.motionSlotValid?(frontView?p.motionFront.y:p.motionSlot.y):(.10f*float((p.partIndex%3)-1));
@@ -1976,7 +1986,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float scale=p.motionScale*p.motionFit*p.continuityScale;
             const float hw=std::min(.60f,.63f*p.width*scale/depth);
             const float hh=std::min(.35f,.75f*std::max(p.motionHeight,18.f*p.pixelScale)*scale/depth+.025f);
-            bounds.add(a.x,a.y,hw,hh);visible.emplace_back(&p,Vec3{a.x,a.y,depth});
+            bounds.add(a.x,a.y,hw,hh);p.screenCandidate=true;
         }
         const float halfX=frontView?.40f:.43f,halfY=frontView?.245f:.26f;
         const auto fit=bounds.fit(halfX,halfY);
@@ -1990,15 +2000,30 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Retain immediate recovery only on genuine scene/tracking resets.
         correction=lm_lyrics_motion::mix(correction,safeCorrection,(reset||trackingChanged)?1.f:lm_lyrics_motion::response(dt,120.f));
         scene.thirdGuardianFit[lane].value=correction;
-        for(auto& [p,a]:visible){
+        for(auto& p:panels)if(p.screenCandidate){
+            auto a=p.screenContinuity.value;a.z=std::max(1.2f,a.z);
             const float k=std::clamp(correction.z,.0001f,1.f);
-            p->screenFit=k;p->visualAnchor=cam+cameraWorld(rawBasis,{(a.x*k+correction.x)*a.z,(a.y*k+correction.y)*a.z,a.z});
+            p.screenFit=k;p.visualAnchor=cam+cameraWorld(rawBasis,{(a.x*k+correction.x)*a.z,(a.y*k+correction.y)*a.z,a.z});
             // Facing is the projection basis; internal animation is untouched.
-            p->right=rawBasis.right;p->spawnUp=rawBasis.up;p->facing=rawBasis.forward*(-1.f);
+            p.right=rawBasis.right;p.spawnUp=rawBasis.up;p.facing=rawBasis.forward*(-1.f);
         }
         if(bounds.any&&(std::abs(fit.x)+std::abs(fit.y)+1.f-fit.scale)>.001f)++scene.guardianCorrections;
     };
     frameThird(scene.panels,0);
+    // Last-stage anti-snap guard, after both solvers and visibility corrections.
+    // Preserve actual world-anchored and fixed Legacy semantics; do not pull a
+    // stationary world-ring word from behind the camera into the viewport.
+    for(auto& p:scene.panels){
+        const bool eligible=lyricUniversalStabilizer.load()&&p.layoutMode&&p.appeared&&
+            (p.screenCandidate||(cameraFlight&&p.motionSlotValid));
+        if(!eligible){p.finalProjection={};continue;}
+        const Vec3 local=cameraLocal(rawBasis,p.visualAnchor-cam);
+        if(local.z<=.35f){p.finalProjection={};continue;}
+        const Vec3 target{local.x/local.z,local.y/local.z,local.z};
+        const Vec3 final=p.finalProjection.update(target,p.screenFit,dt,angularError,hardReset||trackingChanged);
+        p.visualAnchor=cam+cameraWorld(rawBasis,{final.x*final.z,final.y*final.z,final.z});
+        p.screenFit=std::clamp(p.finalProjection.scale,.0001f,1.f);
+    }
     // Outgoing panels retain frozen world anchors and fade at their last location.
     // Each dense cue uses bounded pages: preserve timestamp order and fade the old page
     // before the next page starts. No independently clamped positions or stacked pages.
@@ -2111,9 +2136,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(panel.playerSpatial&&dot(panel.visualAnchor-cam,rawBasis.forward)<.10f)return;
         // The same reveal data drives reservation, effects and emission.
         // Evaluate once per word/glyph group rather than once per raster pixel.
-        for(size_t i=0;i<panel.frameWordAlpha.size();++i)
+        if(!leaving&&scene.words.empty())panel.frameWordAlpha.fill(1.f);
+        else if(leaving&&panel.transitionWords.empty())panel.frameWordAlpha.fill(1.f);
+        else for(size_t i=0;i<panel.frameWordAlpha.size();++i)
             panel.frameWordAlpha[i]=leaving?exitAlpha(panel,uint8_t(i)):timedAlpha(panel,uint8_t(i));
-        for(size_t i=0;i<panel.frameGroups.size();++i)panel.frameGroups[i]=glyphMotion(panel,unsigned(i));
+        const auto style=panelStyle(panel);
+        const bool glyphEffect=panel.progressiveScript||(layered?(directPanel(panel)?panelDirection(panel).entrance:lyricV2Entrance.load())==5:
+            style==lm_lyrics_animation::Style::Typewriter||style==lm_lyrics_animation::Style::Wave);
+        if(glyphEffect)for(size_t i=0;i<panel.frameGroups.size();++i)panel.frameGroups[i]=glyphMotion(panel,unsigned(i));
+        else panel.frameGroups.fill(lm_lyrics_animation::GroupMotion{});
         panel.detailTier=lm_flight::detailTier(panel.detailTier,scene.frameMs,std::sqrt(magnitude2(panel.visualAnchor-cam)));
         const bool active=!leaving&&!panel.reading&&panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
         panel.outlineStride=active?1U:(panel.detailTier==2?3U:panel.detailTier==1?2U:1U);

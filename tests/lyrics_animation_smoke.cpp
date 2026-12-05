@@ -5,6 +5,10 @@ int main(){
     using namespace lm_lyrics_animation;
     assert(styleFromInt(-1)==Style::Classic);
     assert(styleFromInt(99)==Style::Drift);
+    for(auto style:{Style::Cinematic,Style::Drift}){
+        const auto idle=sample(style,0,3,100,60,true),still=sample(style,0,3,100,60,false);
+        assert(idle.lift==still.lift&&idle.tilt==still.tilt);
+    }
     const auto classic=sample(Style::Classic,250,0,100,60,true);
     assert(classic.scale==1.f&&classic.lift==0.f&&classic.tilt==0.f&&classic.alpha==1.f);
     for(int s=0;s<=maxStyle;++s)for(int age=-100;age<=2000;age+=10){

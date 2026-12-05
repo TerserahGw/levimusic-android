@@ -2,6 +2,12 @@
 #include <map>
 #include <string>
 namespace lm_defaults {
+// Historical Aurora (3) and original Capsule Highlight (4) share ID 3 now.
+inline int capsuleStyle(int value){return value<0?0:value>3?3:value;}
+inline void migrateHud(std::map<std::string,std::string>& settings){
+    auto it=settings.find("hudKaraokeStyle");
+    if(it!=settings.end()&&it->second=="4")it->second="3";
+}
 // Explicit allowlist: no endpoint, credentials, diagnostics or forced UI renderer.
 // Existing configurations are never overwritten, including recovered backups.
 inline void seedFresh(std::map<std::string,std::string>& settings){

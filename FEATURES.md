@@ -93,3 +93,10 @@ Native camera orientation is approximate; player and blocks may occlude world te
 Modern UI defaults on the verified 1.26.66.1 profile unless a user setting already exists. Other builds default to Classic. Settings organize playback, HUD lyrics, 3D lyrics, flight/motion, visual effects, interface and engine/connection/keybind controls. Modern UI provides settings search and section reset. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
 
 Settings, playlists and histories are stored locally. Keep backups before updating. For build and release history, see [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
+
+
+### 1.8.3 Stable development (unreleased)
+- One Capsule Highlight HUD, with migration from both old capsule IDs.
+- Packed-page reservation and bounded projection corrections in supported following modes; World Anchored remains independent.
+- Cue snapshot reuse, single active-line selection, reduced renderer allocations and smooth idle effect onset.
+- Host and Android validation are separate from Minecraft device testing.

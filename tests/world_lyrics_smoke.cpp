@@ -880,6 +880,13 @@ int main(){
         if(!reveal||maxStep>.65f)std::fprintf(stderr,"Beta5 matrix mode=%d side=%d motion=%d turn=%d instrument=%d step=%f\n",mode,side,movement,int(turn),int(instrumental),maxStep);
         assert(reveal&&maxStep<=.65f);
     }
+    // Stable: discontinuity within the same cue must not revive stale lyrics in Classic.
+    lyricAnimationStyle=0;lyricV2Motion=false;lyricLayoutMode=6;lyricTrackingMode=2;scene=Scene{};
+    pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);
+    publish("ONE TWO",0,12000,3500,false,{}, {},0,{},"stable seek fixture");renderHook(renderer.data(),screen.data(),nullptr);
+    const auto stableEpoch=scene.explicitEpoch;
+    publish("ONE TWO",0,12000,300,false,{}, {},0,{},"stable seek fixture");renderHook(renderer.data(),screen.data(),nullptr);
+    assert(scene.explicitEpoch!=stableEpoch&&scene.previous.empty());
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));

@@ -57,7 +57,7 @@ inline Motion sample(Style style,float ageMs,int part,int speedPercent,
         case Style::Drift: {
             const float p=smooth(age/650.f);
             m.alpha=.10f+.90f*p;m.lift=-.23f*strength*(1.f-p);
-            if(idle)m.lift+=.07f*strength*std::sin(phase*.8f);
+            if(idle)m.lift+=.07f*strength*smooth(age/350.f)*std::sin(phase*.8f);
             break;
         }
         case Style::Cinematic: {
@@ -66,8 +66,8 @@ inline Motion sample(Style style,float ageMs,int part,int speedPercent,
             m.lift=-.40f*strength*(1.f-p);
             m.lateral=(part%2==0?-1.f:1.f)*.28f*strength*(1.f-p);
             m.alpha=.10f+.90f*p;
-            if(idle){m.lift+=.11f*strength*std::sin(phase*1.1f);
-                m.tilt=.025f*strength*std::sin(phase*.8f);}
+            if(idle){const float blend=smooth(age/350.f);m.lift+=.11f*strength*blend*std::sin(phase*1.1f);
+                m.tilt=.025f*strength*blend*std::sin(phase*.8f);}
             break;
         }
     }

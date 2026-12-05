@@ -33,6 +33,7 @@ inline std::vector<size_t> alignedTokenEnds(
     std::string_view line,const std::vector<WordCue>& words){
     std::vector<size_t> ends;
     if(line.empty()||words.empty())return ends;
+    ends.reserve(words.size());
     size_t cursor=0;
     for(const auto& word:words){
         const auto first=word.text.find_first_not_of(" \t\r\n");
@@ -71,20 +72,14 @@ inline std::string revealedText(std::string_view line,
         while(i<line.size()&&!std::isspace(static_cast<unsigned char>(line[i])))++i;
         ends.push_back(i);
     }
-    if(ends.size()==words.size())return std::string(line.substr(0,ends[visible-1]));
+    if(ends.size()==words.size())return std::string(line.substr(0,completeGlyphPrefix(line,ends[visible-1])));
     if(ends.size()>1){
         const size_t shown=std::clamp(
             (visible*ends.size()+words.size()-1)/words.size(),size_t(1),ends.size());
-        return std::string(line.substr(0,ends[shown-1]));
+        return std::string(line.substr(0,completeGlyphPrefix(line,ends[shown-1])));
     }
 
-    // Non-spaced scripts must follow the provider's real token boundaries.
-    // This also tolerates punctuation present in the display line but omitted
-    // by the timed token text.
-    const auto aligned=alignedTokenEnds(line,words);
-    if(aligned.size()==words.size())
-        return std::string(line.substr(0,aligned[visible-1]));
-
+    // Exact provider boundaries were already attempted above. Avoid a duplicate scan.
     // For CJK or split syllables, use the relative character lengths of the
     // source tokens, stopping only at a complete UTF-8 code point.
     size_t partial=0,total=0;

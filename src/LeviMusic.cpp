@@ -3230,6 +3230,7 @@ public:
                 }
             }
             lm_defaults::seedFresh(savedSettings_);
+            lm_defaults::migrateHud(savedSettings_);
             if(savedSettings_.find("hudLyricPosition")==savedSettings_.end())
                 savedSettings_["hudLyricPosition"]=
                     savedSettings_["lyricBelow"]=="true"||savedSettings_["lyricBelow"]=="1"?"2":"0";
@@ -3828,7 +3829,7 @@ private:
             for(const auto& [key,x]:parsed)setConfig(key,std::to_string(x));return;
         }
         // Both historical Capsule IDs (3 and 4) now select the original highlight capsule.
-        if(k=="hudKaraokeStyle"){try{const int style=std::clamp(std::stoi(std::string(v)),0,3);hudKaraokeStyle_=style;persistSetting(k,std::to_string(style));}catch(...){}return;}
+        if(k=="hudKaraokeStyle"){try{const int style=lm_defaults::capsuleStyle(std::stoi(std::string(v)));hudKaraokeStyle_=style;persistSetting(k,std::to_string(style));}catch(...){}return;}
         if(k=="hudPresetSlot"){try{int x=std::clamp(std::stoi(std::string(v)),1,3);hudPresetSlot_=x;persistSetting(k,std::to_string(x));}catch(...){}return;}
         // LeviLauncher HUD Editor reports dragged coordinates as decimal
         // surface pixels, while the regular sliders store 0..100 percent.
@@ -5484,7 +5485,9 @@ private:
             const std::vector<lm_timing::WordCue>* wordCues=nullptr;
             int worldIndex=-1;
             int cueStart=std::max(0,elapsed-500),cueEnd=elapsed+3000;
-            for(size_t i=0;i<timedLyrics.size();++i){
+            // Find the last active cue first; do not scan word timestamps of every past line.
+            for(size_t remaining=timedLyrics.size();remaining>0;--remaining){
+                const size_t i=remaining-1;
                 const auto& item=timedLyrics[i];
                 if(item.ms<=elapsed){
                     worldIndex=int(i);
@@ -5499,6 +5502,7 @@ private:
                     // An explicit final end is used only with an upcoming cue.
                     const int explicitEnd=i+1<timedLyrics.size()?item.endMs:0;
                     cueEnd=lm_lyrics_experience::vocalEnd(item.ms,cueEnd,explicitEnd,lastStart,lastEnd);
+                    break;
                 }
             }
             // During a real instrumental gap, replace the expired vocal line

@@ -6,6 +6,13 @@ V operator-(V a,V b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 V operator*(V a,float n){return {a.x*n,a.y*n,a.z*n};}
 int main(){
  using namespace lm_lyrics_motion;
+ FinalProjection<V> finalProjection;
+ auto final=finalProjection.update({0,0,4},1.f,16.f,0.f,false);assert(final.z==4.f);
+ final=finalProjection.update({.8f,.6f,20},.35f,16.f,0.f,false);
+ assert(std::hypot(final.x,final.y)<.04f&&final.z<4.2f&&finalProjection.scale>.95f);
+ for(int i=0;i<200;++i)final=finalProjection.update({.8f,.6f,20},.35f,16.f,0.f,false);
+ assert(length(final-V{.8f,.6f,20})<.001f&&std::abs(finalProjection.scale-.35f)<.001f);
+ final=finalProjection.update({-.5f,0,2},1.f,16.f,0.f,true);assert(final.x==-.5f&&final.z==2.f&&finalProjection.scale==1.f);
  MotionState<V> m; m.observe({},1000);
  for(int i=1;i<=20;++i)m.observe({0,0,float(i)*2.f},1000+50*i);
  assert(m.speed>38.f&&m.speed<41.f);
