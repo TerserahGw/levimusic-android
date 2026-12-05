@@ -326,17 +326,19 @@ public final class LocalEngine {
         }
         try{return CatalogExplorer.empty(more?"Continuation unavailable; refresh to retry":"Catalog unavailable or no results");}catch(Exception ignored){return "";}
     }
-    private static String discoverySearch(String input,int mode,String server)throws Exception{
+    private static String discoverySearch(String input,int mode,String server,JSONArray extensions)throws Exception{
         configureDiscovery(Integer.toString(mode));
         if(input.startsWith("@refresh:@browse:")){
             input=input.substring(9);CatalogExplorer x=explorer;if(x!=null)x.invalidate(input);
             synchronized(typedProviders){typedProviders.remove(input);}
         }
         String raw=search(input);
-        if(cancelled||Thread.currentThread().isInterrupted()||input.startsWith("@")||server.isEmpty())return raw;
+        if(cancelled||Thread.currentThread().isInterrupted()||input.startsWith("@"))return raw;
         JSONObject result=raw==null||raw.isEmpty()?new JSONObject():new JSONObject(raw);JSONArray rows=result.optJSONArray("tracks");
         if(rows!=null&&rows.length()>0)return raw;
         if(SpotifyLink.parse(input)!=null)return raw;
+        String extended=CatalogExtensions.search(input,extensions,raw);
+        if(!Objects.equals(extended,raw)||cancelled||Thread.currentThread().isInterrupted()||server.isEmpty())return extended;
         return HostedCatalogFallback.search(input,server,raw);
     }
     // NewPipe discovery is serialized separately from stream resolution and caption retrieval.
