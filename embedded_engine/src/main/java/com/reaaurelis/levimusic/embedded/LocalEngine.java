@@ -31,19 +31,21 @@ public final class LocalEngine {
     private static final String TAG="LeviMusicEmbedded";
     private static volatile OkHttpClient http;
     private static volatile boolean cancelled;
+    private static volatile InnerTubeClient musicClient;
+    private static volatile MusicSourceManager discovery;
     private static final ThreadLocal<Long> deadline=new ThreadLocal<>();
     // Bounded session-only metadata cache. Never cache signed stream URLs here.
     private static final int CACHE_LIMIT=16;
     private static final long CACHE_TTL=TimeUnit.MINUTES.toNanos(2);
     private static final class Entry {final String json;final long at;Entry(String json){this.json=json;at=System.nanoTime();}}
     private static final LinkedHashMap<String,Entry> catalogCache=new LinkedHashMap<>(16,.75f,true);
-    private static String cached(String key){Entry e=catalogCache.get(key);if(e==null)return null;if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);return null;}return e.json;}
-    private static String remember(String key,String json,int count){if(!cancelled&&count>0&&json.length()<=180000){catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}
+    private static synchronized String cached(String key){Entry e=catalogCache.get(key);if(e==null)return null;if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);return null;}return e.json;}
+    private static synchronized String remember(String key,String json,int count){if(!cancelled&&count>0&&json.length()<=180000){catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}
     private static final Set<String> YOUTUBE_HOSTS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("www.youtube.com","youtube.com","m.youtube.com","music.youtube.com","youtu.be")));
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
     private static void begin(){deadline.set(System.nanoTime()+TimeUnit.SECONDS.toNanos(20));}
-    public static void cancel(){cancelled=true;EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
+    public static void cancel(){cancelled=true;InnerTubeClient music=musicClient;if(music!=null)music.cancel();EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
     private static boolean ready;
     private static volatile AsyncPlayback audio;
     private static volatile EmbeddedDownloads downloads;
@@ -118,6 +120,7 @@ public final class LocalEngine {
                     }
                 }
             });
+            musicClient=new InnerTubeClient();discovery=new MusicSourceManager(new InnerTubeSource(musicClient),LocalEngine::newPipeTextSearch);
             ready=true;return true;
         }catch(Exception|LinkageError e){Log.w(TAG,"Initialization failed",e);close();return false;}
     }
@@ -195,7 +198,14 @@ public final class LocalEngine {
     public static String search(String input){
         if(cancelled||!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
         input=input.trim();SpotifyLink link=SpotifyLink.parse(input);
-        if(link==null)return youtubeSearch(input);
+        if(link==null){
+            // URLs and Spotify conversion preserve the existing validated paths.
+            if(input.startsWith("https://")||input.startsWith("http://"))return youtubeSearch(input);
+            MusicSourceManager manager=discovery;
+            if(manager==null)return youtubeSearch(input);
+            boolean more=input.startsWith("@more:");String query=more?input.substring(6):input;
+            try{return manager.search(query,more);}catch(Exception|LinkageError e){return failed("Discovery",e);}
+        }
         try{
             JSONArray tracks=new JSONArray();
             if(link.isPlaylist()){
@@ -207,12 +217,20 @@ public final class LocalEngine {
             tracks.put(SpotifyConverter.track(link).json());return reply(tracks,"");
         }catch(Exception|LinkageError e){failed("Spotify conversion",e);try{return new JSONObject().put("ok",false).put("tracks",new JSONArray()).put("error","Spotify public metadata or reliable YouTube match unavailable").toString();}catch(Exception ignored){return "";}}
     }
-    private static synchronized String youtubeSearch(String input){
+    // NewPipe discovery is serialized separately from stream resolution and caption retrieval.
+    private static final Object SEARCH_LOCK=new Object();
+    private static String newPipeTextSearch(String query,boolean more)throws Exception{
+        synchronized(SEARCH_LOCK){
+            if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
+            begin();try{return scrollSearch(query,more);}finally{deadline.remove();}
+        }
+    }
+    private static String youtubeSearch(String input){
         if(cancelled||!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
         if(cancelled)return "";input=input.trim();String cacheKey="search:"+input;String cached=cached(cacheKey);if(cached!=null)return cached;
         begin();try{
-            if(input.startsWith("@more:"))return scrollSearch(input.substring(6),true);
-            scrollNext=null;scrollQuery="";
+            if(input.startsWith("@more:"))return newPipeTextSearch(input.substring(6),true);
+            // Text search owns continuation state; direct URLs do not reset it.
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();
             String video=id(input);
             Uri uri=Uri.parse(input);String list=uri.isHierarchical()&&"https".equals(uri.getScheme())?uri.getQueryParameter("list"):null;
@@ -235,10 +253,10 @@ public final class LocalEngine {
                 JSONObject t=track(video,info.getName(),info.getUploaderName());if(t!=null)found.put(t);
             }else{
                 if(input.startsWith("https://")||input.startsWith("http://"))return "";
-                return scrollSearch(input,false);
+                return newPipeTextSearch(input,false);
             }
             return remember(cacheKey,reply(found,""),found.length());
-        }catch(Exception|LinkageError e){return failed("Catalog",e);}
+        }catch(Exception|LinkageError e){return failed("Catalog",e);}finally{deadline.remove();}
     }
     private static String fold(String s){return java.text.Normalizer.normalize(s==null?"":s,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);}
     private static int script(String s){int[] c=new int[5];for(int cp:s.codePoints().toArray()){Character.UnicodeScript u=Character.UnicodeScript.of(cp);if(u==Character.UnicodeScript.HIRAGANA||u==Character.UnicodeScript.KATAKANA)c[1]+=3;else if(u==Character.UnicodeScript.HAN)c[1]++;else if(u==Character.UnicodeScript.HANGUL)c[2]+=3;else if(u==Character.UnicodeScript.DEVANAGARI||u==Character.UnicodeScript.BENGALI)c[3]+=3;else if(u==Character.UnicodeScript.LATIN)c[0]++;else if(u==Character.UnicodeScript.ARABIC||u==Character.UnicodeScript.CYRILLIC)c[4]+=3;}int best=0;for(int i=1;i<c.length;i++)if(c[i]>c[best])best=i;return c[best]==0?-1:best;}
@@ -246,14 +264,20 @@ public final class LocalEngine {
         candidates.sort((a,b)->Double.compare(relevance(title,artist,b),relevance(title,artist,a)));JSONArray sorted=new JSONArray();for(JSONObject s:candidates)sorted.put(s);return sorted;}
     private static double relevance(String title,String artist,JSONObject song){String t=fold(song.optString("title")),a=fold(song.optString("artist"));double score=artist.equals(a)?8:0;int left=script(title+" "+artist),right=script(t+" "+a);if(left>=0&&right>=0)score+=left==right?3:-7;
         for(String g:new String[]{"rock","metal","jazz","lofi","acoustic","classical","remix","live","instrumental","nightcore","rap","pop","hardstyle","dubstep"})if(t.contains(g))score+=title.contains(g)?3:-2;if(t.equals(title))score-=12;return score;}
-    public static synchronized String related(String video){
+    public static String related(String video){
         if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
-        if(cancelled)return "";String key="related:"+video;String cached=cached(key);if(cached!=null)return cached;
+        if(cancelled)return "";String key="music-radio:"+video;String cached=cached(key);if(cached!=null)return cached;
+        MusicSourceManager manager=discovery;
+        if(manager!=null){
+            JSONArray radio=manager.radio(video);
+            if(radio.length()>0)try{return remember(key,reply(radio,""),radio.length());}catch(Exception ignored){}
+        }
         begin();try{
+            String fallback=cached("related:"+video);if(fallback!=null)return fallback;
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
             JSONArray found=new JSONArray();Set<String> seen=new HashSet<>();seen.add(video);
             append(info.getRelatedItems(),found,seen,24,true);found=rankedRelated(info,found);return remember(key,reply(found,""),found.length());
-        }catch(Exception|LinkageError e){return failed("Related",e);}
+        }catch(Exception|LinkageError e){return failed("Related",e);}finally{deadline.remove();}
     }
     private static volatile int playbackQuality;
     static void quality(int value){playbackQuality=Math.max(0,Math.min(3,value));}
@@ -272,7 +296,7 @@ public final class LocalEngine {
             JSONArray urls=new JSONArray();Set<String> seen=new HashSet<>();
             for(AudioStream s:candidates){if(urls.length()>=3)break;if(seen.add(s.getContent()))urls.put(s.getContent());}
             return new JSONObject().put("urls",urls).toString();
-        }catch(Exception|LinkageError e){return failed("Audio",e);}
+        }catch(Exception|LinkageError e){return failed("Audio",e);}finally{deadline.remove();}
     }
     private static int score(AudioStream s,int mode){
         String f=s.getFormat()==null?"":s.getFormat().name().toLowerCase(Locale.ROOT);
@@ -280,7 +304,7 @@ public final class LocalEngine {
         return AudioTuning.quality(s.getAverageBitrate(),mode,f.contains("m4a")||f.contains("aac"));
     }
     public static synchronized void close(){
-        ready=false;cancel();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();catalogCache.clear();AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
+        ready=false;cancel();MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();catalogCache.clear();AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }

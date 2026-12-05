@@ -14,7 +14,7 @@ final class MusicCatalog {
             this.id=id;this.title=title;this.artist=artist;this.url=url;this.art=art;
             this.durationMs=durationMs;this.album=album==null?"":album;this.isrc=isrc;this.spotifyId=spotifyId==null?"":spotifyId;
         }
-        JSONObject json()throws Exception{return new JSONObject().put("id",id).put("title",title).put("artist",artist).put("art",art).put("durationMs",durationMs);}
+        JSONObject json()throws Exception{return new JSONObject().put("id",id).put("title",title).put("artist",artist).put("art",art).put("durationMs",durationMs).put("album",album).put("spotifyId",spotifyId).put("isrc",isrc==null?"":isrc);}
     }
     static final class ImportedPlaylist{
         final String name;final List<Song> songs;final int scanned,skipped;final boolean partial;

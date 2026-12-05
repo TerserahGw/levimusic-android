@@ -26,7 +26,7 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.0-Beta1-arm64-v8a.levipack": "Embedded-only beta"
+      "Aurelis-Lyra-1.9.0-Beta2-arm64-v8a.levipack": "Embedded-only beta"
     }
   },
   "changelog": ""

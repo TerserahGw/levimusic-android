@@ -1,4 +1,4 @@
-# Aurelis Lyra — 1.9.0 Beta1 development
+# Aurelis Lyra — 1.9.0 Beta2 development
 
 Formerly LeviMusic – Aurelis Online. A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android (ARM64).
 
@@ -13,3 +13,6 @@ GPLv3. Respect media rights and provider terms. Not affiliated with Mojang or Mi
 ## Upgrading from LeviMusic
 
 Existing Embedded data stays in its existing configuration directory. To import supported online tracks from the old Bridge, use its **Export backup** control and copy `LeviMusic-playlists-backup.json` into the existing mod configuration folder before launching Lyra. Import merges by playlist name and YouTube ID, then archives the original backup to avoid repeat imports; unsupported source IDs and Bridge-private files remain in the original export/app. Keep a backup and do not uninstall the old app before exporting. See the [migration guide](docs/1.9.0-BETA1-DEVELOPMENT.md).
+
+
+Beta2 work in progress: [hybrid discovery development checklist](docs/1.9.0-BETA2-DEVELOPMENT.md). The published Beta1 remains available; this branch is not ready to release.
