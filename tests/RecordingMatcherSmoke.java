@@ -16,6 +16,8 @@ public class RecordingMatcherSmoke {
         ok(RecordingMatcher.scoreWithMetadata("Song","Artist",180000,"Album","USABC1234567","Song","Artist - Topic",180000,"Album","USABC1234568")<0);
         ok(RecordingMatcher.scoreWithMetadata("Song","Artist",180000,"Album",null,"Song","Artist - Topic",180000,"",null)==base);
         ok(RecordingMatcher.scoreWithMetadata("Song","Artist",180000,"Album","USABC1234567","Song (Live)","Artist - Topic",180000,"Album","USABC1234567")<0);
+        ok(s("Song","Artist",180000,"Song (Mashup)","Artist - Topic",180000)<0);
+        ok(s("Song","Artist",180000,"Artist - Song (Tribute)","Artist - Topic",180000)<0);
         System.out.println("RecordingMatcher smoke passed");
     }
 }
