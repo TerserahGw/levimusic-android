@@ -1141,6 +1141,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int chosenArc=thirdView?otherArcSpread.load():lyricScatterFov.load();
     const int chosenRadius=lyricV2Radius.load();
     const int chosenRange=thirdView?otherVerticalRangeTenths.load():lyricVerticalRangeTenths.load();
+    const bool keepFixedSizeAnchors=scene.layoutMode==chosenLayout&&scene.layoutFont!=chosenFont&&
+        (fixedLegacy||selectedTracking==int(lm_lyrics_placement::Tracking::World));
     const bool relayout=scene.serial==serial&&!hardReset&&(scene.layoutMode!=chosenLayout||scene.layoutFont!=chosenFont||
         (chosenLayout&&selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&(scene.layoutSpacing!=lyricSpacing.load()||scene.flightSpacing!=lyricV5Spacing.load()||scene.layoutDepth!=lyricSmartDepth.load()||scene.layoutThirdPerson!=thirdView||scene.viewSide!=viewSide||scene.layoutAroundPlayer!=lyricAroundPlayer.load()||scene.layoutDistance!=chosenDistance||scene.layoutFont!=chosenFont||scene.layoutHeight!=chosenHeight||scene.layoutArc!=chosenArc||scene.layoutRange!=chosenRange||scene.layoutRadius!=chosenRadius)));
     if(relayout)scene.transitionEnvelope=std::max(scene.transitionEnvelope,.85f);
@@ -1463,7 +1465,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.sourceWord=basePanel.sourceWord;
                 panel.pixelScale=.011f;panel.width=float(panel.letters)*6.f*panel.pixelScale*
                     float(panel.fontPercent)*.01f;
-                panel.anchor=basePanel.anchor+Vec3{0,(-.30f-float(i%2)*.06f)*std::clamp(float(fontPercent)/115.f,.30f,3.5f),0};
+                panel.anchor=basePanel.anchor+Vec3{0,(-.30f-float(i%2)*.06f)*float(lyricGlobalScale.load())*.01f,0};
                 panel.visualAnchor=panel.anchor;panel.spawnPlayer=view.position;
                 panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=basePanel.spawnUp;
                 panel.facing=basePanel.facing;panel.right=basePanel.right;
@@ -1474,7 +1476,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         if(relayout&&!relayoutHistory.empty())for(auto& panel:scene.panels){
             auto old=std::find_if(relayoutHistory.begin(),relayoutHistory.end(),[&](const Panel& p){return p.partIndex==panel.partIndex&&p.reading==panel.reading&&p.sourceWord==panel.sourceWord;});
-            if(old!=relayoutHistory.end()&&old->appeared){panel.appeared=old->appeared;panel.appearedPosition=old->appearedPosition;panel.animationAge=old->animationAge;panel.visibleAlpha=old->visibleAlpha;panel.wordEmphasis=old->wordEmphasis;panel.wordEmphases=old->wordEmphases;
+            if(old!=relayoutHistory.end()&&old->appeared){
+                // A size-only edit must not move an already fixed world anchor.
+                if(keepFixedSizeAnchors){panel.anchor=old->anchor;panel.spawnPlayer=old->spawnPlayer;panel.spawnCamera=old->spawnCamera;panel.spawnYaw=old->spawnYaw;panel.cameraLocal=old->cameraLocal;panel.cameraLocalValid=old->cameraLocalValid;panel.facing=old->facing;panel.right=old->right;panel.spawnUp=old->spawnUp;}
+                panel.appeared=old->appeared;panel.appearedPosition=old->appearedPosition;panel.animationAge=old->animationAge;panel.visibleAlpha=old->visibleAlpha;panel.wordEmphasis=old->wordEmphasis;panel.wordEmphases=old->wordEmphases;
                 panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.screenContinuity=old->screenContinuity;panel.finalProjection=old->finalProjection;panel.screenFit=old->screenFit;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
                 panel.directorBand=old->directorBand;panel.directorDriven=old->directorDriven;panel.entryStrength=old->entryStrength;panel.instrumentHandoff=old->instrumentHandoff;
                 panel.recoveryLocal=old->recoveryLocal;panel.recoveryWorld=old->recoveryWorld;panel.recoveryScale=old->recoveryScale;panel.recovering=old->recovering;
