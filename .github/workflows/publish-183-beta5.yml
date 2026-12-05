@@ -1,0 +1,44 @@
+name: Publish validated LeviMusic 1.8.3 Beta5
+on:
+  push:
+    branches: ['beta/1.8.3-final']
+    paths: ['.github/workflows/publish-183-beta5.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-183-beta5
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a18e7f0a0e949987cb9dde0a44e8a1cb61c3ecbe
+      - name: Publish verified build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: a18e7f0a0e949987cb9dde0a44e8a1cb61c3ecbe
+          VERIFIED_RUN: '47376204830'
+          TAG: v1.8.3-Beta5
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .head_sha)" == "$VERIFIED_SHA" ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .conclusion)" == success ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" --jq '.jobs[].steps[] | select(.name == "Verify release signing continuity and manifest") | .conclusion' | grep -x success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" --jq '.jobs[].steps[] | select(.name == "Name and verify the installable package") | .conclusion' | grep -x success
+          mkdir -p release-assets
+          gh run download "$VERIFIED_RUN" --name LeviMusic-1.8.3-Beta5-arm64-v8a --dir release-assets
+          gh run download "$VERIFIED_RUN" --name LeviMusic-Bridge-1.8.3-Beta5 --dir release-assets
+          pack=release-assets/LeviMusic-1.8.3-Beta5-arm64-v8a.levipack
+          apk=release-assets/LeviMusic-Bridge-1.8.3-Beta5.apk
+          test -s "$pack"
+          test -s "$apk"
+          unzip -t "$pack"
+          unzip -t "$apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
+          gh release create "$TAG" "$pack" "$apk" --target "$VERIFIED_SHA" --title "LeviMusic - Aurelis Online v1.8.3 Beta5" --notes-file release-notes/v1.8.3-Beta5.md --prerelease --latest=false
+          gh release view "$TAG" --json url,tagName,assets
