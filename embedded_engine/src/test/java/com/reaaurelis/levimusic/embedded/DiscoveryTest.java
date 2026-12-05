@@ -60,7 +60,7 @@ public class DiscoveryTest {
     }
     @Test public void latestRequestWins()throws Exception{
         java.util.concurrent.CountDownLatch entered=new java.util.concurrent.CountDownLatch(1);
-        DiscoveryDispatcher d=new DiscoveryDispatcher((q,mode,server)->{
+        DiscoveryDispatcher d=new DiscoveryDispatcher((q,mode,server,extensions)->{
             if(q.equals("old")){entered.countDown();try{Thread.sleep(2000);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
             return new JSONObject().put("query",q).toString();
         },thread->{},q->new JSONArray());
