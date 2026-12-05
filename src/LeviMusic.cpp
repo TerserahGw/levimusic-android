@@ -2765,6 +2765,8 @@ class LeviMusic {
     std::map<std::string,CollectionMeta> collectionMeta_;
     std::string collectionRefreshName_,classicCollectionMenu_;
     int classicExtensionEdit_=-1;
+    std::map<std::string,std::string> extensionHealth_;
+    std::string extensionHealth(const std::string& url){std::lock_guard lock(mu_);auto i=extensionHealth_.find(url);return i==extensionHealth_.end()?"Not tested":i->second;}
     std::vector<std::string> classicLibraryLocked()const{
         std::set<std::string> albums;{std::lock_guard lock(collectionMetaMu_);for(const auto& [name,m]:collectionMeta_)if(m.source.starts_with("@browse:MPRE"))albums.insert(name);}
         return visibleLibrary(playlistNames_,localFolder_,albums);
@@ -2883,8 +2885,10 @@ public:
         if(web){
             out+=",\"extensions\":[";
             for(int i=0;i<2;++i){if(i)out+=',';const auto slot=std::to_string(i);
-                out+="{\"url\":"+jsonQuoted(remembered(("extensionUrl"+slot).c_str(),""))+
-                    ",\"enabled\":"+boolean(remembered(("extensionEnabled"+slot).c_str(),"false")=="true")+"}";
+                const auto url=remembered(("extensionUrl"+slot).c_str(),"");
+                out+="{\"url\":"+jsonQuoted(url)+
+                    ",\"enabled\":"+boolean(remembered(("extensionEnabled"+slot).c_str(),"false")=="true")+
+                    ",\"health\":"+jsonQuoted(extensionHealth(url))+"}";
             }
             out+="]";
         }
@@ -2971,6 +2975,7 @@ public:
         if(action=="extensionSet"){
             if(value.size()>300||!value.starts_with("https://")||value.size()<=8||value.find_first_of(" @?#\\\r\t")!=std::string::npos)return false;
             persistSetting(enableKey,"false");persistSetting(urlKey,value);
+            {std::lock_guard lock(mu_);extensionHealth_.erase(value);}
         }else if(action=="extensionEnable"){
             if((value!="true"&&value!="false")||remembered(urlKey.c_str(),"").empty())return false;
             persistSetting(enableKey,value);
@@ -6846,6 +6851,23 @@ private:
             {std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;}
             auto root=makeJson(env,body);
             auto source=root?optString(env,root,"source"):"",heading=root?optString(env,root,"name"):"",subtitle=root?optString(env,root,"subtitle"):"",art=root?optString(env,root,"art"):"",error=root?optString(env,root,"error"):"";
+            std::map<std::string,std::string> health;
+            if(root){
+                if(auto array=optArray(env,root,"extensionHealth")){
+                    auto cls=env->GetObjectClass(array);
+                    auto length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
+                    auto get=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
+                    const int count=length?env->CallIntMethod(array,length):0;
+                    if(!clearException(env,"extension health"))for(int i=0;get&&i<std::min(2,count);++i){
+                        auto row=env->CallObjectMethod(array,get,i);
+                        if(clearException(env,"extension health row")||!row)continue;
+                        auto url=optString(env,row,"url"),status=optString(env,row,"status");
+                        if(url.size()<=300&&status.size()<=100)health.emplace(std::move(url),std::move(status));
+                        env->DeleteLocalRef(row);
+                    }
+                    if(cls)env->DeleteLocalRef(cls);env->DeleteLocalRef(array);
+                }
+            }
             bool more=root&&optString(env,root,"hasMore")=="true";if(root){if(optString(env,root,"partial")=="true"&&error.empty())error="Partial collection result";env->DeleteLocalRef(root);}
             auto found=parseCatalogSearch(env,body);
             auto query=pendingDiscoveryQuery.starts_with("@more:")?pendingDiscoveryQuery.substr(6):pendingDiscoveryQuery;
@@ -6853,6 +6875,7 @@ private:
             if(plain){auto local=offlineTracks(self_.getConfigDir()/"music",query);local.insert(local.end(),found.begin(),found.end());found=std::move(local);}
             if(found.empty()&&error.empty())error="No results or catalog unavailable";
             std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;
+            if(!health.empty())extensionHealth_=std::move(health);
             for(auto& t:found){auto it=coverImages_.find(t.art);if(it!=coverImages_.end())t.imageId=it->second;}
             if(!pendingDiscoveryQuery.starts_with("@more:")||!found.empty())searchCache_=std::move(found);
             if(!source.empty())catalogSource_=source;if(!heading.empty())catalogTitle_=heading;if(!subtitle.empty())catalogSubtitle_=subtitle;if(!art.empty())catalogArt_=art;catalogError_=error;catalogMore_=more;catalogBusy_=false;
