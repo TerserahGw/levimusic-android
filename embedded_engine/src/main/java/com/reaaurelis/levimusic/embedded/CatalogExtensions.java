@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class CatalogExtensions {
     private static final Map<String,Long> retryAt=new LinkedHashMap<>();
+    private static final Set<String> verified=new LinkedHashSet<>();
     private CatalogExtensions(){}
     static String endpoint(String input){
         if(input==null||input.length()>300)return "";
@@ -27,8 +28,25 @@ final class CatalogExtensions {
         return System.nanoTime()>=retryAt.getOrDefault(url,Long.MIN_VALUE);
     }
     private static synchronized void failed(String url){
-        retryAt.put(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(60));
+        verified.remove(url);retryAt.put(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(60));
         while(retryAt.size()>16)retryAt.remove(retryAt.keySet().iterator().next());
+    }
+    static synchronized String status(String value){
+        String url=endpoint(value);if(url.isEmpty())return "Invalid HTTPS URL";
+        if(!available(url))return "Cooldown (no valid results)";
+        return verified.contains(url)?"Catalog response verified":"Not tested";
+    }
+    static String report(String raw,JSONArray slots){
+        try{
+            if(slots==null||slots.length()==0)return raw;
+            JSONObject root=raw==null||raw.isEmpty()?new JSONObject():new JSONObject(raw);
+            JSONArray results=new JSONArray();
+            for(int i=0;i<Math.min(2,slots.length());i++){
+                String url=slots.optString(i);
+                results.put(new JSONObject().put("url",url).put("status",status(url)));
+            }
+            return root.put("extensionHealth",results).toString();
+        }catch(Exception e){return raw;}
     }
     static String search(String query,JSONArray slots,String original){
         if(query==null||query.isEmpty()||query.length()>512||query.startsWith("@")||
@@ -40,14 +58,14 @@ final class CatalogExtensions {
             if(Thread.currentThread().isInterrupted())return original;
             String url=endpoint(slots.optString(i));
             if(url.isEmpty()||!seen.add(url)||!available(url))continue;
-            String result=HostedCatalogFallback.search(query,url,original);
+            String result=HostedCatalogFallback.search(query,url,original,true);
             if(Thread.currentThread().isInterrupted())return original;
             if(!Objects.equals(result,original))try{
                 JSONObject response=new JSONObject(result);
                 JSONArray rows=response.optJSONArray("tracks");
                 if(rows!=null&&rows.length()>0){
                     response.put("source","extension");
-                    synchronized(CatalogExtensions.class){retryAt.remove(url);}
+                    synchronized(CatalogExtensions.class){retryAt.remove(url);verified.add(url);while(verified.size()>16)verified.remove(verified.iterator().next());}
                     return response.toString();
                 }
             }catch(Exception ignored){}
