@@ -35,6 +35,9 @@ jobs:
           python3 tests/lyra_beta1_boundaries.py
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_migration_smoke.cpp -o /tmp/lyra-migration && /tmp/lyra-migration
 
+      - name: Verify collection storage round trip, bounds and migration
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_library_storage_smoke.cpp -o /tmp/lyra-library && /tmp/lyra-library
+
       - name: Verify recommendation ranking and replay exclusion
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_recommendation_smoke.cpp -o /tmp/lyra-recommend && /tmp/lyra-recommend
 
