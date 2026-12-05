@@ -78,6 +78,17 @@ public class DiscoveryTest {
         assertTrue(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length<900000);
         assertTrue(result.getBoolean("partial"));assertFalse(result.getBoolean("hasMore"));
     }
+    @Test public void extensionUrlsAndScopeAreRestricted()throws Exception{
+        assertEquals("https://catalog.example/",CatalogExtensions.endpoint("https://catalog.example"));
+        for(String invalid:new String[]{"http://catalog.example","https://user:pw@catalog.example","https://catalog.example?q=x","https://catalog.example/#x","https://127.0.0.1","https://localhost","https://test.local"})
+            assertEquals(invalid,"",CatalogExtensions.endpoint(invalid));
+        JSONArray slots=new JSONArray().put("https://catalog.example");
+        String original="{\"tracks\":[]}";
+        assertEquals(original,CatalogExtensions.search("@browse:VLtest",slots,original));
+        assertEquals(original,CatalogExtensions.search("https://example.com",slots,original));
+        assertEquals(original,CatalogExtensions.search("spotify:track:test",slots,original));
+        assertEquals(original,CatalogExtensions.search("song",new JSONArray(),original));
+    }
     @Test public void browseSectionKeysAreStrict()throws Exception{
         assertEquals("artist",InnerTubeCatalog.entityKind("UCabcdefgh~EgWKAQ%3D"));
         assertEquals("",InnerTubeCatalog.entityKind("UCabcdefgh~https://bad"));
