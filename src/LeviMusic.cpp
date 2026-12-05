@@ -6750,7 +6750,7 @@ private:
             {std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;}
             auto root=makeJson(env,body);
             auto source=root?optString(env,root,"source"):"",heading=root?optString(env,root,"name"):"",subtitle=root?optString(env,root,"subtitle"):"",art=root?optString(env,root,"art"):"",error=root?optString(env,root,"error"):"";
-            bool more=root&&optString(env,root,"hasMore")=="true";if(root)env->DeleteLocalRef(root);
+            bool more=root&&optString(env,root,"hasMore")=="true";if(root){if(optString(env,root,"partial")=="true"&&error.empty())error="Partial collection result";env->DeleteLocalRef(root);}
             auto found=parseCatalogSearch(env,body);
             auto query=pendingDiscoveryQuery.starts_with("@more:")?pendingDiscoveryQuery.substr(6):pendingDiscoveryQuery;
             bool plain=!query.starts_with("@")&&!query.starts_with("https://")&&!query.starts_with("http://")&&!query.starts_with("spotify:");
@@ -6942,7 +6942,8 @@ private:
                             pendingDiscoveryTicket.clear();break;
                         }
                         std::string server;{std::lock_guard lock(mu_);if(aurelisFallback_)server=chruBase_;}
-                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(job.query))+",\"mode\":"+std::to_string(discoveryMode_.load())+",\"server\":"+jsonQuoted(server)+"}";
+                        std::string discoveryInput=job.query;{std::lock_guard lock(mu_);if(job.positionMs==searchEpoch_&&!collectionRefreshName_.empty()&&job.query.starts_with("@browse:"))discoveryInput="@refresh:"+job.query;}
+                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(discoveryInput))+",\"mode\":"+std::to_string(discoveryMode_.load())+",\"server\":"+jsonQuoted(server)+"}";
                         pendingDiscoveryTicket=embedded.call("startDiscovery",request);
                         if(pendingDiscoveryTicket.empty()){std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){catalogError_="Discovery unavailable";catalogBusy_=false;catalogMore_=false;if(pendingCollectionSaveEpoch_==searchEpoch_){pendingCollectionSaveEpoch_=-1;info_="Collection save failed: discovery unavailable";}}}
                         break;
