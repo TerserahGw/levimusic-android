@@ -888,6 +888,22 @@ int main(){
     publish("ONE TWO",0,12000,300,false,{}, {},0,{},"stable seek fixture");renderHook(renderer.data(),screen.data(),nullptr);
     assert(scene.explicitEpoch!=stableEpoch&&scene.previous.empty());
     lyricV3Mode=0;lyricTrackingMode=0;lyricLayoutMode=0;
+    // Global size updates the current cue without moving fixed anchors.
+    lyricTrackingMode=3;lyricTrailFollow=false;
+    for(int side=0;side<=1;++side)for(int layout=0;layout<=8;++layout){
+        scene=Scene{};lyricGlobalScale=100;lyricLayoutMode=layout;
+        pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();
+        cam=pose.position+Vec3{0,1.6f,float(side)*5.f};ptr(rp,profile->camera,cam);
+        publish("ONE TWO",0,12000,3500,false,{}, {},0,{},"global scale fixture "+std::to_string(side)+"-"+std::to_string(layout));
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(!scene.panels.empty());
+        const auto initial=scene.panels.front().anchor;const int font=scene.panels.front().fontPercent;
+        lyricGlobalScale=150;scene.lastFrame=nowMs()-20;
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(!scene.panels.empty()&&scene.panels.front().fontPercent==font*150/100);
+        assert(magnitude2(scene.panels.front().anchor-initial)<.0001f);
+    }
+    lyricGlobalScale=100;lyricTrackingMode=0;lyricLayoutMode=0;
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;
