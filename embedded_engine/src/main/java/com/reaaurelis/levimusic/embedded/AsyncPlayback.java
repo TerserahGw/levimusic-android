@@ -183,18 +183,26 @@ final class AsyncPlayback {
             if(!closed&&!Thread.currentThread().isInterrupted()&&next.equals(prefetchId)&&!result.isEmpty()){prefetched=result;prefetchAt=SystemClock.elapsedRealtime();}
         });
     }
-    synchronized void requestRelated(String video){
-        if(closed||video.equals(relatedId))return;
-        relatedId=video;relatedResult="";
+    private long relatedGeneration;
+    synchronized void requestRelated(String video,boolean force){
+        if(closed||video==null||!video.matches("[A-Za-z0-9_-]{11}"))return;
+        if(!force&&video.equals(relatedId)&&relatedTask!=null&&!relatedTask.isDone())return;
+        relatedId=video;relatedResult="";long ticket=++relatedGeneration;
         if(relatedTask!=null)relatedTask.cancel(true);
-        relatedTask=recommendations.submit(()->{if(closed||Thread.currentThread().isInterrupted())return;String result=LocalEngine.related(video);if(!closed&&video.equals(relatedId))relatedResult=result.isEmpty()?"{}":result;});
+        relatedTask=recommendations.submit(()->{
+            if(closed||Thread.currentThread().isInterrupted())return;
+            String result=LocalEngine.related(video);
+            synchronized(this){
+                if(!closed&&!Thread.currentThread().isInterrupted()&&ticket==relatedGeneration)relatedResult=result.isEmpty()?"{}":result;
+            }
+        });
     }
     String related(String video){return video.equals(relatedId)?relatedResult:"";}
     void command(JSONObject j){
         String c=j.optString("cmd");
         if(c.equals("start")){start(j);return;}
         if(c.equals("prefetch")){prefetch(j.optString("id"));return;}
-        if(c.equals("related")){requestRelated(j.optString("id"));return;}
+        if(c.equals("related")){requestRelated(j.optString("id"),j.optBoolean("force"));return;}
         if(c.equals("stop")){stop();return;}
         if(c.equals("tuning")){int q=Math.max(0,Math.min(3,j.optInt("quality")));if(q!=quality){quality=q;LocalEngine.quality(q);synchronized(this){if(prefetchTask!=null)prefetchTask.cancel(true);prefetched="";prefetchId="";}}}
 

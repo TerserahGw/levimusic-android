@@ -7,6 +7,7 @@
 #include "HudLyricLayout.hpp"
 #include "DefaultSettings.hpp"
 #include "LyraMigration.hpp"
+#include "LyraRecommendations.hpp"
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
 #include "OreUIPalette.hpp"
@@ -6482,10 +6483,10 @@ private:
             std::vector<Track> out;std::set<std::string> seen,heard;auto get=[&](const std::string& n)->const std::vector<Track>&{static const std::vector<Track> empty;auto it=localPlaylists_.find(n);return it==localPlaylists_.end()?empty:it->second;};
             const auto& most=get("Most Played");const auto& recent=get("Recently Played");const auto& favorites=get("Favorites");
             auto append=[&](const std::vector<Track>& tracks){for(const auto& t:tracks)if(out.size()<150&&!heard.contains(t.id)&&seen.insert(t.id).second)out.push_back(t);};
-            if(name==SmartMixNames[1]){for(const auto& t:recent)heard.insert(t.id);for(const auto& t:most)heard.insert(t.id);append(discoveryTracks_);}
+            if(name==SmartMixNames[1]){for(const auto& t:recent)heard.insert(t.id);for(const auto& t:most)heard.insert(t.id);for(const auto& t:favorites)heard.insert(t.id);out=lyra_recommend::rank(discoveryTracks_,heard,lyra_recommend::affinity(favorites,most,recent),50);}
             else if(name==SmartMixNames[2])append(most);
             else if(name==SmartMixNames[3]){for(size_t i=0;i<std::min<size_t>(25,recent.size());++i)heard.insert(recent[i].id);append(favorites);}
-            else{append(most);append(favorites);append(recent);std::mt19937 rng(static_cast<uint32_t>(dayNow()));std::shuffle(out.begin(),out.end(),rng);}
+            else{append(most);append(favorites);append(recent);append(discoveryTracks_);std::mt19937 rng(static_cast<uint32_t>(dayNow()));std::shuffle(out.begin(),out.end(),rng);out=lyra_recommend::rank(out,{},lyra_recommend::affinity(favorites,most,recent),50);}
             if(out.size()>50)out.resize(50);return out;
         };
         auto listeningTick=std::chrono::steady_clock::now(),listeningFlush=listeningTick;bool countedPlaying=false;
@@ -6827,11 +6828,17 @@ private:
             if(!relatedTrack.empty()){
                 auto data=embedded.call("playback","{\"cmd\":\"relatedResult\",\"id\":"+jsonQuoted(relatedTrack)+"}");
                 if(!data.empty()){
-                    auto suggestions=parseCatalogSearch(env,data,12);std::lock_guard lock(mu_);
+                    auto suggestions=parseCatalogSearch(env,data,24);std::lock_guard lock(mu_);
                     if(!standalonePlaylistQueue_&&playingTrack.id==relatedTrack){
                         std::set<std::string> heard;auto recent=localPlaylists_.find("Recently Played");if(recent!=localPlaylists_.end())for(size_t i=0;i<std::min<size_t>(35,recent->second.size());++i)heard.insert(recent->second[i].id);
-                        for(const auto& item:suggestions)if(!heard.contains(item.id)){std::erase_if(discoveryTracks_,[&](const Track& t){return t.id==item.id;});discoveryTracks_.insert(discoveryTracks_.begin(),item);if(discoveryTracks_.size()>100)discoveryTracks_.resize(100);}
-                        for(auto& item:suggestions){if(queueTracks_.size()>=7)break;if(!heard.contains(item.id)&&std::none_of(queueTracks_.begin(),queueTracks_.end(),[&](const Track& t){return t.id==item.id;}))queueTracks_.push_back(std::move(item));}
+                        auto collection=[&](const char* name)->const std::vector<Track>&{static const std::vector<Track> empty;auto it=localPlaylists_.find(name);return it==localPlaylists_.end()?empty:it->second;};
+                        heard.insert(playingTrack.id);
+                        const auto taste=lyra_recommend::affinity(collection("Favorites"),collection("Most Played"),collection("Recently Played"));
+                        auto ranked=lyra_recommend::rank(suggestions,heard,taste,24,playingTrack.artist);
+                        for(auto it=ranked.rbegin();it!=ranked.rend();++it){std::erase_if(discoveryTracks_,[&](const Track& t){return t.id==it->id;});discoveryTracks_.insert(discoveryTracks_.begin(),*it);if(discoveryTracks_.size()>100)discoveryTracks_.resize(100);}
+                        for(const auto& t:queueTracks_)heard.insert(t.id);
+                        auto next=lyra_recommend::rank(ranked,heard,taste,queueTracks_.size()<7?7-queueTracks_.size():0,playingTrack.artist);
+                        for(auto& item:next)queueTracks_.push_back(std::move(item));
                     }
                     relatedTrack.clear();
                 }
@@ -6862,7 +6869,7 @@ private:
                             playSelected(target);
                         }else{
                             {std::lock_guard lock(mu_);queueTracks_={playingTrack};standalonePlaylistQueue_=false;standaloneQueueSelection_=false;shuffle_=false;playlistOrder_.clear();info_="Starting song radio";}
-                            relatedTrack=seed;embedded.call("playback","{\"cmd\":\"related\",\"id\":"+jsonQuoted(seed)+"}");
+                            relatedTrack=seed;embedded.call("configureDiscovery",std::to_string(discoveryMode_.load()));embedded.call("playback","{\"cmd\":\"related\",\"force\":true,\"id\":"+jsonQuoted(seed)+"}");
                         }
                         break;
                     }

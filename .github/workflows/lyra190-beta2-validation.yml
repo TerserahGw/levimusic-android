@@ -35,6 +35,9 @@ jobs:
           python3 tests/lyra_beta1_boundaries.py
           g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_migration_smoke.cpp -o /tmp/lyra-migration && /tmp/lyra-migration
 
+      - name: Verify recommendation ranking and replay exclusion
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_recommendation_smoke.cpp -o /tmp/lyra-recommend && /tmp/lyra-recommend
+
       - name: Verify launcher module registration budget
         run: python3 tests/launcher_config_budget.py
 

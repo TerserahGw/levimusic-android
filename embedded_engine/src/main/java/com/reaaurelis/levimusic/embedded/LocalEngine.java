@@ -383,8 +383,8 @@ public final class LocalEngine {
         for(String g:new String[]{"rock","metal","jazz","lofi","acoustic","classical","remix","live","instrumental","nightcore","rap","pop","hardstyle","dubstep"})if(t.contains(g))score+=title.contains(g)?3:-2;if(t.equals(title))score-=12;return score;}
     public static String related(String video){
         if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
-        if(cancelled)return "";String key="music-radio:"+video;String cached=cached(key);if(cached!=null)return cached;
-        MusicSourceManager manager=discovery;
+        if(cancelled)return "";MusicSourceManager manager=discovery;
+        String key="music-radio:"+(manager==null?0:manager.preference())+":"+video;String cached=cached(key);if(cached!=null)return cached;
         if(manager!=null){
             JSONArray radio=manager.radio(video);
             if(radio.length()>0)try{return remember(key,reply(radio,""),radio.length());}catch(Exception ignored){}
