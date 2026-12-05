@@ -340,11 +340,11 @@ public final class LocalEngine {
         String raw=search(input);
         if(cancelled||Thread.currentThread().isInterrupted()||input.startsWith("@"))return raw;
         JSONObject result=raw==null||raw.isEmpty()?new JSONObject():new JSONObject(raw);JSONArray rows=result.optJSONArray("tracks");
-        if(rows!=null&&rows.length()>0)return raw;
+        if(rows!=null&&rows.length()>0)return CatalogExtensions.report(raw,extensions);
         if(SpotifyLink.parse(input)!=null)return raw;
         String extended=CatalogExtensions.search(input,extensions,raw);
-        if(!Objects.equals(extended,raw)||cancelled||Thread.currentThread().isInterrupted()||server.isEmpty())return extended;
-        return HostedCatalogFallback.search(input,server,raw);
+        if(!Objects.equals(extended,raw)||cancelled||Thread.currentThread().isInterrupted()||server.isEmpty())return CatalogExtensions.report(extended,extensions);
+        return CatalogExtensions.report(HostedCatalogFallback.search(input,server,raw),extensions);
     }
     // NewPipe discovery is serialized separately from stream resolution and caption retrieval.
     private static final Object SEARCH_LOCK=new Object();
