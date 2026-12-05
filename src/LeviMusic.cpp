@@ -2992,7 +2992,7 @@ public:
             if(value!="true"&&value!="false")return false;
             {std::lock_guard lock(mu_);
                 open_=value=="true";
-                if(!open_){settingsOpen_=false;typing_=false;}
+                if(!open_){settingsOpen_=false;typing_=false;classicExtensionEdit_=-1;}
                 panelToggled_=std::chrono::steady_clock::now();}
             paint();return true;
         }
@@ -3195,7 +3195,7 @@ public:
     bool enable(){
         {
             std::lock_guard lock(mu_);
-            shutdown_=false;open_=false;settingsOpen_=false;typing_=false;menuPointers_.clear();
+            shutdown_=false;open_=false;settingsOpen_=false;typing_=false;classicExtensionEdit_=-1;menuPointers_.clear();
             hudGesturePointers_.clear();
         }
         restoringSettings_=true;
@@ -5020,7 +5020,8 @@ private:
         }
         if(settingsOpen){
             if(l.close.contains(e.x,e.y)||!l.outer.contains(e.x,e.y)){
-                std::lock_guard lock(mu_);settingsOpen_=false;bindingAction_=-1;classicExtensionEdit_=-1;typing_=false;
+                {std::lock_guard lock(mu_);settingsOpen_=false;bindingAction_=-1;classicExtensionEdit_=-1;typing_=false;}
+                pl::input::hideKeyboard();
             }else if(settingsAdvanced(l).contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);settingsOpen_=false;open_=false;
                     panelToggled_=std::chrono::steady_clock::now();}
@@ -5029,8 +5030,9 @@ private:
                 bool category=false;
                 for(int row=0;row<13;++row)if(settingsCategoryRow(l,row).contains(e.x,e.y)){
                     const int page=settingsSidebarPage(settingsPage,row);if(page<0)continue;
-                    std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;settingsScroll_=classicSettingScroll_[size_t(page)];
-                    bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();
+                    {std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;settingsScroll_=classicSettingScroll_[size_t(page)];
+                    classicExtensionEdit_=-1;typing_=false;bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();}
+                    pl::input::hideKeyboard();
                     category=true;break;
                 }
                 if(!category){
@@ -5439,7 +5441,7 @@ private:
         std::string title,artist,info,query,lyric,coverImage,coverUrl,worldTrack;
         std::vector<Track> tracks,queueTracks;
         std::vector<std::string> playlistNames;
-        std::string localFolder,discoveryHeading,discoveryHint,discoveryError,collectionMenu;bool browseOpen=false;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
+        std::string localFolder,discoveryHeading,discoveryHint,discoveryError,collectionMenu;int extensionEditing=-1;bool browseOpen=false;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
         std::string activePlaylist;
         std::vector<Lyric> timedLyrics;
         float lyricAge=100.f;
@@ -5454,7 +5456,7 @@ private:
             title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;worldTrack=lyricTrackKey_;
             if(open_&&!modernMenu_&&!webVisible_){if(rightTab_==0||(rightTab_==3&&libraryMode_==2))tracks=results_;if(rightTab_==1)queueTracks=queueTracks_;if(rightTab_==3&&libraryMode_==1)playlistNames=classicLibraryLocked();localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
-            collectionMenu=classicCollectionMenu_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
+            collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
             if(worldLyrics3D_||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
@@ -5688,7 +5690,7 @@ private:
                 withAlpha(ambientSecondary,30),19.f);
             box({l.outer.x+21*u,l.outer.y+17*u,3*u,25*u},ambientSoft,2.f);
             text(l.outer.x+34*u,l.outer.y+35*u,"AURELIS / SETTINGS",18*u,C_TEXT,32);
-            text(l.outer.x+34*u,l.outer.y+52*u,settingsPage==16?lm_world3d::motionDiagnostics():"Changes are saved automatically",8.6f*u,C_DIM,90);
+            text(l.outer.x+34*u,l.outer.y+52*u,settingsPage==16?lm_world3d::motionDiagnostics():extensionEditing>=0?"HTTPS URL: "+query+"_":settingsPage==6?"Catalog sources: search query sent only on enabled fallback":"Changes are saved automatically",8.6f*u,C_DIM,90);
             box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
             
@@ -5743,6 +5745,10 @@ private:
                         const std::string slot(1,extensionKey.back());
                         const auto url=remembered(("extensionUrl"+slot).c_str(),"");
                         std::string label=extensionKey.starts_with("extensionDelete")?"REMOVE":url.empty()?"ADD":"EDIT";
+                        if(extensionKey.starts_with("extensionEdit")){
+                            const auto shown=extensionEditing==slot[0]-'0'?query:url;
+                            if(!shown.empty())text(row.x+14*u,row.y+row.h*.88f,shown,7.f*u,C_DIM,45);
+                        }
                         box({row.x+row.w-87*u,row.y+6*u,74*u,row.h-12*u},withAlpha(ambientAccent,180),8.f);
                         text(row.x+row.w-80*u,row.y+row.h*.60f,label,10.f*u,C_TEXT,10);
                     }else if(std::string_view(item.key)=="menuRenderer"){
@@ -7078,6 +7084,10 @@ private:
                             std::lock_guard lock(mu_);info_="Collection save failed: unsupported name or size";break;}
                         if(!refresh.empty())name=refresh;
                         auto existing=savedCollectionName(meta.source);
+                        if(refresh.empty()&&existing.empty()&&localPlaylists_.contains(name)){
+                            const auto title=name;
+                            for(int suffix=2;suffix<=500;++suffix){auto candidate=title+" ("+std::to_string(suffix)+")";if(candidate.size()>120)break;if(!localPlaylists_.contains(candidate)){name=std::move(candidate);break;}}
+                        }
                         const bool replacing=!refresh.empty()&&existing==refresh&&localPlaylists_.contains(refresh);
                         if((!existing.empty()&&!replacing)||(!refresh.empty()&&!replacing)||
                            (!replacing&&(localPlaylists_.contains(name)||localPlaylists_.size()>=500))){
