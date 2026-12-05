@@ -60,19 +60,20 @@ constexpr std::string_view LocalFolderPrefix="@folder:";
 constexpr std::array<std::string_view,4> SmartMixNames{{"Smart / Daily Mix","Smart / Discover Mix","Smart / On Repeat","Smart / Forgotten Favorites"}};
 bool smartMixName(const std::string& name){return std::find(SmartMixNames.begin(),SmartMixNames.end(),name)!=SmartMixNames.end();}
 bool libraryReadOnly(const std::string& name){return smartMixName(name)||name.starts_with("Local Storage")||name.starts_with(LibrarySearchPrefix)||name=="Recently Added"||name=="Most Played"||name=="Recently Played";}
-int libraryGroup(const std::string& name){
+int libraryGroup(const std::string& name,const std::set<std::string>& albums){
+    if(albums.contains(name))return 5;
     if(name=="Offline"||name.starts_with("Local Storage"))return 3;
     if(smartMixName(name))return 2;
     if(name=="Favorites"||name=="Recently Added"||name=="Recently Played"||name=="Most Played")return 1;
     return 4;
 }
-constexpr std::array<std::string_view,4> LibraryGroups{{"@personal","@smart","@device","@playlists"}};
-std::vector<std::string> visibleLibrary(const std::vector<std::string>& names,const std::string& folder){
+constexpr std::array<std::string_view,5> LibraryGroups{{"@personal","@smart","@device","@playlists","@albums"}};
+std::vector<std::string> visibleLibrary(const std::vector<std::string>& names,const std::string& folder,const std::set<std::string>& albums){
     std::vector<std::string> out;std::set<std::string> seen;
     const std::string root="Local Storage";
     if(folder.empty()){
         for(size_t i=0;i<LibraryGroups.size();++i)
-            if(i==3||std::any_of(names.begin(),names.end(),[&](const std::string& n){return libraryGroup(n)==int(i+1);}))
+            if(i==3||std::any_of(names.begin(),names.end(),[&](const std::string& n){return libraryGroup(n,albums)==int(i+1);}))
                 out.push_back("@folder:"+std::string(LibraryGroups[i]));
         return out;
     }
@@ -81,7 +82,7 @@ std::vector<std::string> visibleLibrary(const std::vector<std::string>& names,co
     if(group!=LibraryGroups.end()){
         int kind=int(std::distance(LibraryGroups.begin(),group))+1;
         std::vector<std::string> items;
-        for(const auto& name:names)if(libraryGroup(name)==kind&&!name.starts_with("Local Storage / "))
+        for(const auto& name:names)if(libraryGroup(name,albums)==kind&&!name.starts_with("Local Storage / "))
             if(seen.insert(name).second)items.push_back(name==root?"@folder:"+root:name);
         if(kind==1){for(const auto* preferred:{"Favorites","Recently Played","Recently Added","Most Played"})if(std::find(items.begin(),items.end(),preferred)!=items.end())out.emplace_back(preferred);}
         else{std::sort(items.begin(),items.end());out.insert(out.end(),items.begin(),items.end());}
@@ -106,6 +107,7 @@ std::string libraryLabel(const std::string& key,const std::string& folder){
         if(path=="@smart")return "Smart mixes";
         if(path=="@device")return "Offline & device";
         if(path=="@playlists")return "Your playlists";
+        if(path=="@albums")return "Your albums";
         auto slash=path.rfind('/');
         return slash==std::string::npos?path:path.substr(slash+1+(slash+1<path.size()&&path[slash+1]==' '?1:0));
     }
@@ -2755,7 +2757,11 @@ class LeviMusic {
     struct CollectionMeta {std::string source,title,artist,art;};
     mutable std::mutex collectionMetaMu_;
     std::map<std::string,CollectionMeta> collectionMeta_;
-    std::string collectionRefreshName_;
+    std::string collectionRefreshName_,classicCollectionMenu_;
+    std::vector<std::string> classicLibraryLocked()const{
+        std::set<std::string> albums;{std::lock_guard lock(collectionMetaMu_);for(const auto& [name,m]:collectionMeta_)if(m.source.starts_with("@browse:MPRE"))albums.insert(name);}
+        return visibleLibrary(playlistNames_,localFolder_,albums);
+    }
     std::string savedCollectionName(std::string_view source)const{
         std::lock_guard lock(collectionMetaMu_);
         for(const auto& [name,m]:collectionMeta_)if(m.source==source)return name;
@@ -2907,7 +2913,7 @@ public:
         if(shutdown_||query.empty()||query.size()>1500||jobs_.size()>=30)return false;
         if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
         else {
-            ++searchEpoch_;pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();collectionRefreshName_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
+            ++searchEpoch_;classicCollectionMenu_.clear();pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();collectionRefreshName_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
             searchCache_.clear();if(rightTab_==0){results_.clear();page_=0;selected_=-1;}
             resetClassicBulkLocked();hintQuery_.clear();hintJson_="[]";hintFirst_.clear();
             std::erase_if(jobs_,[](const Job& j){return j.action==Action::Search||j.action==Action::Suggest;});
@@ -4946,7 +4952,7 @@ private:
                         }));
                 }else count=rightTab_==0?results_.size():rightTab_==1?queueTracks_.size():
                     rightTab_==2?lyrics_.size():
-                    (libraryMode_==1?visibleLibrary(playlistNames_,localFolder_).size():results_.size());
+                    (libraryMode_==1?classicLibraryLocked().size():results_.size());
                 const int visible=settingsOpen_?7:int(l.rows.size());
                 const int limit=std::max(0,int(count)-visible);
                 const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,34*l.s))),0,limit);
@@ -5165,12 +5171,12 @@ private:
             }else{
                 int selected=-1;
                 std::string id,name;
-                bool plus=false,minus=false,playlistAdd=false,playlistRemove=false,offlineSave=false,queueUp=false,queueDown=false,saveCollection=false;
+                bool plus=false,minus=false,playlistAdd=false,playlistRemove=false,offlineSave=false,queueUp=false,queueDown=false,saveCollection=false,collectionMenuHandled=false;std::string removeCollectionName;
                 int lyricTarget=-1;
                 bool renamePlaylist=false,deletePlaylist=false;
                 {
                     std::lock_guard lock(mu_);
-                    auto visible=visibleLibrary(playlistNames_,localFolder_);
+                    auto visible=classicLibraryLocked();
                     for(size_t i=0;i<l.rows.size();i++){
                         int index=page_+static_cast<int>(i);
                         const bool inRange=tab==0?index<static_cast<int>(results_.size()):
@@ -5192,7 +5198,14 @@ private:
                         playlistRemove=tab==3 && mode==2 && !libraryReadOnly(activePlaylist_) &&
                             e.x>l.rows[i].x+l.rows[i].w-42*l.s;
                         if(tab==0){id=results_[static_cast<size_t>(index)].id;
-                            if(saveOffline)offlineSave=true;if(catalogEntity(id)){saveCollection=plus&&saveableCatalogEntity(id);plus=false;playlistAdd=false;offlineSave=false;}}
+                            if(saveOffline)offlineSave=true;if(catalogEntity(id)){
+                                if(plus&&saveableCatalogEntity(id)){
+                                    collectionMenuHandled=true;
+                                    if(classicCollectionMenu_==id){removeCollectionName=savedCollectionName("@browse:"+id.substr(7));saveCollection=removeCollectionName.empty();classicCollectionMenu_.clear();}
+                                    else classicCollectionMenu_=id;
+                                }else classicCollectionMenu_.clear();
+                                plus=false;playlistAdd=false;offlineSave=false;
+                            }else classicCollectionMenu_.clear();}
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
                         else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
                         else if(mode==1)name=visible[static_cast<size_t>(index)];
@@ -5206,7 +5219,8 @@ private:
                 }
                 if(selected>=0){
                     if(bulkZone&&bulk&&!id.empty()&&!catalogEntity(id)){std::lock_guard lock(mu_);if(classicBulk_&&classicBulkScope_==bulkScopeLocked()){if(classicBulkIds_.contains(id))classicBulkIds_.erase(id);else classicBulkIds_.insert(id);}}
-                    else if(tab==0)addJob(saveCollection?Action::SaveCollection:plus?Action::QueueAdd:
+                    else if(tab==0&&collectionMenuHandled){if(saveCollection)addJob(Action::SaveCollection,id);else if(!removeCollectionName.empty())addJob(Action::PlaylistDelete,removeCollectionName);}
+                    else if(tab==0)addJob(plus?Action::QueueAdd:
                                       playlistAdd?Action::PlaylistAdd:
                                       offlineSave?Action::OfflineSave:Action::Select,id);
                     else if(tab==1){if(queueUp||queueDown)addJob(Action::QueueEdit,std::string(queueUp?"up\n":"down\n")+id);else addJob(minus?Action::QueueRemove:Action::QueuePlay,id);}
@@ -5384,7 +5398,7 @@ private:
         std::string title,artist,info,query,lyric,coverImage,coverUrl,worldTrack;
         std::vector<Track> tracks,queueTracks;
         std::vector<std::string> playlistNames;
-        std::string localFolder,discoveryHeading,discoveryHint,discoveryError;bool browseOpen=false;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
+        std::string localFolder,discoveryHeading,discoveryHint,discoveryError,collectionMenu;bool browseOpen=false;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
         std::string activePlaylist;
         std::vector<Lyric> timedLyrics;
         float lyricAge=100.f;
@@ -5398,8 +5412,8 @@ private:
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
             coverImage=coverImageId_;coverUrl=coverUrl_;worldTrack=lyricTrackKey_;
-            if(open_&&!modernMenu_&&!webVisible_){if(rightTab_==0||(rightTab_==3&&libraryMode_==2))tracks=results_;if(rightTab_==1)queueTracks=queueTracks_;if(rightTab_==3&&libraryMode_==1)playlistNames=visibleLibrary(playlistNames_,localFolder_);localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
-            discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
+            if(open_&&!modernMenu_&&!webVisible_){if(rightTab_==0||(rightTab_==3&&libraryMode_==2))tracks=results_;if(rightTab_==1)queueTracks=queueTracks_;if(rightTab_==3&&libraryMode_==1)playlistNames=classicLibraryLocked();localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
+            collectionMenu=classicCollectionMenu_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
             if(worldLyrics3D_||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
@@ -6306,7 +6320,13 @@ private:
                      (songs[n].artist.empty()||libraryLower(songs[n].artist)=="unknown artist"||libraryLower(songs[n].artist)=="<unknown>")?(songs[n].id.starts_with("offline:")?"Offline":songs[n].id.starts_with("local_")?"Local Storage":songs[n].id.starts_with("spotify:")?"Spotify":"YouTube"):songs[n].artist,8.8f*u,
                      withAlpha(C_DIM,static_cast<uint8_t>(255.f*rowIn)),maxChars);
                 if(catalogEntity(songs[n].id)){
-                    icon(saveableCatalogEntity(songs[n].id)?"plus":"chevron-right",row.x+row.w-27*u,row.y+5*u,18*u);
+                    if(saveableCatalogEntity(songs[n].id)){
+                        if(collectionMenu==songs[n].id){
+                            const bool saved=!savedCollectionName("@browse:"+songs[n].id.substr(7)).empty();
+                            box({row.x+row.w-44*u,row.y+3*u,41*u,row.h-6*u},withAlpha(ambientAccent,210),6.f);
+                            text(row.x+row.w-40*u,row.y+17*u,saved?"REMOVE":"SAVE",7.5f*u,C_TEXT,7);
+                        }else icon("ellipsis",row.x+row.w-27*u,row.y+5*u,18*u);
+                    }else icon("chevron-right",row.x+row.w-27*u,row.y+5*u,18*u);
                 }else if(classicBulk&&!isRadio){
                     icon(chosen?"check":"plus",row.x+row.w-28*u,row.y+5*u,18*u);
                 }else if(isRadio && n>0){
