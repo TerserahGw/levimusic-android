@@ -49,7 +49,14 @@ final class CatalogExplorer {
         x.cursor=page.continuation;
         if(!x.cursor.isEmpty()&&(cursor.equals(x.cursor)||old==x.rows.length()||x.rows.length()>=2000)){sessions.remove(input);return empty("Collection continuation incomplete; refresh to retry");}
         x.time=System.nanoTime();
-        sessions.put(input,x);while(sessions.size()>6)sessions.remove(sessions.keySet().iterator().next());
+        sessions.put(input,x);
+        long cutoff=System.nanoTime()-java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
+        sessions.entrySet().removeIf(e->!e.getKey().equals(input)&&e.getValue().time<cutoff);
+        int total=0;for(Session s:sessions.values())total+=s.rows.length();
+        while(sessions.size()>1&&(sessions.size()>6||total>4000)){
+            String oldest=sessions.keySet().iterator().next();if(oldest.equals(input))break;
+            total-=sessions.remove(oldest).rows.length();
+        }
         return response(x);
     }
     private static String response(Session x)throws Exception{return new JSONObject().put("ok",true).put("tracks",x.rows).put("name",x.title)
