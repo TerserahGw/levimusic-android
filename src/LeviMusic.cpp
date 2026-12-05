@@ -120,7 +120,7 @@ struct Track {
     std::string artist;
     std::string art;
     std::string imageId;
-    std::string album{};
+    std::string album{},kind{},artistId{},albumId{};
 };
 bool catalogEntity(std::string_view id){return id.starts_with("browse:");}
 constexpr std::array<std::string_view,5> DiscoveryCategories{"songs","videos","albums","artists","playlists"};
@@ -1615,7 +1615,7 @@ std::vector<Track> parseCatalogSearch(JNIEnv* env,const std::string& source,int 
             song.id=optString(env,object,"id");
             song.title=optString(env,object,"title");
             song.artist=optString(env,object,"artist");
-            song.art=optString(env,object,"art");song.album=optString(env,object,"album");
+            song.art=optString(env,object,"art");song.album=optString(env,object,"album");song.kind=optString(env,object,"kind");song.artistId=optString(env,object,"artistId");song.albumId=optString(env,object,"albumId");
             if(!song.id.empty()&&!song.title.empty())tracks.push_back(std::move(song));
             env->DeleteLocalRef(object);
         }
@@ -2689,7 +2689,7 @@ class LeviMusic {
     int coverCount_=0;
     std::map<std::string,std::string> coverImages_;
     int selected_=-1,page_=0,volume_=75,elapsed_=0,total_=0;
-    std::string catalogQuery_,catalogSource_,catalogTitle_,catalogError_,hintQuery_,hintJson_="[]",hintFirst_;
+    std::string catalogQuery_,catalogSource_,catalogTitle_,catalogSubtitle_,catalogArt_,catalogError_,hintQuery_,hintJson_="[]",hintFirst_;
     int searchEpoch_=0;
     std::atomic<int> classicSearchCategory_{0};
     std::atomic<bool> catalogMore_{false},catalogBusy_{false};
@@ -2816,14 +2816,14 @@ public:
                     std::clamp<int64_t>(age,0,useBridge_?1300:30000)));
             }
         }
-        std::string offlineStatus,catalogSource,catalogTitle,catalogError,catalogQuery,hintQuery,hintJson;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;catalogSource=catalogSource_;catalogTitle=catalogTitle_;catalogError=catalogError_;catalogQuery=catalogQuery_;hintQuery=hintQuery_;hintJson=hintJson_;}
+        std::string offlineStatus,catalogSource,catalogTitle,catalogSubtitle,catalogArt,catalogError,catalogQuery,hintQuery,hintJson;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;catalogSource=catalogSource_;catalogTitle=catalogTitle_;catalogSubtitle=catalogSubtitle_;catalogArt=catalogArt_;catalogError=catalogError_;catalogQuery=catalogQuery_;hintQuery=hintQuery_;hintJson=hintJson_;}
         auto boolean=[](bool v){return v?"true":"false";};
         auto list=[](const std::vector<Track>& tracks){
             std::string out="[";
             for(size_t i=0;i<std::min<size_t>(tracks.size(),5000);++i){
                 const auto& t=tracks[i];if(i)out+=',';
                 out+="{\"id\":"+jsonQuoted(t.id)+",\"title\":"+jsonQuoted(t.title)+
-                    ",\"artist\":"+jsonQuoted(t.artist)+",\"art\":"+jsonQuoted(t.art)+",\"album\":"+jsonQuoted(t.album)+"}";
+                    ",\"artist\":"+jsonQuoted(t.artist)+",\"art\":"+jsonQuoted(t.art)+",\"album\":"+jsonQuoted(t.album)+",\"kind\":"+jsonQuoted(t.kind)+",\"artistId\":"+jsonQuoted(t.artistId)+",\"albumId\":"+jsonQuoted(t.albumId)+"}";
             }
             return out+"]";
         };
@@ -2838,7 +2838,7 @@ public:
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
-        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
+        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
@@ -2874,7 +2874,7 @@ public:
         if(shutdown_||query.empty()||query.size()>1500||jobs_.size()>=30)return false;
         if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
         else {
-            ++searchEpoch_;catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogError_.clear();
+            ++searchEpoch_;catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
             searchCache_.clear();if(rightTab_==0){results_.clear();page_=0;selected_=-1;}
             resetClassicBulkLocked();hintQuery_.clear();hintJson_="[]";hintFirst_.clear();
             std::erase_if(jobs_,[](const Job& j){return j.action==Action::Search||j.action==Action::Suggest;});
@@ -6378,13 +6378,6 @@ private:
         JNIEnv* env=scope.env;
         lm_embedded::Engine embedded(env,enabled_);
         HybridPlayer player(embedded);
-        auto localCatalog=[&](const char* operation,const std::string& input,int limit=5000){
-            if(!embeddedEnabled_){catalogMore_=false;return std::vector<Track>{};}
-            if(std::string_view(operation)=="search")embedded.call("configureDiscovery",std::to_string(discoveryMode_.load()));
-            auto reply=embedded.call(operation,canonicalSpotifyShare(input));if(reply.empty()){catalogMore_=false;std::lock_guard lock(mu_);catalogSource_.clear();return std::vector<Track>{};}
-            if(std::string_view(operation)=="search"){auto meta=makeJson(env,reply);catalogMore_=meta&&optString(env,meta,"hasMore")=="true";{std::lock_guard lock(mu_);catalogSource_=meta?optString(env,meta,"source"):"";}if(meta)env->DeleteLocalRef(meta);}
-            return parseCatalogSearch(env,reply,limit);
-        };
         auto localPlaylist=[&](const std::string& url){
             ImportedPlaylist result;
             if(embeddedEnabled_){embedded.call("configureDiscovery",std::to_string(discoveryMode_.load()));auto json=embedded.call("search",canonicalSpotifyShare(url));result.tracks=parseCatalogSearch(env,json,5000);
@@ -6585,14 +6578,14 @@ private:
 #endif
             saveRecovery(player.position(env),player.duration(env));
         };
-        auto playSelected=[&](){
+        auto playSelected=[&](Track requested=Track{}){
             const int resume=std::exchange(resumePosition,0);
             recoveryPending=false;pendingTrack={};pendingKey.clear();pendingResume=0;embeddedLoading_=false;prefetchedTrack.clear();relatedTrack.clear();autoNextQueued=false;
             Track tr;int vol;std::string key;
             {
                 std::lock_guard lock(mu_);
-                if(selected_<0||selected_>=static_cast<int>(results_.size()))return;
-                tr=results_[static_cast<size_t>(selected_)];if(catalogEntity(tr.id))return;
+                if(requested.id.empty()){if(selected_<0||selected_>=static_cast<int>(results_.size()))return;tr=results_[static_cast<size_t>(selected_)];}else tr=std::move(requested);
+                if(catalogEntity(tr.id))return;
                 if(tr.id!=reconnectId||resume==0){reconnectId=tr.id;reconnectAttempts=0;lastGoodPosition=0;lastGoodDuration=0;}
                 if(!standalonePlaylistQueue_&&!standaloneQueueSelection_){
                     queueTracks_.clear();queueTracks_.push_back(tr);
@@ -6675,7 +6668,7 @@ private:
             pendingDiscoveryTicket.clear();
             {std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;}
             auto root=makeJson(env,body);
-            auto source=root?optString(env,root,"source"):"",heading=root?optString(env,root,"name"):"",error=root?optString(env,root,"error"):"";
+            auto source=root?optString(env,root,"source"):"",heading=root?optString(env,root,"name"):"",subtitle=root?optString(env,root,"subtitle"):"",art=root?optString(env,root,"art"):"",error=root?optString(env,root,"error"):"";
             bool more=root&&optString(env,root,"hasMore")=="true";if(root)env->DeleteLocalRef(root);
             auto found=parseCatalogSearch(env,body);
             auto query=pendingDiscoveryQuery.starts_with("@more:")?pendingDiscoveryQuery.substr(6):pendingDiscoveryQuery;
@@ -6685,7 +6678,7 @@ private:
             std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;
             for(auto& t:found){auto it=coverImages_.find(t.art);if(it!=coverImages_.end())t.imageId=it->second;}
             if(!pendingDiscoveryQuery.starts_with("@more:")||!found.empty())searchCache_=std::move(found);
-            catalogSource_=source;catalogTitle_=heading;catalogError_=error;catalogMore_=more;catalogBusy_=false;
+            if(!source.empty())catalogSource_=source;if(!heading.empty())catalogTitle_=heading;if(!subtitle.empty())catalogSubtitle_=subtitle;if(!art.empty())catalogArt_=art;catalogError_=error;catalogMore_=more;catalogBusy_=false;
             if(rightTab_==0){results_=searchCache_;if(!pendingDiscoveryQuery.starts_with("@more:")){selected_=-1;page_=0;}}
             contentChanged_=std::chrono::steady_clock::now();
         };
@@ -6849,7 +6842,8 @@ private:
                             std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){searchCache_=std::move(found);if(rightTab_==0)results_=searchCache_;catalogBusy_=false;catalogMore_=false;}
                             pendingDiscoveryTicket.clear();break;
                         }
-                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(job.query))+",\"mode\":"+std::to_string(discoveryMode_.load())+"}";
+                        std::string server;{std::lock_guard lock(mu_);if(aurelisFallback_)server=chruBase_;}
+                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(job.query))+",\"mode\":"+std::to_string(discoveryMode_.load())+",\"server\":"+jsonQuoted(server)+"}";
                         pendingDiscoveryTicket=embedded.call("startDiscovery",request);
                         if(pendingDiscoveryTicket.empty()){std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){catalogError_="Discovery unavailable";catalogBusy_=false;catalogMore_=false;}}
                         break;
@@ -6861,7 +6855,7 @@ private:
                         if(seed!=playingTrack.id){
                             auto target=findManagedTrack(seed);if(target.id.empty())break;
                             {std::lock_guard lock(mu_);results_={target};selected_=0;standalonePlaylistQueue_=false;standaloneQueueSelection_=false;shuffle_=false;playlistOrder_.clear();}
-                            playSelected();
+                            playSelected(target);
                         }else{
                             {std::lock_guard lock(mu_);queueTracks_={playingTrack};standalonePlaylistQueue_=false;standaloneQueueSelection_=false;shuffle_=false;playlistOrder_.clear();info_="Starting song radio";}
                             relatedTrack=seed;embedded.call("playback","{\"cmd\":\"related\",\"id\":"+jsonQuoted(seed)+"}");
@@ -6880,7 +6874,7 @@ private:
 #if defined(LEVI_STANDALONE)
                         {std::lock_guard lock(mu_);standalonePlaylistQueue_=false;shuffle_=false;playlistOrder_.clear();}
 #endif
-                        playSelected();break;
+                        if(!job.query.empty()){auto target=findManagedTrack(job.query);if(!target.id.empty())playSelected(target);}else playSelected();break;
                     }
 #if defined(LEVI_STANDALONE)
                     case Action::DownloadControl:
@@ -6951,7 +6945,7 @@ private:
                                 shuffle_=saved.shuffle;playlistOrder_=saved.order;queueTracks_=saved.queue;activePlaylist_=saved.playlist;}
                             resumePosition=saved.position;playSelected();
                         }else if(player.embedded()&&player.ended()){
-                            playSelected();
+                            if(!playingTrack.id.empty())playSelected(playingTrack);else playSelected();
                         }else if(player.embedded()){
                             player.toggle(env);
                         }else if(player.isPlaying(env)){
@@ -6965,57 +6959,38 @@ private:
                         break;
                     }
                     case Action::ShuffleToggle:{
-                        bool okay=false;
-                        {
-                            std::lock_guard lock(mu_);
-                            if(standalonePlaylistQueue_&&!playlistOrder_.empty()&&selected_>=0&&selected_<int(results_.size())){
-                                shuffle_=!shuffle_;
-                                Track current=results_[static_cast<size_t>(selected_)];
-                                results_=playlistOrder_;
-                                if(shuffle_){
-                                    std::erase_if(results_,[&](const Track& item){return item.id==current.id;});
-                                    std::mt19937 rng(static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
-                                    std::shuffle(results_.begin(),results_.end(),rng);
-                                    results_.insert(results_.begin(),current);
-                                }
-                                selected_=shuffle_?0:int(std::find_if(results_.begin(),results_.end(),
-                                    [&](const Track& item){return item.id==current.id;})-results_.begin());
-                                queueTracks_.clear();const int n=static_cast<int>(results_.size());
-                                for(int i=0;i<n;++i)queueTracks_.push_back(
-                                    results_[static_cast<size_t>((selected_+i)%n)]);
-                                okay=true;
-                            }
+                        std::lock_guard lock(mu_);
+                        if(!standalonePlaylistQueue_||playlistOrder_.empty()||queueTracks_.empty()){info_="Shuffle needs a playlist";break;}
+                        Track current=queueTracks_.front();auto order=playlistOrder_;shuffle_=!shuffle_;
+                        if(shuffle_){
+                            std::erase_if(order,[&](const Track& item){return item.id==current.id;});
+                            std::mt19937 rng(static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()));std::shuffle(order.begin(),order.end(),rng);order.insert(order.begin(),current);
+                        }else{
+                            auto it=std::find_if(order.begin(),order.end(),[&](const Track& item){return item.id==current.id;});
+                            if(it!=order.end())std::rotate(order.begin(),it,order.end());else order.insert(order.begin(),current);
                         }
-                        if(!okay)update("Shuffle needs a playlist","Now Playing",
-                            "Start a saved playlist before enabling shuffle");
-                        break;
+                        queueTracks_=std::move(order);info_="Queue updated";break;
                     }
                     case Action::Previous:
                     case Action::Next:{
                         if(job.query=="auto-fade"&&!player.isPlaying(env)&&!player.ended()){autoNextQueued=false;break;}
+                        Track target;
                         {
                             std::lock_guard lock(mu_);
-#if defined(LEVI_STANDALONE)
-                            if(standalonePlaylistQueue_&&!results_.empty()){
-                                const int n=static_cast<int>(results_.size());
-                                selected_=(selected_+(job.action==Action::Next?1:n-1))%n;
-                                queueTracks_.clear();
-                                for(int i=0;i<n;++i)
-                                    queueTracks_.push_back(results_[static_cast<size_t>((selected_+i)%n)]);
-                                standaloneQueueSelection_=false;page_=std::max(0,selected_-2);
+                            if(standalonePlaylistQueue_&&queueTracks_.size()>1){
+                                if(job.action==Action::Next)std::rotate(queueTracks_.begin(),queueTracks_.begin()+1,queueTracks_.end());
+                                else std::rotate(queueTracks_.begin(),queueTracks_.end()-1,queueTracks_.end());
+                                target=queueTracks_.front();standaloneQueueSelection_=true;
                             }else if(job.action==Action::Next&&queueTracks_.size()>1){
-                                Track next=queueTracks_[1];queueTracks_.erase(queueTracks_.begin());
-                                results_.push_back(next);selected_=static_cast<int>(results_.size())-1;
-                                standaloneQueueSelection_=true;page_=std::max(0,selected_-2);
-                            }else
-#endif
-                            if(!results_.empty()){
-                                int n=static_cast<int>(results_.size());
-                                selected_=(selected_+(job.action==Action::Next?1:n-1))%n;
-                                page_=std::max(0,selected_-2);
+                                queueTracks_.erase(queueTracks_.begin());target=queueTracks_.front();standaloneQueueSelection_=true;
+                            }else if(job.action==Action::Previous&&!playingTrack.id.empty()){
+                                auto recent=localPlaylists_.find("Recently Played");
+                                if(recent!=localPlaylists_.end())for(const auto& t:recent->second)if(t.id!=playingTrack.id&&!catalogEntity(t.id)){target=t;break;}
+                                if(!target.id.empty()){std::erase_if(queueTracks_,[&](const Track& t){return t.id==target.id;});queueTracks_.insert(queueTracks_.begin(),target);standaloneQueueSelection_=true;}
                             }
+                            if(target.id.empty()){autoNextQueued=false;info_="No more songs in the queue";}
                         }
-                        playSelected();break;
+                        if(!target.id.empty())playSelected(target);break;
                     }
                     case Action::Stop:
                         recoveryPending=false;playingTrack={};pendingTrack={};relatedTrack.clear();prefetchedTrack.clear();embeddedLoading_=false;
@@ -7291,7 +7266,7 @@ private:
                              standaloneQueueSelection_=true;standalonePlaylistQueue_=false;
                              page_=std::max(0,selected_-2);found=true;
                          }}
-                        if(found)playSelected();
+                        if(found){auto target=findManagedTrack(job.query);if(!target.id.empty())playSelected(target);}
                         break;
                     }
 #endif
@@ -7345,7 +7320,7 @@ private:
                 {std::lock_guard lock(mu_);
                     hasNext=standalonePlaylistQueue_||queueTracks_.size()>1;
                     repeatOne=repeatMode_==2;}
-                if(repeatOne)playSelected();
+                if(repeatOne&&!playingTrack.id.empty())playSelected(playingTrack);
                 else if(hasNext){autoNextQueued=true;addJob(Action::Next);}
             }
             standaloneWasPlaying=playing;

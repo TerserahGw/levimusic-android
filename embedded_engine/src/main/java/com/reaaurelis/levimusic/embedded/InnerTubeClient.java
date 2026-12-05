@@ -11,7 +11,7 @@ import org.json.JSONObject;
 final class InnerTubeClient {
     private static final String ORIGIN="https://music.youtube.com";
     // Public web client version convention; rejection falls back instead of trying authenticated clients.
-    private static String version(){return "1."+java.time.LocalDate.now(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)+".01.00";}
+    private static String version()throws Exception{String v=org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper.getYoutubeMusicClientVersion();if(v==null||!v.matches("[0-9.]{4,40}"))throw new IOException("Music client version unavailable");return v;}
     private final OkHttpClient http;
     private final java.util.concurrent.ConcurrentHashMap<Thread,okhttp3.Call> calls=new java.util.concurrent.ConcurrentHashMap<>();
     InnerTubeClient(){
@@ -39,6 +39,7 @@ final class InnerTubeClient {
             .header("X-Goog-Api-Format-Version","1").header("User-Agent","Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
             .post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
         Thread caller=Thread.currentThread();okhttp3.Call call=http.newCall(request);calls.put(caller,call);
+        try{if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");}catch(IOException e){calls.remove(caller,call);throw e;}
         try(okhttp3.Response response=call.execute()){
             if(!response.isSuccessful()||response.body()==null)throw new IOException("Catalog HTTP "+response.code());
             if(response.body().contentLength()>2_000_000||response.body().source().request(2_000_001L))

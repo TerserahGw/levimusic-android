@@ -28,7 +28,7 @@ final class DiscoveryDispatcher {
             try{if(!Thread.currentThread().isInterrupted())data=search.run(q,mode,server);}catch(Exception|LinkageError ignored){}finally{searchThread=null;}
             synchronized(this){
                 if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
-                try{result=new JSONObject().put("ticket",ticket).put("result",bounded(data)).toString();}
+                try{result=new JSONObject().put("ticket",Long.toString(ticket)).put("result",bounded(data)).toString();}
                 catch(Exception e){result="{\"ticket\":"+ticket+",\"result\":{}}";}
             }
         });

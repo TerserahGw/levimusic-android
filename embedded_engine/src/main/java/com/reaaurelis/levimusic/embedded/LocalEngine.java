@@ -162,6 +162,7 @@ public final class LocalEngine {
                     okhttp3.Call call=http.newCall(b.build());call.timeout().timeout(Math.min(remaining,TimeUnit.SECONDS.toNanos(18)),TimeUnit.NANOSECONDS);
                     if(cancelled){call.cancel();throw new IOException("Cancelled");}
                     Thread caller=Thread.currentThread();calls.put(caller,call);
+                    try{if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");}catch(IOException e){calls.remove(caller,call);throw e;}
                     try(okhttp3.Response res=call.execute()){
                         if(res.body()!=null&&res.body().contentLength()>8_000_000)throw new IOException("Response too large");
                         if(res.body()!=null&&res.body().source().request(8_000_001L))throw new IOException("Response too large");
