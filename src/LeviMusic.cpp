@@ -122,6 +122,9 @@ struct Track {
     std::string imageId;
     std::string album{};
 };
+bool catalogEntity(std::string_view id){return id.starts_with("browse:");}
+constexpr std::array<std::string_view,5> DiscoveryCategories{"songs","videos","albums","artists","playlists"};
+constexpr std::array<std::string_view,5> DiscoveryLabels{"Songs","Videos","Albums","Artists","Playlists"};
 bool localTrack(const Track& track){return track.id.rfind("offline:",0)==0;}
 bool allowedAudio(const std::filesystem::path& path){
     auto ext=path.extension().string();
@@ -186,7 +189,7 @@ struct Lyric {
     std::vector<lm_timing::WordCue> words;
 };
 
-enum class Action { Search, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OfflineCancel, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, QueueEdit, BatchManage, DownloadControl, RepeatCycle, ShuffleToggle };
+enum class Action { Search, Suggest, Radio, PlayCollection, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OfflineCancel, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, QueueEdit, BatchManage, DownloadControl, RepeatCycle, ShuffleToggle };
 struct Job {
     Action action;
     std::string query;
@@ -2686,7 +2689,9 @@ class LeviMusic {
     int coverCount_=0;
     std::map<std::string,std::string> coverImages_;
     int selected_=-1,page_=0,volume_=75,elapsed_=0,total_=0;
-    std::string catalogQuery_,catalogSource_;
+    std::string catalogQuery_,catalogSource_,catalogTitle_,catalogError_,hintQuery_,hintJson_="[]",hintFirst_;
+    int searchEpoch_=0;
+    std::atomic<int> classicSearchCategory_{0};
     std::atomic<bool> catalogMore_{false},catalogBusy_{false};
     int repeatMode_=1; // 0 off, 1 all, 2 one; playlists loop by default.
     bool shuffle_=false,bridgePlaylistQueue_=false;
@@ -2811,7 +2816,7 @@ public:
                     std::clamp<int64_t>(age,0,useBridge_?1300:30000)));
             }
         }
-        std::string offlineStatus,catalogSource;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;catalogSource=catalogSource_;}
+        std::string offlineStatus,catalogSource,catalogTitle,catalogError,catalogQuery,hintQuery,hintJson;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;catalogSource=catalogSource_;catalogTitle=catalogTitle_;catalogError=catalogError_;catalogQuery=catalogQuery_;hintQuery=hintQuery_;hintJson=hintJson_;}
         auto boolean=[](bool v){return v?"true":"false";};
         auto list=[](const std::vector<Track>& tracks){
             std::string out="[";
@@ -2833,7 +2838,7 @@ public:
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?"Embedded":standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
-        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource);
+        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
@@ -2865,6 +2870,24 @@ public:
     }
     // Adapter must call on the verified game UI thread, after authentic view
     // handshake. No public listener or unverified Gameface ABI is installed.
+    bool queueSearchLocked(std::string query,bool more=false){
+        if(shutdown_||query.empty()||query.size()>1500||jobs_.size()>=30)return false;
+        if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
+        else {
+            ++searchEpoch_;catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogError_.clear();
+            searchCache_.clear();if(rightTab_==0){results_.clear();page_=0;selected_=-1;}
+            resetClassicBulkLocked();hintQuery_.clear();hintJson_="[]";hintFirst_.clear();
+            std::erase_if(jobs_,[](const Job& j){return j.action==Action::Search||j.action==Action::Suggest;});
+        }
+        catalogBusy_=true;
+        jobs_.push_back({Action::Search,more?"@more:"+query:query,searchEpoch_});cv_.notify_one();return true;
+    }
+    std::string classicQuery(std::string q)const{
+        int category=classicSearchCategory_.load();
+        if(category>0&&!q.empty()&&!q.starts_with("@")&&!q.starts_with("https://")&&!q.starts_with("http://")&&!q.starts_with("spotify:"))
+            return "@cat:"+std::string(DiscoveryCategories[category])+":"+q;
+        return q;
+    }
     bool oreCommand(std::string_view action,std::string value={},std::string_view setting={},bool web=false){
         if(!enabled_||value.size()>(action=="batchManage"?size_t(1000000):size_t(2048))||(value.find('\n')!=std::string::npos&&action!="batchManage"&&action!="queueEdit")||value.find('\0')!=std::string::npos)return false;
         if(action=="hostReady")return value=="true";
@@ -2915,6 +2938,7 @@ public:
             if((op=="remove"||op=="add")&&(activePlaylist_.empty()||libraryReadOnly(activePlaylist_)||activePlaylist_=="Offline"))return false;
             jobs_.push_back({Action::BatchManage,std::move(value),-1,activePlaylist_});cv_.notify_one();return true;
         }
+        if(action=="offlineSave"&&catalogEntity(value))return false;
         if(action=="offlineSave"&&(member(searchCache_)!=searchCache_.end()||member(results_)!=results_.end()||member(queueTracks_)!=queueTracks_.end()))return enqueue(Action::OfflineSave,value);
         if(action=="toggle")return enqueue(Action::PlayPause);
         if(action=="next")return enqueue(Action::Next);
@@ -2933,18 +2957,24 @@ public:
             bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
             jobs_.push_back({Action::Seek,{},n});cv_.notify_one();return true;
         }
-        if(action=="searchMore"){
-            if(!catalogMore_||catalogBusy_||catalogQuery_.empty()||rightTab_!=0)return false;
-            catalogBusy_=true;return enqueue(Action::Search,"@more:"+catalogQuery_);
+        if(action=="searchMore")return rightTab_==0&&queueSearchLocked(catalogQuery_,true);
+        if(action=="search"){libraryMode_=0;rightTab_=0;return queueSearchLocked(value);}
+        if(action=="suggest"){
+            if(value.size()>180)return false;
+            std::erase_if(jobs_,[](const Job& j){return j.action==Action::Suggest;});
+            return enqueue(Action::Suggest,value);
         }
-        if(action=="search"){
-            if(value.empty())return false;
-            catalogMore_=false;catalogBusy_=false;catalogSource_.clear();libraryMode_=0;rightTab_=0;page_=0;selected_=-1;
-            std::erase_if(jobs_,[](const Job& job){return job.action==Action::Search;});
-            return enqueue(Action::Search,value);
+        if(action=="radio"){
+            if(!value.empty()&&(catalogEntity(value)||(member(searchCache_)==searchCache_.end()&&member(queueTracks_)==queueTracks_.end()&&member(results_)==results_.end())))return false;
+            return enqueue(Action::Radio,value);
+        }
+        if(action=="playCollection"){
+            if(!catalogQuery_.starts_with("@browse:")||catalogBusy_||(value!="all"&&value!="shuffle"))return false;
+            return enqueue(Action::PlayCollection,value);
         }
         if(action=="play"){
             auto i=member(searchCache_);if(i==searchCache_.end())return false;
+            if(catalogEntity(i->id)){libraryMode_=0;rightTab_=0;return queueSearchLocked("@browse:"+i->id.substr(7));}
             auto index=std::distance(searchCache_.cbegin(),std::vector<Track>::const_iterator(i));
             results_=searchCache_;libraryMode_=0;rightTab_=0;selected_=int(index);
             return enqueue(Action::Select,value);
@@ -2955,7 +2985,7 @@ public:
             return enqueue(action=="queuePlay"?Action::QueuePlay:Action::QueueRemove,value);
         }
         if(action=="queueAdd"){
-            if(member(searchCache_)==searchCache_.end())return false;
+            if(catalogEntity(value)||member(searchCache_)==searchCache_.end())return false;
             return enqueue(Action::QueueAdd,value);
         }
         if(action=="playlistList")return enqueue(Action::PlaylistList);
@@ -2972,7 +3002,7 @@ public:
                 action=="playlistPlay"?std::to_string(std::distance(results_.cbegin(),std::vector<Track>::const_iterator(i))):value);
         }
         if(action=="playlistAdd"){
-            if(activePlaylist_.empty()||libraryReadOnly(activePlaylist_)||member(searchCache_)==searchCache_.end())return false;
+            if(catalogEntity(value)||activePlaylist_.empty()||libraryReadOnly(activePlaylist_)||member(searchCache_)==searchCache_.end())return false;
             return enqueue(Action::PlaylistAdd,value);
         }
         return false;
@@ -4363,7 +4393,10 @@ private:
     }
     void addJob(Action action,std::string arg={}){
         std::lock_guard lock(mu_);
-        if(!shutdown_&&jobs_.size()<30){jobs_.push_back({action,std::move(arg)});cv_.notify_one();}
+        if(shutdown_||jobs_.size()>=30)return;
+        if(action==Action::Search){queueSearchLocked(classicQuery(std::move(arg)));return;}
+        if(catalogEntity(arg)){if(action==Action::Select)queueSearchLocked("@browse:"+arg.substr(7));return;}
+        jobs_.push_back({action,std::move(arg)});cv_.notify_one();
     }
     void seekTo(int positionMs){
         std::lock_guard lock(mu_);
@@ -4820,7 +4853,7 @@ private:
                 else {changed=next!=page_;page_=next;
                     if(changed&&rightTab_==2)lyricsAutoScroll_=false;
                     if(changed)contentChanged_=std::chrono::steady_clock::now();
-                    if(rightTab_==0&&catalogMore_&&!catalogBusy_&&!catalogQuery_.empty()&&page_+visible+3>=int(count)&&jobs_.size()<30){catalogBusy_=true;jobs_.push_back({Action::Search,"@more:"+catalogQuery_});cv_.notify_one();}}
+                    if(rightTab_==0&&catalogMore_&&!catalogBusy_&&!catalogQuery_.empty()&&page_+visible+3>=int(count)&&jobs_.size()<30){queueSearchLocked(catalogQuery_,true);}}
             }
             if(changed)paint();return true;
         }
@@ -4972,7 +5005,7 @@ private:
                 for(int i=0;i<count;++i)if(classicBulkButton(l,i,count).contains(e.x,e.y)){
                     bulkHandled=true;
                     if(!bulk){classicBulk_=true;classicBulkScope_=bulkScopeLocked();classicBulkIds_.clear();}
-                    else if(i==0){if(classicBulkIds_.size()==results_.size())classicBulkIds_.clear();else{classicBulkIds_.clear();for(const auto& t:results_)if(!t.id.empty())classicBulkIds_.insert(t.id);}}
+                    else if(i==0){if(classicBulkIds_.size()==results_.size())classicBulkIds_.clear();else{classicBulkIds_.clear();for(const auto& t:results_)if(!t.id.empty()&&!catalogEntity(t.id))classicBulkIds_.insert(t.id);}}
                     else if(i==count-1)resetClassicBulkLocked();
                     else if(!classicBulkIds_.empty()&&jobs_.size()<30){
                         const std::string op=i==1?"download":i==2?"favorite":"remove";std::string input=op;
@@ -5050,7 +5083,7 @@ private:
                         playlistRemove=tab==3 && mode==2 && !libraryReadOnly(activePlaylist_) &&
                             e.x>l.rows[i].x+l.rows[i].w-42*l.s;
                         if(tab==0){id=results_[static_cast<size_t>(index)].id;
-                            if(saveOffline)offlineSave=true;}
+                            if(saveOffline)offlineSave=true;if(catalogEntity(id)){plus=false;playlistAdd=false;offlineSave=false;}}
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
                         else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
                         else if(mode==1)name=visible[static_cast<size_t>(index)];
@@ -5063,7 +5096,7 @@ private:
                     }
                 }
                 if(selected>=0){
-                    if(bulkZone&&bulk&&!id.empty()){std::lock_guard lock(mu_);if(classicBulk_&&classicBulkScope_==bulkScopeLocked()){if(classicBulkIds_.contains(id))classicBulkIds_.erase(id);else classicBulkIds_.insert(id);}}
+                    if(bulkZone&&bulk&&!id.empty()&&!catalogEntity(id)){std::lock_guard lock(mu_);if(classicBulk_&&classicBulkScope_==bulkScopeLocked()){if(classicBulkIds_.contains(id))classicBulkIds_.erase(id);else classicBulkIds_.insert(id);}}
                     else if(tab==0)addJob(plus?Action::QueueAdd:
                                       playlistAdd?Action::PlaylistAdd:
                                       offlineSave?Action::OfflineSave:Action::Select,id);
@@ -6367,7 +6400,7 @@ private:
         std::string reconnectId;
         auto recoveryPath=self_.getConfigDir()/"playback-recovery.dat";
         auto validTrack=[](const Track& t){
-            return !t.id.empty()&&t.id.size()<=350&&t.title.size()<=400&&t.artist.size()<=350&&t.art.size()<=1000;
+            return !t.id.empty()&&!catalogEntity(t.id)&&t.id.size()<=350&&t.title.size()<=400&&t.artist.size()<=350&&t.art.size()<=1000;
         };
         auto readTrack=[&](std::istream& f,Track& t){
             return bool(f>>std::quoted(t.id)>>std::quoted(t.title)>>std::quoted(t.artist)>>std::quoted(t.art))&&validTrack(t);
@@ -6411,17 +6444,17 @@ private:
         Track downloadActive;int downloadRetry=0;bool downloadPaused=false;
         auto findManagedTrack=[&](const std::string& id){
             std::lock_guard lock(mu_);
-            for(const auto* list:{&results_,&searchCache_,&queueTracks_})for(const auto& t:*list)if(t.id==id)return t;
+            for(const auto* list:{&results_,&searchCache_,&queueTracks_})for(const auto& t:*list)if(t.id==id&&!catalogEntity(t.id))return t;
             return Track{};
         };
         auto enqueueDownloads=[&](const std::vector<Track>& tracks){
             std::set<std::string> queued;for(const auto& t:downloadPending)queued.insert(t.id);
-            for(const auto& t:tracks)if(!t.id.empty()&&!localTrack(t)&&!t.id.starts_with("local_")&&t.id!=downloadActive.id&&downloadPending.size()<5000&&queued.insert(t.id).second)downloadPending.push_back(t);
+            for(const auto& t:tracks)if(!t.id.empty()&&!catalogEntity(t.id)&&!localTrack(t)&&!t.id.starts_with("local_")&&t.id!=downloadActive.id&&downloadPending.size()<5000&&queued.insert(t.id).second)downloadPending.push_back(t);
             std::lock_guard lock(mu_);offlineStatus_=std::to_string(downloadPending.size())+" queued"+(downloadPaused?" (paused)":"");
         };
         auto batchTracks=[&](const std::string& input){
             std::vector<Track> out;std::set<std::string> seen;std::istringstream in(input);std::string id;
-            std::map<std::string,Track> all;{std::lock_guard lock(mu_);for(const auto* list:{&results_,&searchCache_,&queueTracks_})for(const auto& t:*list)all.try_emplace(t.id,t);}
+            std::map<std::string,Track> all;{std::lock_guard lock(mu_);for(const auto* list:{&results_,&searchCache_,&queueTracks_})for(const auto& t:*list)if(!catalogEntity(t.id))all.try_emplace(t.id,t);}
             std::getline(in,id);while(std::getline(in,id)&&out.size()<5000)if(seen.insert(id).second){auto it=all.find(id);if(it!=all.end())out.push_back(it->second);}return out;
         };
         auto dayNow=[](){return std::chrono::duration_cast<std::chrono::hours>(std::chrono::system_clock::now().time_since_epoch()).count()/24;};
@@ -6545,7 +6578,7 @@ private:
             {
                 std::lock_guard lock(mu_);
                 if(selected_<0||selected_>=static_cast<int>(results_.size()))return;
-                tr=results_[static_cast<size_t>(selected_)];
+                tr=results_[static_cast<size_t>(selected_)];if(catalogEntity(tr.id))return;
                 if(tr.id!=reconnectId||resume==0){reconnectId=tr.id;reconnectAttempts=0;lastGoodPosition=0;lastGoodDuration=0;}
                 if(!standalonePlaylistQueue_&&!standaloneQueueSelection_){
                     queueTracks_.clear();queueTracks_.push_back(tr);
@@ -6618,6 +6651,30 @@ private:
         };
         bool standaloneWasPlaying=false;
         bool sawWorld=false,lastInWorld=false,pausedForWorld=false;
+        std::string pendingDiscoveryTicket,pendingDiscoveryQuery,lastHintRequest;
+        int pendingDiscoveryEpoch=-1;
+        auto hintAt=std::chrono::steady_clock::now();
+        auto finishDiscovery=[&](const std::string& raw){
+            auto envelope=makeJson(env,raw);if(!envelope)return;
+            const auto ticket=optString(env,envelope,"ticket"),body=optString(env,envelope,"result");env->DeleteLocalRef(envelope);
+            if(ticket!=pendingDiscoveryTicket)return;
+            pendingDiscoveryTicket.clear();
+            {std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;}
+            auto root=makeJson(env,body);
+            auto source=root?optString(env,root,"source"):"",heading=root?optString(env,root,"name"):"",error=root?optString(env,root,"error"):"";
+            bool more=root&&optString(env,root,"hasMore")=="true";if(root)env->DeleteLocalRef(root);
+            auto found=parseCatalogSearch(env,body);
+            auto query=pendingDiscoveryQuery.starts_with("@more:")?pendingDiscoveryQuery.substr(6):pendingDiscoveryQuery;
+            bool plain=!query.starts_with("@")&&!query.starts_with("https://")&&!query.starts_with("http://")&&!query.starts_with("spotify:");
+            if(plain){auto local=offlineTracks(self_.getConfigDir()/"music",query);local.insert(local.end(),found.begin(),found.end());found=std::move(local);}
+            if(found.empty()&&error.empty())error="No results or catalog unavailable";
+            std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;
+            for(auto& t:found){auto it=coverImages_.find(t.art);if(it!=coverImages_.end())t.imageId=it->second;}
+            if(!pendingDiscoveryQuery.starts_with("@more:")||!found.empty())searchCache_=std::move(found);
+            catalogSource_=source;catalogTitle_=heading;catalogError_=error;catalogMore_=more;catalogBusy_=false;
+            if(rightTab_==0){results_=searchCache_;if(!pendingDiscoveryQuery.starts_with("@more:")){selected_=-1;page_=0;}}
+            contentChanged_=std::chrono::steady_clock::now();
+        };
         while(true){
             Job job{};bool hasJob=false;
             {
@@ -6628,6 +6685,23 @@ private:
                 if(!jobs_.empty()){
                     job=std::move(jobs_.front());
                     jobs_.pop_front();hasJob=true;
+                }
+            }
+            if(!pendingDiscoveryTicket.empty()){auto r=embedded.call("pollDiscovery","");if(!r.empty())finishDiscovery(r);}
+            std::string classicHint;
+            {std::lock_guard lock(mu_);if(open_&&typing_&&!modernMenu_&&rightTab_==0&&query_.size()>=2&&query_.size()<=180)classicHint=query_;}
+            if(classicHint!=lastHintRequest){lastHintRequest=classicHint;hintAt=std::chrono::steady_clock::now();}
+            if(!classicHint.empty()&&hintAt!=std::chrono::steady_clock::time_point::max()&&std::chrono::steady_clock::now()-hintAt>std::chrono::milliseconds(350)){
+                hintAt=std::chrono::steady_clock::time_point::max();embedded.call("suggestDiscovery",classicHint);
+            }
+            if(!lastHintRequest.empty()||webVisible_){
+                auto r=embedded.call("pollSuggestions","");if(!r.empty()){
+                    auto root=makeJson(env,r);if(root){
+                        auto query=optString(env,root,"query"),json=optString(env,root,"suggestions");auto arr=optArray(env,root,"suggestions");std::string first;
+                        if(arr){auto cls=env->GetObjectClass(arr);auto get=cls?env->GetMethodID(cls,"optString","(I)Ljava/lang/String;"):nullptr;auto value=get?static_cast<jstring>(env->CallObjectMethod(arr,get,0)):nullptr;if(!clearException(env,"suggestion"))first=fromJava(env,value);if(value)env->DeleteLocalRef(value);if(cls)env->DeleteLocalRef(cls);env->DeleteLocalRef(arr);}
+                        if(json.starts_with("[")&&json.ends_with("]")&&json.size()<8000){std::lock_guard lock(mu_);hintQuery_=query;hintJson_=json;hintFirst_=first;}
+                        env->DeleteLocalRef(root);
+                    }
                 }
             }
             if(offlineBusy_&&!useBridge_){
@@ -6754,55 +6828,39 @@ private:
             if(hasJob){
                 switch(job.action){
                     case Action::Search:{
-                        const bool more=job.query.starts_with("@more:");
-                        if(!more){std::lock_guard lock(mu_);catalogQuery_=job.query;catalogMore_=false;catalogBusy_=false;}
-                        if(job.query.empty()){update("Search","Empty query","Tap search and enter a title");break;}
-#if defined(LEVI_STANDALONE)
-                        update("Searching",job.query,"Checking local music and embedded engine...");
-                        std::string server;
-                        {std::lock_guard lock(mu_);server=chruBase_;}
-                        std::vector<Track> found;
-                        if((youtubeUrl(job.query)&&job.query.find("list=")!=std::string::npos)||(job.query.rfind("spotify:playlist:",0)==0||job.query.rfind("spotify:album:",0)==0)||(job.query.rfind("https://open.spotify.com/",0)==0&&(job.query.find("/playlist/")!=std::string::npos||job.query.find("/album/")!=std::string::npos))){
-                            found=localPlaylist(job.query).tracks;
-                        }else if(youtubeUrl(job.query)||job.query.rfind("https://open.spotify.com/",0)==0||job.query.rfind("spotify:track:",0)==0){
-                            found=localCatalog("search",job.query);
-                            if(found.empty()&&enabled_&&aurelisFallback_&&youtubeUrl(job.query)){auto direct=resolveYoutubeTrack(env,job.query);
-                                if(!direct.id.empty())found.push_back(std::move(direct));}
-                        }else{
-                            found=offlineTracks(self_.getConfigDir()/"music",more?job.query.substr(6):job.query);
-                            if(job.query!="offline"){
-                                auto online=localCatalog("search",job.query);
-                                if(more&&online.empty()){catalogMore_=false;catalogBusy_=false;break;}
-                                if(online.empty()&&!more&&enabled_&&aurelisFallback_)online=searchAurelis(env,server,job.query);
-                                found.insert(found.end(),online.begin(),online.end());
-                            }
+                        {std::lock_guard lock(mu_);if(job.positionMs!=searchEpoch_)break;}
+                        pendingDiscoveryQuery=job.query;pendingDiscoveryEpoch=job.positionMs;
+                        if(job.query=="offline"){
+                            auto found=offlineTracks(self_.getConfigDir()/"music");
+                            std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){searchCache_=std::move(found);if(rightTab_==0)results_=searchCache_;catalogBusy_=false;catalogMore_=false;}
+                            pendingDiscoveryTicket.clear();break;
                         }
-#else
-                        update("Searching",job.query,"Contacting Audius...");
-                        std::string key;
-                        {std::lock_guard lock(mu_);key=apiKey_;}
-                        auto found=searchAudiusFrom(env,job.query,API,key);
-                        if(found.empty())
-                            found=searchAudiusFrom(env,job.query,"https://discoveryprovider.audius.co/v1",key);
-#endif
-                        catalogBusy_=false;
-                        if(more&&found.empty())break;
-                        loadTrackCovers(env,found);
-                        {
-                            std::lock_guard lock(mu_);
-                            results_=std::move(found);
-                            searchCache_=results_;
-                            if(!more){selected_=-1;page_=0;}
-                        }
-                        if(!searchCache_.empty())update("Search results",job.query,
-                            std::to_string(searchCache_.size())+" songs found");
-#if defined(LEVI_STANDALONE)
-                        else update("Aurelis search unavailable / no results",job.query,
-                                    "Check internet or try a different song");
-#else
-                        else update("No results",job.query,"Please check internet/API key");
-#endif
+                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(job.query))+",\"mode\":"+std::to_string(discoveryMode_.load())+"}";
+                        pendingDiscoveryTicket=embedded.call("startDiscovery",request);
+                        if(pendingDiscoveryTicket.empty()){std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){catalogError_="Discovery unavailable";catalogBusy_=false;catalogMore_=false;}}
                         break;
+                    }
+                    case Action::Suggest:embedded.call("suggestDiscovery",job.query);break;
+                    case Action::Radio:{
+                        std::string seed=job.query.empty()?playingTrack.id:job.query;
+                        if(seed.size()!=11||catalogEntity(seed)){std::lock_guard lock(mu_);info_="Play an online song to start radio";break;}
+                        if(seed!=playingTrack.id){
+                            auto target=findManagedTrack(seed);if(target.id.empty())break;
+                            {std::lock_guard lock(mu_);results_={target};selected_=0;standalonePlaylistQueue_=false;standaloneQueueSelection_=false;shuffle_=false;playlistOrder_.clear();}
+                            playSelected();
+                        }else{
+                            {std::lock_guard lock(mu_);queueTracks_={playingTrack};standalonePlaylistQueue_=false;standaloneQueueSelection_=false;shuffle_=false;playlistOrder_.clear();info_="Starting song radio";}
+                            relatedTrack=seed;embedded.call("playback","{\"cmd\":\"related\",\"id\":"+jsonQuoted(seed)+"}");
+                        }
+                        break;
+                    }
+                    case Action::PlayCollection:{
+                        {std::lock_guard lock(mu_);if(!catalogQuery_.starts_with("@browse:")||catalogBusy_)break;
+                            std::vector<Track> songs;for(const auto& t:searchCache_)if(!catalogEntity(t.id))songs.push_back(t);
+                            if(songs.empty())break;
+                            playlistOrder_=songs;shuffle_=job.query=="shuffle";if(shuffle_){std::mt19937 rng(std::random_device{}());std::shuffle(songs.begin(),songs.end(),rng);}
+                            results_=songs;queueTracks_=songs;selected_=0;standalonePlaylistQueue_=true;standaloneQueueSelection_=false;
+                        }playSelected();break;
                     }
                     case Action::Select:{
 #if defined(LEVI_STANDALONE)
@@ -6841,7 +6899,7 @@ private:
                             }
                             server=chruBase_;language=romanizationLanguage_;if(track.id==playingTrack.id)duration=total_;
                         }
-                        if(track.id.empty()||localTrack(track)||track.id.size()>80){
+                        if(track.id.empty()||catalogEntity(track.id)||localTrack(track)||track.id.size()>80){
                             downloadActive={};std::lock_guard lock(mu_);offlineStatus_="Choose an online track";break;
                         }
                         downloadActive=track;
@@ -7113,7 +7171,7 @@ private:
                             if(it!=searchCache_.end())track=*it;
                         }
                         auto it=localPlaylists_.find(name);
-                        if(it==localPlaylists_.end()||track.id.empty()){
+                        if(it==localPlaylists_.end()||track.id.empty()||catalogEntity(track.id)){
                             update("Choose a playlist","Library","Create or open a playlist, then tap P+");break;
                         }
                         auto& songs=it->second;
@@ -7166,7 +7224,7 @@ private:
                         std::lock_guard lock(mu_);
                         auto it=std::find_if(searchCache_.begin(),searchCache_.end(),
                             [&](const Track& item){return item.id==job.query;});
-                        if(it!=searchCache_.end()&&queueTracks_.size()<5000&&
+                        if(it!=searchCache_.end()&&!catalogEntity(it->id)&&queueTracks_.size()<5000&&
                            std::none_of(queueTracks_.begin(),queueTracks_.end(),
                            [&](const Track& item){return item.id==job.query;}))
                             queueTracks_.push_back(*it);
