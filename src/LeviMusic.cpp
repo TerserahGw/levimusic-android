@@ -2752,6 +2752,15 @@ class LeviMusic {
     std::atomic<bool> lyricsRebuild_{false};
     std::map<std::string,std::string> savedSettings_;
     std::map<std::string,std::vector<Track>> localPlaylists_;
+    struct CollectionMeta {std::string source,title,artist,art;};
+    mutable std::mutex collectionMetaMu_;
+    std::map<std::string,CollectionMeta> collectionMeta_;
+    std::string collectionRefreshName_;
+    std::string savedCollectionName(std::string_view source)const{
+        std::lock_guard lock(collectionMetaMu_);
+        for(const auto& [name,m]:collectionMeta_)if(m.source==source)return name;
+        return {};
+    }
     bool restoringSettings_=false;
     std::atomic<int> lyricPresetSlot_{1};
     const std::atomic<bool> useBridge_{false}; // immutable Embedded-only routing
@@ -2847,7 +2856,18 @@ public:
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
-        out+="],\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
+        out+="]";
+        if(web){
+            out+=",\"savedCollections\":{";
+            std::lock_guard metaLock(collectionMetaMu_);bool first=true;
+            for(const auto& [name,m]:collectionMeta_){
+                if(!first)out+=',';first=false;
+                out+=jsonQuoted(name)+":{\"source\":"+jsonQuoted(m.source)+",\"title\":"+jsonQuoted(m.title)+
+                     ",\"artist\":"+jsonQuoted(m.artist)+",\"art\":"+jsonQuoted(m.art)+",\"kind\":"+jsonQuoted(m.source.starts_with("@browse:MPRE")?"album":"playlist")+"}";
+            }
+            out+="}";
+        }
+        out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         for(const auto& row:quickSettings){
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
@@ -2879,7 +2899,7 @@ public:
         if(shutdown_||query.empty()||query.size()>1500||jobs_.size()>=30)return false;
         if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
         else {
-            ++searchEpoch_;pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
+            ++searchEpoch_;pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();collectionRefreshName_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
             searchCache_.clear();if(rightTab_==0){results_.clear();page_=0;selected_=-1;}
             resetClassicBulkLocked();hintQuery_.clear();hintJson_="[]";hintFirst_.clear();
             std::erase_if(jobs_,[](const Job& j){return j.action==Action::Search||j.action==Action::Suggest;});
@@ -2892,14 +2912,14 @@ public:
     bool queueCollectionSaveLocked(const std::string& id){
         if(shutdown_||jobs_.size()>=30||pendingCollectionSaveEpoch_==searchEpoch_)return false;
         if(!id.empty()){
-            if(!saveableCatalogEntity(id))return false;
+            if(!saveableCatalogEntity(id)||!savedCollectionName("@browse:"+id.substr(7)).empty())return false;
             auto item=std::find_if(searchCache_.begin(),searchCache_.end(),[&](const Track& t){return t.id==id;});
             if(item==searchCache_.end())return false;
             const auto title=item->title;
             if(!queueSearchLocked("@browse:"+id.substr(7)))return false;
             collectionSaveTitle_=title;pendingCollectionSaveEpoch_=searchEpoch_;
         }else{
-            if(!saveableCatalogQuery(catalogQuery_)||catalogBusy_||!catalogError_.empty())return false;
+            if(!saveableCatalogQuery(catalogQuery_)||catalogBusy_||!catalogError_.empty()||!savedCollectionName(catalogQuery_).empty())return false;
             collectionSaveTitle_=catalogTitle_;pendingCollectionSaveEpoch_=searchEpoch_;
             if(catalogMore_){
                 if(!queueSearchLocked(catalogQuery_,true)){pendingCollectionSaveEpoch_=-1;return false;}
@@ -2995,6 +3015,18 @@ public:
             return enqueue(Action::Radio,value);
         }
         if(action=="saveCollection")return queueCollectionSaveLocked(value);
+        if(action=="removeCollection"){
+            const auto source=value.empty()?catalogQuery_:saveableCatalogEntity(value)?"@browse:"+value.substr(7):std::string{};
+            auto name=savedCollectionName(source);if(name.empty())return false;
+            return enqueue(Action::PlaylistDelete,name);
+        }
+        if(action=="refreshCollection"){
+            std::string source,title;
+            {std::lock_guard metaLock(collectionMetaMu_);auto i=collectionMeta_.find(value);if(i==collectionMeta_.end())return false;source=i->second.source;title=i->second.title;}
+            if(!queueSearchLocked(source))return false;
+            collectionRefreshName_=value;collectionSaveTitle_=title;pendingCollectionSaveEpoch_=searchEpoch_;
+            info_="Refreshing collection";return true;
+        }
         if(action=="playCollection"){
             if(!catalogQuery_.starts_with("@browse:")||catalogBusy_||(value!="all"&&value!="shuffle"))return false;
             return enqueue(Action::PlayCollection,value);
@@ -3482,12 +3514,23 @@ private:
                std::filesystem::file_size(path)>64'000'000)return false;
             std::ifstream file(path,std::ios::binary);
             std::string header;size_t count=0;
-            if(!(file>>header>>count)||header!="LMPL1"||count>500)return false;
+            if(!(file>>header>>count)||(header!="LMPL1"&&header!="LMPL2")||count>500)return false;
+            std::map<std::string,CollectionMeta> metadata;
+            std::set<std::string> identities;
             std::map<std::string,std::vector<Track>> loaded;
             for(size_t i=0;i<count;++i){
                 std::string name;size_t size=0;
                 if(!(file>>std::quoted(name)>>size)||name.empty()||name.size()>120||size>5000)
                     return false;
+                if(header=="LMPL2"){
+                    CollectionMeta m;
+                    if(!(file>>std::quoted(m.source)>>std::quoted(m.title)>>std::quoted(m.artist)>>std::quoted(m.art))||
+                       m.source.size()>1100||m.title.size()>400||m.artist.size()>350||m.art.size()>1000)return false;
+                    if(!m.source.empty()){
+                        if(!saveableCatalogQuery(m.source)||!identities.insert(m.source).second)return false;
+                        metadata.emplace(name,std::move(m));
+                    }
+                }
                 auto& songs=loaded[name];
                 for(size_t j=0;j<size;++j){
                     Track track;
@@ -3499,6 +3542,7 @@ private:
                 }
             }
             if(loaded.size()!=count)return false;
+            {std::lock_guard lock(collectionMetaMu_);collectionMeta_=std::move(metadata);}
             localPlaylists_=std::move(loaded);return true;
         }catch(...){return false;}
     }
@@ -3508,9 +3552,14 @@ private:
             auto path=dir/"playlists.dat",tmp=dir/"playlists.dat.tmp";
             auto backup=dir/"playlists.dat.bak";
             std::ofstream file(tmp,std::ios::binary|std::ios::trunc);
-            file<<"LMPL1 "<<localPlaylists_.size()<<'\n';
+            file<<"LMPL2 "<<localPlaylists_.size()<<'\n';
+            std::lock_guard metadataLock(collectionMetaMu_);
             for(const auto& [name,songs]:localPlaylists_){
                 file<<std::quoted(name)<<' '<<songs.size()<<'\n';
+                const auto it=collectionMeta_.find(name);
+                const CollectionMeta empty{};
+                const auto& m=it==collectionMeta_.end()?empty:it->second;
+                file<<std::quoted(m.source)<<' '<<std::quoted(m.title)<<' '<<std::quoted(m.artist)<<' '<<std::quoted(m.art)<<'\n';
                 for(const auto& song:songs)
                     file<<std::quoted(song.id)<<' '<<std::quoted(song.title)<<' '
                         <<std::quoted(song.artist)<<' '<<std::quoted(song.art)<<'\n';
@@ -6913,12 +6962,13 @@ private:
                         break;
                     }
                     case Action::SaveCollection:{
-                        std::vector<Track> songs;std::string name;
+                        std::vector<Track> songs;std::string name,refresh;CollectionMeta meta;
                         {std::lock_guard lock(mu_);
                             if(job.positionMs!=searchEpoch_||pendingCollectionSaveEpoch_!=searchEpoch_)break;
                             pendingCollectionSaveEpoch_=-1;
                             if(!saveableCatalogQuery(catalogQuery_)||catalogBusy_||catalogMore_||!catalogError_.empty()){info_="Collection save incomplete";break;}
                             name=collectionSaveTitle_.empty()?catalogTitle_:collectionSaveTitle_;
+                            refresh=collectionRefreshName_;meta={catalogQuery_,name,catalogSubtitle_,catalogArt_};
                             std::set<std::string> seen;for(const auto& t:searchCache_)if(!t.id.empty()&&!catalogEntity(t.id)&&seen.insert(t.id).second)songs.push_back(t);
                         }
                         name.erase(std::remove_if(name.begin(),name.end(),[](unsigned char ch){return ch<32||ch==127;}),name.end());
@@ -6928,10 +6978,24 @@ private:
                         // or overwriting an existing collection.
                         if(name.empty()||name.size()>96||name=="Offline"||libraryReadOnly(name)||name.starts_with("@")||songs.empty()||songs.size()>5000){
                             std::lock_guard lock(mu_);info_="Collection save failed: unsupported name or size";break;}
-                        if(localPlaylists_.contains(name)||localPlaylists_.size()>=500){
+                        if(!refresh.empty())name=refresh;
+                        auto existing=savedCollectionName(meta.source);
+                        const bool replacing=!refresh.empty()&&existing==refresh&&localPlaylists_.contains(refresh);
+                        if((!existing.empty()&&!replacing)||(!refresh.empty()&&!replacing)||
+                           (!replacing&&(localPlaylists_.contains(name)||localPlaylists_.size()>=500))){
                             std::lock_guard lock(mu_);info_="Collection already exists or Library is full";break;}
-                        const auto count=songs.size();localPlaylists_.emplace(name,std::move(songs));
-                        if(!saveLocalPlaylists()){localPlaylists_.erase(name);std::lock_guard lock(mu_);info_="Collection save failed: storage";break;}
+                        if(meta.source.size()>1100||meta.title.size()>400||meta.artist.size()>350||meta.art.size()>1000){
+                            std::lock_guard lock(mu_);info_="Collection metadata exceeds storage bounds";break;}
+                        const auto count=songs.size();
+                        std::vector<Track> previous;CollectionMeta previousMeta;
+                        if(replacing)previous=std::move(localPlaylists_[name]);
+                        localPlaylists_[name]=std::move(songs);
+                        {std::lock_guard metaLock(collectionMetaMu_);if(replacing)previousMeta=collectionMeta_.at(name);collectionMeta_[name]=std::move(meta);}
+                        if(!saveLocalPlaylists()){
+                            {std::lock_guard metaLock(collectionMetaMu_);if(replacing)collectionMeta_[name]=std::move(previousMeta);else collectionMeta_.erase(name);}
+                            if(replacing)localPlaylists_[name]=std::move(previous);else localPlaylists_.erase(name);
+                            std::lock_guard lock(mu_);info_="Collection save failed: storage";break;
+                        }
                         {std::lock_guard lock(mu_);if(std::find(playlistNames_.begin(),playlistNames_.end(),name)==playlistNames_.end())playlistNames_.push_back(name);info_="Saved to Library: "+name+" ("+std::to_string(count)+" tracks)";}
                         break;
                     }
@@ -7159,7 +7223,9 @@ private:
                         auto node=localPlaylists_.extract(old);
                         if(node.empty())break;
                         node.key()=name;localPlaylists_.insert(std::move(node));
+                        {std::lock_guard metaLock(collectionMetaMu_);auto m=collectionMeta_.extract(old);if(!m.empty()){m.key()=name;collectionMeta_.insert(std::move(m));}}
                         if(!saveLocalPlaylists()){
+                            {std::lock_guard metaLock(collectionMetaMu_);auto m=collectionMeta_.extract(name);if(!m.empty()){m.key()=old;collectionMeta_.insert(std::move(m));}}
                             auto revert=localPlaylists_.extract(name);
                             revert.key()=old;localPlaylists_.insert(std::move(revert));
                             update("Rename failed",old,"Check storage");break;
@@ -7174,7 +7240,10 @@ private:
                         if(job.query=="Offline"||smartMixName(job.query))break;
                         auto node=localPlaylists_.extract(job.query);
                         if(node.empty())break;
+                        decltype(collectionMeta_)::node_type metadata;
+                        {std::lock_guard metaLock(collectionMetaMu_);metadata=collectionMeta_.extract(job.query);}
                         if(!saveLocalPlaylists()){
+                            {std::lock_guard metaLock(collectionMetaMu_);if(!metadata.empty())collectionMeta_.insert(std::move(metadata));}
                             localPlaylists_.insert(std::move(node));
                             update("Delete failed",job.query,"Check storage");break;
                         }
