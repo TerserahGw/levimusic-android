@@ -6,6 +6,7 @@
 #include "WorldLyrics3D.hpp"
 #include "HudLyricLayout.hpp"
 #include "DefaultSettings.hpp"
+#include "LyraMigration.hpp"
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
 #include "OreUIPalette.hpp"
@@ -3488,43 +3489,43 @@ private:
         int count=env->CallIntMethod(list,length);
         if(clearException(env,"migration count")||count<0||count>500)return;
         auto merged=localPlaylists_;size_t added=0,skipped=0;
-        auto validId=[](const std::string& id){
-            return id.size()==11&&std::all_of(id.begin(),id.end(),[](unsigned char c){
-                return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-';
-            });
-        };
         for(int i=0;i<count;++i){
             auto item=env->CallObjectMethod(list,get,i);
             if(clearException(env,"migration playlist")||!item)return;
             std::string name=optString(env,item,"name");auto tracks=optArray(env,item,"tracks");
-            if(name.empty()||name.size()>120||name.find_first_of("\r\n\0",0,3)!=std::string::npos||!tracks)return;
+            if(name.empty()||!lyra_migration::validText(name,120)||!tracks)return;
             int n=env->CallIntMethod(tracks,length);
             if(clearException(env,"migration tracks")||n<0||n>5000)return;
             // Generated collections are not valid editable destinations. Preserve history under a separate name.
             if(name=="Offline"||libraryReadOnly(name)||name.starts_with("@"))name="Imported - "+name;
-            if(name.size()>120)return;
-            if(!merged.contains(name)&&merged.size()>=500)return;
-            auto& dest=merged[name];std::set<std::string> ids;
-            for(const auto& t:dest)ids.insert(t.id);
+            if(!lyra_migration::validText(name,120))return;
+            std::vector<Track> incoming;incoming.reserve(static_cast<size_t>(n));
             for(int j=0;j<n;++j){
                 auto song=env->CallObjectMethod(tracks,get,j);
                 if(clearException(env,"migration song")||!song)return;
                 Track t;t.id=optString(env,song,"id");t.title=optString(env,song,"title");
                 t.artist=optString(env,song,"artist");t.art=optString(env,song,"art");
                 env->DeleteLocalRef(song);
-                if(!validId(t.id)){++skipped;continue;} // retain unsupported source IDs in original export
+                if(!lyra_migration::supportedId(t.id)){++skipped;continue;} // retain unsupported source IDs in original export
                 if(t.title.empty()||t.title.size()>400||t.artist.size()>350||t.art.size()>1000)return;
                 if(t.art.rfind("https://",0)!=0)t.art.clear();
-                if(ids.insert(t.id).second){if(dest.size()>=5000)return;dest.push_back(std::move(t));++added;}
+                incoming.push_back(std::move(t));
             }
             env->DeleteLocalRef(tracks);env->DeleteLocalRef(item);
+            if(!lyra_migration::merge(merged,name,incoming,added))return;
         }
         if(merged.size()!=localPlaylists_.size()||added){
             auto previous=std::move(localPlaylists_);localPlaylists_=std::move(merged);
             if(!saveLocalPlaylists()){localPlaylists_=std::move(previous);return;}
         }
         __android_log_print(ANDROID_LOG_INFO,TAG,"Legacy playlist import: %zu new tracks, %zu unsupported source IDs retained in backup",added,skipped);
-        // Keep the source file, even after successful import, for rollback and unsupported tracks.
+        // Archive the original only after successful validation and persistence.
+        // This prevents deleting a track from causing it to reappear on the next launch.
+        std::error_code ec;auto archive=dir/"LeviMusic-playlists-backup.imported.json";
+        for(int i=1;std::filesystem::exists(archive,ec)&&!ec&&i<=100;++i)
+            archive=dir/("LeviMusic-playlists-backup.imported-"+std::to_string(i)+".json");
+        if(!ec&&!std::filesystem::exists(archive,ec)&&!ec)std::filesystem::rename(input,archive,ec);
+        if(ec||std::filesystem::exists(input))__android_log_print(ANDROID_LOG_WARN,TAG,"Migration backup not archived; move the input file after checking the imported library");
     }
     std::vector<Lyric> sharedEmbeddedLyrics(JNIEnv* env,const LyricRequest& req){
         if(env->PushLocalFrame(16)<0){clearException(env,"lyric local frame");return {};}
@@ -6970,7 +6971,7 @@ private:
                     }
                     case Action::PlaylistCreate:{
                         std::string name=job.query;
-                        if(libraryReadOnly(name)||name=="Offline"){update("Automatic collection",name,"Managed by LeviMusic");break;}
+                        if(libraryReadOnly(name)||name=="Offline"){update("Automatic collection",name,"Managed by Aurelis Lyra");break;}
                         if(name.rfind("https://",0)==0||(name.rfind("spotify:playlist:",0)==0||name.rfind("spotify:album:",0)==0)){
                             const bool playlistLink=(youtubeUrl(name)&&name.find("list=")!=std::string::npos)||(name.rfind("spotify:playlist:",0)==0||name.rfind("spotify:album:",0)==0)||(name.rfind("https://open.spotify.com/",0)==0&&(name.find("/playlist/")!=std::string::npos||name.find("/album/")!=std::string::npos));
                             if(!playlistLink){update("Playlist URL required","Library","Use a public YouTube or Spotify playlist");break;}

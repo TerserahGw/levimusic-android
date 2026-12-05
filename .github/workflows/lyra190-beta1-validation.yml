@@ -31,7 +31,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify embedded-only identity and migration boundaries
-        run: python3 tests/lyra_beta1_boundaries.py
+        run: |
+          python3 tests/lyra_beta1_boundaries.py
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_migration_smoke.cpp -o /tmp/lyra-migration && /tmp/lyra-migration
 
       - name: Verify launcher module registration budget
         run: python3 tests/launcher_config_budget.py

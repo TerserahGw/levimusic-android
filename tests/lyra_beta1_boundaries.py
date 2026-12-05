@@ -14,4 +14,5 @@ assert 'const std::atomic<bool> useBridge_{false}' in cpp
 assert "LeviMusic-playlists-backup.json" in cpp and "importLegacyPlaylistBackup" in cpp
 assert "std::move(previous)" in cpp and "saveLocalPlaylists()" in cpp
 assert "lyra-brand" in cpp and "AURELIS LYRA" in ui
+assert "lyra_migration::merge" in cpp and "LeviMusic-playlists-backup.imported.json" in cpp
 print("Lyra source boundaries passed")
