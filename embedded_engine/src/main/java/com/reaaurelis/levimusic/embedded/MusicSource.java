@@ -13,7 +13,7 @@ final class InnerTubeSource implements MusicSource {
     public String name(){return "ytmusic";}
     public InnerTubeCatalog.Page search(String query,String continuation)throws Exception{
         JSONObject body=new JSONObject().put("query",query)
-            .put("params","EgWKAQIIAWoKEAkQChAFEAMQBA%3D%3D");
+            .put("params","EgWKAQIIAWoMEA4QChADEAQQCRAF");
         return InnerTubeCatalog.parse(client.request("search",body,continuation));
     }
     public InnerTubeCatalog.Page radio(String seed)throws Exception{

@@ -7,16 +7,16 @@ final class CatalogExplorer {
     private final LinkedHashMap<String,Session> sessions=new LinkedHashMap<>(8,.75f,true);
     private static final class Session {
         final JSONArray rows=new JSONArray();final Set<String> seen=new HashSet<>();
-        String cursor="",title="";long time=System.nanoTime();
+        String cursor="",title="",subtitle="",art="";long time=System.nanoTime();
     }
     CatalogExplorer(InnerTubeClient client){this.client=client;}
     static String filter(String category){
         switch(category){
-            case "songs":return "EgWKAQIIAWoKEAkQChAFEAMQBA%3D%3D";
-            case "videos":return "EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D";
-            case "albums":return "EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D";
-            case "artists":return "EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D";
-            case "playlists":return "EgWKAQIoAWoKEAkQChAFEAMQBA%3D%3D";
+            case "songs":return "EgWKAQIIAWoMEA4QChADEAQQCRAF";
+            case "videos":return "EgWKAQIQAWoMEA4QChADEAQQCRAF";
+            case "albums":return "EgWKAQIYAWoMEA4QChADEAQQCRAF";
+            case "artists":return "EgWKAQIgAWoMEA4QChADEAQQCRAF";
+            case "playlists":return "Eg-KAQwIABAAGAAgACgBMABqChAEEAMQCRAFEAo%3D";
             default:return "";
         }
     }
@@ -40,12 +40,13 @@ final class CatalogExplorer {
             JSONObject row=page.tracks.optJSONObject(i);if(row!=null&&x.seen.add(row.optString("id")))x.rows.put(row);
         }
         if(!page.title.isEmpty())x.title=page.title;
+        if(!page.subtitle.isEmpty())x.subtitle=page.subtitle;if(!page.art.isEmpty())x.art=page.art;
         x.cursor=page.continuation;
         if(cursor.equals(x.cursor)||old==x.rows.length()||x.rows.length()>=2000)x.cursor="";
         x.time=System.nanoTime();
         sessions.put(input,x);while(sessions.size()>6)sessions.remove(sessions.keySet().iterator().next());
         return new JSONObject().put("ok",true).put("tracks",x.rows).put("name",x.title)
-            .put("source","ytmusic").put("hasMore",!x.cursor.isEmpty()).toString();
+            .put("subtitle",x.subtitle).put("art",x.art).put("source","ytmusic").put("hasMore",!x.cursor.isEmpty()).toString();
     }
     static String empty(String error)throws Exception{return new JSONObject().put("ok",false).put("tracks",new JSONArray()).put("error",error).put("hasMore",false).toString();}
 }

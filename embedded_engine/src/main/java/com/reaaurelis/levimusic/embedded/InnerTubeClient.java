@@ -13,6 +13,7 @@ final class InnerTubeClient {
     // Public web client version convention; rejection falls back instead of trying authenticated clients.
     private static String version(){return "1."+java.time.LocalDate.now(java.time.ZoneOffset.UTC).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)+".01.00";}
     private final OkHttpClient http;
+    private final java.util.concurrent.ConcurrentHashMap<Thread,okhttp3.Call> calls=new java.util.concurrent.ConcurrentHashMap<>();
     InnerTubeClient(){
         http=new OkHttpClient.Builder().connectTimeout(3,TimeUnit.SECONDS)
             .readTimeout(4,TimeUnit.SECONDS).callTimeout(6,TimeUnit.SECONDS)
@@ -37,14 +38,16 @@ final class InnerTubeClient {
             .header("X-YouTube-Client-Name","67").header("X-YouTube-Client-Version",version)
             .header("X-Goog-Api-Format-Version","1").header("User-Agent","Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
             .post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
-        try(okhttp3.Response response=http.newCall(request).execute()){
+        Thread caller=Thread.currentThread();okhttp3.Call call=http.newCall(request);calls.put(caller,call);
+        try(okhttp3.Response response=call.execute()){
             if(!response.isSuccessful()||response.body()==null)throw new IOException("Catalog HTTP "+response.code());
             if(response.body().contentLength()>2_000_000||response.body().source().request(2_000_001L))
                 throw new IOException("Catalog response too large");
             if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
             return new JSONObject(response.body().string());
-        }
+        }finally{calls.remove(caller,call);}
     }
+    void cancelThread(Thread thread){if(thread!=null){okhttp3.Call call=calls.get(thread);if(call!=null)call.cancel();}}
     void cancel(){http.dispatcher().cancelAll();}
     void close(){cancel();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();}
 }

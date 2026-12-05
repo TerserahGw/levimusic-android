@@ -58,4 +58,24 @@ public class DiscoveryTest {
         assertEquals(1,InnerTubeCatalog.suggestions(root).length());
         assertEquals("hello world",InnerTubeCatalog.suggestions(root).getString(0));
     }
+    @Test public void latestRequestWins()throws Exception{
+        java.util.concurrent.CountDownLatch entered=new java.util.concurrent.CountDownLatch(1);
+        DiscoveryDispatcher d=new DiscoveryDispatcher((q,mode,server)->{
+            if(q.equals("old")){entered.countDown();try{Thread.sleep(2000);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+            return new JSONObject().put("query",q).toString();
+        },thread->{},q->new JSONArray());
+        try{
+            d.start("{\"query\":\"old\"}");assertTrue(entered.await(1,java.util.concurrent.TimeUnit.SECONDS));
+            String ticket=d.start("{\"query\":\"new\"}"),result="";
+            for(int i=0;i<100&&result.isEmpty();i++){Thread.sleep(10);result=d.poll();}
+            JSONObject r=new JSONObject(result);assertEquals(ticket,r.getString("ticket"));assertEquals("new",r.getJSONObject("result").getString("query"));
+        }finally{d.close();}
+    }
+    @Test public void largeResultFitsNativeEnvelope()throws Exception{
+        JSONArray rows=new JSONArray();
+        for(int i=0;i<5000;i++)rows.put(new JSONObject().put("id","id"+i).put("title","x".repeat(400)));
+        JSONObject result=DiscoveryDispatcher.bounded(new JSONObject().put("tracks",rows).put("hasMore",true).toString());
+        assertTrue(result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length<900000);
+        assertTrue(result.getBoolean("partial"));assertFalse(result.getBoolean("hasMore"));
+    }
 }

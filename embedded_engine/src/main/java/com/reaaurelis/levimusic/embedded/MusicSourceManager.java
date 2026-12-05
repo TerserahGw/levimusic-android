@@ -32,7 +32,8 @@ final class MusicSourceManager {
         return new JSONObject().put("ok",error.isEmpty()).put("tracks",accumulated)
             .put("hasMore",more&&accumulated.length()<5000).put("source",active).put("error",error).toString();
     }
-    synchronized void mode(int value){int next=Math.max(0,Math.min(2,value));if(mode!=next){mode=next;query="";active="";continuation="";accumulated=new JSONArray();seen.clear();}}
+    void mode(int value){int next=Math.max(0,Math.min(2,value));if(mode==next)return;synchronized(this){if(mode!=next){mode=next;query="";active="";continuation="";accumulated=new JSONArray();seen.clear();}}}
+    int preference(){return mode;}
     synchronized String search(String input,boolean more)throws Exception{
         if(closed||Thread.currentThread().isInterrupted())return "";
         if(!more){query=input;continuation="";active="";accumulated=new JSONArray();seen.clear();}

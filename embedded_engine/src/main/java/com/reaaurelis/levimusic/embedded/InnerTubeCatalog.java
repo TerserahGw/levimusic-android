@@ -7,9 +7,10 @@ import java.util.*;
 /** Parse only recognized catalog rows; never interpret arbitrary watch endpoints as songs. */
 final class InnerTubeCatalog {
     static final class Page {
-        final JSONArray tracks;final String continuation;final String title;
+        final JSONArray tracks;final String continuation;final String title,subtitle,art;
         Page(JSONArray tracks,String continuation){this(tracks,continuation,"");}
-        Page(JSONArray tracks,String continuation,String title){this.tracks=tracks;this.continuation=continuation;this.title=title;}
+        Page(JSONArray tracks,String continuation,String title){this(tracks,continuation,title,"","");}
+        Page(JSONArray tracks,String continuation,String title,String subtitle,String art){this.tracks=tracks;this.continuation=continuation;this.title=title;this.subtitle=subtitle;this.art=art;}
     }
     private static JSONObject obj(JSONObject o,String key){return o==null?null:o.optJSONObject(key);}
     private static JSONObject at(JSONObject o,String... path){for(String key:path)o=obj(o,key);return o;}
@@ -45,6 +46,7 @@ final class InnerTubeCatalog {
         }
         return "";
     }
+    private static String metadataId(JSONObject meta,String prefix){JSONArray a=runs(meta);if(a==null)return "";for(int i=0;i<Math.min(30,a.length());i++){String id=value(at(a.optJSONObject(i),"navigationEndpoint","browseEndpoint"),"browseId");if(id.startsWith(prefix)&&!entityKind(id).isEmpty())return id;}return "";}
     private static String album(JSONObject metadata){
         JSONArray a=runs(metadata);if(a==null)return "";
         for(int i=0;i<Math.min(a.length(),30);i++){
@@ -68,11 +70,12 @@ final class InnerTubeCatalog {
         long ms=duration(panel?obj(r,"lengthText"):meta);
         if(ms==0&&!panel){JSONArray fixed=r.optJSONArray("fixedColumns");ms=duration(at(first(fixed),"musicResponsiveListItemFixedColumnRenderer","text"));}
         return new JSONObject().put("id",id).put("title",name).put("artist",by)
-            .put("art","https://i.ytimg.com/vi/"+id+"/hqdefault.jpg").put("durationMs",ms).put("album",album(meta)).put("source","ytmusic");
+            .put("art","https://i.ytimg.com/vi/"+id+"/hqdefault.jpg").put("durationMs",ms).put("album",album(meta)).put("albumId",metadataId(meta,"MPRE")).put("artistId",metadataId(meta,"UC")).put("source","ytmusic");
     }
     static String entityKind(String id){
         if(!id.matches("[A-Za-z0-9_-]{4,150}"))return "";
         if(id.startsWith("MPRE"))return "album";
+        if(id.startsWith("MPAD")||id.startsWith("MPSP")||id.startsWith("MPSL"))return "collection";
         if(id.startsWith("UC")||id.startsWith("MPLA"))return "artist";
         if(id.startsWith("VL"))return "playlist";
         return "";
@@ -80,6 +83,8 @@ final class InnerTubeCatalog {
     private static String artwork(JSONObject r){
         JSONObject thumb=at(r,"thumbnail","musicThumbnailRenderer","thumbnail");
         if(thumb==null)thumb=at(r,"thumbnailRenderer","musicThumbnailRenderer","thumbnail");
+        if(thumb==null)thumb=at(r,"thumbnail","croppedSquareThumbnailRenderer","thumbnail");
+        if(thumb==null)thumb=at(r,"thumbnail","musicThumbnailRenderer");
         JSONArray a=thumb==null?null:thumb.optJSONArray("thumbnails");
         if(a==null)return "";
         for(int i=Math.min(a.length(),16)-1;i>=0;i--){
@@ -121,7 +126,7 @@ final class InnerTubeCatalog {
         }return "";
     }
     private static final class Walker {
-        final JSONArray tracks=new JSONArray();final Set<String> ids=new HashSet<>();int visits;String token="",heading="";final String category;
+        final JSONArray tracks=new JSONArray();final Set<String> ids=new HashSet<>();int visits;String token="",heading="",subtitle="",art="";final String category;
         Walker(String category){this.category=category;}
         void add(JSONObject item)throws Exception{if(item!=null&&ids.add(item.optString("id")))tracks.put(item);}
         void walk(Object node,int depth)throws Exception{
@@ -133,13 +138,13 @@ final class InnerTubeCatalog {
                     boolean tile=key.equals("musicTwoRowItemRenderer");
                     JSONObject e=entity(r,tile);
                     if(e!=null&&(category.equals("browse")||category.equals(e.optString("kind")+"s")))add(e);
-                    if(!tile&&(category.equals("songs")||category.equals("videos")||category.equals("browse")))add(row(r,key.equals("playlistPanelVideoRenderer")));
+                    if(e==null&&!tile&&(category.equals("songs")||category.equals("videos")||category.equals("browse")))add(row(r,key.equals("playlistPanelVideoRenderer")));
                     return;
                 }
             }
             for(String key:new String[]{"musicDetailHeaderRenderer","musicImmersiveHeaderRenderer","musicResponsiveHeaderRenderer","musicVisualHeaderRenderer","musicEditablePlaylistDetailHeaderRenderer"}){
                 JSONObject r=obj(o,key);
-                if(r!=null&&heading.isEmpty())heading=bound(text(obj(r,"title")),200);
+                if(r!=null&&heading.isEmpty()){heading=bound(text(obj(r,"title")),200);subtitle=bound(text(obj(r,"subtitle")),350);art=artwork(r);}
             }
             for(String key:new String[]{"musicShelfRenderer","musicShelfContinuation","musicPlaylistShelfRenderer","musicPlaylistShelfContinuation","playlistPanelRenderer","playlistPanelContinuation"}){
                 JSONObject shelf=obj(o,key);if(shelf!=null){if(token.isEmpty())token=continuation(shelf);walk(shelf.optJSONArray("contents"),depth+1);return;}
@@ -158,5 +163,5 @@ final class InnerTubeCatalog {
         }
     }
     static Page parse(JSONObject root)throws Exception{return parse(root,"songs");}
-    static Page parse(JSONObject root,String category)throws Exception{Walker w=new Walker(category);w.walk(root,0);return new Page(w.tracks,w.token,w.heading);}
+    static Page parse(JSONObject root,String category)throws Exception{Walker w=new Walker(category);w.walk(root,0);return new Page(w.tracks,w.token,w.heading,w.subtitle,w.art);}
 }
