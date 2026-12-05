@@ -9,7 +9,7 @@ block = source[start:end]
 keys = re.findall(r'\.config\("([^"]+)"', block)
 assert len(keys) == len(set(keys)), "Duplicate launcher config key"
 assert len(keys) <= 128, f"Preloader rejects {len(keys)} configs (limit 128)"
-assert len(keys) == 116, f"Expected Embedded-only registration; got {len(keys)}"
+assert len(keys) == 117, f"Expected Embedded-only registration; got {len(keys)}"
 assert not any(k.startswith(("lyricV2","lyricV3","lyricV4","lyricV5")) for k in keys)
 ui = Path("webui/index.html").read_text()
 rows = re.findall(r'\{"(lyricV2[^"]+)"\s*,', source)
