@@ -38,6 +38,20 @@ public final class RecordingMatcher {
         for(int i=1;i<=a.length();i++){next[0]=i;for(int j=1;j<=b.length();j++)next[j]=Math.min(Math.min(next[j-1]+1,last[j]+1),last[j-1]+(a.charAt(i-1)==b.charAt(j-1)?0:1));int[] tmp=last;last=next;next=tmp;}
         return 1.0-(double)last[b.length()]/Math.max(a.length(),b.length());
     }
+    /** Album and ISRC are corroboration, not a substitute for recording identity. */
+    public static int scoreWithMetadata(String title,String artist,long duration,String album,String isrc,
+                                        String candidateTitle,String candidateArtist,long candidateDuration,String candidateAlbum,String candidateIsrc){
+        int base=score(title,artist,duration,candidateTitle,candidateArtist,candidateDuration);
+        if(base<0)return -1;
+        String a=isrc==null?"":isrc.toUpperCase(Locale.ROOT),b=candidateIsrc==null?"":candidateIsrc.toUpperCase(Locale.ROOT);
+        if(a.matches("[A-Z0-9]{12}")&&b.matches("[A-Z0-9]{12}")){
+            if(!a.equals(b))return -1;
+            base+=18;
+        }
+        String x=compact(album),y=compact(candidateAlbum);
+        if(!x.isEmpty()&&!y.isEmpty()&&x.equals(y))base+=8;
+        return base;
+    }
     public static int score(String title,String artist,long duration,String videoTitle,String uploader,long videoDuration){
         String expected=clean(title), actual=clean(videoTitle);
         if(expected.isEmpty()||norm(artist).isEmpty()||actual.isEmpty()||duration<=0||videoDuration<=0)return -1;

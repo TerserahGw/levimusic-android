@@ -112,7 +112,7 @@ final class SpotifyConverter {
         String first=t.artist.split(",\\s*",2)[0];
         List<MusicCatalog.Song> candidates=new ArrayList<>(MusicCatalog.searchCandidates(t.title+" "+first));
         MusicCatalog.Song best=null;int score=-1;
-        for(MusicCatalog.Song y:candidates){int s=RecordingMatcher.score(t.title,t.artist,t.durationMs,y.title,y.artist,y.durationMs);if(s>score){best=y;score=s;}}
+        for(MusicCatalog.Song y:candidates){int s=RecordingMatcher.scoreWithMetadata(t.title,t.artist,t.durationMs,t.album,t.isrc,y.title,y.artist,y.durationMs,y.album,y.isrc);if(s>score){best=y;score=s;}}
         if(best==null||score<0)throw new IOException("No reliable YouTube match for "+t.title);
         MusicCatalog.Song result=new MusicCatalog.Song(best.id,t.title,t.artist,"https://www.youtube.com/watch?v="+best.id,best.art,best.durationMs,t.album,t.isrc,key);
         if(!key.isEmpty())CACHE.put(key,result);

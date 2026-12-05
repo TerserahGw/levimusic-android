@@ -11,6 +11,11 @@ public class RecordingMatcherSmoke {
         ok(s("Another Love","Tom Odell",244000,"Another Love","Tom Odell",200000)<0);
         ok(s("夜に駆ける","YOASOBI",262000,"夜に駆ける","YOASOBI - Topic",262000)>85);
         ok(s("Song - Acoustic","Artist",180000,"Song (Acoustic)","Artist - Topic",180000)>85);
+        int base=s("Song","Artist",180000,"Song","Artist - Topic",180000);
+        ok(RecordingMatcher.scoreWithMetadata("Song","Artist",180000,"Album","USABC1234567","Song","Artist - Topic",180000,"Album","USABC1234567")>base);
+        ok(RecordingMatcher.scoreWithMetadata("Song","Artist",180000,"Album","USABC1234567","Song","Artist - Topic",180000,"Album","USABC1234568")<0);
+        ok(RecordingMatcher.scoreWithMetadata("Song","Artist",180000,"Album",null,"Song","Artist - Topic",180000,"",null)==base);
+        ok(RecordingMatcher.scoreWithMetadata("Song","Artist",180000,"Album","USABC1234567","Song (Live)","Artist - Topic",180000,"Album","USABC1234567")<0);
         System.out.println("RecordingMatcher smoke passed");
     }
 }
