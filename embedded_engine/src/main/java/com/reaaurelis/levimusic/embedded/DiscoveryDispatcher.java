@@ -6,8 +6,11 @@ final class DiscoveryDispatcher {
     interface Search {String run(String query,int mode,String fallbackServer,JSONArray extensions)throws Exception;}
     interface Cancel {void cancel(Thread thread);}
     interface Hints {JSONArray run(String query)throws Exception;}
-    private final ExecutorService worker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"LyraDiscovery");t.setDaemon(true);return t;});
-    private final ExecutorService hints=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"LyraSuggestions");t.setDaemon(true);return t;});
+    private static ThreadPoolExecutor latestWorker(String name){
+        return new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(1),r->{Thread t=new Thread(r,name);t.setDaemon(true);return t;});
+    }
+    private final ThreadPoolExecutor worker=latestWorker("LyraDiscovery");
+    private final ThreadPoolExecutor hints=latestWorker("LyraSuggestions");
     private final InnerTubeClient suggestionClient=new InnerTubeClient();
     private final Search search;private final Cancel cancel;private final Hints fallbackHints;
     private volatile Thread searchThread;
@@ -21,7 +24,7 @@ final class DiscoveryDispatcher {
         JSONObject req=new JSONObject(input);String q=req.optString("query");int mode=req.optInt("mode");String server=req.optString("server");JSONArray slots=req.optJSONArray("extensions");final JSONArray extensions=slots==null?new JSONArray():slots;
         if(q.isEmpty()||q.length()>2048)return "";
         long ticket=++generation;result="";
-        if(current!=null){current.cancel(true);cancel.cancel(searchThread);}
+        if(current!=null){current.cancel(true);cancel.cancel(searchThread);worker.purge();}
         current=worker.submit(()->{
             searchThread=Thread.currentThread();
             String data="";
@@ -45,7 +48,7 @@ final class DiscoveryDispatcher {
     synchronized String suggest(String q){
         if(closed||q.length()>180)return "";
         long ticket=++hintGeneration;hintResult="";
-        if(suggestion!=null)suggestion.cancel(true);suggestionClient.cancel();
+        if(suggestion!=null)suggestion.cancel(true);hints.purge();suggestionClient.cancel();
         if(q.trim().length()<2)return "ok";
         suggestion=hints.submit(()->{
             JSONArray rows=new JSONArray();
