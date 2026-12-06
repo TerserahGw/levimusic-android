@@ -24,6 +24,13 @@ final class PlaybackRecovery {
             return now-since>=15000;
         }
     }
+    // Bounds resolver queue + network time independently of decoder preparation.
+    static long resolveDeadline(long now){return now+35000;}
+    static boolean resolveExpired(long deadline,long now){return deadline>0&&now>=deadline;}
+    static boolean hasCandidates(String result){
+        if(result==null||result.isEmpty())return false;
+        try{org.json.JSONArray urls=new org.json.JSONObject(result).optJSONArray("urls");return urls!=null&&urls.length()>0&&!urls.optString(0).isEmpty();}catch(Exception e){return false;}
+    }
     static int resume(int position,int duration){
         return Math.max(0,duration>0?Math.min(position,Math.max(0,duration-250)):position);
     }
