@@ -307,7 +307,11 @@ template<class V> struct RenderFollow {
             const float band=damping&&thirdPerson&&speed<.6f?.025f*s:0.f;
             const float gain=error>band?(error-band)/std::max(error,.0001f):0.f;
             const V correction=(predictedPlayer-integrated)*(gain*response(dt,tau));
-            const float cap=(.9f+std::min(22.f,speed*.40f+error*1.4f))*seconds;
+            // At rest, a delayed position sample may be large without being a teleport.
+            // Limit only third-person measurement correction; retain actual velocity integration.
+            const float correctionRate=damping&&thirdPerson&&speed<.6f?
+                .9f+std::min(2.5f,error*.85f):.9f+std::min(22.f,speed*.40f+error*1.4f);
+            const float cap=correctionRate*seconds;
             worldOrigin=integrated+limit(correction,cap);
             worldWeight+=(float(thirdPerson)-worldWeight)*response(dt,180.f);
         }
@@ -339,14 +343,8 @@ template<class V> struct VisualPlayer {
     V offset{};bool valid=false;
     V update(V camera,V measured,V prediction,float dt,bool reset,float stability){
         const V target=measured+prediction-camera;
-        if(!valid||reset){offset=target;valid=true;}
-        else {
-            // Large camera-offset changes (orbit/perspective) are not player teleports.
-            // Bound correction per frame rather than snapping at an arbitrary distance.
-            const V delta=(target-offset)*response(dt,45.f+85.f*std::clamp(stability,0.f,1.f));
-            const float cap=(12.f+std::min(24.f,length(target-offset)*2.f))*std::clamp(dt,0.f,50.f)*.001f;
-            offset=offset+limit(delta,cap);
-        }
+        if(!valid||reset||length(target-offset)>8.f){offset=target;valid=true;}
+        else offset=mix(offset,target,response(dt,45.f+85.f*std::clamp(stability,0.f,1.f)));
         return camera+offset;
     }
 };
