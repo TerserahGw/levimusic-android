@@ -72,7 +72,7 @@ final class CatalogExtensions {
         String url=endpoint(input);if(url.isEmpty())return "Invalid HTTPS URL";
         CatalogManifest.invalidate(url);
         String original="{\"tracks\":[]}";
-        String result=HostedCatalogFallback.search("music",url,original,true);
+        String result=HostedCatalogFallback.searchWithin("music",url,original,System.nanoTime()+TimeUnit.SECONDS.toNanos(12));
         if(Thread.currentThread().isInterrupted())return "Cancelled";
         if(!Objects.equals(result,original))try{
             JSONArray rows=new JSONObject(result).optJSONArray("tracks");
@@ -98,7 +98,7 @@ final class CatalogExtensions {
             if(url.isEmpty()||!seen.add(url)||!available(url))continue;
             if(attempts>=2||System.nanoTime()>=deadline)break;
             attempts++;
-            String result=HostedCatalogFallback.search(query,url,original,true);
+            String result=HostedCatalogFallback.searchWithin(query,url,original,deadline);
             if(Thread.currentThread().isInterrupted())return original;
             if(!Objects.equals(result,original))try{
                 JSONObject response=new JSONObject(result);
@@ -109,6 +109,8 @@ final class CatalogExtensions {
                     return response.toString();
                 }
             }catch(Exception ignored){}
+            // A provider that inherited an exhausted shared budget is not necessarily unhealthy.
+            if(System.nanoTime()>=deadline)break;
             failed(url);
         }
         return original;
