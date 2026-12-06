@@ -51,6 +51,9 @@ int main(){
      assert(length(local)<.01f);old=local;
  }
  assert(length(old)<.01f);
+ VisualPlayer<V> orbitVisual;orbitVisual.update({}, {}, {},16,true,1.f);
+ auto shifted=orbitVisual.update({}, {9,0,0}, {},16,false,1.f);assert(length(shifted)<.6f);
+ auto teleported=orbitVisual.update({}, {90,0,0}, {},16,true,1.f);assert(teleported.x==90.f);
  V offset{};for(int i=0;i<100;++i){offset=softFollow(offset,V{0,0,18},16,.75f,.3f);}
  assert(std::abs(offset.z-18.f)<.1f);
  auto direction=flightDirection(V{0,0,40},V{0,0,1},V{0,0,1},16,.75f);
