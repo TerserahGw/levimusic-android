@@ -26,6 +26,7 @@
 #include <jni.h>
 #include <iterator>
 #include <android/log.h>
+#include <sys/system_properties.h>
 
 #include <algorithm>
 #include <atomic>
@@ -3288,7 +3289,9 @@ public:
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
             }
-            deviceTier_=lyra_device::classify(ramMiB,std::thread::hardware_concurrency());
+            char soc[PROP_VALUE_MAX]{};
+            __system_property_get("ro.soc.model",soc);
+            deviceTier_=lyra_device::classify(ramMiB,std::thread::hardware_concurrency(),soc);
             if(fresh){savedSettings_.try_emplace("engineProfile",std::to_string(lyra_device::engineDefault(deviceTier_)));}
             lyra_quality::initialize(savedSettings_,fresh,int(deviceTier_));
             extensionRepoUrl_=remembered("extensionRepoUrl","");
@@ -4166,6 +4169,7 @@ private:
             try{uiQualityMode_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="performanceMode") {
             adaptivePerformance_=v=="true"||v=="1";
+            lm_world3d::globalAdaptivePerformance=adaptivePerformance_.load();
         } else if(k=="crossfade") {
             crossfade_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="crossfadeSeconds") {
