@@ -135,6 +135,19 @@ public class DiscoveryTest {
         assertNull(CatalogManifest.cached(key,201L));
         CatalogManifest.invalidate(key+"3");assertNull(CatalogManifest.cached(key+"3",201L));
     }
+    @Test public void repositoryEntriesAreValidatedAndBounded()throws Exception{
+        JSONArray rows=new JSONArray();
+        rows.put(new JSONObject().put("name","Bad").put("manifest","http://private.example/source.json"));
+        rows.put(new JSONObject().put("name","Bad").put("manifest","https://127.0.0.1/source.json"));
+        rows.put(new JSONObject().put("name","Bad").put("manifest","https://catalog.example/not-a-manifest"));
+        for(int i=0;i<20;i++)rows.put(new JSONObject().put("name","Provider "+i).put("manifest","https://catalog.example/"+i+".json"));
+        JSONObject root=new JSONObject().put("schema","aurelis.repository.v1").put("extensions",rows);
+        JSONArray entries=CatalogRepository.entries(root);
+        assertEquals(8,entries.length());assertEquals("Provider 0",entries.getJSONObject(0).getString("title"));
+        assertEquals("https://catalog.example/0.json",entries.getJSONObject(0).getString("id"));
+        assertEquals(0,CatalogRepository.entries(root.put("schema","unknown")).length());
+        assertEquals("",CatalogRepository.start("http://private.example"));
+    }
     @Test public void extensionArtworkNeverUsesProviderHost(){
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",HostedCatalogFallback.artwork("abcdefghijk","https://private.example/cover",true));
         assertEquals("",HostedCatalogFallback.artwork("bad","https://private.example/cover",true));

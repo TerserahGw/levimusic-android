@@ -49,7 +49,7 @@ public final class LocalEngine {
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
     private static void begin(){deadline.set(System.nanoTime()+TimeUnit.SECONDS.toNanos(20));}
-    public static void cancel(){cancelled=true;InnerTubeClient music=musicClient;if(music!=null)music.cancel();EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
+    public static void cancel(){cancelled=true;CatalogRepository.cancel();InnerTubeClient music=musicClient;if(music!=null)music.cancel();EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
     private static volatile boolean ready;
     private static volatile AsyncPlayback audio;
     private static volatile EmbeddedDownloads downloads;
@@ -269,6 +269,8 @@ public final class LocalEngine {
         }catch(Exception|LinkageError e){return failed("Lyrics",e);}
     }
     public static String startDiscovery(String input){try{if(cancelled||!initialize())return "";DiscoveryDispatcher d=dispatcher;return d==null?"":d.start(input);}catch(Exception|LinkageError e){return failed("Discovery start",e);}}
+    public static String startExtensionRepository(String input){return cancelled?"":CatalogRepository.start(input);}
+    public static String pollExtensionRepository(String ignored){return CatalogRepository.poll();}
     public static String pollDiscovery(String ignored){DiscoveryDispatcher d=dispatcher;return d==null?"":d.poll();}
     public static String suggestDiscovery(String input){if(cancelled||!initialize())return "";DiscoveryDispatcher d=dispatcher;return d==null?"":d.suggest(input);}
     public static String pollSuggestions(String ignored){DiscoveryDispatcher d=dispatcher;return d==null?"":d.pollHints();}

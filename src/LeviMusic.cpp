@@ -195,7 +195,7 @@ struct Lyric {
     std::vector<lm_timing::WordCue> words;
 };
 
-enum class Action { Search, Suggest, Radio, PlayCollection, SaveCollection, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OfflineCancel, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, QueueEdit, BatchManage, DownloadControl, RepeatCycle, ShuffleToggle };
+enum class Action { Search, Suggest, ExtensionRepository, Radio, PlayCollection, SaveCollection, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OfflineCancel, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, QueueEdit, BatchManage, DownloadControl, RepeatCycle, ShuffleToggle };
 struct Job {
     Action action;
     std::string query;
@@ -2404,6 +2404,16 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"extensionEdit1","Catalog source 2 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle1","Catalog source 2 - enable",6,0,1,true},
     {"extensionDelete1","Catalog source 2 - remove",6,0,1,true},
+    {"extensionRepoEdit","Extension repository - browse URL",6,0,1,true},
+    {"extensionRepoTarget","Install into source slot",6,0,1,true},
+    {"extensionRepoPick0","Repository extension 1",6,0,1,true},
+    {"extensionRepoPick1","Repository extension 2",6,0,1,true},
+    {"extensionRepoPick2","Repository extension 3",6,0,1,true},
+    {"extensionRepoPick3","Repository extension 4",6,0,1,true},
+    {"extensionRepoPick4","Repository extension 5",6,0,1,true},
+    {"extensionRepoPick5","Repository extension 6",6,0,1,true},
+    {"extensionRepoPick6","Repository extension 7",6,0,1,true},
+    {"extensionRepoPick7","Repository extension 8",6,0,1,true},
     {"audioQuality","Audio quality: Auto / Low / Normal / High",4,0,3,false},
     {"eqPreset","Equalizer preset: Flat / Bass / Vocal / Rock / Pop",7,0,4,false},
     {"eqBand0","EQ 31 Hz (dB)",7,-12,12,false},
@@ -2766,6 +2776,24 @@ class LeviMusic {
     std::map<std::string,CollectionMeta> collectionMeta_;
     std::string collectionRefreshName_,classicCollectionMenu_;
     int classicExtensionEdit_=-1;
+    mutable std::mutex extensionRepoMu_;
+    std::vector<Track> extensionRepoEntries_;
+    std::atomic<int> extensionRepoCount_{0},extensionRepoTarget_{0};
+    std::atomic<bool> extensionRepoBusy_{false};
+    std::string extensionRepoUrl_,extensionRepoError_;
+    bool requestExtensionRepository(const std::string& url){
+        if(url.size()>300||!url.starts_with("https://")||url.size()<=8||url.find_first_of(" @?#\\\r\t\n")!=std::string::npos)return false;
+        std::lock_guard lock(mu_);
+        if(shutdown_||jobs_.size()>=30||extensionRepoBusy_)return false;
+        {std::lock_guard repoLock(extensionRepoMu_);extensionRepoEntries_.clear();extensionRepoUrl_=url;extensionRepoError_.clear();extensionRepoCount_=0;extensionRepoBusy_=true;}
+        jobs_.push_back({Action::ExtensionRepository,url});cv_.notify_one();return true;
+    }
+    bool installRepositoryEntry(size_t index,int slot){
+        if(slot<0||slot>1)return false;
+        std::string url;
+        {std::lock_guard lock(extensionRepoMu_);if(extensionRepoBusy_||index>=extensionRepoEntries_.size())return false;url=extensionRepoEntries_[index].id;}
+        return extensionCommand("extensionSet",std::to_string(slot),url);
+    }
     std::map<std::string,std::string> extensionHealth_;
     std::string extensionHealth(const std::string& url){std::lock_guard lock(mu_);auto i=extensionHealth_.find(url);return i==extensionHealth_.end()?"Not tested":i->second;}
     std::vector<std::string> classicLibraryLocked()const{
@@ -2892,6 +2920,11 @@ public:
                     ",\"health\":"+jsonQuoted(extensionHealth(url))+"}";
             }
             out+="]";
+            {std::lock_guard lock(extensionRepoMu_);
+                out+=",\"extensionRepository\":{\"url\":"+jsonQuoted(extensionRepoUrl_)+",\"error\":"+jsonQuoted(extensionRepoError_)+",\"busy\":"+boolean(extensionRepoBusy_.load())+",\"entries\":[";
+                bool first=true;for(const auto& entry:extensionRepoEntries_){if(!first)out+=',';first=false;out+="{\"url\":"+jsonQuoted(entry.id)+",\"name\":"+jsonQuoted(entry.title)+",\"description\":"+jsonQuoted(entry.artist)+"}";}
+                out+="]}";
+            }
         }
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         for(const auto& row:quickSettings){
@@ -2987,6 +3020,7 @@ public:
     bool finishClassicExtension(const std::string& value){
         int slot=-1;{std::lock_guard lock(mu_);slot=classicExtensionEdit_;classicExtensionEdit_=-1;if(slot>=0)query_.clear();}
         if(slot<0)return false;
+        if(slot==2){const bool ok=requestExtensionRepository(value);std::lock_guard lock(mu_);info_=ok?"Loading extension repository":"Repository URL invalid or busy";return true;}
         const bool ok=extensionCommand("extensionSet",std::to_string(slot),value);
         {std::lock_guard lock(mu_);info_=ok?"Catalog source saved disabled; enable explicitly":"Invalid HTTPS catalog URL";}
         return true;
@@ -3003,6 +3037,11 @@ public:
             paint();return true;
         }
         if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
+        if(web&&action=="extensionRepository")return requestExtensionRepository(value);
+        if(web&&action=="extensionInstall"){
+            if(value.size()!=1||value[0]<'0'||value[0]>'7'||(setting!="0"&&setting!="1"))return false;
+            return installRepositoryEntry(size_t(value[0]-'0'),setting[0]-'0');
+        }
         if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"))return extensionCommand(action,setting,value);
         if(action=="setting"){
             if(web){
@@ -4525,7 +4564,9 @@ private:
         }
     }
     bool visibleSettingRow(const SettingRow& row)const{
-        if(std::string_view(row.key).starts_with("extension"))return true;
+        const std::string_view extKey=row.key;
+        if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
+        if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
         const std::string_view k=row.key;
         if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
@@ -5026,6 +5067,18 @@ private:
                             ++categoryIndex;
                             if(!area.contains(e.x,e.y))continue;
                             const std::string_view key=row.key;
+                            if(key.starts_with("extensionRepo")){
+                                if(key=="extensionRepoEdit"){
+                                    std::string url;{std::lock_guard lock(extensionRepoMu_);url=extensionRepoUrl_;}
+                                    {std::lock_guard lock(mu_);classicExtensionEdit_=2;query_=url;typing_=true;info_="Enter HTTPS repository URL";}
+                                    pl::input::showKeyboard();
+                                }else if(key=="extensionRepoTarget")extensionRepoTarget_=1-extensionRepoTarget_.load();
+                                else if(key.starts_with("extensionRepoPick")){
+                                    bool ok=installRepositoryEntry(size_t(key.back()-'0'),extensionRepoTarget_.load());
+                                    std::lock_guard lock(mu_);info_=ok?"Extension installed disabled; enable explicitly":"Install failed";
+                                }
+                                break;
+                            }
                             if(key.starts_with("extension")){
                                 const std::string slot(1,key.back());
                                 if(key.starts_with("extensionEdit")){
@@ -5707,10 +5760,19 @@ private:
                     if(visible>=7)break;
                     const Rect row=settingsContentRow(l,visible);
                     box(row,withAlpha(ambientCard,categoryIndex%2?196:218),10.f);
-                    text(row.x+14*u,row.y+row.h*.60f,item.label,10.9f*u,C_TEXT,45);
-                    const int value=quickValue(item);
                     const std::string_view extensionKey=item.key;
-                    if(extensionKey.starts_with("extensionEdit")||extensionKey.starts_with("extensionDelete")){
+                    std::string rowLabel=item.label;
+                    if(extensionKey.starts_with("extensionRepoPick")){
+                        std::lock_guard lock(extensionRepoMu_);const size_t index=size_t(extensionKey.back()-'0');
+                        if(index<extensionRepoEntries_.size())rowLabel=extensionRepoEntries_[index].title;
+                    }
+                    text(row.x+14*u,row.y+row.h*.60f,rowLabel,10.9f*u,C_TEXT,45);
+                    const int value=quickValue(item);
+                    if(extensionKey.starts_with("extensionRepo")){
+                        std::string label=extensionKey=="extensionRepoTarget"?"SLOT "+std::to_string(extensionRepoTarget_.load()+1):extensionKey=="extensionRepoEdit"?(extensionRepoBusy_?"LOADING":"BROWSE"):"INSTALL";
+                        box({row.x+row.w-87*u,row.y+6*u,74*u,row.h-12*u},withAlpha(ambientAccent,180),8.f);
+                        text(row.x+row.w-80*u,row.y+row.h*.60f,label,9.f*u,C_TEXT,10);
+                    }else if(extensionKey.starts_with("extensionEdit")||extensionKey.starts_with("extensionDelete")){
                         const std::string slot(1,extensionKey.back());
                         const auto url=remembered(("extensionUrl"+slot).c_str(),"");
                         std::string label=extensionKey.starts_with("extensionDelete")?"REMOVE":url.empty()?"ADD":"EDIT";
@@ -6871,8 +6933,18 @@ private:
                 }
             }
             if(!pendingDiscoveryTicket.empty()){auto r=embedded.call("pollDiscovery","");if(!r.empty())finishDiscovery(r);}
+            if(extensionRepoBusy_){
+                auto reply=embedded.call("pollExtensionRepository","");
+                if(!reply.empty()){
+                    auto entries=parseCatalogSearch(env,reply,8);auto root=makeJson(env,reply);
+                    std::string error=root?optString(env,root,"error"):"Invalid repository";if(root)env->DeleteLocalRef(root);
+                    const auto count=entries.size();
+                    {std::lock_guard lock(extensionRepoMu_);extensionRepoEntries_=std::move(entries);extensionRepoCount_=int(count);extensionRepoError_=error;extensionRepoBusy_=false;}
+                    {std::lock_guard lock(mu_);info_=error.empty()?std::to_string(count)+" extensions found":error;}
+                }
+            }
             std::string classicHint;
-            {std::lock_guard lock(mu_);if(open_&&typing_&&!modernMenu_&&rightTab_==0&&query_.size()>=2&&query_.size()<=180)classicHint=query_;}
+            {std::lock_guard lock(mu_);if(open_&&typing_&&classicExtensionEdit_<0&&!modernMenu_&&rightTab_==0&&query_.size()>=2&&query_.size()<=180)classicHint=query_;}
             if(classicHint!=lastHintRequest){lastHintRequest=classicHint;hintAt=std::chrono::steady_clock::now();}
             if(!classicHint.empty()&&hintAt!=std::chrono::steady_clock::time_point::max()&&std::chrono::steady_clock::now()-hintAt>std::chrono::milliseconds(350)){
                 hintAt=std::chrono::steady_clock::time_point::max();embedded.call("suggestDiscovery",classicHint);
@@ -7016,6 +7088,13 @@ private:
             }
             if(hasJob){
                 switch(job.action){
+                    case Action::ExtensionRepository:{
+                        if(embedded.call("startExtensionRepository",job.query).empty()){
+                            {std::lock_guard lock(extensionRepoMu_);extensionRepoError_="Repository unavailable";extensionRepoBusy_=false;}
+                            std::lock_guard lock(mu_);info_="Repository unavailable";
+                        }
+                        break;
+                    }
                     case Action::Search:{
                         {std::lock_guard lock(mu_);if(job.positionMs!=searchEpoch_)break;}
                         pendingDiscoveryQuery=job.query;pendingDiscoveryEpoch=job.positionMs;if(collectionEpoch!=searchEpoch_){collectionPlay.clear();collectionPages=0;}

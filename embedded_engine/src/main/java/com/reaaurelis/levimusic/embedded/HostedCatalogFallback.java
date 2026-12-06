@@ -42,7 +42,7 @@ final class HostedCatalogFallback {
     private static JSONObject get(HttpUrl url,boolean extension)throws Exception{
         return get(url,extension,2_000_000L);
     }
-    private static JSONObject get(HttpUrl url,boolean extension,long maxBytes)throws Exception{
+    static JSONObject get(HttpUrl url,boolean extension,long maxBytes)throws Exception{
         Thread t=Thread.currentThread();if(t.isInterrupted())throw new java.io.IOException("Cancelled");
         Call call=(extension?EXTENSION_CLIENT:CLIENT).newCall(new Request.Builder().url(url).get().build());CALLS.put(t,call);
         try{if(t.isInterrupted())throw new java.io.IOException("Cancelled");
