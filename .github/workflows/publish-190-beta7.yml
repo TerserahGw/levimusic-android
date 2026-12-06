@@ -1,0 +1,59 @@
+name: Publish validated Aurelis Lyra 1.9.0 Beta7
+on:
+  push:
+    branches: ['publish/1.9.0-beta7']
+    paths: ['.github/workflows/publish-190-beta7.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-lyra-190-beta7
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 89a3f52f292693e701096875da58d256b857e22a
+      - name: Publish verified embedded-only package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: 89a3f52f292693e701096875da58d256b857e22a
+          VERIFIED_RUN: '47678059053'
+          TAG: v1.9.0-Beta7
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .head_sha)" == "$VERIFIED_SHA" ]]
+          for i in $(seq 1 90); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .status)"
+            if [[ "$state" == completed ]]; then break; fi
+            sleep 10
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .conclusion)" == success ]]
+          for step in "Verify ambient field budget, spawn and fade" "Verify fresh-install default configuration" "Verify launcher module registration budget" "Verify global visual quality migration and Custom restore" "Compile browser Java into self-contained DEX" "Verify collection storage round trip, bounds and migration" "Verify library view sorting and bounded search" "Verify extension priority, deduplication and active limits" "Verify adaptive movement tracking math" "Verify world renderer behavior on host" "Verify recommendation ranking and replay exclusion" "Build isolated embedded music engine" "Compile and package unified .levipack" "Name and verify the installable package"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" --jq ".jobs[].steps[] | select(.name == \"$step\") | .conclusion" | grep -x success
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.9.0-beta7" --jq .object.sha)" == "$VERIFIED_SHA" ]]
+          mkdir -p release-assets
+          gh run download "$VERIFIED_RUN" --name Aurelis-Lyra-1.9.0-Beta7-arm64-v8a --dir release-assets
+          pack=release-assets/Aurelis-Lyra-1.9.0-Beta7-arm64-v8a.levipack
+          test -s "$pack"
+          test "$(find release-assets -type f | wc -l)" -eq 1
+          unzip -t "$pack"
+          unzip -p "$pack" manifest.json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"]=="Aurelis Lyra" and d["version"]=="1.9.0" and d["entry"]=="liblevimusic.so"'
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
+          cat > release-notes.txt <<'NOTES'
+          - Expanded Ambient Environment radius to 16/32/50 blocks with adaptive spatial detail and volumetric particles.
+          - Added smooth, configurable album-cover color transitions and improved artwork handling.
+          - Added six beat-reactive 3D ground visualizer styles, flight aura and a -17 default ground offset.
+          - Added smooth playback fade-in/out for lyric HUD, 3D lyrics and ambient effects, including explicit Stop.
+          - Refined rendering budgets, motion trails and visual continuity.
+
+          **Note:** Experimental prerelease. Ambient Environment remains off by default. Existing saved ground offsets are preserved. Effects are client-side geometry, not block detection or world lighting. In-game appearance, actual device performance and Vibrant Visuals compatibility still require testing.
+          NOTES
+          gh release create "$TAG" "$pack" --target "$VERIFIED_SHA" --title "Aurelis Lyra v1.9.0 Beta7" --notes-file release-notes.txt --prerelease --latest=false
+          gh release view "$TAG" --json url,tagName,isPrerelease,assets
