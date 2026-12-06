@@ -90,6 +90,7 @@ inline std::atomic<int> lyricReactiveGlow{50};
 inline std::atomic<int> lyricReactiveStardust{35};
 inline std::atomic<int> lyricReactiveTrail{30};
 inline std::atomic<bool> lyricAdaptiveQuality{true},globalAdaptivePerformance{true};
+inline std::atomic<int> runtimePressure{0};
 inline std::atomic<int> lyricQualityProfile{0},lyricFrequencyWave{55};
 inline std::atomic<int> lyricThirdStabilization{85},lyricScreenFraming{80};
 inline std::atomic<int> lyricFlightAnimStrength{85},lyricFlightFxStrength{80},lyricContinuityMs{350},lyricDirectorMode{0};
@@ -1639,7 +1640,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float targetVertical=verticalPlacement?std::copysign(.11f,velocity.y):0.f;
     scene.flightVerticalWeight+=(float(verticalPlacement)-scene.flightVerticalWeight)*lm_lyrics_motion::response(dt,180.f);
     const int qualityProfile=lyricQualityProfile.load();
-    const float targetQuality=lm_lyrics_fx::qualityGain(qualityProfile,lyricAdaptiveQuality.load()&&globalAdaptivePerformance.load(),scene.frameMs);
+    const int pressure=globalAdaptivePerformance.load()?std::clamp(runtimePressure.load(),0,2):0;
+    const float targetQuality=std::min(lm_lyrics_fx::qualityGain(qualityProfile,lyricAdaptiveQuality.load()&&globalAdaptivePerformance.load(),scene.frameMs),pressure==2?.45f:pressure==1?.75f:1.f);
     scene.flightQuality+=(targetQuality-scene.flightQuality)*lm_lyrics_motion::response(dt,targetQuality<scene.flightQuality?180.f:650.f);
     scene.flightVerticalBias+=(targetVertical-scene.flightVerticalBias)*lm_lyrics_motion::response(dt,90.f+260.f*lyricFlightVerticalDamping.load()*.01f);
     float desiredDepth=forwardDistance;
@@ -2110,7 +2112,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.wordEmphases[size_t(w)]+=(float(wordActive)-panel.wordEmphases[size_t(w)])*weight;
         }
     }
-    const int fxMode=lyricFxColorMode.load(),fxDir=lyricFxDirection.load(),fxQuality=lm_lyrics_fx::qualityTier(qualityProfile,lyricFxQuality.load());
+    const int fxMode=lyricFxColorMode.load(),fxDir=lyricFxDirection.load(),fxQuality=std::min(lm_lyrics_fx::qualityTier(qualityProfile,lyricFxQuality.load()),2-pressure);
     const float fxStrength=float(std::clamp(lyricFxIntensity.load(),0,100))*.01f;
     const float glowGain=(audioGlow.load()?1.f+1.10f*lyricReactiveGlow.load()*.01f*rb:1.f)*(1.f+.25f*scene.caveVisual);
     const float splitGain=audioSplit.load()?1.f+.6f*ro:1.f;
