@@ -27,5 +27,8 @@ int main(){
  assert(frequencyWave(.25f,.3f,0,0,1,1)!=frequencyWave(.25f,.3f,0,1,0,1));
  for(int i=0;i<100;++i)assert(std::abs(frequencyWave(i*.1f,.6f,1,1,1,1))<=.083f);
  assert(qualityTier(0,2)==2&&qualityTier(1,2)==0&&qualityTier(2,0)==1&&qualityTier(3,0)==2);
- assert(qualityGain(0,true,60)<qualityGain(0,true,16)&&qualityGain(3,true,60)==1.f);
+ for(int profile=0;profile<4;++profile){
+  assert(qualityGain(profile,true,60)<qualityGain(profile,true,16));
+  assert(qualityGain(profile,false,60)==1.f);
+ }
 }
