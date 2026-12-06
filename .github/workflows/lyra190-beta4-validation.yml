@@ -40,6 +40,8 @@ jobs:
 
       - name: Verify extension priority, deduplication and active limits
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_extension_priority_smoke.cpp -o /tmp/lyra-extensions && /tmp/lyra-extensions
+      - name: Verify library view sorting and bounded search
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_library_view_smoke.cpp -o /tmp/lyra-library-view && /tmp/lyra-library-view
       - name: Verify recommendation ranking and replay exclusion
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_recommendation_smoke.cpp -o /tmp/lyra-recommend && /tmp/lyra-recommend
 
