@@ -21,3 +21,7 @@ Legacy base URLs still use `/api/v1/search?provider=youtube&q=...&limit=24`. An 
 This is a deliberately restricted declarative adapter runtime, not a general JavaScript plug-in engine or third-party marketplace. No live provider is bundled. Third-party formats and repository interoperability require their actual protocol specifications and security review. Current UI provides install/edit, enable/disable and removal through the existing two source slots. A manifest is fetched on use; there is no background update or separate marketplace browser.
 
 Automated fixtures verify same-origin path validation, query encoding, schema rejection, private and reserved address rejection, and artwork isolation. Device and live provider tests are still required.
+
+### Response mapping and refresh
+
+For providers with different JSON field names, optional declarative keys `resultsPath`, `idField`, `titleField`, `artistField` and `urlField` select a nested result array (up to three object keys) and simple row fields. For example `"resultsPath":"data.items","idField":"videoId","titleField":"name","artistField":"creator"`. Defaults remain compatible with the original tracks array. No dynamic expressions, code, header injection or URL templates are allowed. Mapping processes at most 24 rows. Valid manifests are cached for five minutes, up to four manifests; failed search invalidates the relevant cache. Changes to a provider manifest are picked up after expiry or failure. This is not a third-party script runtime.

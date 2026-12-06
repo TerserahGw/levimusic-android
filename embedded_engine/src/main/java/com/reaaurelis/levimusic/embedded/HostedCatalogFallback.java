@@ -55,7 +55,7 @@ final class HostedCatalogFallback {
     // Manifest v1 is declarative. The search route stays on the exact HTTPS origin;
     // there are no executable expressions, headers, credentials or stream resolvers.
     static HttpUrl manifestSearchUrl(HttpUrl manifest,JSONObject spec,String query){
-        if(manifest==null||!manifest.isHttps()||spec==null||!"aurelis.catalog.v1".equals(spec.optString("schema")))return null;
+        if(manifest==null||!manifest.isHttps()||!CatalogManifest.valid(spec))return null;
         String path=spec.optString("searchPath"),param=spec.optString("queryParameter","q");
         if(path.length()>180||!path.matches("/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")||
            !param.matches("[A-Za-z][A-Za-z0-9_]{0,31}")||param.equals("limit"))return null;
@@ -80,12 +80,17 @@ final class HostedCatalogFallback {
                 HttpUrl url=HttpUrl.get("https://www.youtube.com/oembed").newBuilder().addQueryParameter("url","https://www.youtube.com/watch?v="+id).addQueryParameter("format","json").build();
                 root=get(url,extension);rows=new JSONArray().put(new JSONObject().put("id",id).put("title",root.optString("title")).put("artist",root.optString("author_name")).put("artwork",root.optString("thumbnail_url")));
             }else{
-                HttpUrl url;
+                HttpUrl url;JSONObject spec=null;
                 if(extension&&base.encodedPath().endsWith(".json")){
-                    url=manifestSearchUrl(base,get(base,true,32768L),query);
-                    if(url==null)return original;
+                    spec=CatalogManifest.cached(base.toString(),System.nanoTime());
+                    boolean fresh=spec==null;
+                    if(fresh)spec=get(base,true,32768L);
+                    url=manifestSearchUrl(base,spec,query);
+                    if(url==null){CatalogManifest.invalidate(base.toString());return original;}
+                    if(fresh)CatalogManifest.remember(base.toString(),spec,System.nanoTime());
                 }else url=base.newBuilder().addPathSegments("api/v1/search").addQueryParameter("provider","youtube").addQueryParameter("q",query).addQueryParameter("limit","24").build();
-                root=get(url,extension);rows=root.optJSONArray("tracks");
+                root=get(url,extension);
+                rows=spec==null?root.optJSONArray("tracks"):CatalogManifest.rows(spec,root);
             }
             JSONArray out=new JSONArray();Set<String> seen=new HashSet<>();
             if(rows!=null)for(int i=0;i<Math.min(direct?2000:24,rows.length());i++){

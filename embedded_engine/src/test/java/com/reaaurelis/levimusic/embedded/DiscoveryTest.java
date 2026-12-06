@@ -112,6 +112,29 @@ public class DiscoveryTest {
         spec.put("queryParameter","q").put("schema","unknown");
         assertNull(HostedCatalogFallback.manifestSearchUrl(origin,spec,"song"));
     }
+    @Test public void declarativeMappingAndCacheAreBounded()throws Exception{
+        JSONObject spec=new JSONObject().put("schema","aurelis.catalog.v1").put("resultsPath","data.items")
+            .put("idField","videoId").put("titleField","name").put("artistField","creator");
+        JSONArray raw=new JSONArray();
+        for(int i=0;i<100;i++)raw.put(new JSONObject().put("videoId","abcdefghijk").put("name","Song").put("creator","Artist"));
+        JSONObject response=new JSONObject().put("data",new JSONObject().put("items",raw));
+        JSONArray mapped=CatalogManifest.rows(spec,response);
+        assertEquals(24,mapped.length());assertEquals("abcdefghijk",mapped.getJSONObject(0).getString("id"));
+        assertEquals("Song",mapped.getJSONObject(0).getString("title"));
+        assertEquals("Artist",mapped.getJSONObject(0).getString("artist"));
+        assertNull(CatalogManifest.rows(spec,new JSONObject()));
+        assertFalse(CatalogManifest.valid(new JSONObject(spec.toString()).put("resultsPath","data..items")));
+        assertFalse(CatalogManifest.valid(new JSONObject(spec.toString()).put("idField","a.b")));
+        assertFalse(CatalogManifest.valid(new JSONObject(spec.toString()).put("titleField",new JSONObject())));
+        String key="https://cache.example/source.json";
+        CatalogManifest.remember(key,spec,100L);
+        assertSame(spec,CatalogManifest.cached(key,101L));
+        assertNull(CatalogManifest.cached(key,100L+java.util.concurrent.TimeUnit.MINUTES.toNanos(5)));
+        CatalogManifest.remember(key,spec,200L);
+        for(int i=0;i<4;i++)CatalogManifest.remember(key+i,spec,200L);
+        assertNull(CatalogManifest.cached(key,201L));
+        CatalogManifest.invalidate(key+"3");assertNull(CatalogManifest.cached(key+"3",201L));
+    }
     @Test public void extensionArtworkNeverUsesProviderHost(){
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",HostedCatalogFallback.artwork("abcdefghijk","https://private.example/cover",true));
         assertEquals("",HostedCatalogFallback.artwork("bad","https://private.example/cover",true));

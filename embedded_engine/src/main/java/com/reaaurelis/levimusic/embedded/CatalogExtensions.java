@@ -28,7 +28,7 @@ final class CatalogExtensions {
         return System.nanoTime()>=retryAt.getOrDefault(url,Long.MIN_VALUE);
     }
     private static synchronized void failed(String url){
-        verified.remove(url);retryAt.put(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(60));
+        verified.remove(url);CatalogManifest.invalidate(url);retryAt.put(url,System.nanoTime()+TimeUnit.SECONDS.toNanos(60));
         while(retryAt.size()>16)retryAt.remove(retryAt.keySet().iterator().next());
     }
     static synchronized String status(String value){
