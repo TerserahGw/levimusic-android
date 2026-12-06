@@ -1113,7 +1113,9 @@ inline void renderAmbient(void* renderer,void* ctx){
  auto billboard=[&](Vec3 pos,float size,float aspect,lm_lyrics_fx::Color rgb,float a){const Vec3 r=basis.right*size,u=basis.up*(size*aspect);emit(pos-r-u,pos+r-u,pos+r+u,pos-r+u,rgb,a);};
  const int vocal=ambientVocal.load();
  f.vocalGain+=((vocal==1?.76f:1.f)-f.vocalGain)*lyra_ambient::response(dt,.45f);
- const float intensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*f.alpha*f.styleFade*f.vocalGain;
+ const float playbackGain=lyra_ambient::fade(f.alpha);
+ const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain;
+ const float intensity=baseIntensity*f.styleFade*f.vocalGain;
  const float speed=std::sqrt(magnitude2(f.velocity));
  const float entry=std::clamp(.65f-speed*.016f,.14f,.65f);
  const unsigned custom=(ambientStars.load()?1U:0U)|(ambientPetals.load()?2U:0U)|(ambientFireflies.load()?4U:0U)|(ambientAurora.load()?8U:0U)|(ambientDust.load()?16U:0U);
@@ -1159,12 +1161,12 @@ inline void renderAmbient(void* renderer,void* ctx){
  }
  const bool flight=view.nativeFlight?(view.gliding||!view.onGround):std::abs(f.velocity.y)>2.2f||speed>11.f;
  f.groundAlpha+=((flight?(ambientFlightAura.load()?.65f:0.f):1.f)-f.groundAlpha)*lyra_ambient::response(dt,.4f);
- if(ambientGround.load()&&intensity>.01f){
+ if(ambientGround.load()&&baseIntensity>.01f){
   const float beat=std::clamp((.62f*f.beat+.38f*bass)*ambientGroundBeat.load()*.01f,0.f,1.5f);
-  const float y=f.fieldCenter.y+.06f+ambientGroundOffset.load()*.1f,r=ambientGroundRadius.load()*.1f*(1.f+.13f*beat);
+  const float y=f.fieldCenter.y+.06f+ambientGroundOffset.load()*.1f,r=ambientGroundRadius.load()*.1f*(1.f+.13f*beat)*(flight?.82f:1.f);
   const int mode=ambientGroundStyle.load(),rings=mode==6||mode==5?3:mode==3?2:1;
-  const float height=ambientGroundHeight.load()*.01f,thick=ambientGroundThickness.load()*.01f,rot=f.t*.24f*ambientGroundRotation.load()*.01f;
-  const float groundOpacity=intensity*f.groundAlpha*(.45f+.23f*beat);
+  const float height=ambientGroundHeight.load()*.01f*(flight?.70f:1.f),thick=ambientGroundThickness.load()*.01f,rot=f.t*.24f*ambientGroundRotation.load()*.01f;
+  const float groundOpacity=baseIntensity*f.groundAlpha*(.45f+.23f*beat);
   auto polar=[&](float ang,float radius,float lift){return Vec3{f.fieldCenter.x+std::cos(ang)*radius,y+lift,f.fieldCenter.z+std::sin(ang)*radius};};
   if(mode>=7){
    const int n=budget.segments;const float step=6.2831853f/n;

@@ -13,6 +13,8 @@ inline float rand01(uint32_t x){x^=x>>16;x*=0x7feb352dU;x^=x>>15;x*=0x846ca68bU;
 inline float fade(float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);}
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
 inline float visibility(float current,bool playing,float dt){return std::clamp(current+(playing?1.f:-1.f)*std::clamp(dt,0.f,.2f)/(playing?.55f:.75f),0.f,1.f);}
+// Bounded neighborhood for a stopped HUD/world cue; no full-song retention.
+inline std::array<size_t,2> fadeCueWindow(size_t count,size_t next){next=std::min(count,next);return {next>4?next-4:0,std::min(count,next+2)};}
 using Palette=std::array<std::array<float,3>,3>;
 struct PaletteTransition{Palette current{},from{},target{};float elapsed=0;bool known=false;
  void update(const Palette& next,float dt,float seconds){if(!known){current=from=target=next;known=true;return;}if(next!=target){from=current;target=next;elapsed=0;}elapsed+=std::clamp(dt,0.f,.2f);const float u=fade(elapsed/std::clamp(seconds,1.f,10.f));for(size_t i=0;i<3;++i)for(size_t j=0;j<3;++j)current[i][j]=from[i][j]+(target[i][j]-from[i][j])*u;}

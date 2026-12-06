@@ -1698,7 +1698,8 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,cons
     env->DeleteLocalRef(reduced);
     if(bmp)env->DeleteLocalRef(bmp);
     if(okay)lm_oreui::rememberPalette(url,rgba);
-    return okay && pl::modmenu::registerImage(id,rgba,dimension,dimension);
+    // Palette-only extraction is independent of launcher texture slots.
+    return okay && (id.empty()||pl::modmenu::registerImage(id,rgba,dimension,dimension));
 }
 
 class AndroidPlayer {
@@ -5720,6 +5721,9 @@ private:
     }
     float hudPlaybackAlpha_=0.f;
     int64_t hudPlaybackStamp_=0;
+    struct FadeCue {std::vector<Lyric> lines;std::string title,artist,track;int elapsed=0,total=0;};
+    FadeCue fadeCue_;
+    std::string palettePendingKey_;int64_t palettePendingSince_=0;
     void paint(){
         std::lock_guard paintLock(paintMu_);
         if(!enabled_)return;
@@ -5805,11 +5809,32 @@ private:
         const float visualDt=hudPlaybackStamp_?std::clamp(float(visualNow-hudPlaybackStamp_)*.001f,0.f,.2f):0.f;
         hudPlaybackStamp_=visualNow;hudPlaybackAlpha_=lyra_ambient::visibility(hudPlaybackAlpha_,playing,visualDt);
         const float hudVisibility=lyra_ambient::fade(hudPlaybackAlpha_);lm_world3d::playbackVisualAlpha=hudVisibility;
+        // Keep the last visible lyric neighborhood during stop/track buffering.
+        // It is used only by the lyric overlays, never the library or player menu.
+        if(playing){
+            if(fadeCue_.track!=worldTrack||fadeCue_.elapsed!=elapsed||fadeCue_.lines.empty()){
+                const size_t next=size_t(std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int value,const Lyric& line){return value<line.ms;})-timedLyrics.begin());
+                const auto window=lyra_ambient::fadeCueWindow(timedLyrics.size(),next);
+                fadeCue_.lines.assign(timedLyrics.begin()+window[0],timedLyrics.begin()+window[1]);
+            }
+            fadeCue_.title=title;fadeCue_.artist=artist;fadeCue_.track=worldTrack;fadeCue_.elapsed=elapsed;fadeCue_.total=total;
+        }else if(hudPlaybackAlpha_<=0.f)fadeCue_={};
+        const bool retainCue=!playing&&hudVisibility>.001f&&timedLyrics.empty()&&(!fadeCue_.lines.empty()||!fadeCue_.title.empty());
+        const auto& visualLyrics=retainCue?fadeCue_.lines:timedLyrics;
+        const auto& visualTitle=retainCue?fadeCue_.title:title;
+        const auto& visualArtist=retainCue?fadeCue_.artist:artist;
+        const int visualElapsed=retainCue?fadeCue_.elapsed:elapsed,visualTotal=retainCue?fadeCue_.total:total;
+        std::string visualTrack=retainCue?fadeCue_.track:worldTrack;
         const std::string paletteKey=ambientPaletteKey.empty()?coverUrl:ambientPaletteKey;
         auto ambientPalette=lm_oreui::paletteFor(paletteKey);
+        if(palettePendingKey_!=paletteKey){palettePendingKey_=paletteKey;palettePendingSince_=visualNow;}
         lm_oreui::Palette readyPalette;
-        if(lm_oreui::knownPalette(paletteKey,readyPalette)||paletteKey.empty()){
-            lyra_ambient::Palette target{};for(size_t i=0;i<3;++i)target[i]=lm_lyrics_fx::fromArgb(paletteColor(ambientPalette[i]));lm_world3d::publishAmbientPalette(target);
+        const bool paletteReady=lm_oreui::knownPalette(paletteKey,readyPalette);
+        // A pending or unavailable cover cannot flash a neutral color for a frame.
+        // After a bounded wait, genuinely unavailable art eases to neutral.
+        if(paletteReady||paletteKey.empty()||visualNow-palettePendingSince_>=8000){
+            const auto& targetPalette=paletteReady?readyPalette:lm_oreui::neutral;
+            lyra_ambient::Palette target{};for(size_t i=0;i<3;++i)target[i]=lm_lyrics_fx::fromArgb(paletteColor(targetPalette[i]));lm_world3d::publishAmbientPalette(target);
         }
         if(lm_world3d::ambientEnvironment.load()){
             int vocal=-1;
@@ -5837,23 +5862,23 @@ private:
             std::string worldLine;
             const std::vector<lm_timing::WordCue>* wordCues=nullptr;
             int worldIndex=-1;
-            int cueStart=std::max(0,elapsed-500),cueEnd=elapsed+3000;
+            int cueStart=std::max(0,visualElapsed-500),cueEnd=visualElapsed+3000;
             // Find the last active cue first; do not scan word timestamps of every past line.
-            for(size_t remaining=timedLyrics.size();remaining>0;--remaining){
+            for(size_t remaining=visualLyrics.size();remaining>0;--remaining){
                 const size_t i=remaining-1;
-                const auto& item=timedLyrics[i];
-                if(item.ms<=elapsed){
+                const auto& item=visualLyrics[i];
+                if(item.ms<=visualElapsed){
                     worldIndex=int(i);
                     worldLine=item.line;
                     wordCues=&item.words;
                     cueStart=item.ms;
-                    cueEnd=i+1<timedLyrics.size()?timedLyrics[i+1].ms:
-                        (total>item.ms?total:item.ms+3500);
+                    cueEnd=i+1<visualLyrics.size()?visualLyrics[i+1].ms:
+                        (visualTotal>item.ms?visualTotal:item.ms+3500);
                     int lastStart=-1,lastEnd=-1;
                     for(const auto& word:item.words)if(word.endMs>lastEnd){lastStart=word.startMs;lastEnd=word.endMs;}
                     // LRC line-only timing is not evidence of an instrumental break.
                     // An explicit final end is used only with an upcoming cue.
-                    const int explicitEnd=i+1<timedLyrics.size()?item.endMs:0;
+                    const int explicitEnd=i+1<visualLyrics.size()?item.endMs:0;
                     cueEnd=lm_lyrics_experience::vocalEnd(item.ms,cueEnd,explicitEnd,lastStart,lastEnd);
                     break;
                 }
@@ -5862,37 +5887,37 @@ private:
             // with a gentle musical interlude instead of leaving stale words.
             int interludeStart=-1,interludeEnd=-1;
             if(worldIndex>=0){
-                interludeEnd=worldIndex+1<int(timedLyrics.size())?
-                    timedLyrics[size_t(worldIndex+1)].ms:(total>0?total:cueEnd);
+                interludeEnd=worldIndex+1<int(visualLyrics.size())?
+                    visualLyrics[size_t(worldIndex+1)].ms:(visualTotal>0?visualTotal:cueEnd);
                 interludeStart=std::min(interludeEnd,cueEnd);
-            }else if(!timedLyrics.empty()){
-                interludeStart=0;interludeEnd=timedLyrics.front().ms;
+            }else if(!visualLyrics.empty()){
+                interludeStart=0;interludeEnd=visualLyrics.front().ms;
             }
             bool instrumental=interludeStart>=0&&interludeEnd-interludeStart>900&&
-               elapsed>=interludeStart&&elapsed<interludeEnd;
+               visualElapsed>=interludeStart&&visualElapsed<interludeEnd;
             int experienceStage=0,experienceStyle=0;
-            int worldPosition=elapsed;bool worldPlaying=playing;
+            int worldPosition=visualElapsed;bool worldPlaying=playing;
             if(instrumental){
                 experienceStage=2;
                 experienceStyle=lm_lyrics_experience::instrumentStyle(lm_world3d::lyricInstrumentStyle.load(),lm_world3d::lyricIntensityPreset.load());
                 worldLine=std::string(lm_lyrics_experience::instrumentText(experienceStyle));
                 wordCues=nullptr;cueStart=interludeStart;cueEnd=std::max(interludeStart+1,interludeEnd);
             }
-            const int introEnd=timedLyrics.empty()?0:lm_lyrics_experience::introEnd(timedLyrics.front().ms,lm_world3d::lyricIntroSeconds.load());
-            if(lm_world3d::lyricIntro.load()&&!worldTrack.empty()&&elapsed>=0&&elapsed<introEnd){
+            const int introEnd=visualLyrics.empty()?0:lm_lyrics_experience::introEnd(visualLyrics.front().ms,lm_world3d::lyricIntroSeconds.load());
+            if(lm_world3d::lyricIntro.load()&&!visualTrack.empty()&&visualElapsed>=0&&visualElapsed<introEnd){
                 experienceStage=1;experienceStyle=lm_world3d::lyricIntroStyle.load();
-                worldLine=title;if(lm_world3d::lyricIntroArtist.load()&&!artist.empty())worldLine+=" · "+artist;
+                worldLine=visualTitle;if(lm_world3d::lyricIntroArtist.load()&&!visualArtist.empty())worldLine+=" · "+visualArtist;
                 wordCues=nullptr;cueStart=0;cueEnd=introEnd;instrumental=false;
             }
-            if(lm_world3d::lyricEnding.load()&&!worldTrack.empty()&&total>0&&elapsed>=total-1400&&worldIndex>=0&&
-               (instrumental||elapsed>=cueEnd)){
+            if(lm_world3d::lyricEnding.load()&&!visualTrack.empty()&&visualTotal>0&&visualElapsed>=visualTotal-1400&&worldIndex>=0&&
+               (instrumental||visualElapsed>=cueEnd)){
                 experienceStage=3;experienceStyle=lm_world3d::lyricEndingStyle.load();
-                worldLine="♪";wordCues=nullptr;cueStart=std::max(0,total-1400);cueEnd=total;instrumental=false;
+                worldLine="♪";wordCues=nullptr;cueStart=std::max(0,visualTotal-1400);cueEnd=visualTotal;instrumental=false;
             }
             const int64_t previewLeft=lm_world3d::lyricPreviewUntil.load()-lm_world3d::nowMs();
             if(playing&&previewLeft>0)lm_world3d::lyricPreviewUntil=0;
             if(!playing&&previewLeft>0&&previewLeft<=8000){
-                experienceStage=4;experienceStyle=0;worldTrack="__levimusic_visual_preview";
+                experienceStage=4;experienceStyle=0;visualTrack="__levimusic_visual_preview";
                 worldPosition=int(8000-previewLeft);worldPlaying=true;
                 cueStart=(worldPosition/4000)*4000;cueEnd=cueStart+4000;
                 worldLine=cueStart==0?"Beyond the stars":"Into the quiet night";
@@ -5935,15 +5960,15 @@ private:
             if(!current&&std::any_of(worldLine.begin(),worldLine.end(),[](unsigned char ch){return ch>=128;}))worldLine.clear();
             std::shared_ptr<const std::vector<lm_world3d::GlyphMesh>> upcoming;
             int nextStart=0;
-            if(lyricsOn_&&lm_world3d::lyricV2Next.load()&&experienceStage==0&&worldIndex>=0&&worldIndex+1<int(timedLyrics.size())){
-                const auto& next=timedLyrics[size_t(worldIndex+1)];
-                if(next.ms>elapsed&&next.ms-elapsed<=2600){nextStart=next.ms;upcoming=cachedRaster(next.line,&next.words);}
+            if(lyricsOn_&&lm_world3d::lyricV2Next.load()&&experienceStage==0&&worldIndex>=0&&worldIndex+1<int(visualLyrics.size())){
+                const auto& next=visualLyrics[size_t(worldIndex+1)];
+                if(next.ms>visualElapsed&&next.ms-visualElapsed<=2600){nextStart=next.ms;upcoming=cachedRaster(next.line,&next.words);}
             }
             lm_world3d::publish((lyricsOn_||experienceStage==4)?worldLine:std::string{},
                                  cueStart,cueEnd,worldPosition,worldPlaying,
                                  wordCues?std::span<const lm_timing::WordCue>(*wordCues):std::span<const lm_timing::WordCue>{},
                                  current?std::span<const lm_world3d::GlyphMesh>(*current):std::span<const lm_world3d::GlyphMesh>{},
-                                 style,{},worldTrack,instrumental,experienceStage,experienceStyle,std::move(upcoming),nextStart,current);
+                                 style,{},visualTrack,instrumental,experienceStage,experienceStyle,std::move(upcoming),nextStart,current);
         }
         else if(lm_world3d::installed)
             lm_world3d::publish("");
@@ -6241,7 +6266,7 @@ private:
                 const bool accessories=width>220.f*u;
                 const float side=accessories&&(hudShowProgress_||hudShowEqualizer_)?std::min(width*.22f,std::max(40.f*u,hudWidth("00:00:00",9.f*u)+padding)):0.f;
                 const float contentLeft=left+side+padding,contentWidth=std::max(1.f,width-2.f*(side+padding));
-                if(accessories&&hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,elapsed)),9.f*u,withAlpha(colors.soft,int(alpha*220.f)),16);
+                if(accessories&&hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,visualElapsed)),9.f*u,withAlpha(colors.soft,int(alpha*220.f)),16);
                 if(accessories&&hudShowEqualizer_){
                     const bool fresh=playing&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
                     const float bands[3]={lm_world3d::audioBass.load(),lm_world3d::audioMid.load(),lm_world3d::audioTreble.load()};
@@ -6251,15 +6276,15 @@ private:
                         box({left+width-padding-15.f*u+float(b)*5.f*u,y+height*.5f-bh*.5f,2.5f*u,bh},withAlpha(colors.soft,int(alpha*220.f)),2.f);
                     }
                 }
-                const auto it=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,
+                const auto it=std::upper_bound(visualLyrics.begin(),visualLyrics.end(),visualElapsed,
                     [](int time,const Lyric& line){return time<line.ms;});
-                const Lyric* item=it==timedLyrics.begin()?nullptr:&*std::prev(it);
-                const int nextCue=item?(it==timedLyrics.end()?(total>item->ms?total:INT32_MAX):it->ms):0;
+                const Lyric* item=it==visualLyrics.begin()?nullptr:&*std::prev(it);
+                const int nextCue=item?(it==visualLyrics.end()?(visualTotal>item->ms?visualTotal:INT32_MAX):it->ms):0;
                 const int lastWordEnd=item&&!item->words.empty()?item->words.back().endMs:0;
                 const int end=item&&nextCue!=INT32_MAX?lm_hud_layout::capsuleEnd(item->ms,nextCue,item->endMs,lastWordEnd,lm_timing::utf8Length(item->line)):
                     (item?(lastWordEnd>item->ms?lm_hud_layout::capsuleEnd(item->ms,INT32_MAX,item->endMs,lastWordEnd,0):item->endMs>item->ms?item->endMs:INT32_MAX):0);
-                if(item&&(elapsed>=end||item->line.empty()))item=nullptr;
-                const std::string fallback=timedLyrics.empty()?(title.empty()?"Aurelis Lyra":title):"♪";
+                if(item&&(visualElapsed>=end||item->line.empty()))item=nullptr;
+                const std::string fallback=visualLyrics.empty()?(visualTitle.empty()?"Aurelis Lyra":visualTitle):"♪";
                 auto capsuleInk=[&](float x,float y0,const std::string& value,float fs,float a,uint32_t color,bool flat){
                     if(!flat)outlineText(x,y0,value,fs,a,color,true);
                     else text(x,y0,value,fs,withAlpha(color,int(a*255.f)),value.size());
@@ -6267,13 +6292,13 @@ private:
                 };
                 if(!item){
                     const float fs=std::min(size,contentWidth/std::max(.01f,hudWidth(fallback,1.f)));
-                    const float pulse=playing&&animation_&&!timedLyrics.empty()?.82f+.12f*std::sin(float(elapsed%2400)*.002618f):.85f;
+                    const float pulse=playing&&animation_&&!visualLyrics.empty()?.82f+.12f*std::sin(float(visualElapsed%2400)*.002618f):.85f;
                     capsuleInk(contentLeft+(contentWidth-hudWidth(fallback,fs))*.5f,lm_hud_layout::capsuleTextLayout(y,height,fs,0,false).mainY,fallback,fs,alpha*pulse,0U,false);
                 }else{
-                    const float progress=end==INT32_MAX?0.f:std::clamp(float(elapsed-item->ms)/float(std::max(1,end-item->ms)),0.f,1.f);
+                    const float progress=end==INT32_MAX?0.f:std::clamp(float(visualElapsed-item->ms)/float(std::max(1,end-item->ms)),0.f,1.f);
                     const bool timed=!item->words.empty();
-                    const size_t shown=lm_timing::revealedCount(item->words,elapsed);
-                    const auto revealed=lm_timing::revealedText(item->line,item->words,elapsed);
+                    const size_t shown=lm_timing::revealedCount(item->words,visualElapsed);
+                    const auto revealed=lm_timing::revealedText(item->line,item->words,visualElapsed);
                     const auto prior=shown?lm_timing::revealedText(item->line,item->words,item->words[shown-1].startMs-1):std::string{};
                     const bool hasReading=reserveReading&&!item->romanized.empty();
                     const auto textLayout=lm_hud_layout::capsuleTextLayout(y,height,size,readSize,hasReading);
@@ -6284,8 +6309,8 @@ private:
                         if(value.empty()||fs<=0.f)return;
                         auto metric=[&](const std::string& v){return hudWidth(v,1.f);};
                         const float viewport=std::max(1.f,contentWidth/fs-.15f);
-                        if(cache.text!=value||cache.track!=worldTrack||cache.lineMs!=item->ms||cache.words!=item->words.size()||cache.overflow!=hudCapsuleOverflow_||std::abs(cache.width-viewport)>.01f){
-                            cache.text=value;cache.track=worldTrack;cache.lineMs=item->ms;cache.words=item->words.size();cache.width=viewport;cache.overflow=hudCapsuleOverflow_;
+                        if(cache.text!=value||cache.track!=visualTrack||cache.lineMs!=item->ms||cache.words!=item->words.size()||cache.overflow!=hudCapsuleOverflow_||std::abs(cache.width-viewport)>.01f){
+                            cache.text=value;cache.track=visualTrack;cache.lineMs=item->ms;cache.words=item->words.size();cache.width=viewport;cache.overflow=hudCapsuleOverflow_;
                             const auto boundaries=lm_timing::alignedTokenEnds(value,item->words);
                             cache.plan=lm_hud_layout::capsulePlan(value,viewport,metric,boundaries);
                             if(hudCapsuleOverflow_==1&&metric(value)>viewport)cache.plan={{{value,0}},true};
@@ -6300,17 +6325,17 @@ private:
                             float target=std::max(0.f,totalWidth-viewport)*progress;
                             if(timed){
                                 auto targetFor=[&](size_t n){return lm_hud_layout::scrollTarget(lm_hud_layout::prefixWidth(cache.metrics,n),totalWidth,viewport);};
-                                const float blend=shown?lm_world3d::smoothstep(float(elapsed-item->words[shown-1].startMs)/std::max(1.f,float(hudHighlightMs_.load()))):1.f;
+                                const float blend=shown?lm_world3d::smoothstep(float(visualElapsed-item->words[shown-1].startMs)/std::max(1.f,float(hudHighlightMs_.load()))):1.f;
                                 target=targetFor(old.size())+(targetFor(sung.size())-targetFor(old.size()))*blend;
                             }
                             auto window=lm_hud_layout::cachedScrollWindow(value,viewport,target,cache.metrics,metric);
                             row=std::move(window.row);x+=window.x*fs;
                         }else x+=(contentWidth-hudWidth(row.text,fs))*.5f;
                         if(row.text.empty())return;
-                        const float fade=lm_world3d::smoothstep(float(elapsed-item->ms)/std::max(1.f,float(hudLyricTransition_.load())));
+                        const float fade=lm_world3d::smoothstep(float(visualElapsed-item->ms)/std::max(1.f,float(hudLyricTransition_.load())));
                         float partEntry=1.f;
                         if(part>0&&timed&&shown&&old.size()<=row.offset)
-                            partEntry=lm_world3d::smoothstep(float(elapsed-item->words[shown-1].startMs)/120.f);
+                            partEntry=lm_world3d::smoothstep(float(visualElapsed-item->words[shown-1].startMs)/120.f);
                         else if(part>0&&!timed&&end!=INT32_MAX){
                             const float split=float(row.offset)/float(std::max<size_t>(1,value.size()));
                             partEntry=lm_world3d::smoothstep((progress-split)*float(end-item->ms)/120.f);
@@ -6330,7 +6355,7 @@ private:
                         if(!timed){capsuleInk(x,baseline,row.text,fs,opacity,0U,false);return;}
                         const size_t sungEnd=lm_hud_layout::safePrefix(row.text,sung.size()>row.offset?sung.size()-row.offset:0);
                         const size_t priorEnd=lm_hud_layout::safePrefix(row.text,old.size()>row.offset?old.size()-row.offset:0);
-                        const bool activeWord=shown&&elapsed<item->words[shown-1].endMs;
+                        const bool activeWord=shown&&visualElapsed<item->words[shown-1].endMs;
                         const auto activeRange=activeWord?lm_hud_layout::activeRange(row.text,row.offset,old.size(),sung.size()):lm_hud_layout::WordRange{};
                         constexpr uint32_t highlightColors[]={0xB8E6FFU,0xFFDC91U,0xFFAFD7U,0xFFFFFFU};
                         const uint32_t wordColor=highlightColors[hudCapsuleWordColor_.load()];
@@ -6347,12 +6372,12 @@ private:
                                         const float px=x+hudWidth(row.text.substr(0,prev.begin),fs)-wordPad;
                                         const float pw=hudWidth(row.text.substr(prev.begin,prev.end-prev.begin),fs)+2.f*wordPad;
                                         const auto pill=lm_hud_layout::interpolatePill(px,pw,bx,right-bx,
-                                            lm_hud_layout::crossfade(float(elapsed-item->words[shown-1].startMs),float(std::max(1,hudHighlightMs_.load()))),contentLeft,contentLeft+contentWidth);
+                                            lm_hud_layout::crossfade(float(visualElapsed-item->words[shown-1].startMs),float(std::max(1,hudHighlightMs_.load()))),contentLeft,contentLeft+contentWidth);
                                         bx=pill.x;right=bx+pill.width;
                                     }
                                 }
                                 if(right>bx){
-                                    {const float age=float(elapsed-item->words[shown-1].startMs);const float bounce=animation_?std::sin(std::clamp(age/180.f,0.f,1.f)*3.14159265f)*intensity:0.f;
+                                    {const float age=float(visualElapsed-item->words[shown-1].startMs);const float bounce=animation_?std::sin(std::clamp(age/180.f,0.f,1.f)*3.14159265f)*intensity:0.f;
                                         const float pillBottom=hasReading?std::min(y+height-inset,textLayout.mainBottom+fs*.17f):y+height-inset;
                                         const auto rect=lm_hud_layout::glyphPill(textLayout.mainTop,textLayout.mainBottom,fs,y+inset,pillBottom,hudCapsuleWordHeight_,bounce);
                                         box({bx,rect.y,right-bx,rect.height},withAlpha(wordColor,int(opacity*255.f*hudCapsuleWordOpacity_.load()*.01f)),rect.height*.5f);
@@ -6380,19 +6405,19 @@ private:
                     const float baseline=textLayout.mainY;
                     drawPart(item->line,revealed,prior,size,baseline,alpha,mainCache,false);
                     if(reading){
-                        const auto sung=lm_timing::revealedText(item->romanized,item->words,elapsed);
+                        const auto sung=lm_timing::revealedText(item->romanized,item->words,visualElapsed);
                         const auto old=shown?lm_timing::revealedText(item->romanized,item->words,item->words[shown-1].startMs-1):std::string{};
                         drawPart(item->romanized,sung,old,readSize,textLayout.readingY,alpha*.88f,readingCache,true);
                     }
                 }
             }
-            if(hudVisibility>.001f && lyricsOn_ && hudLyrics_ && !(hudFullKaraoke_&&hudKaraokeStyle_>=3) && !timedLyrics.empty() && elapsed>=0) {
-                const auto activeIt=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,
+            if(hudVisibility>.001f && lyricsOn_ && hudLyrics_ && !(hudFullKaraoke_&&hudKaraokeStyle_>=3) && !visualLyrics.empty() && visualElapsed>=0) {
+                const auto activeIt=std::upper_bound(visualLyrics.begin(),visualLyrics.end(),visualElapsed,
                     [](int time,const Lyric& line){return time<line.ms;});
-                const int active=int(activeIt-timedLyrics.begin())-1;
+                const int active=int(activeIt-visualLyrics.begin())-1;
                 if(active>=0) {
                     auto drawLyric=[&](int index,float alpha){
-                        const Lyric& item=timedLyrics[static_cast<size_t>(index)];
+                        const Lyric& item=visualLyrics[static_cast<size_t>(index)];
                         if(item.line.empty()||alpha<=0.f)return;
                         const bool independent=hudLyricFree_.load(),readingEnabled=romanizeLyrics_&&hudLyricRomanized_&&!item.romanized.empty();
                         const int pos=hudLyricPosition_.load(),motion=hudLyricMotion_.load();
@@ -6408,7 +6433,7 @@ private:
                         const float padding=std::max(2.f,7.f*u*hudLyricPadding_.load()*.01f);
                         const float capsuleWidth=std::max(30.f,l.w*hudLyricWidth_.load()*.01f-2.f*padding);
                         const float timeSize=9.f*u;
-                        const std::string capsuleTime=capsule&&hudShowProgress_?clockText(elapsed):std::string{};
+                        const std::string capsuleTime=capsule&&hudShowProgress_?clockText(visualElapsed):std::string{};
                         const float timeRoom=capsuleTime.empty()?0.f:hudWidth(capsuleTime,timeSize)+padding;
                         const float eqRoom=capsule&&hudShowEqualizer_?22.f*u+padding:0.f;
                         const bool accessories=capsuleWidth>timeRoom+eqRoom+80.f*u;
@@ -6424,7 +6449,7 @@ private:
                         float scrollX=0.f;
                         if(scrolling){
                             size=nominalSize;
-                            const size_t n=lm_timing::revealedCount(item.words,elapsed);
+                            const size_t n=lm_timing::revealedCount(item.words,visualElapsed);
                             auto targetAt=[&](size_t count){
                                 if(!count)return 0.f;
                                 const auto& word=item.words[count-1];
@@ -6434,7 +6459,7 @@ private:
                                     measure(full.substr(0,lm_hud_layout::safePrefix(full,after.size()))))*.5f;
                                 return lm_hud_layout::scrollTarget(center,measure(full),maxWidth/size);
                             };
-                            const float blend=n?lm_world3d::smoothstep(float(elapsed-item.words[n-1].startMs)/150.f):1.f;
+                            const float blend=n?lm_world3d::smoothstep(float(visualElapsed-item.words[n-1].startMs)/150.f):1.f;
                             const float previous=targetAt(n?n-1:0),target=targetAt(n);
                             auto window=lm_hud_layout::scrollWindow(full,maxWidth/size,previous+(target-previous)*blend,measure);
                             rows={std::move(window.row)};scrollX=window.x*size;
@@ -6468,9 +6493,9 @@ private:
                                 box({left+blockWidth-trailing+padding*.5f+float(b)*5.f*u,y+height*.5f-barHeight*.5f,2.5f*u,barHeight},withAlpha(ambientSoft,int(alpha*220.f)),2.f);
                             }
                         }
-                        const std::string revealed=lm_timing::revealedText(item.line,item.words,elapsed);
-                        const size_t shown=lm_timing::revealedCount(item.words,elapsed);
-                        const float wordBlend=shown&&karaokeStyle==1?lm_world3d::smoothstep(float(elapsed-item.words[shown-1].startMs)/std::max(1.f,float(hudHighlightMs_.load()))):1.f;
+                        const std::string revealed=lm_timing::revealedText(item.line,item.words,visualElapsed);
+                        const size_t shown=lm_timing::revealedCount(item.words,visualElapsed);
+                        const float wordBlend=shown&&karaokeStyle==1?lm_world3d::smoothstep(float(visualElapsed-item.words[shown-1].startMs)/std::max(1.f,float(hudHighlightMs_.load()))):1.f;
                         const std::string prior=shown?lm_timing::revealedText(item.line,item.words,item.words[shown-1].startMs-1):std::string{};
                         // Stable full-line layout: timed prefix is drawn on top
                         // of the same dimmed line, without re-centering each word.
@@ -6486,13 +6511,13 @@ private:
                                 if(!capsule)outlineText(x,yy,row.text,size,alpha*inactive);
                                 if(capsule){
                                     // Draw a moving pill behind the text, not over adjacent glyphs.
-                                    if(shown&&elapsed<item.words[shown-1].endMs){
+                                    if(shown&&visualElapsed<item.words[shown-1].endMs){
                                         const auto range=lm_hud_layout::activeRange(row.text,row.offset,prior.size(),revealed.size());
                                         if(range.end>range.begin){
                                             const std::string word=row.text.substr(range.begin,range.end-range.begin);
                                             const float wx=x+hudWidth(row.text.substr(0,range.begin),size),ww=hudWidth(word,size);
                                             const float pad=std::min({padding*.28f,size*.18f,std::max(0.f,wx-contentLeft+padding*.25f),std::max(0.f,contentLeft+contentWidth+padding*.25f-wx-ww)});
-                                            const float appear=lm_world3d::smoothstep(float(elapsed-item.words[shown-1].startMs)/90.f);
+                                            const float appear=lm_world3d::smoothstep(float(visualElapsed-item.words[shown-1].startMs)/90.f);
                                             float bx=wx-pad,bw=ww+2.f*pad;
                                             if(shown>1&&!scrolling){
                                                 const auto beforePrevious=lm_timing::revealedText(item.line,item.words,item.words[shown-2].startMs-1);
@@ -6510,7 +6535,7 @@ private:
                                     // Repaint the full dim line and sung prefix above the pill.
                                     outlineText(x,yy,row.text,size,alpha*inactive);
                                     if(!prefix.empty())outlineText(x,yy,prefix,size,alpha);
-                                }else if(karaokeStyle==2&&shown){const auto& word=item.words[shown-1];const float fraction=float(elapsed-word.startMs)/float(std::max(1,word.endMs-word.startMs));
+                                }else if(karaokeStyle==2&&shown){const auto& word=item.words[shown-1];const float fraction=float(visualElapsed-word.startMs)/float(std::max(1,word.endMs-word.startMs));
                                     const size_t n=lm_hud_layout::progressPrefix(row.text,old.size(),prefix.size(),fraction);if(n)outlineText(x,yy,row.text.substr(0,n),size,alpha);
                                 }else{
                                     if(!old.empty()&&wordBlend<1.f)outlineText(x,yy,old,size,alpha);
@@ -6526,27 +6551,27 @@ private:
                             }
                         }
                         if(readingEnabled){const float rw=hudWidth(reading,readSize),rx=contentLeft+(contentWidth-rw)*.5f*float(alignment),ry=y+size+float(rows.size()-1)*step+gap;
-                            if(hudFullKaraoke_&&!item.words.empty()){outlineText(rx,ry,reading,readSize,alpha*.78f*hudInactiveOpacity_.load()*.01f);const auto shownReading=lm_timing::revealedText(item.romanized,item.words,elapsed);const size_t n=lm_hud_layout::safePrefix(reading,shownReading.size());if(n)outlineText(rx,ry,reading.substr(0,n),readSize,alpha*.78f*wordBlend);}
+                            if(hudFullKaraoke_&&!item.words.empty()){outlineText(rx,ry,reading,readSize,alpha*.78f*hudInactiveOpacity_.load()*.01f);const auto shownReading=lm_timing::revealedText(item.romanized,item.words,visualElapsed);const size_t n=lm_hud_layout::safePrefix(reading,shownReading.size());if(n)outlineText(rx,ry,reading.substr(0,n),readSize,alpha*.78f*wordBlend);}
                             else outlineText(rx,ry,reading,readSize,alpha*.78f);
                         }
                         if(hudContextLyrics_&&index==active){
-                            auto context=[&](int at,float yy){if(at<0||at>=int(timedLyrics.size())||yy<12*u||yy>l.h-5*u)return;const auto v=lm_hud_layout::truncate(timedLyrics[size_t(at)].line,70);const float fs=std::min(size*.68f,maxWidth/std::max(.01f,hudWidth(v,1.f)));const float xx=lm_hud_layout::alignedLeft(anchor,hudWidth(v,fs),alignment,l.w,padding+3*u);outlineText(xx,yy,v,fs,alpha*.32f);};
+                            auto context=[&](int at,float yy){if(at<0||at>=int(visualLyrics.size())||yy<12*u||yy>l.h-5*u)return;const auto v=lm_hud_layout::truncate(visualLyrics[size_t(at)].line,70);const float fs=std::min(size*.68f,maxWidth/std::max(.01f,hudWidth(v,1.f)));const float xx=lm_hud_layout::alignedLeft(anchor,hudWidth(v,fs),alignment,l.w,padding+3*u);outlineText(xx,yy,v,fs,alpha*.32f);};
                             context(index-1,y-5*u);context(index+1,y+height+size*.65f);
                         }
                     };
-                    const Lyric& item=timedLyrics[static_cast<size_t>(active)];
-                    int end=active+1<static_cast<int>(timedLyrics.size())
-                           ?timedLyrics[static_cast<size_t>(active+1)].ms
-                           :(total>item.ms?total:INT32_MAX);
+                    const Lyric& item=visualLyrics[static_cast<size_t>(active)];
+                    int end=active+1<static_cast<int>(visualLyrics.size())
+                           ?visualLyrics[static_cast<size_t>(active+1)].ms
+                           :(visualTotal>item.ms?visualTotal:INT32_MAX);
                     if(item.endMs>item.ms)end=std::min(end,item.endMs);
                     const float transition=std::max(1.f,float(hudLyricTransition_.load()));
                     const float exitDuration=std::max(1.f,float(hudLyricExitMs_.load()));
-                    if(!(hudFullKaraoke_&&hudKaraokeStyle_>=3)&&!hudContextLyrics_&&active>0 && elapsed-item.ms<exitDuration && elapsed>=item.ms)
-                        drawLyric(active-1,1.f-lm_world3d::smoothstep((elapsed-item.ms)/exitDuration));
-                    if(end==INT32_MAX || elapsed<end+exitDuration) {
-                        float fadeIn=lm_world3d::smoothstep((elapsed-item.ms)/transition);
+                    if(!(hudFullKaraoke_&&hudKaraokeStyle_>=3)&&!hudContextLyrics_&&active>0 && visualElapsed-item.ms<exitDuration && visualElapsed>=item.ms)
+                        drawLyric(active-1,1.f-lm_world3d::smoothstep((visualElapsed-item.ms)/exitDuration));
+                    if(end==INT32_MAX || visualElapsed<end+exitDuration) {
+                        float fadeIn=lm_world3d::smoothstep((visualElapsed-item.ms)/transition);
                         float fadeOut=end==INT32_MAX?1.f:1.f-
-                            lm_world3d::smoothstep((elapsed-end)/exitDuration);
+                            lm_world3d::smoothstep((visualElapsed-end)/exitDuration);
                         drawLyric(active,std::clamp(fadeIn*fadeOut,0.f,1.f));
                     }
                 }
@@ -7045,7 +7070,7 @@ private:
                 if(!raw.empty()){
                     image="levimusic.offline.current";
                     paletteKey="offline-cover:"+tr.id;
-                    if(!registerCover(env,paletteKey,image,raw)){image.clear();paletteKey.clear();}
+                    if(!registerCover(env,paletteKey,image,raw))image.clear();
                     // Use the bounded cached thumbnail for the web UI, not a file URI.
                     static constexpr char abc[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
                     if(raw.size()<=390000){
@@ -7056,8 +7081,13 @@ private:
                 }
                 std::lock_guard lock(mu_);coverImageId_=image;coverUrl_=art;ambientPaletteKey_=paletteKey;
             }else if(!tr.art.empty()){
+                // Publish the new cover identity before decoding; the visual palette
+                // holds its current color while this cover is pending.
+                {std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_=tr.art;ambientPaletteKey_=tr.art;}
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
-                std::lock_guard lock(mu_);coverImageId_=one.front().imageId;coverUrl_=tr.art;ambientPaletteKey_=tr.art;
+                lm_oreui::Palette decoded;
+                if(!lm_oreui::knownPalette(tr.art,decoded)&&tr.art.rfind("https://",0)==0)registerCover(env,tr.art,"");
+                std::lock_guard lock(mu_);coverImageId_=one.front().imageId;
             }else{
                 std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_.clear();ambientPaletteKey_.clear();
             }
@@ -7632,7 +7662,7 @@ private:
                         try{std::filesystem::remove(recoveryPath);}catch(...){}
                         player.release(env);
                         {std::lock_guard lock(mu_);
-                            playing_=false;elapsed_=0;total_=0;lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();
+                            playing_=false;elapsed_=0;total_=0;lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
                         }
                         update("Aurelis Lyra","Stopped","Choose a song to play");break;
                     case Action::SetVolume:{

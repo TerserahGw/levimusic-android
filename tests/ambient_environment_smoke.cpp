@@ -13,6 +13,7 @@ int main(){
  for(unsigned i=0;i<100;++i){spawn(p,i,0,0,0,b);leadSpawn(p,0,0,40,12,b.radius);assert(std::hypot(p.x,p.z)<=b.radius+.001f);}
  assert(coverStyle(.8f,.2f,.4f,.4f)==2&&coverStyle(.1f,.2f,.8f,.4f)==1&&coverStyle(.4f,.4f,.4f,.4f)==6);
  assert(coverStyle(.8f,.2f,.4f,.9f)==5);
+ assert((fadeCueWindow(0,0)==std::array<size_t,2>{0,0}));assert((fadeCueWindow(100,50)==std::array<size_t,2>{46,52}));assert((fadeCueWindow(100,100)==std::array<size_t,2>{96,100}));
  float vis=0;for(int i=0;i<6;++i)vis=visibility(vis,true,.1f);assert(vis==1);for(int i=0;i<8;++i)vis=visibility(vis,false,.1f);assert(vis==0);
  Palette x{},y{};y[0][0]=1;PaletteTransition transition;transition.update(x,0,4);transition.update(y,.2f,4);assert(transition.current[0][0]>0&&transition.current[0][0]<1);const auto current=transition.current;transition.update(x,0,4);assert(transition.current==current);for(int i=0;i<21;++i)transition.update(x,.2f,4);assert(transition.current==x);assert(beatEnvelope(0,1,.1f)==1&&beatEnvelope(1,0,.1f)<1);
  p.age=.3f;p.life=8;assert(opacity(p,0,25,.14f)>opacity(p,0,25,.65f));
