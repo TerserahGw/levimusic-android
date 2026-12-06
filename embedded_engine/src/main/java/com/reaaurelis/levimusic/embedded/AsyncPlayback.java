@@ -66,6 +66,10 @@ final class AsyncPlayback {
     private long fadeStart,fadeDuration,prepareDeadline,requestedAt;
     private JSONArray candidates;
     private int candidateIndex;
+    private JSONObject activeRequest;
+    private final PlaybackRecovery recovery=new PlaybackRecovery();
+    private String playbackSource="";
+    private boolean recovering;
     private int lastPosition,lastDuration;
     private volatile int quality;
     private String bands=AudioTuning.preset(0);
@@ -76,13 +80,13 @@ final class AsyncPlayback {
         if(activeGeneration!=generation)return;
         try{
             Backend p=current;
-            if(p!=null&&state.equals("ready")){lastPosition=p.position();lastDuration=p.duration();}
+            if(p!=null&&(state.equals("ready")||state.equals("paused"))){lastPosition=p.position();lastDuration=p.duration();}
             PcmSpectrum.Frame spectrum=p==null?PcmSpectrum.Frame.EMPTY:p.spectrum();
             boolean reactive=p!=null&&p.playing()&&meter&&spectrum.fresh();
             snapshot=new JSONObject().put("state",state).put("id",id)
-                .put("position",p==null?lastPosition:p.position()).put("duration",p==null?lastDuration:p.duration())
+                .put("position",p==null||state.equals("loading")?lastPosition:p.position()).put("duration",p==null||state.equals("loading")?lastDuration:p.duration())
                 .put("playing",p!=null&&p.playing()&&state.equals("ready"))
-                .put("backend",backend).put("intensity",p==null?0:p.intensity())
+                .put("backend",backend).put("source",playbackSource).put("recovering",recovering).put("intensity",p==null?0:p.intensity())
                 .put("spectrumAvailable",reactive).put("bands",reactive?spectrum.bandsCsv():"").put("trace",reactive?spectrum.traceCsv():"").put("bass",reactive?spectrum.bass:0).put("mid",reactive?spectrum.mid:0).put("treble",reactive?spectrum.treble:0)
                 .put("onset",reactive?spectrum.onset:0).put("beatCount",reactive?spectrum.beatCount:0).put("bpm",reactive?spectrum.bpm:0).put("confidence",reactive?spectrum.confidence:0)
                 .put("dsp",p!=null&&"Media3".equals(p.name())).toString();
@@ -107,12 +111,15 @@ final class AsyncPlayback {
         if(closed)return;
         final String next=j.optString("id");final long ticket=++generation;
         if(pending!=null)pending.cancel(true);
-        if(prefetchTask!=null&&!next.equals(prefetchId)){prefetchTask.cancel(true);prefetchId="";prefetched="";}
+        if(prefetchTask!=null){
+            if(!prefetchTask.isDone())prefetchTask.cancel(true);
+            if(!next.equals(prefetchId)){prefetchId="";prefetched="";}
+        }
         resolver.purge();
         snapshot="{\"state\":\"loading\"}";
         handler.post(()->{
             if(closed||ticket!=generation)return;
-            activeGeneration=ticket;requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
+            activeGeneration=ticket;activeRequest=j;recovery.reset();recovering=false;playbackSource="";requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
             oldWasPlaying=current!=null&&current.playing();
             id=next;state="loading";wanted=true;lastDuration=0;lastPosition=seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
             wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
@@ -129,7 +136,7 @@ final class AsyncPlayback {
                         reply=new JSONObject().put("urls",new JSONArray().put(file.getAbsolutePath())).toString();
                 }catch(Exception ignored){}
             }
-            if(local.isEmpty()&&next.equals(prefetchId)&&SystemClock.elapsedRealtime()-prefetchAt<45000)reply=prefetched;
+            if(local.isEmpty()&&next.equals(prefetchId)&&prefetchAt>0&&SystemClock.elapsedRealtime()-prefetchAt<45000)reply=prefetched;
             if(local.isEmpty()&&reply.isEmpty()&&!closed&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
             if(local.isEmpty()&&j.optBoolean("media3")&&context!=null&&!closed&&!Thread.currentThread().isInterrupted()){
                 boolean empty=true;try{JSONArray builtIn=new JSONObject(reply).optJSONArray("urls");empty=builtIn==null||builtIn.length()==0;}catch(Exception ignored){}
@@ -143,14 +150,55 @@ final class AsyncPlayback {
             handler.post(()->{
                 if(closed||ticket!=generation)return;
                 try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
+                if(candidates!=null&&candidates.length()>0&&candidates.optString(0).startsWith("lyra-extension:"))recovery.usedExternal();
                 candidateIndex=0;prepareDeadline=SystemClock.elapsedRealtime()+30000;attempt(ticket,wantsMedia3&&context!=null);
             });
         });
     }
+    private void terminalError(){
+        release(incoming);incoming=null;finishFade();release(current);current=null;backend="";recovering=false;state="error";publish();
+    }
+    private void recover(long ticket,boolean fromCurrent){
+        if(closed||ticket!=generation||activeRequest==null)return;
+        if(fromCurrent&&current!=null){
+            try{lastPosition=current.position();lastDuration=Math.max(lastDuration,current.duration());}catch(Exception|LinkageError ignored){}
+        }
+        boolean online=activeRequest.optString("localPath").isEmpty();
+        boolean externalAllowed=wantsMedia3&&context!=null&&activeRequest.optJSONArray("extensions")!=null&&activeRequest.optJSONArray("extensions").length()>0;
+        int route=recovery.next(online,externalAllowed);
+        if(route==0){terminalError();return;}
+        seekAt=PlaybackRecovery.resume(fromCurrent?lastPosition:seekAt,lastDuration);
+        lastPosition=seekAt;finishFade();release(current);current=null;release(incoming);incoming=null;
+        recovering=true;state="loading";backend="";publish();
+        final JSONObject request=activeRequest;final String track=id;
+        handler.postDelayed(()->submitRecovery(ticket,route,track,request),route==1?500:1200);
+    }
+    private synchronized void submitRecovery(long ticket,int route,String track,JSONObject request){
+        if(closed||ticket!=generation)return;
+        if(prefetchTask!=null)prefetchTask.cancel(true);
+        prefetchId="";prefetched="";resolver.purge();
+        try{pending=resolver.submit(()->{
+            String reply="";
+            if(!closed&&ticket==generation&&!Thread.currentThread().isInterrupted()){
+                if(route==1)reply=LocalEngine.resolve(track);
+                else{
+                    String url=CatalogExtensions.resolve(track,request.optJSONArray("extensions"));
+                    if(!url.isEmpty())try{reply=new JSONObject().put("urls",new JSONArray().put(url)).toString();}catch(Exception ignored){}
+                }
+            }
+            if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
+            final String result=reply;
+            handler.post(()->{
+                if(closed||ticket!=generation)return;
+                try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
+                candidateIndex=0;prepareDeadline=SystemClock.elapsedRealtime()+30000;attempt(ticket,wantsMedia3&&context!=null);
+            });
+        });}catch(RejectedExecutionException e){if(!closed&&ticket==generation)terminalError();}
+    }
     private void attempt(long ticket,boolean media3){
         if(closed||ticket!=generation)return;
         release(incoming);incoming=null;
-        if(candidates==null||candidateIndex>=candidates.length()||SystemClock.elapsedRealtime()>=prepareDeadline){release(current);current=null;backend="";state="error";publish();return;}
+        if(candidates==null||candidateIndex>=candidates.length()||SystemClock.elapsedRealtime()>=prepareDeadline){recover(ticket,false);return;}
         final String url=candidates.optString(candidateIndex);
         final boolean external=url.startsWith("lyra-extension:");
         if(external&&!media3){candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);return;}
@@ -166,7 +214,7 @@ final class AsyncPlayback {
                 public void ready(){
                     if(closed||ticket!=generation||incoming!=p)return;
                     try{
-                        Backend old=current;current=p;incoming=null;backend=p.name();state="ready";if(seekAt>0)p.seek(seekAt);
+                        Backend old=current;current=p;incoming=null;backend=p.name();playbackSource=external?"Extension":activeRequest.optString("localPath").isEmpty()?"Embedded":"Offline";recovering=false;state="ready";if(seekAt>0)p.seek(seekAt);
                         if(wanted){
                             int remaining=old==null?0:old.duration()-old.position();
                             long duration=Math.min(fadeSeconds*1000L,Math.max(0,remaining-60));
@@ -179,7 +227,7 @@ final class AsyncPlayback {
                 }
                 public void error(){
                     if(incoming==p){fail.run();return;}
-                    if(current==p&&ticket==generation){try{lastPosition=Math.max(lastPosition,p.position());lastDuration=Math.max(lastDuration,p.duration());}catch(Exception ignored){}finishFade();release(current);current=null;state="error";publish();}
+                    if(current==p&&ticket==generation)recover(ticket,true);
                 }
                 public void ended(){if(current==p&&ticket==generation){finishFade();state="ended";publish();}}
             });
@@ -187,7 +235,7 @@ final class AsyncPlayback {
         }catch(Exception|LinkageError e){release(incoming);incoming=null;if(media3&&!external)attempt(ticket,false);else{candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);}}
     }
     synchronized void prefetch(String next){
-        if(closed||next==null||next.isEmpty()||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||SystemClock.elapsedRealtime()-prefetchAt<45000)))return;
+        if(closed||next==null||next.isEmpty()||snapshot.contains("\"state\":\"loading\"")||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||SystemClock.elapsedRealtime()-prefetchAt<45000)))return;
         if(prefetchTask!=null)prefetchTask.cancel(true);
         resolver.purge();
         prefetchId=next;prefetched="";prefetchAt=0;
@@ -237,7 +285,7 @@ final class AsyncPlayback {
     synchronized void stop(){
         final long ticket=++generation;if(pending!=null)pending.cancel(true);if(prefetchTask!=null)prefetchTask.cancel(true);
         resolver.purge();prefetched="";prefetchId="";snapshot="{\"state\":\"idle\"}";
-        handler.post(()->{if(ticket!=generation)return;activeGeneration=ticket;release(incoming);incoming=null;finishFade();release(current);current=null;id=backend="";state="idle";publish();});
+        handler.post(()->{if(ticket!=generation)return;activeGeneration=ticket;release(incoming);incoming=null;finishFade();release(current);current=null;id=backend=playbackSource="";recovering=false;activeRequest=null;state="idle";publish();});
     }
     synchronized void close(){
         if(closed)return;closed=true;++generation;resolver.shutdownNow();recommendations.shutdownNow();
