@@ -2760,7 +2760,7 @@ class LeviMusic {
     std::string chruBase_="https://aurelis-symphony.go.altare.global";
     std::string romanizationLanguage_="auto";
 #endif
-    std::string coverUrl_,coverImageId_,offlineStatus_;
+    std::string coverUrl_,coverImageId_,offlineStatus_,ambientPaletteKey_;
     std::atomic<bool> offlineBusy_{false};
     std::map<std::string,int> localPlayCounts_;
     std::map<long long,long long> listeningDays_;
@@ -5710,7 +5710,7 @@ private:
             pl::modmenu::HudSnapElements|pl::modmenu::HudSnapScreenCenter;
         pl::modmenu::submitHudEditorElements(MODULE,
             std::span<const pl::modmenu::HudEditorElement>(&hudElement,1));
-        std::string title,artist,info,query,lyric,coverImage,coverUrl,worldTrack;
+        std::string title,artist,info,query,lyric,coverImage,coverUrl,worldTrack,ambientPaletteKey;
         std::vector<Track> tracks,queueTracks;
         std::vector<std::string> playlistNames;
         std::string localFolder,discoveryHeading,discoveryHint,discoveryError,collectionMenu;int extensionEditing=-1;bool browseOpen=false;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
@@ -5726,12 +5726,12 @@ private:
         {
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;info=offlineBusy_?offlineStatus_:info_;query=query_;lyric=lyricsOn_?lyric_:"";
-            coverImage=coverImageId_;coverUrl=coverUrl_;worldTrack=lyricTrackKey_;
+            coverImage=coverImageId_;coverUrl=coverUrl_;worldTrack=lyricTrackKey_;ambientPaletteKey=ambientPaletteKey_;
             if(open_&&!modernMenu_&&!webVisible_){if(rightTab_==0||(rightTab_==3&&libraryMode_==2))tracks=results_;if(rightTab_==1)queueTracks=queueTracks_;if(rightTab_==3&&libraryMode_==1)playlistNames=classicLibraryLocked();localFolder=localFolder_;librarySearchTyping=librarySearchTyping_;}
             collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
+            if(worldLyrics3D_||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
@@ -5775,7 +5775,18 @@ private:
         const float u=panelVisible?l.m:l.s;
         const bool compact=compactUi_.load();
         const float tick=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        const auto ambientPalette=lm_oreui::paletteFor(coverUrl);
+        const auto ambientPalette=lm_oreui::paletteFor(ambientPaletteKey.empty()?coverUrl:ambientPaletteKey);
+        if(lm_world3d::ambientEnvironment.load()){
+            int vocal=-1;
+            if(!timedLyrics.empty()){
+                vocal=0;
+                for(size_t n=timedLyrics.size();n>0;--n){const auto& line=timedLyrics[n-1];if(line.ms>elapsed)continue;
+                    const int next=n<timedLyrics.size()?timedLyrics[n].ms:std::max(line.ms+5000,total);
+                    const int end=line.endMs>line.ms?std::min(line.endMs,next):std::min(next,line.ms+6000);
+                    if(elapsed<end&&!line.line.empty())vocal=1;break;}
+            }
+            lm_world3d::ambientVocal=vocal;
+        }
         const uint32_t ambientPrimary=paletteColor(ambientPalette[0]);
         const uint32_t ambientSecondary=paletteColor(ambientPalette[1]);
         const uint32_t ambientAccent=paletteColor(ambientPalette[2]);
@@ -6900,7 +6911,7 @@ private:
                 saved=std::move(x);saved.position=std::min(saved.position,std::max(0,saved.duration-1000));
                 recoveryPending=true;
                 std::lock_guard lock(mu_);
-                title_=saved.song.title;artist_=saved.song.artist;coverUrl_=saved.song.art;coverImageId_.clear();
+                title_=saved.song.title;artist_=saved.song.artist;coverUrl_=saved.song.art;ambientPaletteKey_=saved.song.art;coverImageId_.clear();
                 elapsed_=saved.position;total_=saved.duration;repeatMode_=saved.repeat;
                 standalonePlaylistQueue_=saved.playlistMode;shuffle_=saved.shuffle;
                 queueTracks_=saved.queue;playlistOrder_=saved.order;activePlaylist_=saved.playlist;
@@ -6991,14 +7002,15 @@ private:
 #if defined(LEVI_STANDALONE)
             update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?("Embedded "+(player.embedded()?player.backend():std::string("MediaPlayer"))+" streaming"):"Aurelis API fallback streaming");
             if(offline){
-                std::string raw,art,image;
+                std::string raw,art,image,paletteKey;
                 try{auto path=cachedAudioPath(self_.getConfigDir()/"music",tr);path.replace_extension(".cover");
                     if(!std::filesystem::is_symlink(path)&&std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)<=750000){
                         std::ifstream in(path,std::ios::binary);raw.assign(std::istreambuf_iterator<char>(in),{});
                     }}catch(...){}
                 if(!raw.empty()){
                     image="levimusic.offline.current";
-                    if(!registerCover(env,tr.art,image,raw))image.clear();
+                    paletteKey="offline-cover:"+tr.id;
+                    if(!registerCover(env,paletteKey,image,raw)){image.clear();paletteKey.clear();}
                     // Use the bounded cached thumbnail for the web UI, not a file URI.
                     static constexpr char abc[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
                     if(raw.size()<=390000){
@@ -7007,12 +7019,12 @@ private:
                         if(bits)art+=abc[(n<<(6-bits))&63];while((art.size()-23)%4)art+='=';
                     }
                 }
-                std::lock_guard lock(mu_);coverImageId_=image;coverUrl_=art;
+                std::lock_guard lock(mu_);coverImageId_=image;coverUrl_=art;ambientPaletteKey_=paletteKey;
             }else if(!tr.art.empty()){
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
-                std::lock_guard lock(mu_);coverImageId_=one.front().imageId;coverUrl_=tr.art;
+                std::lock_guard lock(mu_);coverImageId_=one.front().imageId;coverUrl_=tr.art;ambientPaletteKey_=tr.art;
             }else{
-                std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_.clear();
+                std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_.clear();ambientPaletteKey_.clear();
             }
 #else
             update(tr.title,tr.artist,"Streaming online (Audius)");

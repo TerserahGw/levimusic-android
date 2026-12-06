@@ -10,5 +10,8 @@ int main(){
  assert(mixedStyle(0,0)==0&&mixedStyle(3,0)==1&&mixedStyle(3,1)==2&&mixedStyle(3,2)==1);
  std::array<float,12> bands{};bands[11]=1;assert(band(bands,0.f)==0&&band(bands,1.f)==1);
  float recovery=0;int q=adaptiveTier(2,0,recovery,.016f);assert(q==0);for(int i=0;i<12;++i)q=adaptiveTier(q,2,recovery,.2f);assert(q==1);
+ for(unsigned i=0;i<100;++i){spawn(p,i,0,0,0,b);leadSpawn(p,0,0,40,12,b.radius);assert(std::hypot(p.x,p.z)<=b.radius+.001f);}
+ assert(coverStyle(.8f,.2f,.4f,.4f)==2&&coverStyle(.1f,.2f,.8f,.4f)==1&&coverStyle(.4f,.4f,.4f,.4f)==6);
+ assert(coverStyle(.8f,.2f,.4f,.9f)==5);
  p.age=.3f;p.life=8;assert(opacity(p,0,25,.14f)>opacity(p,0,25,.65f));
 }

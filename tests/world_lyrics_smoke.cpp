@@ -916,7 +916,16 @@ int main(){
     ambientEnvironment=true;ambientStyle=7;ambientIntensity=100;lyricQualityProfile=3;globalAdaptivePerformance=false;++ambientEpoch;
     for(int i=0;i<12;++i){std::this_thread::sleep_for(std::chrono::milliseconds(30));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}
     assert(meshes>beforeAmbient);assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
-    for(int style=0;style<=8;++style){ambientStyle=style;ambientGroundStyle=style%7;pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}
+    for(int style=0;style<=8;++style){
+        ambientStyle=style;ambientGroundStyle=style%7;++ambientEpoch;
+        const int startMesh=meshes;
+        for(int frame=0;frame<5;++frame){std::this_thread::sleep_for(std::chrono::milliseconds(40));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}
+        assert(meshes>startMesh&&declared<=1200*4);
+        assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
+    }
+    // World switches invalidate the field. No rendering on stale/missing world.
+    pose.world=0;beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
+    pose.world=0x2345678;pose.time=nowMs();
     ambientEnvironment=false;beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));

@@ -22,5 +22,25 @@ inline float opacity(const Particle& p,float d,float r,float entry=.65f){return 
 inline int mixedStyle(unsigned mask,unsigned i){constexpr std::array<int,5> ids{1,2,3,4,6};unsigned n=0;for(unsigned b=0;b<ids.size();++b)if(mask&(1U<<b))++n;if(!n)return 0;i%=n;for(unsigned b=0;b<ids.size();++b)if((mask&(1U<<b))&&i--==0)return ids[b];return 0;}
 inline float band(const std::array<float,12>& bands,float f){const float x=std::clamp(f,0.f,1.f)*11.f;const auto a=static_cast<unsigned>(x);return std::clamp(bands[a]+(bands[std::min(a+1,11U)]-bands[a])*(x-a),0.f,1.f);}
 inline int adaptiveTier(int current,int desired,float& recovery,float dt){if(desired<current){recovery=0;return desired;}if(desired==current){recovery=0;return current;}recovery+=std::clamp(dt,0.f,.2f);if(recovery>=2.f){recovery=0;return current+1;}return current;}
+// Bias newly recycled points ahead of travel without exceeding the configured field.
+inline void leadSpawn(Particle& p,float x,float z,float vx,float vz,float radius){
+ const float speed=std::hypot(vx,vz);
+ if(speed<.01f)return;
+ const float lead=std::min(radius*.45f,speed*.20f);
+ float dx=p.x-x+vx/speed*lead,dz=p.z-z+vz/speed*lead;
+ const float d=std::hypot(dx,dz),limit=radius*.96f;
+ if(d>limit){dx*=limit/d;dz*=limit/d;}
+ p.x=x+dx;p.z=z+dz;
+}
+inline int coverStyle(float r,float g,float b,float energy){
+ const float hi=std::max({r,g,b}),lo=std::min({r,g,b});
+ if(energy>.68f)return 5;
+ if(energy<.20f)return 3;
+ if(hi-lo<.08f)return 6;
+ if(r>g*1.13f&&r>b*.90f)return 2;
+ if(b>r*1.16f)return 1;
+ if(g>r*1.10f||b>g*1.08f)return 4;
+ return 7;
+}
 inline int style(int selected,float energy){return selected==0?(energy>.65f?5:energy<.25f?3:7):std::clamp(selected,1,8);}
 }
