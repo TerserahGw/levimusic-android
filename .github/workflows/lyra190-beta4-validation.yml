@@ -38,6 +38,8 @@ jobs:
       - name: Verify collection storage round trip, bounds and migration
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_library_storage_smoke.cpp -o /tmp/lyra-library && /tmp/lyra-library
 
+      - name: Verify automatic device tier and quality defaults
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_device_profile_smoke.cpp -o /tmp/lyra-device-profile && /tmp/lyra-device-profile
       - name: Verify extension priority, deduplication and active limits
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_extension_priority_smoke.cpp -o /tmp/lyra-extensions && /tmp/lyra-extensions
       - name: Verify library view sorting and bounded search

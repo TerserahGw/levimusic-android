@@ -270,6 +270,7 @@ public final class LocalEngine {
     }
     public static String startDiscovery(String input){try{if(cancelled||!initialize())return "";DiscoveryDispatcher d=dispatcher;return d==null?"":d.start(input);}catch(Exception|LinkageError e){return failed("Discovery start",e);}}
     public static String startExtensionRepository(String input){return cancelled?"":CatalogRepository.start(input);}
+    public static String startExtensionHealth(String input){return cancelled?"":CatalogRepository.startProbe(input);}
     public static String pollExtensionRepository(String ignored){return CatalogRepository.poll();}
     public static String pollDiscovery(String ignored){DiscoveryDispatcher d=dispatcher;return d==null?"":d.poll();}
     public static String suggestDiscovery(String input){if(cancelled||!initialize())return "";DiscoveryDispatcher d=dispatcher;return d==null?"":d.suggest(input);}

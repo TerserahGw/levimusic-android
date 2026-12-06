@@ -67,6 +67,22 @@ final class CatalogExtensions {
             return root.put("extensionHealth",results).toString();
         }catch(Exception e){return raw;}
     }
+    // Explicit manual probe uses a fixed public sample, never the user's search history.
+    static String probe(String input){
+        String url=endpoint(input);if(url.isEmpty())return "Invalid HTTPS URL";
+        CatalogManifest.invalidate(url);
+        String original="{\"tracks\":[]}";
+        String result=HostedCatalogFallback.search("music",url,original,true);
+        if(Thread.currentThread().isInterrupted())return "Cancelled";
+        if(!Objects.equals(result,original))try{
+            JSONArray rows=new JSONObject(result).optJSONArray("tracks");
+            if(rows!=null&&rows.length()>0){
+                synchronized(CatalogExtensions.class){retryAt.remove(url);verified.add(url);while(verified.size()>16)verified.remove(verified.iterator().next());}
+                return "Catalog response verified";
+            }
+        }catch(Exception ignored){}
+        failed(url);return "No valid results or unavailable";
+    }
     static String search(String query,JSONArray slots,String original){
         if(query==null||query.isEmpty()||query.length()>512||query.startsWith("@")||
             query.contains("://")||query.startsWith("spotify:")||slots==null)return original;

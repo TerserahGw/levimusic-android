@@ -300,7 +300,15 @@ template<class V> struct RenderFollow {
             const V integrated=worldOrigin+velocity*(std::clamp(dt,0.f,100.f)*.001f);
             const float error=length(predictedPlayer-integrated);
             const float tau=(damping?100.f+100.f*s:70.f)/(1.f+std::min(3.f,error*.55f));
-            worldOrigin=mix(integrated,predictedPlayer,response(dt,tau));
+            // Keep normal world travel separate from measurement correction.
+            // Stationary third-person tick jitter must not produce a fast visible slide.
+            const float speed=length(velocity);
+            const float seconds=std::clamp(dt,0.f,100.f)*.001f;
+            const float band=damping&&thirdPerson&&speed<.6f?.025f*s:0.f;
+            const float gain=error>band?(error-band)/std::max(error,.0001f):0.f;
+            const V correction=(predictedPlayer-integrated)*(gain*response(dt,tau));
+            const float cap=(.9f+std::min(22.f,speed*.40f+error*1.4f))*seconds;
+            worldOrigin=integrated+limit(correction,cap);
             worldWeight+=(float(thirdPerson)-worldWeight)*response(dt,180.f);
         }
         lastOrigin=mix(cameraOrigin,worldOrigin+inertia,worldWeight);lastKnown=true;return lastOrigin;

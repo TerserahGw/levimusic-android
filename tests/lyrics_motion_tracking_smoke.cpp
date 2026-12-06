@@ -103,5 +103,11 @@ int main(){
  RenderFollow<V> orbit;const V stationary{100,65,200};orbit.updateView({100,66.6f,205},stationary,stationary,{},16,.8f,350,true,true,true,true);
  for(int n=0;n<200;++n){const float a=float(n)*.06f;const auto p=orbit.updateView(stationary+V{5.f*std::sin(a),1.6f,5.f*std::cos(a)},stationary,stationary,{},16,.8f,350,true,true,true,false);assert(length(p-stationary)<.001f);}
  for(int n=0;n<100;++n){const V actual=stationary+V{0,0,float(n)*.48f};const auto p=orbit.updateView(actual+V{0,1.6f,5},actual,actual,{0,0,30},16,.8f,350,false,true,true,false);assert(length(p-actual)<3.f);}
+ RenderFollow<V> jitter;const V rest{10,65,20};
+ jitter.updateView(rest+V{0,1.6f,5},rest,rest,{},16,1.f,350,false,true,true,true);
+ V prev=rest;
+ for(int i=0;i<120;++i){const V noisy=rest+V{(i%2?1.f:-1.f)*.03f,0,0};auto p=jitter.updateView(rest+V{0,1.6f,5},noisy,noisy,{},16,1.f,350,false,true,true,false);assert(length(p-prev)<.03f&&length(p-rest)<.04f);prev=p;}
+ auto corrected=jitter.updateView(rest+V{0,1.6f,5},rest,rest+V{2,0,0},{},16,1.f,350,false,true,true,false);
+ assert(length(corrected-prev)<.08f);
  ProjectionOrigin<V> eye;eye.update({}, {},16,.85f,true);for(int i=0;i<100;++i){auto p=eye.update({0,0,float(i)*.48f},{0,0,30},16,.85f,false);assert(std::isfinite(p.z)&&length(p-V{0,0,float(i)*.48f})<=1.101f);}
 }
