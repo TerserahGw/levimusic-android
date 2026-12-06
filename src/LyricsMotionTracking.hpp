@@ -339,8 +339,14 @@ template<class V> struct VisualPlayer {
     V offset{};bool valid=false;
     V update(V camera,V measured,V prediction,float dt,bool reset,float stability){
         const V target=measured+prediction-camera;
-        if(!valid||reset||length(target-offset)>8.f){offset=target;valid=true;}
-        else offset=mix(offset,target,response(dt,45.f+85.f*std::clamp(stability,0.f,1.f)));
+        if(!valid||reset){offset=target;valid=true;}
+        else {
+            // Large camera-offset changes (orbit/perspective) are not player teleports.
+            // Bound correction per frame rather than snapping at an arbitrary distance.
+            const V delta=(target-offset)*response(dt,45.f+85.f*std::clamp(stability,0.f,1.f));
+            const float cap=(12.f+std::min(24.f,length(target-offset)*2.f))*std::clamp(dt,0.f,50.f)*.001f;
+            offset=offset+limit(delta,cap);
+        }
         return camera+offset;
     }
 };
