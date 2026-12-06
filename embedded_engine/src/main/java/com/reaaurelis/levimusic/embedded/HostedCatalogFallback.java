@@ -74,12 +74,20 @@ final class HostedCatalogFallback {
         if(extension)return id.matches("[A-Za-z0-9_-]{11}")?"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg":"";
         return supplied.startsWith("https://")?supplied:"";
     }
+    private static final ThreadLocal<Long> searchDeadline=new ThreadLocal<>();
     private static JSONObject get(HttpUrl url,boolean extension)throws Exception{
         return get(url,extension,2_000_000L);
     }
     static JSONObject get(HttpUrl url,boolean extension,long maxBytes)throws Exception{
         Thread t=Thread.currentThread();if(t.isInterrupted())throw new java.io.IOException("Cancelled");
-        Call call=(extension?EXTENSION_CLIENT:CLIENT).newCall(new Request.Builder().url(url).get().build());CALLS.put(t,call);
+        Call call=(extension?EXTENSION_CLIENT:CLIENT).newCall(new Request.Builder().url(url).get().build());
+        Long deadline=searchDeadline.get();
+        if(deadline!=null){
+            long remaining=deadline-System.nanoTime();
+            if(remaining<=0)throw new java.io.IOException("Extension search budget exhausted");
+            call.timeout().timeout(Math.min(remaining,TimeUnit.SECONDS.toNanos(8)),TimeUnit.NANOSECONDS);
+        }
+        CALLS.put(t,call);
         try{if(t.isInterrupted())throw new java.io.IOException("Cancelled");
             try(Response res=call.execute()){
                 if(!res.isSuccessful()||res.body()==null||res.body().source().request(maxBytes+1L)||t.isInterrupted())throw new java.io.IOException("Catalog unavailable");
@@ -98,6 +106,11 @@ final class HostedCatalogFallback {
             .addQueryParameter(param,query).addQueryParameter("limit","24").build();
     }
     static String search(String query,String server,String original){return search(query,server,original,false);}
+    static String searchWithin(String query,String server,String original,long deadline){
+        Long previous=searchDeadline.get();searchDeadline.set(deadline);
+        try{return search(query,server,original,true);}
+        finally{if(previous==null)searchDeadline.remove();else searchDeadline.set(previous);}
+    }
     static String search(String query,String server,String original,boolean extension){
         try{
             if(Thread.currentThread().isInterrupted())return original;
