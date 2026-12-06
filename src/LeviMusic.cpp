@@ -13,6 +13,8 @@
 #include "LyraLibraryView.hpp"
 #include "LyraDeviceProfile.hpp"
 #include "LyraVisualQuality.hpp"
+#include "LyraRuntimePressure.hpp"
+#include <dlfcn.h>
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
 #include "OreUIPalette.hpp"
@@ -2963,7 +2965,7 @@ public:
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
-        if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_));
+        if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::runtimePressure.load());
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics());
@@ -3664,17 +3666,42 @@ private:
         }
     }
     void processDraw(){
-        auto next=std::chrono::steady_clock::now();
+        auto next=std::chrono::steady_clock::now(),pressureAt=next;
+        lyra_pressure::Filter pressure;
+        // API 30+ thermal manager; dynamic lookup preserves Android 9 compatibility.
+        void* thermalLib=dlopen("libandroid.so",RTLD_NOW|RTLD_LOCAL);
+        using Acquire=void*(*)();using Status=int(*)(void*);using Release=void(*)(void*);
+        auto acquire=thermalLib?reinterpret_cast<Acquire>(dlsym(thermalLib,"AThermal_acquireManager")):nullptr;
+        auto status=thermalLib?reinterpret_cast<Status>(dlsym(thermalLib,"AThermal_getCurrentThermalStatus")):nullptr;
+        auto release=thermalLib?reinterpret_cast<Release>(dlsym(thermalLib,"AThermal_releaseManager")):nullptr;
+        void* thermal=acquire&&status&&release?acquire():nullptr;
         while(enabled_){
+            const auto now=std::chrono::steady_clock::now();
+            if(!adaptivePerformance_){lm_world3d::runtimePressure=pressure.update(0,false);pressureAt=now;}
+            else if(now>=pressureAt){
+                uint64_t total=0,available=0;bool found=false;
+                try{std::ifstream mem("/proc/meminfo");std::string line;
+                    while(std::getline(mem,line)){
+                        if(!line.starts_with("MemTotal:")&&!line.starts_with("MemAvailable:"))continue;
+                        std::istringstream row(line);std::string key;uint64_t kb=0;
+                        if(row>>key>>kb){if(key=="MemTotal:")total=kb/1024;else{available=kb/1024;found=true;}}
+                        if(total&&found)break;
+                    }
+                }catch(...){}
+                lm_world3d::runtimePressure=pressure.update(lyra_pressure::requested(thermal?status(thermal):-1,available,found?total:0),true);
+                pressureAt=now+std::chrono::seconds(5);
+            }
             try{tickWebPanel();}catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel unavailable; classic retained");}
             paint();
             // 60 Hz animation clock keeps panel morphs and list transitions
             // continuous on high-refresh Android devices.
-            const int interval=!animation_?250:(adaptivePerformance_&&webVisible_?33:16);
+            const int interval=!animation_?250:(adaptivePerformance_&&lm_world3d::runtimePressure.load()>=2?50:adaptivePerformance_&&webVisible_?33:16);
             next+=std::chrono::milliseconds(interval);
             if(next<std::chrono::steady_clock::now())next=std::chrono::steady_clock::now();
             std::this_thread::sleep_until(next);
         }
+        lm_world3d::runtimePressure=0;
+        if(thermal)release(thermal);if(thermalLib)dlclose(thermalLib);
     }
     std::string remembered(const char* key,const char* fallback)const{
         std::lock_guard lock(settingsFileMu_);
