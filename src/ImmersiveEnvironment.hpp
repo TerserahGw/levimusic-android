@@ -111,8 +111,9 @@ inline void prepare(uintptr_t base,bool exact26661){
         0x28,0x08,0x40,0x29,0x24,0xdd,0x40,0xf9,0xe1,0x03,0x08,0x2a,0x80,0x00,0x1f,0xd6};
     const auto* water=reinterpret_cast<const uint8_t*>(base+waterRva);
     const auto* solid=reinterpret_cast<const uint8_t*>(base+solidRva);
-    if(std::memcmp(water,waterSignature,sizeof(waterSignature))||
-       std::memcmp(solid,solidSignature,sizeof(solidSignature))){
+    const bool waterOk=std::memcmp(water,waterSignature,sizeof(waterSignature))==0;
+    if(waterOk)isInWater=reinterpret_cast<IsInWaterFn>(base+waterRva);
+    if(!waterOk||std::memcmp(solid,solidSignature,sizeof(solidSignature))){
         __android_log_print(ANDROID_LOG_WARN,"LeviMusicImmersive",
             "environment access signature mismatch");
         return;
@@ -123,6 +124,8 @@ inline void prepare(uintptr_t base,bool exact26661){
     __android_log_print(ANDROID_LOG_INFO,"LeviMusicImmersive",
         "synchronous Actor dimension probe ready");
 }
+inline bool waterKnown(){return isInWater!=nullptr;}
+inline bool waterAtPlayer(void* player){return player&&isInWater&&isInWater(player);}
 inline void observePlayer(void* player,float x,float y,float z){
     if(!enabled){publish(Environment::Open);return;}
     const int64_t now=nowMs();

@@ -12,6 +12,36 @@ inline Budget budget(int quality,int pressure,float frameMs){
 inline float rand01(uint32_t x){x^=x>>16;x*=0x7feb352dU;x^=x>>15;x*=0x846ca68bU;x^=x>>16;return float(x&0xffffffU)/16777216.f;}
 inline float fade(float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);}
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
+template<class V> struct SpatialMotion{
+ V center{},velocity{},sample{},target{};int64_t stamp=0;bool ready=false;
+ void update(V p,int64_t sampleAt,int64_t now,float dt,bool reset){
+  if(reset||!ready){center=sample=p;velocity=target={};stamp=sampleAt;ready=true;return;}
+  if(sampleAt>stamp){target=(p-sample)*(1.f/std::clamp(float(sampleAt-stamp)*.001f,.01f,.25f));sample=p;stamp=sampleAt;}
+  if(now-stamp>250)target={};
+  const float speed=std::sqrt(target.x*target.x+target.y*target.y+target.z*target.z);if(speed>150.f)target=target*(150.f/speed);
+  velocity.x+=(target.x-velocity.x)*response(dt,.12f);velocity.z+=(target.z-velocity.z)*response(dt,.12f);velocity.y+=(target.y-velocity.y)*response(dt,.20f);
+  const V predicted=p+velocity*std::clamp(float(now-stamp)*.001f,0.f,.075f);
+  center=center+velocity*std::clamp(dt,0.f,.1f);const V err=predicted-center;
+  center.x+=err.x*response(dt,.18f);center.z+=err.z*response(dt,.18f);center.y+=err.y*response(dt,.25f);
+ }
+};
+inline float approach(float v,float target,float dt,float duration){const float step=std::clamp(dt,0.f,.2f)/std::max(duration,.01f);return v+std::clamp(target-v,-step,step);}
+struct GroundGate{
+ bool hidden=false;float pending=0,alpha=1,air=0;
+ float update(bool water,bool glide,bool grounded,bool known,float vy,float speed,bool hideWater,bool hideGlide,bool hideFly,bool aura,float dt){
+  dt=std::clamp(dt,0.f,.2f);if(grounded||water||glide)air=0;else if((known&&!grounded)||(!known&&(std::abs(vy)>2.2f||speed>11.f)))air+=dt;else air=std::max(0.f,air-dt*2.f);
+  const bool flight=!glide&&air>1.15f;const bool want=(hideWater&&water)||(hideGlide&&glide)||(hideFly&&flight);
+  if(want!=hidden){pending+=dt;if(pending>=(want?.20f:.30f)){hidden=want;pending=0;}}else pending=0;
+  const float target=hidden?0.f:((glide||flight)&&aura?.65f:1.f);
+  alpha=approach(alpha,target,dt,target<alpha?.60f:.80f);return fade(alpha);
+ }
+};
+template<class V> struct RibbonAnchor{
+ V current{},previous{};float blend=1;bool ready=false;
+ void update(V p,float radius,float dt){if(!ready){current=previous=p;ready=true;return;}blend=approach(blend,1.f,dt,.65f);const V d=p-current;if(blend>=1.f&&(std::hypot(d.x,d.z)>radius*.28f||std::abs(d.y)>std::max(2.f,radius*.12f))){previous=current;current=p;blend=0;}}
+};
+inline float softView(float z,float x,float y){return fade((z+.8f)/2.f)*fade((std::max(z,1.f)*2.8f-std::abs(x))/3.f)*fade((std::max(z,1.f)*2.1f-std::abs(y))/3.f);}
+inline float lyricClearance(float d,float r){return .23f+.77f*fade((d-r*.55f)/std::max(.035f,r));}
 inline float visibility(float current,bool playing,float dt){return std::clamp(current+(playing?1.f:-1.f)*std::clamp(dt,0.f,.2f)/(playing?.55f:.75f),0.f,1.f);}
 // Bounded neighborhood for a stopped HUD/world cue; no full-song retention.
 inline std::array<size_t,2> fadeCueWindow(size_t count,size_t next){next=std::min(count,next);return {next>4?next-4:0,std::min(count,next+2)};}
