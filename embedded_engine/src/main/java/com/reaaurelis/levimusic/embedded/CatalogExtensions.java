@@ -26,7 +26,7 @@ final class CatalogExtensions {
         if(enabled==null||Thread.currentThread().isInterrupted())return "";
         String provider;synchronized(CatalogExtensions.class){provider=trackOrigins.get(id);}
         if(provider==null)return "";
-        for(int i=0;i<Math.min(2,enabled.length());i++){
+        for(int i=0;i<Math.min(3,enabled.length());i++){
             if(provider.equals(endpoint(enabled.optString(i))))return HostedCatalogFallback.resolveExtension(provider,id);
         }
         return "";
@@ -60,7 +60,7 @@ final class CatalogExtensions {
             if(slots==null||slots.length()==0)return raw;
             JSONObject root=raw==null||raw.isEmpty()?new JSONObject():new JSONObject(raw);
             JSONArray results=new JSONArray();
-            for(int i=0;i<Math.min(2,slots.length());i++){
+            for(int i=0;i<Math.min(3,slots.length());i++){
                 String url=slots.optString(i);
                 results.put(new JSONObject().put("url",url).put("status",status(url)));
             }
@@ -71,12 +71,14 @@ final class CatalogExtensions {
         if(query==null||query.isEmpty()||query.length()>512||query.startsWith("@")||
             query.contains("://")||query.startsWith("spotify:")||slots==null)return original;
         Set<String> seen=new HashSet<>();
-        // At most one additional network attempt per search; cooling-down
-        // providers are skipped so the next enabled slot can be used.
-        for(int i=0;i<Math.min(2,slots.length());i++){
+        // Try at most two sources in priority order; bound total extra latency.
+        int attempts=0;long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(12);
+        for(int i=0;i<Math.min(3,slots.length());i++){
             if(Thread.currentThread().isInterrupted())return original;
             String url=endpoint(slots.optString(i));
             if(url.isEmpty()||!seen.add(url)||!available(url))continue;
+            if(attempts>=2||System.nanoTime()>=deadline)break;
+            attempts++;
             String result=HostedCatalogFallback.search(query,url,original,true);
             if(Thread.currentThread().isInterrupted())return original;
             if(!Objects.equals(result,original))try{
@@ -89,7 +91,6 @@ final class CatalogExtensions {
                 }
             }catch(Exception ignored){}
             failed(url);
-            break;
         }
         return original;
     }

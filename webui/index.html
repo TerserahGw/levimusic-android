@@ -471,19 +471,19 @@ function extensionRepository(){
    if(repo.error)rows.push(node('p','muted',repo.error));
    (repo.entries||[]).forEach(function(entry,index){
       rows.push(choice(entry.name,entry.description||entry.url,function(){
-         popup('Install '+entry.name,[node('p','muted',entry.url),node('p','muted','Installed sources are disabled until explicitly enabled. Existing slot configuration will be replaced.'),
-          choice('Install into source 1','',function(){showStatus(namedCommand('extensionInstall','0',String(index))?'Installed disabled':'Installation failed');dismiss();}),
-          choice('Install into source 2','',function(){showStatus(namedCommand('extensionInstall','1',String(index))?'Installed disabled':'Installation failed');dismiss();})]);
+         var options=[node('p','muted',entry.url),node('p','muted','Installed sources are disabled until explicitly enabled. Existing slot configuration will be replaced.')];
+         for(var n=0;n<6;n++)(function(slot){options.push(choice('Install into source '+(slot+1),((state.extensions||[])[slot]||{}).url||'Empty slot',function(){showStatus(namedCommand('extensionInstall',String(slot),String(index))?'Installed disabled':'Installation failed');dismiss();}));})(n);
+         popup('Install '+entry.name,options);
       }));
    });
    popup('Extension repository',rows);
  }
 function extensionManager(){
- var rows=[node('p','muted','Optional HTTPS catalog APIs compatible with the Aurelis search protocol. Enabled providers receive text queries when built-in discovery fails. Optional audio fallback sends the selected video ID to the source if built-in resolution fails. No arbitrary executable code is run.')];
- for(var i=0;i<2;i++)(function(n){
+ var rows=[node('p','muted','Install up to six HTTPS catalog sources; at most three may be active. Lower priority numbers are tried first. Enabled providers receive text queries when built-in discovery fails. Optional audio fallback sends the selected video ID to the source if built-in resolution fails. No arbitrary executable code is run.')];
+ for(var i=0;i<6;i++)(function(n){
     var slot=(state.extensions||[])[n]||{},label='Source '+(n+1);
     rows.push(choice(label,slot.url||'Not installed',function(){editPopup('HTTPS catalog base URL',slot.url||'',function(v){if(!/^https:\/\/[^\s@?#]+$/i.test(v)){showStatus('HTTPS URL without credentials required');return;}showStatus(namedCommand('extensionSet',String(n),v)?'Source saved disabled; enable it explicitly':'Source URL rejected');});}));
-    if(slot.url){rows.push(choice(slot.enabled?'Disable '+label:'Enable '+label,slot.enabled?(slot.health||'Not tested'):'Disabled',function(){showStatus(namedCommand('extensionEnable',String(n),slot.enabled?'false':'true')?'Source preference saved':'Source unavailable');dismiss();}));if(slot.enabled)rows.push(choice(slot.streamEnabled?'Disable audio fallback':'Allow audio fallback',slot.streamEnabled?'Enabled for '+label:'Disabled by default',function(){popup('External audio fallback',[node('p','muted','When built-in resolution fails, this source may receive the selected track ID and provide authorized same-origin audio. Media3 is required.'),choice(slot.streamEnabled?'Disable':'Allow','',function(){showStatus(namedCommand('extensionStream',String(n),slot.streamEnabled?'false':'true')?'Audio preference saved':'Action unavailable');dismiss();})]);}));rows.push(choice('Remove '+label,'',function(){showStatus(namedCommand('extensionRemove',String(n),'')?'Source removed':'Action unavailable');dismiss();}));}
+    if(slot.url){rows.push(choice('Priority: '+label,String(slot.priority||n+1),function(){var opts=[];for(var p=1;p<=6;p++)(function(order){opts.push(choice('Priority '+order,order===1?'First':'',function(){showStatus(namedCommand('extensionPriority',String(n),String(order))?'Priority saved':'Priority rejected');dismiss();}));})(p);popup('Provider priority',opts); }));rows.push(choice(slot.enabled?'Disable '+label:'Enable '+label,slot.enabled?(slot.health||'Not tested'):'Disabled',function(){showStatus(namedCommand('extensionEnable',String(n),slot.enabled?'false':'true')?'Source preference saved':'Set a URL or disable another source (max 3 active)');dismiss();}));if(slot.enabled)rows.push(choice(slot.streamEnabled?'Disable audio fallback':'Allow audio fallback',slot.streamEnabled?'Enabled for '+label:'Disabled by default',function(){popup('External audio fallback',[node('p','muted','When built-in resolution fails, this source may receive the selected track ID and provide authorized same-origin audio. Media3 is required.'),choice(slot.streamEnabled?'Disable':'Allow','',function(){showStatus(namedCommand('extensionStream',String(n),slot.streamEnabled?'false':'true')?'Audio preference saved':'Action unavailable');dismiss();})]);}));rows.push(choice('Remove '+label,'',function(){showStatus(namedCommand('extensionRemove',String(n),'')?'Source removed':'Action unavailable');dismiss();}));}
  })(i);
  rows.unshift(choice('Browse extension repository','Install from an HTTPS repository',extensionRepository));
  popup('Catalog extensions',rows);
