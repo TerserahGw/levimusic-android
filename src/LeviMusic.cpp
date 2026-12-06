@@ -2400,9 +2400,11 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"aurelisFallback","Aurelis API fallback",6,0,1,true},
     {"extensionEdit0","Catalog source 1 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle0","Catalog source 1 - enable",6,0,1,true},
+    {"extensionStream0","Catalog source 1 - allow audio fallback",6,0,1,true},
     {"extensionDelete0","Catalog source 1 - remove",6,0,1,true},
     {"extensionEdit1","Catalog source 2 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle1","Catalog source 2 - enable",6,0,1,true},
+    {"extensionStream1","Catalog source 2 - allow audio fallback",6,0,1,true},
     {"extensionDelete1","Catalog source 2 - remove",6,0,1,true},
     {"extensionRepoEdit","Extension repository - browse URL",6,0,1,true},
     {"extensionRepoTarget","Install into source slot",6,0,1,true},
@@ -2784,7 +2786,7 @@ class LeviMusic {
     std::string enabledCatalogExtensions()const{
         std::string extensions="[";
         for(int i=0;i<2;++i){const auto slot=std::to_string(i);
-            if(remembered(("extensionEnabled"+slot).c_str(),"false")!="true")continue;
+            if(remembered(("extensionEnabled"+slot).c_str(),"false")!="true"||remembered(("extensionStreamEnabled"+slot).c_str(),"false")!="true")continue;
             auto url=remembered(("extensionUrl"+slot).c_str(),"");if(url.empty())continue;
             if(extensions.size()>1)extensions+=',';extensions+=jsonQuoted(url);
         }
@@ -2926,6 +2928,7 @@ public:
                 const auto url=remembered(("extensionUrl"+slot).c_str(),"");
                 out+="{\"url\":"+jsonQuoted(url)+
                     ",\"enabled\":"+boolean(remembered(("extensionEnabled"+slot).c_str(),"false")=="true")+
+                    ",\"streamEnabled\":"+boolean(remembered(("extensionStreamEnabled"+slot).c_str(),"false")=="true")+
                     ",\"health\":"+jsonQuoted(extensionHealth(url))+"}";
             }
             out+="]";
@@ -3014,15 +3017,18 @@ public:
     }
     bool extensionCommand(std::string_view action,std::string_view setting,const std::string& value){
         if(setting!="0"&&setting!="1")return false;
-        const std::string slot(setting),urlKey="extensionUrl"+slot,enableKey="extensionEnabled"+slot;
+        const std::string slot(setting),urlKey="extensionUrl"+slot,enableKey="extensionEnabled"+slot,streamKey="extensionStreamEnabled"+slot;
         if(action=="extensionSet"){
             if(value.size()>300||!value.starts_with("https://")||value.size()<=8||value.find_first_of(" @?#\\\r\t")!=std::string::npos)return false;
-            persistSetting(enableKey,"false");persistSetting(urlKey,value);
+            persistSetting(enableKey,"false");persistSetting(streamKey,"false");persistSetting(urlKey,value);
             {std::lock_guard lock(mu_);extensionHealth_.erase(value);}
         }else if(action=="extensionEnable"){
             if((value!="true"&&value!="false")||remembered(urlKey.c_str(),"").empty())return false;
-            persistSetting(enableKey,value);
-        }else if(action=="extensionRemove"){persistSetting(enableKey,"false");persistSetting(urlKey,"");}
+            persistSetting(enableKey,value);if(value=="false")persistSetting(streamKey,"false");
+        }else if(action=="extensionStream"){
+            if((value!="true"&&value!="false")||remembered(enableKey.c_str(),"false")!="true"||remembered(urlKey.c_str(),"").empty())return false;
+            persistSetting(streamKey,value);
+        }else if(action=="extensionRemove"){persistSetting(enableKey,"false");persistSetting(streamKey,"false");persistSetting(urlKey,"");}
         else return false;
         return true;
     }
@@ -3051,7 +3057,7 @@ public:
             if(value.size()!=1||value[0]<'0'||value[0]>'7'||(setting!="0"&&setting!="1"))return false;
             return installRepositoryEntry(size_t(value[0]-'0'),setting[0]-'0');
         }
-        if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"))return extensionCommand(action,setting,value);
+        if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"||action=="extensionStream"))return extensionCommand(action,setting,value);
         if(action=="setting"){
             if(web){
                 if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
@@ -4597,6 +4603,7 @@ private:
     int quickValue(const SettingRow& row){
         const std::string_view extensionKey=row.key;
         if(extensionKey.starts_with("extensionToggle"))return remembered(("extensionEnabled"+std::string(1,extensionKey.back())).c_str(),"false")=="true";
+        if(extensionKey.starts_with("extensionStream"))return remembered(("extensionStreamEnabled"+std::string(1,extensionKey.back())).c_str(),"false")=="true";
         if(extensionKey.starts_with("extension"))return 0;
         const std::string_view k=row.key;
         if(k=="hud"){std::lock_guard lock(mu_);return hud_;}
@@ -5097,6 +5104,10 @@ private:
                                 }else if(key.starts_with("extensionToggle")){
                                     const bool on=quickValue(row)!=0;
                                     if(!extensionCommand("extensionEnable",slot,on?"false":"true")){std::lock_guard lock(mu_);info_="Set catalog URL first";}
+                                }else if(key.starts_with("extensionStream")){
+                                    const bool on=quickValue(row)!=0;
+                                    const bool ok=extensionCommand("extensionStream",slot,on?"false":"true");
+                                    std::lock_guard lock(mu_);info_=ok?(on?"External audio disabled":"External audio allowed for this source"):"Enable catalog source first";
                                 }else if(key.starts_with("extensionDelete"))extensionCommand("extensionRemove",slot,"");
                                 break;
                             }
@@ -5721,7 +5732,7 @@ private:
                 withAlpha(ambientSecondary,30),19.f);
             box({l.outer.x+21*u,l.outer.y+17*u,3*u,25*u},ambientSoft,2.f);
             text(l.outer.x+34*u,l.outer.y+35*u,"AURELIS / SETTINGS",18*u,C_TEXT,32);
-            text(l.outer.x+34*u,l.outer.y+52*u,settingsPage==16?lm_world3d::motionDiagnostics():extensionEditing>=0?"HTTPS URL: "+query+"_":settingsPage==6?"Catalog sources: search query sent only on enabled fallback":"Changes are saved automatically",8.6f*u,C_DIM,90);
+            text(l.outer.x+34*u,l.outer.y+52*u,settingsPage==16?lm_world3d::motionDiagnostics():extensionEditing>=0?"HTTPS URL: "+query+"_":settingsPage==6?"Catalog sources: opt-in search and optional audio fallback":"Changes are saved automatically",8.6f*u,C_DIM,90);
             box(l.close,withAlpha(ambientCard,240),10.f);
             icon("x",l.close.x+6*u,l.close.y+6*u,18*u);
             

@@ -8,7 +8,8 @@ import java.util.concurrent.TimeUnit;
 
 /** Declarative HTTPS catalog endpoints or v1 JSON manifests, not arbitrary executable plug-ins.
  * Explicitly enabled by the user; receive only the public text search query.
- * Playback resolution, credentials, local files and game state stay outside.
+ * Separate explicit audio consent is required for the optional same-origin playback fallback.
+ * Credentials, local files and game state stay outside.
  */
 final class CatalogExtensions {
     private static final Map<String,Long> retryAt=new LinkedHashMap<>();
