@@ -2378,6 +2378,13 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFocusMode","Lyrics focus",13,0,4,false},
     {"lyricFocusStrength","Focus strength (%)",13,0,100,false},
     {"lyricEnvironment","Environmental lyrics",13,0,1,true},
+    {"ambientEnvironment","Ambient Environment (Experimental)",10,0,1,true},
+    {"ambientStyle","Atmosphere style",10,0,8,false},
+    {"ambientIntensity","Atmosphere intensity (%)",10,0,100,false},
+    {"ambientGround","Ground Visualizer",10,0,1,true},
+    {"ambientGroundStyle","Ground style",10,0,6,false},
+    {"ambientGroundOffset","Ground vertical offset (0.1 block)",10,-20,20,false},
+    {"ambientTrails","Motion trails",10,0,1,true},
     {"lyricTrackingMode","Tracking mode",12,0,4,false},
     {"lyricSpacing","Adaptive spacing (%)",12,0,100,false},
     {"lyricTrackingSmoothness","Tracking smoothness (%)",12,0,100,false},
@@ -4378,6 +4385,21 @@ private:
             try{lm_world3d::lyricFocusMode=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
         } else if(k=="lyricFocusStrength") {
             try{lm_world3d::lyricFocusStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientEnvironment") {
+            const bool on=v=="true"||v=="1";if(lm_world3d::ambientEnvironment.exchange(on)!=on)++lm_world3d::ambientEpoch;
+            if(on)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        } else if(k=="ambientStyle") {
+            try{lm_world3d::ambientStyle=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
+        } else if(k=="ambientIntensity") {
+            try{lm_world3d::ambientIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientGround") {
+            lm_world3d::ambientGround=v=="true"||v=="1";
+        } else if(k=="ambientGroundStyle") {
+            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,6);}catch(...){}
+        } else if(k=="ambientGroundOffset") {
+            try{lm_world3d::ambientGroundOffset=std::clamp(std::stoi(std::string(v)),-20,20);}catch(...){}
+        } else if(k=="ambientTrails") {
+            lm_world3d::ambientTrails=v=="true"||v=="1";
         } else if(k=="lyricEnvironment") {
             lm_world3d::lyricEnvironment=v=="true"||v=="1";
             lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
@@ -4740,7 +4762,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"ambientEnvironment","ambientStyle","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -4966,6 +4988,13 @@ private:
         if(k=="lyricAroundPlayer")return lm_world3d::lyricAroundPlayer;
         if(k=="lyricFocusMode")return lm_world3d::lyricFocusMode;
         if(k=="lyricFocusStrength")return lm_world3d::lyricFocusStrength;
+        if(k=="ambientEnvironment")return lm_world3d::ambientEnvironment;
+        if(k=="ambientStyle")return lm_world3d::ambientStyle;
+        if(k=="ambientIntensity")return lm_world3d::ambientIntensity;
+        if(k=="ambientGround")return lm_world3d::ambientGround;
+        if(k=="ambientGroundStyle")return lm_world3d::ambientGroundStyle;
+        if(k=="ambientGroundOffset")return lm_world3d::ambientGroundOffset;
+        if(k=="ambientTrails")return lm_world3d::ambientTrails;
         if(k=="lyricEnvironment")return lm_world3d::lyricEnvironment;
         if(k=="lyricLayoutMode")return lm_world3d::lyricLayoutMode;
         if(k=="lyricTrackingMode")return lm_world3d::lyricTrackingMode;
@@ -5699,6 +5728,7 @@ private:
         const uint32_t ambientPrimary=paletteColor(ambientPalette[0]);
         const uint32_t ambientSecondary=paletteColor(ambientPalette[1]);
         const uint32_t ambientAccent=paletteColor(ambientPalette[2]);
+        lm_world3d::ambientPlaying=playing;
         lm_world3d::lyricCoverColors[0]=ambientPrimary;lm_world3d::lyricCoverColors[1]=ambientSecondary;lm_world3d::lyricCoverColors[2]=ambientAccent;
         const uint32_t ambientDeep=mixColor(ambientPrimary,0xFF080A0FU,.72f);
         const uint32_t ambientPanel=mixColor(ambientSecondary,0xFF11141AU,.66f,239);
@@ -6006,7 +6036,9 @@ private:
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
-                        else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,4>{"Low","Medium","High","Custom"}[size_t(std::clamp(value,0,3))];
+                        else if(settingKey=="ambientStyle")displayValue=std::array<const char*,9>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Mixed"}[size_t(std::clamp(value,0,8))];
+                         else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,7>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit"}[size_t(std::clamp(value,0,6))];
+                         else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,4>{"Low","Medium","High","Custom"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="uiQualityMode")displayValue=std::array<const char*,4>{"Auto","Full","Lite","Minimal"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,4>{"Adaptive","Efficiency","Balanced","Quality"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricFxQuality")displayValue=std::array<const char*,3>{"Low","Balanced","High"}[size_t(std::clamp(value,0,2))];
@@ -7005,7 +7037,7 @@ private:
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
                     player.tuning(audioQuality_,bandsCsv());
-                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())),mediaUrl)){
+                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())),mediaUrl)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
                     }
                 }
@@ -7020,7 +7052,7 @@ private:
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
                     if(asyncPreparation_)player.tuning(audioQuality_,bandsCsv());
-                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())),{},enabledCatalogExtensions())){
+                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())),{},enabledCatalogExtensions())){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
                     // Compatibility fallback: same resolver and blocking platform player as 1.7.3.
@@ -7184,7 +7216,7 @@ private:
             const int desiredEnvironment=immersiveSound_?
                 (forcedEnvironment?forcedEnvironment:static_cast<int>(lm_immersive::current())):0;
             if(!useBridge_&&!player.embedded())player.setEnvironment(env,desiredEnvironment);
-            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())));
+            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())));
 #endif
             const bool inWorld=lm_world3d::inWorld();
             if(!sawWorld&&inWorld){sawWorld=true;lastInWorld=true;}
@@ -7817,7 +7849,7 @@ private:
                     }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
                 }
             }
-            if(player.embedded()){player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())));player.tuning(audioQuality_,bandsCsv());}
+            if(player.embedded()){player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())));player.tuning(audioQuality_,bandsCsv());}
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
             {bool count=playing&&!recoveryPending&&pendingTrack.id.empty();if(count&&countedPlaying){auto ms=std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(recoveryNow-listeningTick).count(),0,1000);listeningDays_[dayNow()]+=ms;listeningTotal_+=ms;}
