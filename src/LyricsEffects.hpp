@@ -67,7 +67,7 @@ inline float frequencyWave(float seconds,float coordinate,float bass,float mid,f
 // Auto honors the legacy detail selection; static presets select their own
 // optional geometry budget. Hard frame-pressure limits always remain active.
 inline int qualityTier(int profile,int configured){return profile==0?std::clamp(configured,0,2):std::clamp(profile-1,0,2);}
-inline float qualityGain(int profile,bool automatic,float frameMs){return profile==0&&automatic?std::clamp(30.f/std::max(16.7f,frameMs),.30f,1.f):1.f;}
+inline float qualityGain(int profile,bool automatic,float frameMs){(void)profile;return automatic?std::clamp(30.f/std::max(16.7f,frameMs),.30f,1.f):1.f;}
 // Soft glow uses the existing single optional quad, not extra layers.
 struct GlowProfile{float size,opacity;};
 inline GlowProfile softGlow(float gain,float strength,int tier){
