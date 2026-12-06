@@ -25,7 +25,9 @@ public class DiscoveryTest {
         };
         MusicSourceManager manager=new MusicSourceManager(provider,(q,more)->new JSONObject().put("tracks",new JSONArray().put(new JSONObject().put("id","abcdefghijk"))).put("hasMore",!more).toString());
         JSONObject result=new JSONObject(manager.search("test",false));assertEquals("newpipe",result.getString("source"));assertTrue(result.getBoolean("hasMore"));
-        assertEquals(1,new JSONObject(manager.search("test",true)).getJSONArray("tracks").length());
+        JSONObject repeated=new JSONObject(manager.search("test",true));
+        assertEquals(1,repeated.getJSONArray("tracks").length());
+        assertFalse(repeated.getBoolean("hasMore"));
         assertFalse(new JSONObject(manager.search("other",true)).getBoolean("hasMore"));
         manager.close();assertEquals("",manager.search("test",false));
     }
@@ -90,12 +92,17 @@ public class DiscoveryTest {
         assertEquals(original,CatalogExtensions.search("song",new JSONArray(),original));
     }
     @Test public void extensionNetworkBoundariesAndHealth()throws Exception{
-        for(String address:new String[]{"127.0.0.1","10.0.0.1","192.168.1.1","172.16.0.1","100.64.0.1","169.254.1.1","::1","fc00::1","fe80::1"})
+        for(String address:new String[]{"127.0.0.1","10.0.0.1","192.168.1.1","172.16.0.1","100.64.0.1","169.254.1.1","::1","fc00::1","fe80::1","192.0.0.1","192.0.2.1","198.51.100.1","203.0.113.1","2001:db8::1","2002:7f00:1::1"})
             assertFalse(address,HostedCatalogFallback.publicAddress(java.net.InetAddress.getByName(address)));
         assertTrue(HostedCatalogFallback.publicAddress(java.net.InetAddress.getByName("8.8.8.8")));
         JSONArray slots=new JSONArray().put("https://catalog.example");
         JSONObject response=new JSONObject(CatalogExtensions.report("{\"tracks\":[]}",slots));
         assertEquals("Not tested",response.getJSONArray("extensionHealth").getJSONObject(0).getString("status"));
+    }
+    @Test public void extensionArtworkNeverUsesProviderHost(){
+        assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",HostedCatalogFallback.artwork("abcdefghijk","https://private.example/cover",true));
+        assertEquals("",HostedCatalogFallback.artwork("bad","https://private.example/cover",true));
+        assertEquals("https://example.org/cover",HostedCatalogFallback.artwork("abcdefghijk","https://example.org/cover",false));
     }
     @Test public void browseSectionKeysAreStrict()throws Exception{
         assertEquals("artist",InnerTubeCatalog.entityKind("UCabcdefgh~EgWKAQ%3D"));

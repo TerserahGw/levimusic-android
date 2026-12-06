@@ -15,8 +15,9 @@ int main(){
     assert(std::find_if(result.begin(),result.begin()+4,[](const Track& t){return t.artist=="Artist B";})!=result.begin()+4);
     assert(rank(input,excluded,taste,0).empty());
     assert(artistKey("Artist A - Topic")=="artist a");
+    assert(artistKey("  Artist   A - Topic  ")=="artist a");
     struct Recording {std::string id,artist,title;};
-    std::vector<Recording> recordings{{"a","Artist A","Song"},{"b","Artist A - Topic","SONG"},{"c","Artist A","Song (Live)"},{"d","Artist B","Song"}};
+    std::vector<Recording> recordings{{"a","Artist A","Song"},{"b","Artist A - Topic","  SONG  "},{"c","Artist A","Song (Live)"},{"d","Artist B","Song"}};
     auto unique=rank(recordings,{},taste,10);
     assert(unique.size()==3&&std::none_of(unique.begin(),unique.end(),[](const Recording& t){return t.id=="b";}));
 }

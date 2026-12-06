@@ -17,10 +17,12 @@ final class HostedCatalogFallback {
         if(a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||a.isMulticastAddress())return false;
         byte[] b=a.getAddress();
         if(b.length==4){int x=b[0]&255,y=b[1]&255;
-            return x>0&&x<224&&x!=10&&x!=127&&!(x==100&&y>=64&&y<=127)&&!(x==169&&y==254)&&!(x==172&&y>=16&&y<=31)&&!(x==192&&y==168)&&!(x==198&&(y==18||y==19));
+            return x>0&&x<224&&x!=10&&x!=127&&!(x==100&&y>=64&&y<=127)&&!(x==169&&y==254)&&!(x==172&&y>=16&&y<=31)&&!(x==192&&y==168)&&!(x==198&&(y==18||y==19))&&!(x==192&&y==0)&&!(x==192&&y==2)&&!(x==198&&y==51&&(b[2]&255)==100)&&!(x==203&&y==0&&(b[2]&255)==113);
         }
         // Require IPv6 global-unicast rather than ULA, link-local, mapped or special-use space.
-        return b.length==16&&(b[0]&0xe0)==0x20;
+        return b.length==16&&(b[0]&0xe0)==0x20
+            &&!((b[0]&255)==0x20&&(b[1]&255)==0x01&&((b[2]&255)<2||((b[2]&255)==0x0d&&(b[3]&255)==0xb8)))
+            &&!((b[0]&255)==0x20&&(b[1]&255)==0x02);
     }
     private static final java.util.concurrent.ConcurrentHashMap<Thread,Call> CALLS=new java.util.concurrent.ConcurrentHashMap<>();
     static void cancelThread(Thread thread){if(thread!=null){Call c=CALLS.get(thread);if(c!=null)c.cancel();}}
@@ -31,6 +33,11 @@ final class HostedCatalogFallback {
         if(id==null&&url.host().equals("youtu.be")&&!parts.isEmpty())id=parts.get(0);
         if(id==null&&parts.size()>1&&Set.of("shorts","live","embed").contains(parts.get(0)))id=parts.get(1);
         return id!=null&&id.matches("[A-Za-z0-9_-]{11}")?id:"";
+    }
+    static String artwork(String id,String supplied,boolean extension){
+        // Never let an extension cause the game/WebView to request an arbitrary artwork host.
+        if(extension)return id.matches("[A-Za-z0-9_-]{11}")?"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg":"";
+        return supplied.startsWith("https://")?supplied:"";
     }
     private static JSONObject get(HttpUrl url,boolean extension)throws Exception{
         Thread t=Thread.currentThread();if(t.isInterrupted())throw new java.io.IOException("Cancelled");
@@ -67,7 +74,7 @@ final class HostedCatalogFallback {
             if(rows!=null)for(int i=0;i<Math.min(direct?2000:24,rows.length());i++){
                 JSONObject row=rows.optJSONObject(i);if(row==null)continue;String id=row.optString("id"),title=row.optString("title",row.optString("name")),artist=row.optString("artist",row.optString("author")),art=row.optString("artwork",row.optString("thumbnail"));
                 if(!id.matches("[A-Za-z0-9_-]{11}"))id=video(HttpUrl.parse(row.optString("url")));
-                if(id.matches("[A-Za-z0-9_-]{11}")&&!title.isEmpty()&&title.length()<=400&&artist.length()<=350&&art.length()<=1000&&seen.add(id))out.put(new JSONObject().put("id",id).put("title",title).put("artist",artist).put("art",art.startsWith("https://")?art:""));
+                if(id.matches("[A-Za-z0-9_-]{11}")&&!title.isEmpty()&&title.length()<=400&&artist.length()<=350&&art.length()<=1000&&seen.add(id))out.put(new JSONObject().put("id",id).put("title",title).put("artist",artist).put("art",artwork(id,art,extension)));
             }
             return out.length()==0?original:new JSONObject().put("ok",true).put("tracks",out).put("name",name).put("source","aurelis").put("hasMore",false).put("partial",rows!=null&&rows.length()>out.length()).toString();
         }catch(Exception|LinkageError e){return original;}

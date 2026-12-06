@@ -11,6 +11,29 @@
 
 namespace lm_library {
 struct CollectionMeta {std::string source,title,artist,art;};
+// Bound memory while parsing, not after an arbitrarily long quoted value has been allocated.
+inline bool readField(std::istream& file,std::string& value,size_t max){
+    value.clear();file>>std::ws;
+    if(file.peek()!='"'){
+        while(file.good()){
+            int c=file.peek();
+            if(c==std::char_traits<char>::eof()||c==' '||c=='\t'||c=='\r'||c=='\n'||c=='\v'||c=='\f')break;
+            if(value.size()>=max)return false;
+            value.push_back(static_cast<char>(file.get()));
+        }
+        return !value.empty();
+    }
+    file.get();
+    char c;
+    while(file.get(c)){
+        if(c=='"')return true;
+        if(c=='\\'&&!file.get(c))return false;
+        if(value.size()>=max)return false;
+        value.push_back(c);
+    }
+    return false;
+}
+inline constexpr size_t maxTotalTracks=100000;
 inline bool sourceValid(std::string_view s){
     return s.size()<=1100&&(s.starts_with("@browse:MPRE")||s.starts_with("@browse:VL"));
 }
@@ -27,12 +50,14 @@ bool read(std::istream& file,std::map<std::string,std::vector<Track>>& destinati
     std::map<std::string,std::vector<Track>> loaded;
     std::map<std::string,CollectionMeta> metadata;
     std::set<std::string> identities;
+    size_t totalTracks=0;
     for(size_t i=0;i<count;++i){
         std::string name;size_t size=0;
-        if(!(file>>std::quoted(name)>>size)||name.empty()||name.size()>120||size>5000||loaded.contains(name))return false;
+        if(!readField(file,name,120)||!(file>>size)||name.empty()||size>5000||size>maxTotalTracks-totalTracks||loaded.contains(name))return false;
+        totalTracks+=size;
         if(header=="LMPL2"){
             CollectionMeta m;
-            if(!(file>>std::quoted(m.source)>>std::quoted(m.title)>>std::quoted(m.artist)>>std::quoted(m.art))||!validMeta(m))return false;
+            if(!readField(file,m.source,1100)||!readField(file,m.title,400)||!readField(file,m.artist,350)||!readField(file,m.art,1000)||!validMeta(m))return false;
             if(!m.source.empty()){
                 if(!identities.insert(m.source).second)return false;
                 metadata.emplace(name,std::move(m));
@@ -41,7 +66,7 @@ bool read(std::istream& file,std::map<std::string,std::vector<Track>>& destinati
         auto& songs=loaded[name];songs.reserve(size);
         for(size_t j=0;j<size;++j){
             Track t;
-            if(!(file>>std::quoted(t.id)>>std::quoted(t.title)>>std::quoted(t.artist)>>std::quoted(t.art))||!validTrack(t))return false;
+            if(!readField(file,t.id,350)||!readField(file,t.title,400)||!readField(file,t.artist,350)||!readField(file,t.art,1000)||!validTrack(t))return false;
             songs.push_back(std::move(t));
         }
     }
@@ -55,6 +80,11 @@ bool write(std::ostream& file,const std::map<std::string,std::vector<Track>>& co
     std::set<std::string> identities;
     for(const auto& [name,m]:metadata){
         if(!collections.contains(name)||!sourceValid(m.source)||!validMeta(m)||!identities.insert(m.source).second)return false;
+    }
+    size_t totalTracks=0;
+    for(const auto& entry:collections){
+        if(entry.second.size()>maxTotalTracks-totalTracks)return false;
+        totalTracks+=entry.second.size();
     }
     file<<"LMPL2 "<<collections.size()<<'\n';
     for(const auto& [name,songs]:collections){

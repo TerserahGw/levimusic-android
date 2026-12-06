@@ -69,8 +69,9 @@ final class MusicSourceManager {
             String raw=fallback.search(input,more);
             if(raw==null||raw.isEmpty())return result(false,"fallback unavailable");
             JSONObject page=new JSONObject(raw);active="newpipe";
-            JSONArray tracks=page.optJSONArray("tracks");if(tracks!=null)add(tracks);
-            return result(page.optBoolean("hasMore"),"");
+            JSONArray tracks=page.optJSONArray("tracks");int before=accumulated.length();if(tracks!=null)add(tracks);
+            // A repeated or empty continuation must terminate; otherwise scrolling can loop forever.
+            return result(page.optBoolean("hasMore")&&accumulated.length()>before,"");
         }catch(Exception|LinkageError e){return result(false,"fallback unavailable");}
     }
     JSONArray radio(String seed){

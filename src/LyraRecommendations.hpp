@@ -6,8 +6,17 @@
 #include <string>
 #include <vector>
 namespace lyra_recommend {
+inline std::string normalizedKey(const std::string& input){
+    std::string s;bool space=false;
+    for(char c:input){
+        if(c==' '||c=='\t'||c=='\r'||c=='\n'){space=!s.empty();continue;}
+        if(space){s.push_back(' ');space=false;}
+        s.push_back(c>='A'&&c<='Z'?char(c-'A'+'a'):c);
+    }
+    return s;
+}
 inline std::string artistKey(std::string s){
-    for(char& c:s)if(c>='A'&&c<='Z')c=char(c-'A'+'a');
+    s=normalizedKey(s);
     for(const std::string suffix:{" - topic"," topic"," vevo"," official"})
         if(s.ends_with(suffix)){s.resize(s.size()-suffix.size());break;}
     auto first=s.find_first_not_of(" \t\r\n"),last=s.find_last_not_of(" \t\r\n");
@@ -34,8 +43,7 @@ template<class T> std::vector<T> rank(const std::vector<T>& candidates,const std
         auto key=artistKey(t.artist);
         // Exact normalized title+artist only: do not merge remixes or live variants.
         if constexpr(requires { t.title; }){
-            auto title=t.title;
-            for(char& ch:title)if(ch>='A'&&ch<='Z')ch=char(ch-'A'+'a');
+            auto title=normalizedKey(t.title);
             if(!key.empty()&&!title.empty()&&!recordingNames.emplace(key,title).second)continue;
         }
         auto it=taste.find(key);
