@@ -7644,15 +7644,24 @@ private:
                             update("Choose a playlist","Library","Create or open a playlist, then tap P+");break;
                         }
                         auto& songs=it->second;
-                        if(songs.size()>=5000){update("Playlist full",name,"Maximum 5000 songs");break;}
-                        if(std::none_of(songs.begin(),songs.end(),
-                            [&](const Track& song){return song.id==track.id;})){
-                            track.addedAt=libraryAddedNow();songs.push_back(track);
-                            if(!saveLocalPlaylists()){
-                                songs.pop_back();update("Playlist save failed",name,"Check free storage");break;
-                            }
+                        if(std::any_of(songs.begin(),songs.end(),[&](const Track& song){return song.id==track.id;})){
+                            update("Already in playlist",name,track.title);break;
                         }
-                        if(track.addedAt>0&&name!="Recently Added"&&(localPlaylists_.contains("Recently Added")||localPlaylists_.size()<500)){auto& recent=localPlaylists_["Recently Added"];auto previous=recent;std::erase_if(recent,[&](const Track& t){return t.id==track.id;});recent.insert(recent.begin(),track);if(recent.size()>5000)recent.resize(5000);if(!saveLocalPlaylists())recent=std::move(previous);}
+                        if(songs.size()>=5000){update("Playlist full",name,"Maximum 5000 songs");break;}
+                        track.addedAt=libraryAddedNow();songs.push_back(track);
+                        const bool hadRecent=localPlaylists_.contains("Recently Added");
+                        const bool updateRecent=name!="Recently Added"&&(hadRecent||localPlaylists_.size()<500);
+                        std::vector<Track> previousRecent;
+                        if(updateRecent){
+                            auto& recent=localPlaylists_["Recently Added"];previousRecent=recent;
+                            std::erase_if(recent,[&](const Track& t){return t.id==track.id;});
+                            recent.insert(recent.begin(),track);if(recent.size()>5000)recent.resize(5000);
+                        }
+                        if(!saveLocalPlaylists()){
+                            songs.pop_back();
+                            if(updateRecent){if(hadRecent)localPlaylists_["Recently Added"]=std::move(previousRecent);else localPlaylists_.erase("Recently Added");}
+                            update("Playlist save failed",name,"Check free storage");break;
+                        }
                         update("Added to playlist",name,track.title);break;
                     }
                     case Action::PlaylistRemove:{
