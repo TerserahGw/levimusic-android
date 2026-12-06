@@ -1,0 +1,58 @@
+name: Publish validated Aurelis Lyra 1.9.0 Beta6
+on:
+  push:
+    branches: ['publish/1.9.0-beta6']
+    paths: ['.github/workflows/publish-190-beta6.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-lyra-190-beta6
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 13a8561aefe3d908887914673d564fcdebc5ffd8
+      - name: Publish verified embedded-only package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: 13a8561aefe3d908887914673d564fcdebc5ffd8
+          VERIFIED_RUN: '47672378144'
+          TAG: v1.9.0-Beta6
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .head_sha)" == "$VERIFIED_SHA" ]]
+          for i in $(seq 1 90); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .status)"
+            if [[ "$state" == completed ]]; then break; fi
+            sleep 10
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .conclusion)" == success ]]
+          for step in "Verify ambient field budget, spawn and fade" "Verify fresh-install default configuration" "Verify launcher module registration budget" "Verify global visual quality migration and Custom restore" "Compile browser Java into self-contained DEX" "Verify collection storage round trip, bounds and migration" "Verify library view sorting and bounded search" "Verify extension priority, deduplication and active limits" "Verify adaptive movement tracking math" "Verify world renderer behavior on host" "Verify recommendation ranking and replay exclusion" "Build isolated embedded music engine" "Compile and package unified .levipack" "Name and verify the installable package"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" --jq ".jobs[].steps[] | select(.name == \"$step\") | .conclusion" | grep -x success
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.9.0-beta6" --jq .object.sha)" == "$VERIFIED_SHA" ]]
+          mkdir -p release-assets
+          gh run download "$VERIFIED_RUN" --name Aurelis-Lyra-1.9.0-Beta6-arm64-v8a --dir release-assets
+          pack=release-assets/Aurelis-Lyra-1.9.0-Beta6-arm64-v8a.levipack
+          test -s "$pack"
+          test "$(find release-assets -type f | wc -l)" -eq 1
+          unzip -t "$pack"
+          unzip -p "$pack" manifest.json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"]=="Aurelis Lyra" and d["version"]=="1.9.0" and d["entry"]=="liblevimusic.so"'
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
+          cat > release-notes.txt <<'NOTES'
+          - Added Experimental Ambient Environment (off by default), with cover-reactive 3D particles, Aurora ribbons, selectable styles and customizable effects.
+          - Added audio-reactive ground visualizers and movement/flight trails.
+          - Integrated global visual quality and adaptive performance budgets.
+          - Refined 3D lyric entry continuity and fixed settings issues.
+
+          **Note:** Experimental prerelease. Ambient Environment uses player-relative geometry, not block detection or actual world lighting. Physical-device visual quality, lyric spawn behavior and Vibrant Visuals compatibility still require testing. Back up your settings before downgrading.
+          NOTES
+          gh release create "$TAG" "$pack" --target "$VERIFIED_SHA" --title "Aurelis Lyra v1.9.0 Beta6" --notes-file release-notes.txt --prerelease --latest=false
+          gh release view "$TAG" --json url,tagName,isPrerelease,assets
