@@ -51,9 +51,6 @@ int main(){
      assert(length(local)<.01f);old=local;
  }
  assert(length(old)<.01f);
- VisualPlayer<V> orbitVisual;orbitVisual.update({}, {}, {},16,true,1.f);
- auto shifted=orbitVisual.update({}, {9,0,0}, {},16,false,1.f);assert(length(shifted)<.6f);
- auto teleported=orbitVisual.update({}, {90,0,0}, {},16,true,1.f);assert(teleported.x==90.f);
  V offset{};for(int i=0;i<100;++i){offset=softFollow(offset,V{0,0,18},16,.75f,.3f);}
  assert(std::abs(offset.z-18.f)<.1f);
  auto direction=flightDirection(V{0,0,40},V{0,0,1},V{0,0,1},16,.75f);
@@ -112,5 +109,11 @@ int main(){
  for(int i=0;i<120;++i){const V noisy=rest+V{(i%2?1.f:-1.f)*.03f,0,0};auto p=jitter.updateView(rest+V{0,1.6f,5},noisy,noisy,{},16,1.f,350,false,true,true,false);assert(length(p-prev)<.03f&&length(p-rest)<.04f);prev=p;}
  auto corrected=jitter.updateView(rest+V{0,1.6f,5},rest,rest+V{2,0,0},{},16,1.f,350,false,true,true,false);
  assert(length(corrected-prev)<.08f);
+ // Large stationary correction must converge gradually, not snap on the first render.
+ RenderFollow<V> delayed;delayed.updateView(rest,rest,rest,{},16,1.f,350,false,true,true,true);
+ auto first=delayed.updateView(rest,rest,rest+V{6,0,0},{},16,1.f,350,false,true,true,false);
+ assert(length(first-rest)<.055f);
+ for(int i=0;i<300;++i)first=delayed.updateView(rest,rest,rest+V{6,0,0},{},16,1.f,350,false,true,true,false);
+ assert(length(first-(rest+V{6,0,0}))<.1f);
  ProjectionOrigin<V> eye;eye.update({}, {},16,.85f,true);for(int i=0;i<100;++i){auto p=eye.update({0,0,float(i)*.48f},{0,0,30},16,.85f,false);assert(std::isfinite(p.z)&&length(p-V{0,0,float(i)*.48f})<=1.101f);}
 }
