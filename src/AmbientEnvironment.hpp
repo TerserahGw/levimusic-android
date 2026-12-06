@@ -6,12 +6,18 @@
 namespace lyra_ambient {
 struct Budget{int count;float radius,height;int segments;};
 inline Budget budget(int quality,int pressure,float frameMs){
- constexpr std::array<Budget,3> tiers{{{32,8.f,3.f,24},{96,16.f,6.f,40},{240,25.f,10.f,64}}};
+ constexpr std::array<Budget,3> tiers{{{48,16.f,6.f,24},{160,32.f,12.f,40},{400,50.f,20.f,64}}};
  return tiers[std::max(0,std::clamp(quality,0,2)-std::clamp(pressure,0,2)-(frameMs>42.f?1:0))];
 }
 inline float rand01(uint32_t x){x^=x>>16;x*=0x7feb352dU;x^=x>>15;x*=0x846ca68bU;x^=x>>16;return float(x&0xffffffU)/16777216.f;}
 inline float fade(float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);}
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
+inline float visibility(float current,bool playing,float dt){return std::clamp(current+(playing?1.f:-1.f)*std::clamp(dt,0.f,.2f)/(playing?.55f:.75f),0.f,1.f);}
+using Palette=std::array<std::array<float,3>,3>;
+struct PaletteTransition{Palette current{},from{},target{};float elapsed=0;bool known=false;
+ void update(const Palette& next,float dt,float seconds){if(!known){current=from=target=next;known=true;return;}if(next!=target){from=current;target=next;elapsed=0;}elapsed+=std::clamp(dt,0.f,.2f);const float u=fade(elapsed/std::clamp(seconds,1.f,10.f));for(size_t i=0;i<3;++i)for(size_t j=0;j<3;++j)current[i][j]=from[i][j]+(target[i][j]-from[i][j])*u;}
+};
+inline float beatEnvelope(float previous,float onset,float dt){return std::max(std::clamp(onset,0.f,1.f),previous*std::exp(-std::clamp(dt,0.f,.2f)/.23f));}
 struct Particle{float x=0,y=0,z=0,age=0,life=0,phase=0;uint32_t serial=0;};
 inline void spawn(Particle& p,uint32_t seed,float x,float y,float z,const Budget& b){
  ++p.serial;seed^=p.serial*2654435761U;

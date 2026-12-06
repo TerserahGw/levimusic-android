@@ -115,6 +115,7 @@ inline void rememberPalette(const std::string& url,const std::vector<unsigned ch
     if(!thumb.empty())thumbnails[url]=std::move(thumb);
     palettes[url]=std::move(p);
 }
+inline bool knownPalette(const std::string& url,Palette& result){std::lock_guard lock(paletteMutex);auto i=palettes.find(url);if(i==palettes.end())return false;result=i->second;return true;}
 inline Palette paletteFor(const std::string& url){
     std::lock_guard lock(paletteMutex);
     auto i=palettes.find(url);

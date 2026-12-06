@@ -2382,9 +2382,15 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientStyle","Atmosphere style",17,0,8,false},
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
     {"ambientGround","Ground Visualizer",17,0,1,true},
-    {"ambientGroundStyle","Ground style",17,0,6,false},
-    {"ambientGroundOffset","Ground vertical offset (0.1 block)",17,-20,20,false},
+    {"ambientGroundStyle","Ground style",17,0,12,false},
+    {"ambientGroundOffset","Ground vertical offset (0.1 block)",17,-40,20,false},
     {"ambientTrails","Motion trails",17,0,1,true},
+    {"ambientColorSeconds","Cover color transition (s)",17,1,10,false},
+    {"ambientGroundHeight","Visualizer height (%)",17,25,200,false},
+    {"ambientGroundThickness","Visualizer thickness (%)",17,25,200,false},
+    {"ambientGroundRotation","Rotation speed (%)",17,0,200,false},
+    {"ambientGroundBeat","Beat sensitivity (%)",17,0,200,false},
+    {"ambientFlightAura","Flight aura",17,0,1,true},
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Environment radius (%)",17,25,100,false},
     {"ambientSpread","Vertical spread (%)",17,25,100,false},
@@ -4407,9 +4413,21 @@ private:
         } else if(k=="ambientGround") {
             lm_world3d::ambientGround=v=="true"||v=="1";
         } else if(k=="ambientGroundStyle") {
-            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,6);}catch(...){}
+            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,12);}catch(...){}
         } else if(k=="ambientGroundOffset") {
-            try{lm_world3d::ambientGroundOffset=std::clamp(std::stoi(std::string(v)),-20,20);}catch(...){}
+            try{lm_world3d::ambientGroundOffset=std::clamp(std::stoi(std::string(v)),-40,20);}catch(...){}
+        } else if(k=="ambientColorSeconds") {
+            try{lm_world3d::ambientColorSeconds=std::clamp(std::stoi(std::string(v)),1,10);}catch(...){}
+        } else if(k=="ambientGroundHeight") {
+            try{lm_world3d::ambientGroundHeight=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientGroundThickness") {
+            try{lm_world3d::ambientGroundThickness=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientGroundRotation") {
+            try{lm_world3d::ambientGroundRotation=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientGroundBeat") {
+            try{lm_world3d::ambientGroundBeat=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientFlightAura") {
+            lm_world3d::ambientFlightAura=v=="true"||v=="1";
         } else if(k=="ambientTrails") {
             lm_world3d::ambientTrails=v=="true"||v=="1";
         } else if(k=="ambientDensity") {
@@ -5033,6 +5051,12 @@ private:
         if(k=="ambientGround")return lm_world3d::ambientGround;
         if(k=="ambientGroundStyle")return lm_world3d::ambientGroundStyle;
         if(k=="ambientGroundOffset")return lm_world3d::ambientGroundOffset;
+        if(k=="ambientColorSeconds")return lm_world3d::ambientColorSeconds;
+        if(k=="ambientGroundHeight")return lm_world3d::ambientGroundHeight;
+        if(k=="ambientGroundThickness")return lm_world3d::ambientGroundThickness;
+        if(k=="ambientGroundRotation")return lm_world3d::ambientGroundRotation;
+        if(k=="ambientGroundBeat")return lm_world3d::ambientGroundBeat;
+        if(k=="ambientFlightAura")return lm_world3d::ambientFlightAura;
         if(k=="ambientTrails")return lm_world3d::ambientTrails;
         if(k=="ambientDensity")return lm_world3d::ambientDensity;
         if(k=="ambientRadius")return lm_world3d::ambientRadius;
@@ -5694,6 +5718,8 @@ private:
         if(hudTextMetrics_.size()>=768)hudTextMetrics_.erase(hudTextMetrics_.begin(),std::next(hudTextMetrics_.begin(),128));
         hudTextMetrics_.emplace(value,em);return em*size;
     }
+    float hudPlaybackAlpha_=0.f;
+    int64_t hudPlaybackStamp_=0;
     void paint(){
         std::lock_guard paintLock(paintMu_);
         if(!enabled_)return;
@@ -5775,7 +5801,16 @@ private:
         const float u=panelVisible?l.m:l.s;
         const bool compact=compactUi_.load();
         const float tick=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        const auto ambientPalette=lm_oreui::paletteFor(ambientPaletteKey.empty()?coverUrl:ambientPaletteKey);
+        const int64_t visualNow=lm_world3d::nowMs();
+        const float visualDt=hudPlaybackStamp_?std::clamp(float(visualNow-hudPlaybackStamp_)*.001f,0.f,.2f):0.f;
+        hudPlaybackStamp_=visualNow;hudPlaybackAlpha_=lyra_ambient::visibility(hudPlaybackAlpha_,playing,visualDt);
+        const float hudVisibility=lyra_ambient::fade(hudPlaybackAlpha_);lm_world3d::playbackVisualAlpha=hudVisibility;
+        const std::string paletteKey=ambientPaletteKey.empty()?coverUrl:ambientPaletteKey;
+        auto ambientPalette=lm_oreui::paletteFor(paletteKey);
+        lm_oreui::Palette readyPalette;
+        if(lm_oreui::knownPalette(paletteKey,readyPalette)||paletteKey.empty()){
+            lyra_ambient::Palette target{};for(size_t i=0;i<3;++i)target[i]=lm_lyrics_fx::fromArgb(paletteColor(ambientPalette[i]));lm_world3d::publishAmbientPalette(target);
+        }
         if(lm_world3d::ambientEnvironment.load()){
             int vocal=-1;
             if(!timedLyrics.empty()){
@@ -6098,7 +6133,7 @@ private:
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,9>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom"}[size_t(std::clamp(value,0,8))];
-                         else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,7>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit"}[size_t(std::clamp(value,0,6))];
+                         else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,13>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom"}[size_t(std::clamp(value,0,12))];
                          else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,4>{"Low","Medium","High","Custom"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="uiQualityMode")displayValue=std::array<const char*,4>{"Auto","Full","Lite","Minimal"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,4>{"Adaptive","Efficiency","Balanced","Quality"}[size_t(std::clamp(value,0,3))];
@@ -6178,7 +6213,7 @@ private:
             // Keep synchronized lyrics above the compact HUD even when world text is active.
             // Capsule has a dedicated, fixed-size viewport; it must never inherit
             // the generic HUD width, wrapping, contextual lyrics or line fade.
-            if(lyricsOn_ && hudLyrics_ && hudFullKaraoke_ && hudKaraokeStyle_>=3){
+            if(hudVisibility>.001f && lyricsOn_ && hudLyrics_ && hudFullKaraoke_ && hudKaraokeStyle_>=3){
                 const bool independent=hudLyricFree_.load();
                 const bool reserveReading=romanizeLyrics_&&hudLyricRomanized_;
                 const float intensity=hudCapsuleIntensity_.load()*.01f;
@@ -6187,7 +6222,7 @@ private:
                 const float size=std::min(16.f*u*hudLyricSize_.load()*.01f,width*.12f);
                 const float readSize=size*hudLyricReadingSize_.load()*.01f;
                 const float height=std::max(size*1.65f+(reserveReading?readSize*1.30f:0.f), (size*1.85f+2.f*padding+(reserveReading?readSize*1.3f:0.f))*hudCapsuleHeight_.load()*.01f);
-                const float alpha=hudLyricOpacity_.load()*.01f;
+                const float alpha=hudLyricOpacity_.load()*.01f*hudVisibility;
                 const float anchor=independent?l.w*hudLyricX_.load()*.01f:l.w*.5f;
                 const float left=lm_hud_layout::alignedLeft(anchor,width,1,l.w,3.f*u);
                 const float rawY=independent?l.h*hudLyricY_.load()*.01f:
@@ -6351,7 +6386,7 @@ private:
                     }
                 }
             }
-            if(lyricsOn_ && hudLyrics_ && !(hudFullKaraoke_&&hudKaraokeStyle_>=3) && !timedLyrics.empty() && elapsed>=0) {
+            if(hudVisibility>.001f && lyricsOn_ && hudLyrics_ && !(hudFullKaraoke_&&hudKaraokeStyle_>=3) && !timedLyrics.empty() && elapsed>=0) {
                 const auto activeIt=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,
                     [](int time,const Lyric& line){return time<line.ms;});
                 const int active=int(activeIt-timedLyrics.begin())-1;
@@ -6418,7 +6453,7 @@ private:
                         if(motion==1||motion==3||motion==4)y+=(index==active?1.f:-1.f)*(1.f-phase)*hudLyricSlide_.load()*.10f*u;
                         y=std::clamp(y,4*u,std::max(4*u,l.h-height-4*u));
                         const float left=lm_hud_layout::alignedLeft(anchor,blockWidth,alignment,l.w,padding+3*u);
-                        alpha*=hudLyricOpacity_.load()*.01f;
+                        alpha*=hudLyricOpacity_.load()*.01f*hudVisibility;
                         if(capsule)box({left-padding,y-padding*.5f,blockWidth+2.f*padding,height+padding},withAlpha(ambientDeep,int(std::clamp(alpha,0.f,1.f)*220.f)),std::min((height+padding)*.5f,16.f*u));
                         else if(hudLyricBackdrop_>0)box({left-padding,y-padding*.5f,blockWidth+2.f*padding,height+padding},uint32_t(std::clamp(alpha,0.f,1.f)*hudLyricBackdrop_.load()*2.55f)<<24,hudLyricCorner_.load()*.14f);
                         const float contentLeft=left+leading,contentWidth=blockWidth-leading-trailing;
