@@ -65,6 +65,7 @@ final class AsyncPlayback {
     private int volume=75,environment,fadeSeconds=5,seekAt;
     private boolean wanted=true,normalize,meter,fadeEnabled,wantsMedia3,oldWasPlaying;
     private long fadeStart,fadeDuration,prepareDeadline,requestedAt;
+    private long resolveDeadline; // audio looper only; zero means no resolution pending
     private JSONArray candidates;
     private int candidateIndex;
     private JSONObject activeRequest;
@@ -104,6 +105,7 @@ final class AsyncPlayback {
                 outgoing.volume(volume/100f*(float)Math.cos(t*Math.PI*.5));current.volume(volume/100f*(float)Math.sin(t*Math.PI*.5));
                 if(t>=1||!outgoing.playing()||now-fadeStart>fadeDuration+3000)finishFade();
             }
+            if(activeGeneration==generation&&PlaybackRecovery.resolveExpired(resolveDeadline,SystemClock.elapsedRealtime()))terminalError();
             if(current!=null&&state.equals("ready")&&activeGeneration==generation&&
                 stall.stalled(SystemClock.elapsedRealtime(),current.buffering(),wanted,current.position())){
                 stall.reset();recover(activeGeneration,true);
@@ -120,13 +122,13 @@ final class AsyncPlayback {
         if(pending!=null)pending.cancel(true);
         if(prefetchTask!=null){
             if(!prefetchTask.isDone())prefetchTask.cancel(true);
-            if(!next.equals(prefetchId)){prefetchId="";prefetched="";}
+            if(!next.equals(prefetchId)){prefetchId="";prefetched="";prefetchAt=0;}
         }
         resolver.purge();
         snapshot="{\"state\":\"loading\"}";
         handler.post(()->{
             if(closed||ticket!=generation)return;
-            activeGeneration=ticket;activeRequest=j;recovery.reset();stall.reset();recovering=false;playbackSource="";requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
+            activeGeneration=ticket;activeRequest=j;resolveDeadline=PlaybackRecovery.resolveDeadline(SystemClock.elapsedRealtime());recovery.reset();stall.reset();recovering=false;playbackSource="";requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
             oldWasPlaying=current!=null&&current.playing();
             id=next;state="loading";wanted=true;lastDuration=0;lastPosition=seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
             wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
@@ -134,7 +136,7 @@ final class AsyncPlayback {
             if(!fadeEnabled||!oldWasPlaying){release(current);current=null;backend="";}
             publish();}catch(Exception|LinkageError e){release(current);current=null;state="error";publish();}
         });
-        pending=resolver.submit(()->{
+        try{pending=resolver.submit(()->{
             String reply="";
             String local=j.optString("localPath");
             if(!local.isEmpty()){
@@ -155,14 +157,16 @@ final class AsyncPlayback {
             if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
             final String result=reply;
             handler.post(()->{
-                if(closed||ticket!=generation)return;
+                if(closed||ticket!=generation||resolveDeadline==0)return;
+                resolveDeadline=0;
                 try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
                 if(candidates!=null&&candidates.length()>0&&candidates.optString(0).startsWith("lyra-extension:"))recovery.usedExternal();
                 candidateIndex=0;prepareDeadline=SystemClock.elapsedRealtime()+30000;attempt(ticket,wantsMedia3&&context!=null);
             });
-        });
+        });}catch(RejectedExecutionException e){handler.post(()->{if(!closed&&ticket==generation)terminalError();});}
     }
     private void terminalError(){
+        resolveDeadline=0;
         release(incoming);incoming=null;finishFade();release(current);current=null;backend="";recovering=false;state="error";publish();
     }
     private void recover(long ticket,boolean fromCurrent){
@@ -176,14 +180,14 @@ final class AsyncPlayback {
         if(route==0){terminalError();return;}
         seekAt=PlaybackRecovery.resume(fromCurrent?lastPosition:seekAt,lastDuration);
         lastPosition=seekAt;stall.reset();finishFade();release(current);current=null;release(incoming);incoming=null;
-        recovering=true;state="loading";backend="";publish();
+        resolveDeadline=PlaybackRecovery.resolveDeadline(SystemClock.elapsedRealtime());recovering=true;state="loading";backend="";publish();
         final JSONObject request=activeRequest;final String track=id;
         handler.postDelayed(()->submitRecovery(ticket,route,track,request),route==1?500:1200);
     }
     private synchronized void submitRecovery(long ticket,int route,String track,JSONObject request){
         if(closed||ticket!=generation)return;
         if(prefetchTask!=null)prefetchTask.cancel(true);
-        prefetchId="";prefetched="";resolver.purge();
+        prefetchId="";prefetched="";prefetchAt=0;resolver.purge();
         try{pending=resolver.submit(()->{
             String reply="";
             if(!closed&&ticket==generation&&!Thread.currentThread().isInterrupted()){
@@ -196,7 +200,8 @@ final class AsyncPlayback {
             if(closed||ticket!=generation||Thread.currentThread().isInterrupted())return;
             final String result=reply;
             handler.post(()->{
-                if(closed||ticket!=generation)return;
+                if(closed||ticket!=generation||resolveDeadline==0)return;
+                resolveDeadline=0;
                 try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
                 candidateIndex=0;prepareDeadline=SystemClock.elapsedRealtime()+30000;attempt(ticket,wantsMedia3&&context!=null);
             });
@@ -246,11 +251,12 @@ final class AsyncPlayback {
         if(prefetchTask!=null)prefetchTask.cancel(true);
         resolver.purge();
         prefetchId=next;prefetched="";prefetchAt=0;
-        prefetchTask=resolver.submit(()->{
+        final int requestedQuality=quality;
+        try{prefetchTask=resolver.submit(()->{
             if(closed||Thread.currentThread().isInterrupted())return;
             String result=LocalEngine.resolve(next);
-            if(!closed&&!Thread.currentThread().isInterrupted()&&next.equals(prefetchId)&&!result.isEmpty()){prefetched=result;prefetchAt=SystemClock.elapsedRealtime();}
-        });
+            synchronized(this){if(!closed&&!Thread.currentThread().isInterrupted()&&next.equals(prefetchId)&&quality==requestedQuality&&PlaybackRecovery.hasCandidates(result)){prefetched=result;prefetchAt=SystemClock.elapsedRealtime();}}
+        });}catch(RejectedExecutionException e){prefetchId="";prefetched="";prefetchAt=0;}
     }
     private long relatedGeneration;
     synchronized void requestRelated(String video,boolean force){
@@ -274,7 +280,7 @@ final class AsyncPlayback {
         if(c.equals("prefetch")){prefetch(j.optString("id"));return;}
         if(c.equals("related")){requestRelated(j.optString("id"),j.optBoolean("force"));return;}
         if(c.equals("stop")){stop();return;}
-        if(c.equals("tuning")){int q=Math.max(0,Math.min(3,j.optInt("quality")));if(q!=quality){quality=q;LocalEngine.quality(q);synchronized(this){if(prefetchTask!=null)prefetchTask.cancel(true);prefetched="";prefetchId="";}}}
+        if(c.equals("tuning")){int q=Math.max(0,Math.min(3,j.optInt("quality")));if(q!=quality){quality=q;LocalEngine.quality(q);synchronized(this){if(prefetchTask!=null)prefetchTask.cancel(true);prefetched="";prefetchId="";prefetchAt=0;}}}
 
         handler.post(()->{if(closed)return;try{
             switch(c){
@@ -291,8 +297,8 @@ final class AsyncPlayback {
     }
     synchronized void stop(){
         final long ticket=++generation;if(pending!=null)pending.cancel(true);if(prefetchTask!=null)prefetchTask.cancel(true);
-        resolver.purge();prefetched="";prefetchId="";snapshot="{\"state\":\"idle\"}";
-        handler.post(()->{if(ticket!=generation)return;activeGeneration=ticket;release(incoming);incoming=null;finishFade();release(current);current=null;id=backend=playbackSource="";recovering=false;activeRequest=null;state="idle";publish();});
+        resolver.purge();prefetched="";prefetchId="";prefetchAt=0;snapshot="{\"state\":\"idle\"}";
+        handler.post(()->{if(ticket!=generation)return;activeGeneration=ticket;resolveDeadline=0;release(incoming);incoming=null;finishFade();release(current);current=null;id=backend=playbackSource="";recovering=false;activeRequest=null;state="idle";publish();});
     }
     synchronized void close(){
         if(closed)return;closed=true;++generation;resolver.shutdownNow();recommendations.shutdownNow();
