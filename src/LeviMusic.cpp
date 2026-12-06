@@ -2550,7 +2550,7 @@ inline Rect settingsSidebar(const UI& l){
     return {l.outer.x+20*u,l.outer.y+82*u,std::min(158*u,l.outer.w*.25f),l.outer.h-130*u};
 }
 inline constexpr const char* settingsTopNames[]={"PLAYBACK","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","VISUAL EFFECTS","MUSIC HUD","ADVANCED"};
-inline constexpr int settingsSubPages[7][6]={{4,7,-1,-1,-1,-1},{15,0,-1,-1,-1,-1},{8,12,1,2,9,13},{16,-1,-1,-1,-1,-1},{17,10,14,11,-1,-1},{3,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1}};
+inline constexpr int settingsSubPages[7][6]={{4,7,-1,-1,-1,-1},{15,0,-1,-1,-1,-1},{8,12,1,2,9,13},{16,-1,-1,-1,-1,-1},{10,17,14,11,-1,-1},{3,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1}};
 inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT"};
 inline int settingsGroupFor(int page){for(int g=0;g<7;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
 inline int settingsSidebarPage(int current,int row){if(row<7)return settingsSubPages[row][0];if(row<13)return settingsSubPages[settingsGroupFor(current)][row-7];return -1;}
@@ -2794,7 +2794,7 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=4,settingsScroll_=0;
-    std::array<int,17> classicSettingScroll_{};
+    std::array<int,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> classicSettingScroll_{};
     std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{true};
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false},externalAudioPlaying_{false};
     std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
@@ -4398,7 +4398,7 @@ private:
         } else if(k=="lyricFocusStrength") {
             try{lm_world3d::lyricFocusStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="ambientEnvironment") {
-            const bool on=v=="true"||v=="1";if(lm_world3d::ambientEnvironment.exchange(on)!=on)++lm_world3d::ambientEpoch;
+            const bool on=v=="true"||v=="1";if(lm_world3d::ambientEnvironment.exchange(on)!=on){lm_world3d::ambientPlaying=false;++lm_world3d::ambientEpoch;}
             if(on)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
         } else if(k=="ambientStyle") {
             try{lm_world3d::ambientStyle=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
@@ -7087,7 +7087,7 @@ private:
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
                     player.tuning(audioQuality_,bandsCsv());
-                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())),mediaUrl)){
+                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()))),mediaUrl)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
                     }
                 }
@@ -7102,7 +7102,7 @@ private:
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
                     if(asyncPreparation_)player.tuning(audioQuality_,bandsCsv());
-                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())),{},enabledCatalogExtensions())){
+                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()))),{},enabledCatalogExtensions())){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
                     // Compatibility fallback: same resolver and blocking platform player as 1.7.3.
@@ -7266,7 +7266,7 @@ private:
             const int desiredEnvironment=immersiveSound_?
                 (forcedEnvironment?forcedEnvironment:static_cast<int>(lm_immersive::current())):0;
             if(!useBridge_&&!player.embedded())player.setEnvironment(env,desiredEnvironment);
-            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())));
+            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()))));
 #endif
             const bool inWorld=lm_world3d::inWorld();
             if(!sawWorld&&inWorld){sawWorld=true;lastInWorld=true;}
@@ -7325,7 +7325,7 @@ private:
                 warmingAttempted=true;if(embedded.warm())embedded.call("playback","{\"cmd\":\"warm\"}");
             }
             player.poll(env);if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
-            if(((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())&&player.dsp()){
+            if(((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()))&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();
                 else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());
                 else{lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=2;}
@@ -7899,7 +7899,7 @@ private:
                     }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
                 }
             }
-            if(player.embedded()){player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||lm_world3d::ambientEnvironment.load())));player.tuning(audioQuality_,bandsCsv());}
+            if(player.embedded()){player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()))));player.tuning(audioQuality_,bandsCsv());}
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
             {bool count=playing&&!recoveryPending&&pendingTrack.id.empty();if(count&&countedPlaying){auto ms=std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(recoveryNow-listeningTick).count(),0,1000);listeningDays_[dayNow()]+=ms;listeningTotal_+=ms;}

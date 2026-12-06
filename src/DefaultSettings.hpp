@@ -13,6 +13,7 @@ inline void migrateHud(std::map<std::string,std::string>& settings){
 inline void seedFresh(std::map<std::string,std::string>& settings){
     if(!settings.empty())return;
     static constexpr const char* profile[][2]={
+        {"ambientEnvironment","false"},
         {"ambientReactive","true"},
         {"animation","1"},
         {"audioSplit","true"},

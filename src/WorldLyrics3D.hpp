@@ -1052,7 +1052,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{std::array<lyra_ambient::Particle,240> p{};std::array<lm_lyrics_fx::Color,3> colors{};uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0;std::array<float,12> bands{};};
+ struct Field{std::array<lyra_ambient::Particle,240> p{};std::array<lm_lyrics_fx::Color,3> colors{};uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f;std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.renderer!=reinterpret_cast<uintptr_t>(rp)||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>625.f;
@@ -1072,7 +1072,12 @@ inline void renderAmbient(void* renderer,void* ctx){
  const float bass=f.bass,treble=f.treble,onset=f.onset;
  f.energy+=(std::clamp(.5f*bass+.3f*treble+.2f*onset,0.f,1.f)-f.energy)*lyra_ambient::response(dt,.4f);
  {std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(!fresh){for(auto& b:f.bands)b+=(0.f-b)*smoothing;}else if(lock){for(size_t i=0;i<f.bands.size();++i)f.bands[i]+=((audioVisualSignal.valid?audioVisualSignal.bands[i]:0.f)-f.bands[i])*smoothing;}}
- const int style=lyra_ambient::style(ambientStyle.load(),f.energy);
+ const int selected=ambientStyle.load();
+ if(f.autoStyle==3){if(f.energy>.34f)f.autoStyle=7;}else if(f.autoStyle==5){if(f.energy<.52f)f.autoStyle=7;}else if(f.energy>.68f)f.autoStyle=5;else if(f.energy<.20f)f.autoStyle=3;
+ const int wantedStyle=selected==0?f.autoStyle:lyra_ambient::style(selected,f.energy);
+ if(reset){f.style=wantedStyle;f.styleFade=1.f;}
+ if(f.style!=wantedStyle){f.styleFade=std::max(0.f,f.styleFade-dt*3.f);if(f.styleFade<=0.f)f.style=wantedStyle;}else f.styleFade=std::min(1.f,f.styleFade+dt*2.5f);
+ const int style=f.style;
  const int quality=lm_lyrics_fx::qualityTier(lyricQualityProfile.load(),lyricFxQuality.load());
  const auto target=lyra_ambient::budget(quality,globalAdaptivePerformance.load()?runtimePressure.load():0,globalAdaptivePerformance.load()?f.frame:0.f);
  const int wanted=target.count==240?2:target.count==96?1:0;
@@ -1086,7 +1091,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  static thread_local std::array<Quad,1200> quads{};size_t count=0;
  auto emit=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,float alpha){if(count<quads.size()&&alpha>.008f)quads[count++]={a-cam,b-cam,c-cam,d-cam,rgb,std::clamp(alpha,0.f,1.f)};};
  auto billboard=[&](Vec3 pos,float size,float aspect,lm_lyrics_fx::Color rgb,float a){const Vec3 r=basis.right*size,u=basis.up*(size*aspect);emit(pos-r-u,pos+r-u,pos+r+u,pos-r+u,rgb,a);};
- const float intensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*f.alpha;
+ const float intensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*f.alpha*f.styleFade;
  const float speed=std::sqrt(magnitude2(f.velocity));
  const float entry=std::clamp(.65f-speed*.016f,.14f,.65f);
  const unsigned custom=(ambientStars.load()?1U:0U)|(ambientPetals.load()?2U:0U)|(ambientFireflies.load()?4U:0U)|(ambientAurora.load()?8U:0U)|(ambientDust.load()?16U:0U);
@@ -2035,7 +2040,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             (tracking==lm_lyrics_placement::Tracking::Legacy&&lyricTrailFollow.load());
         const Vec3 followOrigin=sharedFollow?(tracking==lm_lyrics_placement::Tracking::Elastic?elasticOrigin:playerOrigin):visualPlayer;
         const Vec3 relative=panel.visualAnchor-followOrigin;
-        if(panel.appeared&&(worldFollow||cameraFlight)){
+        const bool preparedThirdSlot=thirdView&&sharedFollow&&panel.layoutMode&&panel.motionSlotValid;
+        if((panel.appeared||preparedThirdSlot)&&(worldFollow||cameraFlight)){
             const auto smoothed=panel.relativeContinuity.update(relative,scale,dt,envelope,continuityMs,reset||trackingChanged);
             if(sharedFollow)panel.visualAnchor=followOrigin+smoothed;
             else if(worldFollow&&envelope>.015f)panel.visualAnchor=visualPlayer+lm_lyrics_motion::mix(relative,smoothed,smoothstep(envelope*4.f));

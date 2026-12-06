@@ -110,3 +110,12 @@ for key in ("lyricQualityProfile","lyricFrequencyWave"):
 
 for key in ("lyricThirdStabilization","lyricScreenFraming"):
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys
+
+# Beta6: keep new Classic page storage and all Ambient settings routes in sync.
+assert 'std::array<int,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> classicSettingScroll_' in source
+ambient = set(re.findall(r'\{"(ambient[^"]+)"\s*,\s*"[^"]+",17,', source))
+assert len(ambient) == 19, f"Expected 19 Ambient controls, got {len(ambient)}"
+for key in ambient:
+    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys
+assert '["ambientEnvironment","Ambient Environment (Experimental)",false]' in ui
+print("Ambient Environment: internal controls and default-off wiring verified")
