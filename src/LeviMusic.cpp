@@ -1989,7 +1989,7 @@ class HybridPlayer {
     std::string state_="idle",backend_,source_;
     int pos_=0,dur_=0,env_=0,quality_=-1;
     std::string bands_;
-    bool playing_=false,dsp_=false,norm_=false,meter_=false;
+    bool playing_=false,dsp_=false,norm_=false,meter_=false,buffering_=false;
     float intensity_=0;
     lm_lyrics_visualizer::Signal visualSignal_{};
     bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0;uint64_t beats_=0;
@@ -1998,7 +1998,7 @@ class HybridPlayer {
 public:
     explicit HybridPlayer(lm_embedded::Engine& e):engine_(e){}
     bool embedded()const{return embedded_;}
-    bool pending()const{return embedded_&&state_=="loading";}
+    bool pending()const{return embedded_&&(state_=="loading"||buffering_);}
     bool failed()const{return embedded_&&state_=="error";}
     bool ended()const{return embedded_&&state_=="ended";}
     bool ready()const{return embedded_&&(state_=="ready"||state_=="paused");}
@@ -2013,7 +2013,7 @@ public:
         auto body=cmd("{\"cmd\":\"status\"}");if(body.empty()){state_="error";playing_=false;return;}
         auto j=makeJson(e,body);if(!j)return;
         auto st=optString(e,j,"state");if(!st.empty())state_=st;
-        backend_=optString(e,j,"backend");source_=optString(e,j,"source");playing_=optString(e,j,"playing")=="true";dsp_=optString(e,j,"dsp")=="true";
+        backend_=optString(e,j,"backend");source_=optString(e,j,"source");buffering_=optString(e,j,"buffering")=="true";playing_=optString(e,j,"playing")=="true";dsp_=optString(e,j,"dsp")=="true";
         try{pos_=std::max(0,std::stoi(optString(e,j,"position")));dur_=std::max(0,std::stoi(optString(e,j,"duration")));}catch(...){}
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
         spectrumAvailable_=optString(e,j,"spectrumAvailable")=="true";
@@ -2026,7 +2026,7 @@ public:
         std::string body="{\"cmd\":\"start\",\"id\":"+jsonQuoted(id)+",\"localPath\":"+jsonQuoted(localPath)+",\"volume\":"+std::to_string(vol)+",\"seek\":"+std::to_string(resume)+
             ",\"media3\":"+yes(media3)+",\"fade\":"+yes(fade)+",\"seconds\":"+std::to_string(sec)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+",\"environment\":"+std::to_string(env_)+",\"extensions\":"+extensionSlots+"}";
         if(cmd(body)!="ok")return false;
-        legacy_.release(e);embedded_=true;state_="loading";source_.clear();playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
+        legacy_.release(e);embedded_=true;state_="loading";source_.clear();buffering_=false;playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
     }
     bool startUrl(JNIEnv* e,const std::string& url,int vol,bool trusted=false){release(e);return legacy_.startUrl(e,url,vol,trusted);}
     void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");quality_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
@@ -2408,37 +2408,37 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"extensionStream0","Catalog source 1 - allow audio fallback",6,0,1,true},
     {"extensionDelete0","Catalog source 1 - remove",6,0,1,true},
     {"extensionPriority0","Source 1 priority (1 = first)",6,1,6,false},
-    {"extensionProbe0","Source 1 - health check",6,0,1,true},
+    {"extensionProbe0","Source 1 - refresh & check",6,0,1,true},
     {"extensionEdit1","Catalog source 2 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle1","Catalog source 2 - enable",6,0,1,true},
     {"extensionStream1","Catalog source 2 - allow audio fallback",6,0,1,true},
     {"extensionDelete1","Catalog source 2 - remove",6,0,1,true},
     {"extensionPriority1","Source 2 priority (1 = first)",6,1,6,false},
-    {"extensionProbe1","Source 2 - health check",6,0,1,true},
+    {"extensionProbe1","Source 2 - refresh & check",6,0,1,true},
     {"extensionEdit2","Catalog source 3 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle2","Catalog source 3 - enable",6,0,1,true},
     {"extensionStream2","Catalog source 3 - allow audio fallback",6,0,1,true},
     {"extensionDelete2","Catalog source 3 - remove",6,0,1,true},
     {"extensionPriority2","Source 3 priority (1 = first)",6,1,6,false},
-    {"extensionProbe2","Source 3 - health check",6,0,1,true},
+    {"extensionProbe2","Source 3 - refresh & check",6,0,1,true},
     {"extensionEdit3","Catalog source 4 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle3","Catalog source 4 - enable",6,0,1,true},
     {"extensionStream3","Catalog source 4 - allow audio fallback",6,0,1,true},
     {"extensionDelete3","Catalog source 4 - remove",6,0,1,true},
     {"extensionPriority3","Source 4 priority (1 = first)",6,1,6,false},
-    {"extensionProbe3","Source 4 - health check",6,0,1,true},
+    {"extensionProbe3","Source 4 - refresh & check",6,0,1,true},
     {"extensionEdit4","Catalog source 5 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle4","Catalog source 5 - enable",6,0,1,true},
     {"extensionStream4","Catalog source 5 - allow audio fallback",6,0,1,true},
     {"extensionDelete4","Catalog source 5 - remove",6,0,1,true},
     {"extensionPriority4","Source 5 priority (1 = first)",6,1,6,false},
-    {"extensionProbe4","Source 5 - health check",6,0,1,true},
+    {"extensionProbe4","Source 5 - refresh & check",6,0,1,true},
     {"extensionEdit5","Catalog source 6 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle5","Catalog source 6 - enable",6,0,1,true},
     {"extensionStream5","Catalog source 6 - allow audio fallback",6,0,1,true},
     {"extensionDelete5","Catalog source 6 - remove",6,0,1,true},
     {"extensionPriority5","Source 6 priority (1 = first)",6,1,6,false},
-    {"extensionProbe5","Source 6 - health check",6,0,1,true},
+    {"extensionProbe5","Source 6 - refresh & check",6,0,1,true},
     {"extensionRepoEdit","Extension repository - browse URL",6,0,1,true},
     {"extensionRepoTarget","Install into source slot",6,0,1,true},
     {"extensionRepoPick0","Repository extension 1",6,0,1,true},
@@ -3115,8 +3115,11 @@ public:
         if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
         if(web&&action=="extensionRepository")return requestExtensionRepository(value);
         if(web&&action=="extensionInstall"){
-            if(value.size()!=1||value[0]<'0'||value[0]>'7'||(setting.size()!=1||setting[0]<'0'||setting[0]>='0'+lyra_extensions::slots))return false;
-            return installRepositoryEntry(size_t(value[0]-'0'),setting[0]-'0');
+            if(setting.size()!=1||setting[0]<'0'||setting[0]>='0'+lyra_extensions::slots||value.empty()||value.size()>300)return false;
+            {std::lock_guard lock(extensionRepoMu_);
+                if(extensionRepoBusy_||std::none_of(extensionRepoEntries_.begin(),extensionRepoEntries_.end(),[&](const Track& t){return t.id==value;}))return false;
+            }
+            return extensionCommand("extensionSet",setting,value);
         }
         if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"||action=="extensionStream"||action=="extensionPriority"||action=="extensionProbe"))return extensionCommand(action,setting,value);
         if(action=="setting"){

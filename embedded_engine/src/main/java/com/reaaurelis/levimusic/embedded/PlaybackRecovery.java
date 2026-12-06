@@ -11,6 +11,19 @@ final class PlaybackRecovery {
         if(attempts==1&&externalAllowed&&!externalTried){attempts++;externalTried=true;return 2;}
         return 0;
     }
+    /** Monotonic watchdog for a continuous buffering interval while playback is requested. */
+    static final class StallWatch {
+        private long since=-1;
+        private int position;
+        void reset(){since=-1;position=0;}
+        boolean stalled(long now,boolean buffering,boolean wanted,int pos){
+            if(!buffering||!wanted){reset();return false;}
+            if(since<0||now<since||Math.abs((long)pos-position)>=250){
+                since=now;position=pos;return false;
+            }
+            return now-since>=15000;
+        }
+    }
     static int resume(int position,int duration){
         return Math.max(0,duration>0?Math.min(position,Math.max(0,duration-250)):position);
     }

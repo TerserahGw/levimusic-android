@@ -56,6 +56,7 @@ final class Media3Backend implements AsyncPlayback.Backend {
     public void volume(float v){p.setVolume(v);}
     public void close(){p.release();}
     public boolean playing(){return p.isPlaying();}
+    public boolean buffering(){return p.getPlaybackState()==Player.STATE_BUFFERING;}
     public int position(){return (int)Math.max(0,Math.min(Integer.MAX_VALUE,p.getCurrentPosition()));}
     public int duration(){return (int)Math.max(0,Math.min(Integer.MAX_VALUE,p.getDuration()));}
     public String name(){return "Media3";}

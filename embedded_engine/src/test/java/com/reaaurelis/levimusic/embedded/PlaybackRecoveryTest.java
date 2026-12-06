@@ -12,6 +12,18 @@ public class PlaybackRecoveryTest {
         assertEquals(1,r.next(true,true));assertEquals(0,r.next(true,true));
         r.reset();assertEquals(1,r.next(true,false));assertEquals(0,r.next(true,false));
     }
+    @Test public void stallNeedsContinuousBufferingWithoutProgress(){
+        PlaybackRecovery.StallWatch w=new PlaybackRecovery.StallWatch();
+        assertFalse(w.stalled(1000,true,true,5000));
+        assertFalse(w.stalled(15999,true,true,5000));
+        assertTrue(w.stalled(16000,true,true,5000));
+        assertFalse(w.stalled(16001,true,false,5000));
+        assertFalse(w.stalled(17000,true,true,5000));
+        assertFalse(w.stalled(31000,true,true,5300));
+        assertFalse(w.stalled(32000,false,true,5300));
+        assertFalse(w.stalled(50000,true,true,5300));
+        assertTrue(w.stalled(65000,true,true,5300));
+    }
     @Test public void resumePreservesPosition(){
         assertEquals(34567,PlaybackRecovery.resume(34567,180000));
         assertEquals(0,PlaybackRecovery.resume(-10,100));

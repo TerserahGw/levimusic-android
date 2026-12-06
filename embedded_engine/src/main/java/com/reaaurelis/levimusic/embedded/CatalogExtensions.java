@@ -78,7 +78,10 @@ final class CatalogExtensions {
             JSONArray rows=new JSONObject(result).optJSONArray("tracks");
             if(rows!=null&&rows.length()>0){
                 synchronized(CatalogExtensions.class){retryAt.remove(url);verified.add(url);while(verified.size()>16)verified.remove(verified.iterator().next());}
-                return "Catalog response verified";
+                JSONObject spec=CatalogManifest.cached(url,System.nanoTime());
+                String version=spec==null?"":spec.optString("version");
+                if(!version.matches("[A-Za-z0-9._+-]{1,32}"))version="";
+                return spec==null?"Catalog response verified":version.isEmpty()?"Manifest refreshed; catalog verified":"Refreshed v"+version+"; catalog verified";
             }
         }catch(Exception ignored){}
         failed(url);return "No valid results or unavailable";

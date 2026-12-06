@@ -18,6 +18,7 @@ final class AsyncPlayback {
         void prepare(String url,int seek,Listener cb)throws Exception;
         void play();void pause();void seek(int ms);void volume(float v);void close();
         boolean playing();int position();int duration();String name();
+        default boolean buffering(){return false;}
         default void effects(int env,boolean norm,boolean meter){}
         default float intensity(){return 0;}
         default PcmSpectrum.Frame spectrum(){return PcmSpectrum.Frame.EMPTY;}
@@ -68,6 +69,7 @@ final class AsyncPlayback {
     private int candidateIndex;
     private JSONObject activeRequest;
     private final PlaybackRecovery recovery=new PlaybackRecovery();
+    private final PlaybackRecovery.StallWatch stall=new PlaybackRecovery.StallWatch();
     private String playbackSource="";
     private boolean recovering;
     private int lastPosition,lastDuration;
@@ -86,7 +88,8 @@ final class AsyncPlayback {
             snapshot=new JSONObject().put("state",state).put("id",id)
                 .put("position",p==null||state.equals("loading")?lastPosition:p.position()).put("duration",p==null||state.equals("loading")?lastDuration:p.duration())
                 .put("playing",p!=null&&p.playing()&&state.equals("ready"))
-                .put("backend",backend).put("source",playbackSource).put("recovering",recovering).put("intensity",p==null?0:p.intensity())
+                .put("backend",backend).put("source",playbackSource).put("recovering",recovering)
+                .put("buffering",wanted&&p!=null&&state.equals("ready")&&p.buffering()).put("intensity",p==null?0:p.intensity())
                 .put("spectrumAvailable",reactive).put("bands",reactive?spectrum.bandsCsv():"").put("trace",reactive?spectrum.traceCsv():"").put("bass",reactive?spectrum.bass:0).put("mid",reactive?spectrum.mid:0).put("treble",reactive?spectrum.treble:0)
                 .put("onset",reactive?spectrum.onset:0).put("beatCount",reactive?spectrum.beatCount:0).put("bpm",reactive?spectrum.bpm:0).put("confidence",reactive?spectrum.confidence:0)
                 .put("dsp",p!=null&&"Media3".equals(p.name())).toString();
@@ -101,6 +104,10 @@ final class AsyncPlayback {
                 outgoing.volume(volume/100f*(float)Math.cos(t*Math.PI*.5));current.volume(volume/100f*(float)Math.sin(t*Math.PI*.5));
                 if(t>=1||!outgoing.playing()||now-fadeStart>fadeDuration+3000)finishFade();
             }
+            if(current!=null&&state.equals("ready")&&activeGeneration==generation&&
+                stall.stalled(SystemClock.elapsedRealtime(),current.buffering(),wanted,current.position())){
+                stall.reset();recover(activeGeneration,true);
+            }else if(current==null||!state.equals("ready"))stall.reset();
             publish();
         }catch(Exception|LinkageError e){finishFade();}
         handler.postDelayed(this,outgoing==null?100:25);
@@ -119,7 +126,7 @@ final class AsyncPlayback {
         snapshot="{\"state\":\"loading\"}";
         handler.post(()->{
             if(closed||ticket!=generation)return;
-            activeGeneration=ticket;activeRequest=j;recovery.reset();recovering=false;playbackSource="";requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
+            activeGeneration=ticket;activeRequest=j;recovery.reset();stall.reset();recovering=false;playbackSource="";requestedAt=SystemClock.elapsedRealtime();try{release(incoming);incoming=null;finishFade();
             oldWasPlaying=current!=null&&current.playing();
             id=next;state="loading";wanted=true;lastDuration=0;lastPosition=seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
             wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
@@ -168,7 +175,7 @@ final class AsyncPlayback {
         int route=recovery.next(online,externalAllowed);
         if(route==0){terminalError();return;}
         seekAt=PlaybackRecovery.resume(fromCurrent?lastPosition:seekAt,lastDuration);
-        lastPosition=seekAt;finishFade();release(current);current=null;release(incoming);incoming=null;
+        lastPosition=seekAt;stall.reset();finishFade();release(current);current=null;release(incoming);incoming=null;
         recovering=true;state="loading";backend="";publish();
         final JSONObject request=activeRequest;final String track=id;
         handler.postDelayed(()->submitRecovery(ticket,route,track,request),route==1?500:1200);
@@ -214,7 +221,7 @@ final class AsyncPlayback {
                 public void ready(){
                     if(closed||ticket!=generation||incoming!=p)return;
                     try{
-                        Backend old=current;current=p;incoming=null;backend=p.name();playbackSource=external?"Extension":activeRequest.optString("localPath").isEmpty()?"Embedded":"Offline";recovering=false;state="ready";if(seekAt>0)p.seek(seekAt);
+                        Backend old=current;current=p;incoming=null;backend=p.name();playbackSource=external?"Extension":activeRequest.optString("localPath").isEmpty()?"Embedded":"Offline";recovering=false;stall.reset();state="ready";if(seekAt>0)p.seek(seekAt);
                         if(wanted){
                             int remaining=old==null?0:old.duration()-old.position();
                             long duration=Math.min(fadeSeconds*1000L,Math.max(0,remaining-60));
@@ -271,9 +278,9 @@ final class AsyncPlayback {
 
         handler.post(()->{if(closed)return;try{
             switch(c){
-                case "toggle":wanted=!wanted;if(!wanted){finishFade();if(current!=null)current.pause();if(!state.equals("loading"))state="paused";}
+                case "toggle":stall.reset();wanted=!wanted;if(!wanted){finishFade();if(current!=null)current.pause();if(!state.equals("loading"))state="paused";}
                     else if(current!=null&&!state.equals("loading")){current.play();state="ready";}break;
-                case "seek":seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading"))current.seek(seekAt);break;
+                case "seek":stall.reset();seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading"))current.seek(seekAt);break;
                 case "volume":volume=Math.max(0,Math.min(100,j.optInt("value")));if(current!=null&&outgoing==null)current.volume(volume/100f);break;
                 case "tuning":bands=AudioTuning.sanitize(j.optString("bands"));if(current!=null)current.equalizer(bands);if(incoming!=null)incoming.equalizer(bands);if(outgoing!=null)outgoing.equalizer(bands);break;
                 case "effects":environment=j.optInt("env");normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");
