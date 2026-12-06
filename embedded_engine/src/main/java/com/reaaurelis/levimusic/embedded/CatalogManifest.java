@@ -24,7 +24,7 @@ final class CatalogManifest {
         return value instanceof String && key((String)value)?(String)value:"";
     }
     static boolean valid(JSONObject spec){
-        if(spec==null||!"aurelis.catalog.v1".equals(spec.optString("schema")))return false;
+        if(spec==null||!"aurelis.catalog.v1".equals(spec.optString("schema"))||!CatalogScript.valid(spec))return false;
         String path=spec.optString("resultsPath","tracks");
         if(path.length()>195||!path.matches("[A-Za-z_][A-Za-z0-9_-]{0,63}(?:\\.[A-Za-z_][A-Za-z0-9_-]{0,63}){0,2}"))return false;
         return !field(spec,"idField","id").isEmpty()&&!field(spec,"titleField","title").isEmpty()
@@ -47,7 +47,8 @@ final class CatalogManifest {
             if(!spec.has("titleField")&&title.isEmpty())title=row.optString("name","");
             if(!spec.has("artistField")&&artist.isEmpty())artist=row.optString("author","");
             if(title.isEmpty()||title.length()>400||artist.length()>350||id.length()>100||url.length()>2048)continue;
-            result.put(new JSONObject().put("id",id).put("title",title).put("artist",artist).put("url",url));
+            JSONObject mapped=new JSONObject().put("id",id).put("title",title).put("artist",artist).put("url",url);
+            if(CatalogScript.run(spec,mapped))result.put(mapped);
         }
         return result;
     }

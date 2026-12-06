@@ -148,6 +148,18 @@ public class DiscoveryTest {
         assertEquals(0,CatalogRepository.entries(root.put("schema","unknown")).length());
         assertEquals("",CatalogRepository.start("http://private.example"));
     }
+    @Test public void boundedScriptsTransformOnlyMetadata()throws Exception{
+        JSONObject spec=new JSONObject().put("schema","aurelis.catalog.v1");
+        JSONArray script=new JSONArray().put(new JSONObject().put("op","trim").put("field","title"))
+            .put(new JSONObject().put("op","replace").put("field","title").put("from","OLD").put("to","New"))
+            .put(new JSONObject().put("op","dropIfContains").put("field","artist").put("value","Spam"));
+        spec.put("script",script);
+        JSONObject row=new JSONObject().put("id","abcdefghijk").put("title"," OLD ").put("artist","Artist");
+        assertTrue(CatalogScript.run(spec,row));assertEquals("New",row.getString("title"));assertEquals("abcdefghijk",row.getString("id"));
+        assertFalse(CatalogScript.run(spec,row.put("artist","Spam")));
+        script.put(new JSONObject().put("op","replace").put("field","url").put("from","x").put("to","y"));
+        assertFalse(CatalogManifest.valid(spec));
+    }
     @Test public void extensionArtworkNeverUsesProviderHost(){
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",HostedCatalogFallback.artwork("abcdefghijk","https://private.example/cover",true));
         assertEquals("",HostedCatalogFallback.artwork("bad","https://private.example/cover",true));

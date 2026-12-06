@@ -29,3 +29,7 @@ For providers with different JSON field names, optional declarative keys `result
 ## Repository v1
 
 Both interfaces support user-configured HTTPS repository URLs. Index requests are explicit, isolated, and limited to 64 KiB. Example schema: `{"schema":"aurelis.repository.v1","extensions":[{"name":"Example provider","description":"Catalog metadata","manifest":"https://catalog.example/source.json"}]}`. Up to eight validated unique manifest links are displayed. Modern: Settings > Catalog extensions > Browse extension repository. Classic: Engine settings > Extension repository, select target slot and tap Install. Installation replaces the selected slot and leaves it disabled. No auto-enabling, script execution or arbitrary playback. No live index is bundled; example URLs are illustrative. Device and live index tests remain required.
+
+## Metadata script runtime
+
+Optional `script` is an array of up to 12 loop-free instructions. Fields are limited to title and artist. Operations: trim, replace (literal from/to), prefix, suffix, lowercase, dropIfEmpty, dropIfContains. Strings and results are bounded. Example: `{"op":"replace","field":"title","from":"[Official]","to":""}`. No arbitrary JavaScript, Java reflection, storage or network access is provided.
