@@ -247,7 +247,7 @@ final class AsyncPlayback {
         }catch(Exception|LinkageError e){release(incoming);incoming=null;if(media3&&!external)attempt(ticket,false);else{candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);}}
     }
     synchronized void prefetch(String next){
-        if(closed||next==null||next.isEmpty()||snapshot.contains("\"state\":\"loading\"")||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||SystemClock.elapsedRealtime()-prefetchAt<45000)))return;
+        if(closed||next==null||next.isEmpty()||snapshot.contains("\"state\":\"loading\"")||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||prefetchAt>0&&SystemClock.elapsedRealtime()-prefetchAt<45000)))return;
         if(prefetchTask!=null)prefetchTask.cancel(true);
         resolver.purge();
         prefetchId=next;prefetched="";prefetchAt=0;
