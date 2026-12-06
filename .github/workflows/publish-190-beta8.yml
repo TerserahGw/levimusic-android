@@ -1,0 +1,59 @@
+name: Publish validated Aurelis Lyra 1.9.0 Beta8
+on:
+  push:
+    branches: ['publish/1.9.0-beta8']
+    paths: ['.github/workflows/publish-190-beta8.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-lyra-190-beta8
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ff52c4accfb4288664a1265f880871547b03be14
+      - name: Publish verified embedded-only package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ff52c4accfb4288664a1265f880871547b03be14
+          VERIFIED_RUN: '47683452827'
+          TAG: v1.9.0-Beta8
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .head_sha)" == "$VERIFIED_SHA" ]]
+          for i in $(seq 1 90); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .status)"
+            if [[ "$state" == completed ]]; then break; fi
+            sleep 10
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .conclusion)" == success ]]
+          for step in "Verify ambient field budget, spawn and fade" "Verify fresh-install default configuration" "Verify launcher module registration budget" "Verify global visual quality migration and Custom restore" "Compile browser Java into self-contained DEX" "Verify collection storage round trip, bounds and migration" "Verify library view sorting and bounded search" "Verify extension priority, deduplication and active limits" "Verify adaptive movement tracking math" "Verify world renderer behavior on host" "Verify recommendation ranking and replay exclusion" "Build isolated embedded music engine" "Compile and package unified .levipack" "Name and verify the installable package"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" --jq ".jobs[].steps[] | select(.name == \"$step\") | .conclusion" | grep -x success
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/work/1.9.0-beta8" --jq .object.sha)" == "$VERIFIED_SHA" ]]
+          mkdir -p release-assets
+          gh run download "$VERIFIED_RUN" --name Aurelis-Lyra-1.9.0-Beta8-arm64-v8a --dir release-assets
+          pack=release-assets/Aurelis-Lyra-1.9.0-Beta8-arm64-v8a.levipack
+          test -s "$pack"
+          test "$(find release-assets -type f | wc -l)" -eq 1
+          unzip -t "$pack"
+          unzip -p "$pack" manifest.json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"]=="Aurelis Lyra" and d["version"]=="1.9.0" and d["entry"]=="liblevimusic.so"'
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
+          cat > release-notes.txt <<'NOTES'
+          - Refined Aurora with persistent world anchors, smooth recycling, layered ribbons and camera-edge fades.
+          - Improved spatial motion stabilization during rapid movement, climbs, dives and Elytra flight.
+          - Added smooth Ground Visualizer hide/restore for swimming, gliding and sustained flight.
+          - Improved beat response, particle depth, adaptive quality recovery and lyric readability.
+          - Refined timed 3D lyric entry continuity and visual regression coverage.
+
+          **Note:** Final experimental beta, not Stable. Ambient Environment remains off by default. Swimming detection uses verified 1.26.66.1 bindings; other versions may not provide the same flags. Sustained flight detection is heuristic. Host tests cannot confirm physical-device appearance, native flag behavior, FPS or Vibrant Visuals compatibility. Existing settings are retained.
+          NOTES
+          gh release create "$TAG" "$pack" --target "$VERIFIED_SHA" --title "Aurelis Lyra v1.9.0 Beta8" --notes-file release-notes.txt --prerelease --latest=false
+          gh release view "$TAG" --json url,tagName,isPrerelease,assets
