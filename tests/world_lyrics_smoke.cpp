@@ -924,6 +924,18 @@ int main(){
         assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
     }
     for(int mode=7;mode<=12;++mode){ambientGroundStyle=mode;ambientStyle=8;ambientStars=false;ambientPetals=false;ambientFireflies=false;ambientAurora=false;ambientDust=false;++ambientEpoch;const int start=meshes;for(int frame=0;frame<5;++frame){std::this_thread::sleep_for(std::chrono::milliseconds(40));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}assert(meshes>start&&declared<=1600*4);}
+    // Beta8: ground-only path fades to no mesh while swimming or gliding, then returns.
+    ambientGroundStyle=7;ambientStyle=8;ambientGround=true;ambientGroundHideWater=true;ambientGroundHideGlide=true;ambientGroundHideFlight=true;
+    pose.nativeFlight=true;pose.onGround=true;pose.gliding=false;pose.waterKnown=true;pose.inWater=false;++ambientEpoch;
+    auto ambientFrames=[&](int n){for(int i=0;i<n;++i){std::this_thread::sleep_for(std::chrono::milliseconds(50));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}};
+    int meshBefore=meshes;ambientFrames(14);assert(meshes>meshBefore);
+    pose.inWater=true;pose.onGround=false;ambientFrames(22);meshBefore=meshes;ambientFrames(3);assert(meshes==meshBefore);
+    pose.inWater=false;pose.onGround=true;ambientFrames(24);assert(meshes>meshBefore);
+    pose.onGround=false;pose.gliding=true;ambientFrames(22);meshBefore=meshes;ambientFrames(3);assert(meshes==meshBefore);
+    pose.gliding=false;pose.onGround=true;ambientFrames(24);assert(meshes>meshBefore);
+    // An exact water query remains available without enabling immersive audio.
+    environmentFixture=2;assert(!lm_immersive::enabled&&lm_immersive::waterKnown()&&lm_immersive::waterAtPlayer(actorFixture.data()));environmentFixture=0;
+    pose.nativeFlight=false;pose.waterKnown=false;pose.onGround=false;ambientGround=false;
     // World switches invalidate the field. No rendering on stale/missing world.
     pose.world=0;beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
     pose.world=0x2345678;pose.time=nowMs();

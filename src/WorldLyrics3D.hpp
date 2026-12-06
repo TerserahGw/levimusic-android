@@ -1072,6 +1072,11 @@ inline void renderAmbient(void* renderer,void* ctx){
  f.velocity=f.motion.velocity;f.fieldCenter=ambientMotionStabilizer.load()?f.motion.center:view.position;
  f.last=now;f.prev=view.position;f.t+=dt;
  if(dt>0)f.frame+=(dt*1000.f-f.frame)*lyra_ambient::response(dt,.5f);
+ const bool glide=view.nativeFlight&&view.gliding;
+ const bool water=view.waterKnown&&view.inWater;
+ if(reset&&((water&&ambientGroundHideWater.load())||(glide&&ambientGroundHideGlide.load()))){f.gate.hidden=true;f.gate.alpha=0.f;}
+ f.groundAlpha=f.gate.update(water,glide,view.nativeFlight&&view.onGround,view.nativeFlight,f.velocity.y,std::sqrt(magnitude2(f.velocity)),ambientGroundHideWater.load(),ambientGroundHideGlide.load(),ambientGroundHideFlight.load(),ambientFlightAura.load(),dt);
+ const bool flight=glide||f.gate.air>1.15f;
  f.alpha=lyra_ambient::visibility(f.alpha,ambientPlaying.load(),dt);
  if(f.alpha<.005f&&!ambientPlaying.load()){f.count=0;return;}
  const bool fresh=ambientReactivity.load()&&ambientPlaying.load()&&audioSpectrumReady.load()&&now-beatUpdated.load()<700;
@@ -1136,12 +1141,12 @@ inline void renderAmbient(void* renderer,void* ctx){
   }
   p.age+=dt;const int s=style==8?lyra_ambient::mixedStyle(custom,unsigned(i)):style;
   if(!s)continue;
-  const float drift=s==2?.27f:s==5?.17f:.08f;
-  p.x+=std::cos(p.phase+f.t*.21f)*dt*drift;p.z+=std::sin(p.phase+f.t*.23f)*dt*drift;p.y+=dt*(s==2?-.12f:.035f);
+  const float drift=s==2?.27f:s==5?.17f:s==3?.16f:.08f;
+  p.x+=std::cos(p.phase+f.t*(s==3?.55f:.21f))*dt*drift;p.z+=std::sin(p.phase+f.t*(s==3?.43f:.23f))*dt*drift;p.y+=dt*(s==2?-.12f:s==3?.07f*std::sin(f.t*.7f+p.phase):.035f);
   const Vec3 pos{p.x,p.y+.15f*std::sin(f.t*.8f+p.phase),p.z};
   const Vec3 rel=pos-cam;const float depth=dot(rel,basis.forward);if(depth<.45f||magnitude2(rel)<1.1f||std::abs(dot(rel,basis.right))>depth*2.6f||std::abs(dot(rel,basis.up))>depth*1.9f)continue;
   const float d=std::hypot(pos.x-view.position.x,pos.z-view.position.z);
-  const float twinkle=.58f+.42f*std::sin(f.t*(s==5?4.f:1.8f)+p.phase);
+  const float twinkle=.58f+.30f*std::sin(f.t*(s==5?3.f:1.2f+.6f*lyra_ambient::rand01(uint32_t(i+777)))+p.phase)+.12f*std::sin(f.t*.73f+p.phase*1.7f);
   const float a=intensity*lyra_ambient::opacity(p,d,budget.radius,entry)*(.4f+.4f*twinkle+.2f*treble)*lyra_ambient::softView(depth,dot(rel,basis.right),dot(rel,basis.up))*protect(pos);
   const float size=sizeScale*(.035f+.07f*lyra_ambient::rand01(uint32_t(i+98)))*(1.f+.45f*bass)*(1.f+std::min(d/50.f,1.f)*.65f);
   const auto rgb=lm_lyrics_fx::mix(f.colors[size_t(i)%3],lm_lyrics_fx::white,.35f);
@@ -1158,7 +1163,9 @@ inline void renderAmbient(void* renderer,void* ctx){
  f.count=budget.count;
  // Persistent world anchors and continuous phase; independent geometry quota.
  limit=cap-groundReserve;
- f.ribbon.update(f.fieldCenter,budget.radius,dt);
+ // Lead newly anchored ribbons during fast travel; old anchors stay fixed.
+ const Vec3 ribbonLead=f.velocity*std::min(.24f,budget.radius*.22f/std::max(1.f,speed));
+ f.ribbon.update(f.fieldCenter+ribbonLead,budget.radius,dt);
  const bool stable=ambientAuroraStabilizer.load(),continuity=stable&&ambientAuroraContinuity.load();
  if(auraStyle){
   const int ribbons=f.tier==2?3:1,segments=f.tier==2?32:f.tier==1?24:16;
@@ -1180,15 +1187,12 @@ inline void renderAmbient(void* renderer,void* ctx){
   }
  }
  limit=cap;
- const bool glide=view.nativeFlight&&view.gliding;
- f.groundAlpha=f.gate.update(view.waterKnown&&view.inWater,glide,view.nativeFlight&&view.onGround,view.nativeFlight,f.velocity.y,speed,ambientGroundHideWater.load(),ambientGroundHideGlide.load(),ambientGroundHideFlight.load(),ambientFlightAura.load(),dt);
- const bool flight=glide||f.gate.air>1.15f;
  if(ambientGround.load()&&baseIntensity>.01f&&f.groundAlpha>.008f){
   const float beat=std::clamp(f.groundBeat*ambientGroundBeat.load()*.01f,0.f,1.5f);
   const float y=f.fieldCenter.y+.06f+ambientGroundOffset.load()*.1f,r=ambientGroundRadius.load()*.1f*(1.f+.13f*beat)*(ambientFlightAura.load()&&flight?.82f:1.f);
   const int mode=ambientGroundStyle.load(),rings=mode==6||mode==5?3:mode==3?2:1;
   const float height=ambientGroundHeight.load()*.01f*(ambientFlightAura.load()&&flight?.70f:1.f),thick=ambientGroundThickness.load()*.01f,rot=f.t*.24f*ambientGroundRotation.load()*.01f;
-  const float groundOpacity=baseIntensity*f.groundAlpha*(.45f+.23f*beat);
+  const float groundOpacity=baseIntensity*f.groundAlpha*(.43f+.20f*beat+.05f*treble);
   auto polar=[&](float ang,float radius,float lift){return Vec3{f.fieldCenter.x+std::cos(ang)*radius,y+lift,f.fieldCenter.z+std::sin(ang)*radius};};
   if(mode>=7){
    const int n=budget.segments;const float step=6.2831853f/n;
@@ -1202,7 +1206,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    const float rr=r+ring*.38f+(mode==5?std::fmod(f.t*.7f+ring*.45f,1.f):0.f);
    const float band=lyra_ambient::band(f.bands,float(j)/std::max(1,budget.segments-1));
    const float width=thick*(mode==1?.08f+1.1f*band:mode==4?.07f+.36f*std::pow(.5f+.5f*std::cos(a*6.f),3.f):.055f+beat*.085f);
-   const float lift=mode==2?.14f*std::sin(a*4.f+f.t*1.8f):0.f;
+   const float lift=mode==2?(.10f+.16f*f.mid)*std::sin(a*4.f+f.t*1.8f):0.f;
    auto v=[&](float angle,float dist){return Vec3{f.fieldCenter.x+std::cos(angle)*dist,y+lift,f.fieldCenter.z+std::sin(angle)*dist};};
    if(mode==3&&j%4==3)continue;
    const float fadeRing=mode==5?1.f-std::fmod(f.t*.7f+ring*.45f,1.f):1.f;
@@ -2236,7 +2240,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     // Preserve actual world-anchored and fixed Legacy semantics; do not pull a
     // stationary world-ring word from behind the camera into the viewport.
     for(auto& p:scene.panels){
-        const bool eligible=lyricUniversalStabilizer.load()&&p.layoutMode&&p.appeared&&
+        const bool eligible=lyricUniversalStabilizer.load()&&p.layoutMode&&(p.appeared||(p.screenCandidate&&p.motionSlotValid))&&
             (p.screenCandidate||(cameraFlight&&p.motionSlotValid));
         if(!eligible){p.finalProjection={};continue;}
         const Vec3 local=cameraLocal(rawBasis,p.visualAnchor-cam);
