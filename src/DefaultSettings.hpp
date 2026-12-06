@@ -14,6 +14,8 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
     if(!settings.empty())return;
     static constexpr const char* profile[][2]={
         {"ambientEnvironment","false"},
+        {"ambientGroundOffset","-17"},
+        {"ambientGroundStyle","7"},
         {"ambientReactive","true"},
         {"animation","1"},
         {"audioSplit","true"},

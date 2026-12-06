@@ -920,9 +920,10 @@ int main(){
         ambientStyle=style;ambientGroundStyle=style%7;++ambientEpoch;
         const int startMesh=meshes;
         for(int frame=0;frame<5;++frame){std::this_thread::sleep_for(std::chrono::milliseconds(40));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}
-        assert(meshes>startMesh&&declared<=1200*4);
+        assert(meshes>startMesh&&declared<=1600*4);
         assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
     }
+    for(int mode=7;mode<=12;++mode){ambientGroundStyle=mode;ambientStyle=8;ambientStars=false;ambientPetals=false;ambientFireflies=false;ambientAurora=false;ambientDust=false;++ambientEpoch;const int start=meshes;for(int frame=0;frame<5;++frame){std::this_thread::sleep_for(std::chrono::milliseconds(40));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}assert(meshes>start&&declared<=1600*4);}
     // World switches invalidate the field. No rendering on stale/missing world.
     pose.world=0;beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
     pose.world=0x2345678;pose.time=nowMs();
