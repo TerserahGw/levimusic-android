@@ -2392,6 +2392,14 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientGroundRotation","Rotation speed (%)",17,0,200,false},
     {"ambientGroundBeat","Beat sensitivity (%)",17,0,200,false},
     {"ambientFlightAura","Flight aura",17,0,1,true},
+    {"ambientAuroraStabilizer","Aurora Stabilizer",17,0,1,true},
+    {"ambientAuroraContinuity","Aurora Continuity",17,0,1,true},
+    {"ambientMotionStabilizer","Spatial Motion Stabilizer",17,0,1,true},
+    {"ambientLyricsProtection","Smart Lyrics Protection",17,0,1,true},
+    {"ambientGroundHideWater","Hide while swimming",17,0,1,true},
+    {"ambientGroundHideGlide","Hide while gliding",17,0,1,true},
+    {"ambientGroundHideFlight","Hide during sustained flight",17,0,1,true},
+    {"ambientSmoothQuality","Smooth Quality Transition",17,0,1,true},
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Environment radius (%)",17,25,100,false},
     {"ambientSpread","Vertical spread (%)",17,25,100,false},
@@ -4427,6 +4435,22 @@ private:
             try{lm_world3d::ambientGroundRotation=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
         } else if(k=="ambientGroundBeat") {
             try{lm_world3d::ambientGroundBeat=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientAuroraStabilizer") {
+            lm_world3d::ambientAuroraStabilizer=v=="true"||v=="1";
+        } else if(k=="ambientAuroraContinuity") {
+            lm_world3d::ambientAuroraContinuity=v=="true"||v=="1";
+        } else if(k=="ambientMotionStabilizer") {
+            lm_world3d::ambientMotionStabilizer=v=="true"||v=="1";
+        } else if(k=="ambientLyricsProtection") {
+            lm_world3d::ambientLyricsProtection=v=="true"||v=="1";
+        } else if(k=="ambientGroundHideWater") {
+            lm_world3d::ambientGroundHideWater=v=="true"||v=="1";
+        } else if(k=="ambientGroundHideGlide") {
+            lm_world3d::ambientGroundHideGlide=v=="true"||v=="1";
+        } else if(k=="ambientGroundHideFlight") {
+            lm_world3d::ambientGroundHideFlight=v=="true"||v=="1";
+        } else if(k=="ambientSmoothQuality") {
+            lm_world3d::ambientSmoothQuality=v=="true"||v=="1";
         } else if(k=="ambientFlightAura") {
             lm_world3d::ambientFlightAura=v=="true"||v=="1";
         } else if(k=="ambientTrails") {
@@ -5057,6 +5081,14 @@ private:
         if(k=="ambientGroundThickness")return lm_world3d::ambientGroundThickness;
         if(k=="ambientGroundRotation")return lm_world3d::ambientGroundRotation;
         if(k=="ambientGroundBeat")return lm_world3d::ambientGroundBeat;
+        if(k=="ambientAuroraStabilizer")return lm_world3d::ambientAuroraStabilizer;
+        if(k=="ambientAuroraContinuity")return lm_world3d::ambientAuroraContinuity;
+        if(k=="ambientMotionStabilizer")return lm_world3d::ambientMotionStabilizer;
+        if(k=="ambientLyricsProtection")return lm_world3d::ambientLyricsProtection;
+        if(k=="ambientGroundHideWater")return lm_world3d::ambientGroundHideWater;
+        if(k=="ambientGroundHideGlide")return lm_world3d::ambientGroundHideGlide;
+        if(k=="ambientGroundHideFlight")return lm_world3d::ambientGroundHideFlight;
+        if(k=="ambientSmoothQuality")return lm_world3d::ambientSmoothQuality;
         if(k=="ambientFlightAura")return lm_world3d::ambientFlightAura;
         if(k=="ambientTrails")return lm_world3d::ambientTrails;
         if(k=="ambientDensity")return lm_world3d::ambientDensity;
