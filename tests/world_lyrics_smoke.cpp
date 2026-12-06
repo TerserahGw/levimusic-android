@@ -157,6 +157,11 @@ int main(){
     assert(restored=="君の名前、忘れない。");
     assert(lm_lyrics_glyphs::independentRun("君、名前。"));
     assert(!lm_lyrics_glyphs::independentRun("が"));
+    assert(splitUnicodeLyric("君とLove歌う",2)==std::vector<std::string>({"君と","Love","歌う"}));
+    assert(splitUnicodeLyric("がきく",1)==std::vector<std::string>({"が","き","く"}));
+    assert(splitUnicodeLyric("夜🎵に駆ける",1)==std::vector<std::string>({"夜🎵に駆ける"}));
+    auto many=splitUnicodeLyric(std::string(40,'a')+" "+std::string("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめも")+" tail",1);
+    assert(many.size()==32&&many.back().ends_with(" tail"));
     std::string rejoined;for(const auto& part:wrapped)rejoined+=part;
     assert(rejoined=="あいうえおかきくけこさしすせそ");
     assert(unicodeParts("夜に駆ける",japanese).size()==4);

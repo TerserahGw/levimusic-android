@@ -670,19 +670,27 @@ inline std::vector<std::string> splitUnicodeLyric(std::string_view text,int char
         if(at==text.size())break;
         const size_t end=text.find(' ',at);
         const size_t limit=end==text.npos?text.size():end;
-        if(!lm_lyrics_glyphs::safeEastAsianRun(text.substr(at,limit-at))){
+        if(parts.size()==31){parts.emplace_back(text.substr(at));break;}
+        if(!lm_lyrics_glyphs::simpleMixedEastAsianRun(text.substr(at,limit-at))){
             parts.emplace_back(text.substr(at,limit-at));at=limit;continue;
         }
-        // Keep punctuation attached to a neighboring group; split only
-        // complete code points, never combining or contextual scripts.
+        // Keep Latin words intact when adjacent to CJK. Marks stay with their base
+        // character; contextual/emoji runs remain intact in the conservative path.
         while(at<limit&&parts.size()<32){
-            const size_t begin=at;unsigned count=0;
+            const size_t begin=at;unsigned count=0;bool cjk=false,latin=false;
             while(at<limit){
                 size_t next=at;const auto cp=lm_lyrics_glyphs::nextCodePoint(text,next);
-                if(count>=unsigned(characters)&&!lm_lyrics_glyphs::punctuation(cp))break;
-                at=next;if(lm_lyrics_glyphs::eastAsian(cp))++count;
+                const bool east=lm_lyrics_glyphs::eastAsian(cp);
+                const bool mark=lm_lyrics_glyphs::eastAsianMark(cp);
+                const bool punct=lm_lyrics_glyphs::punctuation(cp)&&!east;
+                if(!mark&&!punct){
+                    if((east&&latin)||(!east&&cjk)||(east&&count>=unsigned(characters)))break;
+                    if(east){cjk=true;++count;}else latin=true;
+                }
+                at=next;
             }
-            if(parts.size()==31)at=limit;
+            if(parts.size()==31){at=text.size();parts.emplace_back(text.substr(begin));break;}
+            if(at==begin){parts.emplace_back(text.substr(at,limit-at));at=limit;break;}
             parts.emplace_back(text.substr(begin,at-begin));
         }
     }

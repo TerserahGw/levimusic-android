@@ -46,6 +46,21 @@ inline bool containsEastAsian(std::string_view s){
     for(size_t i=0;i<s.size();)if(eastAsian(nextCodePoint(s,i)))return true;
     return false;
 }
+// Kana combining marks and variation selectors must remain attached to the preceding glyph.
+inline bool eastAsianMark(uint32_t cp){
+    return cp==0x3099||cp==0x309A||(cp>=0xFE00&&cp<=0xFE0F)||(cp>=0xE0100&&cp<=0xE01EF);
+}
+inline bool simpleMixedEastAsianRun(std::string_view s){
+    bool found=false,previous=false;
+    for(size_t i=0;i<s.size();){
+        const auto cp=nextCodePoint(s,i);
+        if(eastAsian(cp)){found=true;previous=true;}
+        else if(eastAsianMark(cp)){if(!previous)return false;}
+        else if((cp>=0x21&&cp<=0x7E)||punctuation(cp)){previous=false;}
+        else return false;
+    }
+    return found;
+}
 inline bool safeEastAsianRun(std::string_view s){
     bool found=false;
     for(size_t i=0;i<s.size();){
