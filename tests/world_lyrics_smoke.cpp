@@ -909,6 +909,28 @@ int main(){
         assert(magnitude2(scene.panels.front().anchor-initial)<.0001f);
     }
     lyricGlobalScale=100;lyricTrackingMode=0;lyricLayoutMode=0;
+    // Timed first-word continuity: fixed camera, later words must not reinitialize
+    // the first panel. Cover both third-person views and a packed shared layout.
+    lyricTrackingMode=1;lyricLayoutMode=2;lyricUniversalStabilizer=true;lyricTrailFollow=true;
+    for(int side:{-1,1}){
+        scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.pitch=0;
+        cam=pose.position+Vec3{0,1.6f,5.f*float(side)};ptr(rp,profile->camera,cam);
+        const std::vector<lm_timing::WordCue> words{{0,600,"You"},{600,1200,"will"},{1200,2000,"stay"}};
+        Vec3 prior{};int64_t reveal=0;bool known=false;
+        for(int i=0;i<37;++i){
+            pose.time=nowMs();publish("You will stay",0,5000,i*50,true,words,{},compositionStyle(0,3,1,false),{},"beta8 timed entry "+std::to_string(side));
+            if(scene.lastFrame)scene.lastFrame=nowMs()-50;
+            renderHook(renderer.data(),screen.data(),nullptr);
+            if(!scene.panels.empty()&&scene.panels.front().appeared){
+                const auto& p=scene.panels.front();if(!reveal)reveal=p.appeared;assert(p.appeared==reveal);
+                const auto anchor=p.visualAnchor;assert(std::isfinite(anchor.x)&&std::isfinite(anchor.y)&&std::isfinite(anchor.z));
+                if(known&&i>=6)assert(magnitude2(anchor-prior)<2.25f);
+                prior=anchor;known=true;
+            }
+        }
+        assert(known&&reveal);
+    }
+    lyricTrackingMode=0;lyricLayoutMode=0;
     // Ambient-only render: verify mesh submission, shader restoration, independent toggle and all styles.
     enabled=false;ambientEnvironment=false;ambientPlaying=true;ambientGround=true;
     pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);

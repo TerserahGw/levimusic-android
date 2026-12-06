@@ -20,12 +20,16 @@ template<class V> struct SpatialMotion{
   if(now-stamp>250)target={};
   const float speed=std::sqrt(target.x*target.x+target.y*target.y+target.z*target.z);if(speed>150.f)target=target*(150.f/speed);
   velocity.x+=(target.x-velocity.x)*response(dt,.12f);velocity.z+=(target.z-velocity.z)*response(dt,.12f);velocity.y+=(target.y-velocity.y)*response(dt,.20f);
-  const V predicted=p+velocity*std::clamp(float(now-stamp)*.001f,0.f,.075f);
+  const V predicted=sample+velocity*std::clamp(float(now-stamp)*.001f,0.f,.075f);
   center=center+velocity*std::clamp(dt,0.f,.1f);const V err=predicted-center;
   center.x+=err.x*response(dt,.18f);center.z+=err.z*response(dt,.18f);center.y+=err.y*response(dt,.25f);
  }
 };
 inline float approach(float v,float target,float dt,float duration){const float step=std::clamp(dt,0.f,.2f)/std::max(duration,.01f);return v+std::clamp(target-v,-step,step);}
+// Ease new particle capacity without ever exceeding a pressure/quality cap.
+inline float recoverCount(float current,int cap,float dt,bool smooth){if(!smooth||current>float(cap))return float(cap);return std::min(float(cap),current+std::clamp(dt,0.f,.2f)*std::max(24.f,float(cap)/.85f));}
+inline float verticalFade(float delta,float height){return fade((height-std::abs(delta))/std::max(.5f,height*.22f));}
+inline float nearDetail(float distance,float depth){return fade((14.f-distance)/5.f)*fade((21.f-depth)/6.f);}
 struct GroundGate{
  bool hidden=false;float pending=0,alpha=1,air=0;
  float update(bool water,bool glide,bool grounded,bool known,float vy,float speed,bool hideWater,bool hideGlide,bool hideFly,bool aura,float dt){
