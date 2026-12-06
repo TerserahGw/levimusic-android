@@ -53,6 +53,8 @@ inline std::atomic<bool> enabled{false},installed{false};
 inline std::atomic<bool> ambientEnvironment{false},ambientGround{false},ambientPlaying{false},ambientTrails{true};
 inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{0},ambientGroundOffset{0};
 inline std::atomic<uint64_t> ambientEpoch{0};
+inline std::atomic<int> ambientDensity{100},ambientRadius{100},ambientSpread{100},ambientSize{100},ambientGroundRadius{24};
+inline std::atomic<bool> ambientStars{true},ambientPetals{true},ambientFireflies{true},ambientAurora{true},ambientDust{true},ambientReactivity{true},ambientGlow{true};
 inline std::atomic<int64_t> lastDraw{0};
 inline std::atomic<int> renderStage{0}; // 0 no callback, 1 no player, 2 no LRC, 3 no material, 4 drawing
 inline std::atomic<int> matchingBindings{0}; // largest complete prefix of audited signatures
@@ -1045,28 +1047,39 @@ inline void renderAmbient(void* renderer,void* ctx){
  const int64_t now=nowMs();
  Pose view;{std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
  if(!view.world||!view.time||now-view.time>1500)return;
- auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);
- if(!valid(rp)||!valid(tess)||!valid(read<float*>(ctx,0x30)))return;
+ auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
+ if(!valid(rp)||!valid(tess)||!valid(colors))return;
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{std::array<lyra_ambient::Particle,240> p{};std::array<lm_lyrics_fx::Color,3> colors{};uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0;Vec3 prev{};float t=0,frame=16.7f,alpha=0,energy=0;int count=0;};
+ struct Field{std::array<lyra_ambient::Particle,240> p{};std::array<lm_lyrics_fx::Color,3> colors{};uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0;std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.renderer!=reinterpret_cast<uintptr_t>(rp)||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>625.f;
  const float dt=reset?0.f:std::clamp(float(now-f.last)*.001f,0.f,.2f);
- const Vec3 movement=reset?Vec3{}:view.position-f.prev;
  if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;for(size_t i=0;i<3;++i)f.colors[i]=lm_lyrics_fx::fromArgb(lyricCoverColors[i].load());}
+ if(reset){f.poseTime=view.time;f.lastPose=view.position;}
+ if(view.time>f.poseTime){const float sampleDt=std::clamp(float(view.time-f.poseTime)*.001f,.01f,.25f);f.targetVelocity=(view.position-f.lastPose)*(1.f/sampleDt);f.lastPose=view.position;f.poseTime=view.time;if(magnitude2(f.targetVelocity)>22500.f)f.targetVelocity={};}
+ if(now-f.poseTime>300)f.targetVelocity={};
+ f.velocity=f.velocity+(f.targetVelocity-f.velocity)*lyra_ambient::response(dt,.15f);
  f.last=now;f.prev=view.position;f.t+=dt;
  if(dt>0)f.frame+=(dt*1000.f-f.frame)*lyra_ambient::response(dt,.5f);
  f.alpha+=(float(ambientPlaying.load())-f.alpha)*lyra_ambient::response(dt,.35f);
  if(f.alpha<.005f&&!ambientPlaying.load()){f.count=0;return;}
- const bool fresh=ambientPlaying.load()&&audioSpectrumReady.load()&&now-beatUpdated.load()<700;
- const float bass=fresh?audioBass.load():0.f,treble=fresh?audioTreble.load():0.f,onset=fresh?audioOnset.load():0.f;
+ const bool fresh=ambientReactivity.load()&&ambientPlaying.load()&&audioSpectrumReady.load()&&now-beatUpdated.load()<700;
+ const float smoothing=lyra_ambient::response(dt,.12f);
+ f.bass+=((fresh?std::clamp(audioBass.load(),0.f,1.f):0.f)-f.bass)*smoothing;f.treble+=((fresh?std::clamp(audioTreble.load(),0.f,1.f):0.f)-f.treble)*smoothing;f.onset+=((fresh?std::clamp(audioOnset.load(),0.f,1.f):0.f)-f.onset)*smoothing;
+ const float bass=f.bass,treble=f.treble,onset=f.onset;
  f.energy+=(std::clamp(.5f*bass+.3f*treble+.2f*onset,0.f,1.f)-f.energy)*lyra_ambient::response(dt,.4f);
+ {std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(!fresh){for(auto& b:f.bands)b+=(0.f-b)*smoothing;}else if(lock){for(size_t i=0;i<f.bands.size();++i)f.bands[i]+=((audioVisualSignal.valid?audioVisualSignal.bands[i]:0.f)-f.bands[i])*smoothing;}}
  const int style=lyra_ambient::style(ambientStyle.load(),f.energy);
  const int quality=lm_lyrics_fx::qualityTier(lyricQualityProfile.load(),lyricFxQuality.load());
- const auto budget=lyra_ambient::budget(quality,globalAdaptivePerformance.load()?runtimePressure.load():0,globalAdaptivePerformance.load()?f.frame:0.f);
+ const auto target=lyra_ambient::budget(quality,globalAdaptivePerformance.load()?runtimePressure.load():0,globalAdaptivePerformance.load()?f.frame:0.f);
+ const int wanted=target.count==240?2:target.count==96?1:0;
+ f.tier=reset?wanted:lyra_ambient::adaptiveTier(f.tier,wanted,f.recovery,dt);
+ auto budget=lyra_ambient::budget(f.tier,0,0.f);
+ budget.count=std::max(1,budget.count*std::clamp(ambientDensity.load(),10,100)/100);
+ budget.radius*=std::clamp(ambientRadius.load(),25,100)*.01f;budget.height*=std::clamp(ambientSpread.load(),25,100)*.01f;
  for(size_t i=0;i<3;++i)f.colors[i]=lm_lyrics_fx::mix(f.colors[i],lm_lyrics_fx::fromArgb(lyricCoverColors[i].load()),lyra_ambient::response(dt,.65f));
  bool native=false;const auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);(void)native;
  struct Quad{Vec3 a,b,c,d;lm_lyrics_fx::Color rgb;float alpha;};
@@ -1074,37 +1087,65 @@ inline void renderAmbient(void* renderer,void* ctx){
  auto emit=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,float alpha){if(count<quads.size()&&alpha>.008f)quads[count++]={a-cam,b-cam,c-cam,d-cam,rgb,std::clamp(alpha,0.f,1.f)};};
  auto billboard=[&](Vec3 pos,float size,float aspect,lm_lyrics_fx::Color rgb,float a){const Vec3 r=basis.right*size,u=basis.up*(size*aspect);emit(pos-r-u,pos+r-u,pos+r+u,pos-r+u,rgb,a);};
  const float intensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*f.alpha;
- const float speed=dt>.001f?std::sqrt(magnitude2(movement))/dt:0.f;
+ const float speed=std::sqrt(magnitude2(f.velocity));
+ const float entry=std::clamp(.65f-speed*.016f,.14f,.65f);
+ const unsigned custom=(ambientStars.load()?1U:0U)|(ambientPetals.load()?2U:0U)|(ambientFireflies.load()?4U:0U)|(ambientAurora.load()?8U:0U)|(ambientDust.load()?16U:0U);
+ const float sizeScale=std::clamp(ambientSize.load(),50,200)*.01f;
  for(int i=0;i<budget.count;++i){
   auto& p=f.p[size_t(i)];const float dx=p.x-view.position.x,dz=p.z-view.position.z;
   if(i>=f.count||p.age>=p.life||dx*dx+dz*dz>budget.radius*budget.radius*1.12f||std::abs(p.y-view.position.y)>budget.height+2.f)lyra_ambient::spawn(p,uint32_t(i+1)*73471U,view.position.x,view.position.y,view.position.z,budget);
-  p.age+=dt;const int s=style==8?1+i%7:style;
+  p.age+=dt;const int s=style==8?lyra_ambient::mixedStyle(custom,unsigned(i)):style;
+  if(!s)continue;
   const float drift=s==2?.27f:s==5?.17f:.08f;
   p.x+=std::cos(p.phase+f.t*.21f)*dt*drift;p.z+=std::sin(p.phase+f.t*.23f)*dt*drift;p.y+=dt*(s==2?-.12f:.035f);
   const Vec3 pos{p.x,p.y+.15f*std::sin(f.t*.8f+p.phase),p.z};
-  const Vec3 rel=pos-cam;if(dot(rel,basis.forward)<.45f||magnitude2(rel)<1.1f)continue;
+  const Vec3 rel=pos-cam;const float depth=dot(rel,basis.forward);if(depth<.45f||magnitude2(rel)<1.1f||std::abs(dot(rel,basis.right))>depth*2.6f||std::abs(dot(rel,basis.up))>depth*1.9f)continue;
   const float d=std::hypot(pos.x-view.position.x,pos.z-view.position.z);
   const float twinkle=.58f+.42f*std::sin(f.t*(s==5?4.f:1.8f)+p.phase);
-  const float a=intensity*lyra_ambient::opacity(p,d,budget.radius)*(.4f+.4f*twinkle+.2f*treble);
-  const float size=(.035f+.07f*lyra_ambient::rand01(uint32_t(i+98)))*(1.f+.45f*bass);
+  const float a=intensity*lyra_ambient::opacity(p,d,budget.radius,entry)*(.4f+.4f*twinkle+.2f*treble)*lyra_ambient::fade((depth-.45f)/1.1f);
+  const float size=sizeScale*(.035f+.07f*lyra_ambient::rand01(uint32_t(i+98)))*(1.f+.45f*bass);
   const auto rgb=lm_lyrics_fx::mix(f.colors[size_t(i)%3],lm_lyrics_fx::white,.35f);
-  billboard(pos,size,s==2?.55f:s==4?2.f:1.f,rgb,a);
-  if(budget.count>32&&(s==1||s==6||s==7)){billboard(pos,size*.27f,3.f,rgb,a*.65f);billboard(pos,size*1.8f,.14f,rgb,a*.55f);}
-  if(budget.count>32&&ambientTrails.load()&&speed>4.f&&i%5==0){const Vec3 tail=normalized(movement)*std::min(1.8f,speed*.035f),side=basis.right*(size*.4f);emit(pos-side,pos+side,pos-tail+side,pos-tail-side,rgb,a*.4f);}
+  const Vec3 right=basis.right,up=basis.up;
+  // Distinct silhouettes; far particles stay single-quad for mobile fill-rate.
+  const bool detail=f.tier>0&&depth<18.f;
+  if(s==2||s==5){const float angle=p.phase+f.t*(s==2?.7f:1.4f);const Vec3 u=(right*std::cos(angle)+up*std::sin(angle))*size*(s==2?1.8f:1.f),v=(up*std::cos(angle)-right*std::sin(angle))*size*(s==2?.55f:1.f);emit(pos-u,pos-v,pos+u,pos+v,rgb,a);}
+  else if(s==4){billboard(pos,size*.45f,3.f,rgb,a*.65f);}
+  else if(s==6){billboard(pos,size*.5f,1.f,rgb,a*.75f);}
+  else {billboard(pos,size,1.f,rgb,a);if(detail&&(s==1||s==7)){billboard(pos,size*.25f,3.f,rgb,a*.65f);billboard(pos,size*1.8f,.14f,rgb,a*.55f);}}
+  if(detail&&ambientGlow.load()&&(s==1||s==3||s==7))billboard(pos,size*1.8f,1.f,rgb,a*.14f);
+  if(detail&&ambientTrails.load()&&speed>4.f&&i%5==0){const Vec3 tail=normalized(f.velocity)*std::min(1.8f,speed*.035f),side=basis.right*(size*.4f);emit(pos-side,pos+side,pos-tail+side,pos-tail-side,rgb,a*.4f);}
  }
  f.count=budget.count;
+ // Sparse flowing ribbons across the field, camera independent. No actual bloom/shader.
+ if(f.tier>0&&(style==4||style==7||(style==8&&(custom&8U)))){
+  const int ribbons=f.tier==2?3:1,segments=f.tier==2?32:20;
+  for(int k=0;k<ribbons;++k)for(int j=0;j<segments;++j){
+   const float a=6.2831853f*j/segments+f.t*.09f+k*2.1f,z=6.2831853f*(j+1)/segments+f.t*.09f+k*2.1f;
+   const float radius=budget.radius*(.57f+.09f*k),height=budget.height*(.28f+.15f*k);
+   auto point=[&](float angle){return view.position+Vec3{std::cos(angle)*radius,height+std::sin(angle*2.f+f.t*.55f)*.65f,std::sin(angle)*radius};};
+   const Vec3 p=point(a),q=point(z);const float width=.12f+.30f*bass;
+   if(dot((p+q)*.5f-cam,basis.forward)>.5f)emit(p,q,q+Vec3{0,width,0},p+Vec3{0,width,0},f.colors[size_t(k)%3],intensity*.16f);
+  }
+ }
+ const bool flight=view.nativeFlight&&(view.gliding||!view.onGround);
+ f.groundAlpha+=((flight?.22f:1.f)-f.groundAlpha)*lyra_ambient::response(dt,.4f);
  if(ambientGround.load()&&intensity>.01f){
-  const float y=view.position.y+.06f+ambientGroundOffset.load()*.1f,r=2.4f+.42f*bass;
+  const float y=view.position.y+.06f+ambientGroundOffset.load()*.1f,r=ambientGroundRadius.load()*.1f+.42f*bass;
   const int mode=ambientGroundStyle.load(),rings=mode==6||mode==5?3:mode==3?2:1;
   for(int ring=0;ring<rings;++ring)for(int j=0;j<budget.segments;++j){
    const float rotation=f.t*(mode==3?.15f:0.f),a=6.2831853f*j/budget.segments+rotation,z=6.2831853f*(j+1)/budget.segments+rotation;
    const float rr=r+ring*.38f+(mode==5?std::fmod(f.t*.7f+ring*.45f,1.f):0.f);
-   const float width=mode==1?.11f+.32f*bass*(.5f+.5f*std::sin(a*5.f+f.t*3.f)):.055f+onset*.055f;
-   auto v=[&](float angle,float dist){return Vec3{view.position.x+std::cos(angle)*dist,y,view.position.z+std::sin(angle)*dist};};
-   emit(v(a,rr),v(z,rr),v(z,rr+width),v(a,rr+width),lm_lyrics_fx::mix(f.colors[size_t(j)%3],lm_lyrics_fx::white,.25f),intensity*.45f);
+   const float band=lyra_ambient::band(f.bands,float(j)/std::max(1,budget.segments-1));
+   const float width=mode==1?.08f+1.1f*band:mode==4?.07f+.36f*std::pow(.5f+.5f*std::cos(a*6.f),3.f):.055f+onset*.055f;
+   const float lift=mode==2?.14f*std::sin(a*4.f+f.t*1.8f):0.f;
+   auto v=[&](float angle,float dist){return Vec3{view.position.x+std::cos(angle)*dist,y+lift,view.position.z+std::sin(angle)*dist};};
+   if(mode==3&&j%4==3)continue;
+   const float fadeRing=mode==5?1.f-std::fmod(f.t*.7f+ring*.45f,1.f):1.f;
+   emit(v(a,rr),v(z,rr),v(z,rr+width),v(a,rr+width),lm_lyrics_fx::mix(f.colors[size_t(j)%3],lm_lyrics_fx::white,.25f),intensity*.45f*f.groundAlpha*fadeRing);
   }
  }
  if(!count)return;
+ ColorGuard guard(colors);
  tessBegin(tess,nullptr,1,int(count*4),0);
  for(size_t i=0;i<count;++i){const auto& q=quads[i];tessColor(tess,q.rgb[0],q.rgb[1],q.rgb[2],q.alpha);for(auto v:{q.a,q.b,q.c,q.d})tessVertex(tess,v.x,v.y,v.z);}
  alignas(8) char texture[0x58]{};renderMesh(ctx,tess,&material,texture);
@@ -2838,7 +2879,7 @@ inline bool inWorld(){
 }
 inline void shutdown(){
     motionDiagnosticStamp=0;
-    ambientPlaying=false;++ambientEpoch;
+    ambientEnvironment=false;ambientPlaying=false;++ambientEpoch;
     request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;
     lm_immersive::request(false);
     std::lock_guard lock(lifecycle);

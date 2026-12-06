@@ -909,6 +909,15 @@ int main(){
         assert(magnitude2(scene.panels.front().anchor-initial)<.0001f);
     }
     lyricGlobalScale=100;lyricTrackingMode=0;lyricLayoutMode=0;
+    // Ambient-only render: verify mesh submission, shader restoration, independent toggle and all styles.
+    enabled=false;ambientEnvironment=false;ambientPlaying=true;ambientGround=true;
+    pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);
+    int beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
+    ambientEnvironment=true;ambientStyle=7;ambientIntensity=100;lyricQualityProfile=3;globalAdaptivePerformance=false;++ambientEpoch;
+    for(int i=0;i<12;++i){std::this_thread::sleep_for(std::chrono::milliseconds(30));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}
+    assert(meshes>beforeAmbient);assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
+    for(int style=0;style<=8;++style){ambientStyle=style;ambientGroundStyle=style%7;pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}
+    ambientEnvironment=false;beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

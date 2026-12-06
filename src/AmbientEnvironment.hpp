@@ -18,6 +18,9 @@ inline void spawn(Particle& p,uint32_t seed,float x,float y,float z,const Budget
  const float a=6.2831853f*rand01(seed),r=b.radius*std::sqrt(rand01(seed+1));
  p={x+r*std::cos(a),y+(rand01(seed+2)*2.f-1.f)*b.height,z+r*std::sin(a),0.f,4.f+8.f*rand01(seed+3),6.2831853f*rand01(seed+4),p.serial};
 }
-inline float opacity(const Particle& p,float d,float r){return fade(p.age/.65f)*fade((p.life-p.age)/1.f)*fade((r-d)/std::max(1.f,r*.22f));}
+inline float opacity(const Particle& p,float d,float r,float entry=.65f){return fade(p.age/std::max(.12f,entry))*fade((p.life-p.age)/1.f)*fade((r-d)/std::max(1.f,r*.22f));}
+inline int mixedStyle(unsigned mask,unsigned i){constexpr std::array<int,5> ids{1,2,3,4,6};unsigned n=0;for(unsigned b=0;b<ids.size();++b)if(mask&(1U<<b))++n;if(!n)return 0;i%=n;for(unsigned b=0;b<ids.size();++b)if((mask&(1U<<b))&&i--==0)return ids[b];return 0;}
+inline float band(const std::array<float,12>& bands,float f){const float x=std::clamp(f,0.f,1.f)*11.f;const auto a=static_cast<unsigned>(x);return std::clamp(bands[a]+(bands[std::min(a+1,11U)]-bands[a])*(x-a),0.f,1.f);}
+inline int adaptiveTier(int current,int desired,float& recovery,float dt){if(desired<current){recovery=0;return desired;}if(desired==current){recovery=0;return current;}recovery+=std::clamp(dt,0.f,.2f);if(recovery>=2.f){recovery=0;return current+1;}return current;}
 inline int style(int selected,float energy){return selected==0?(energy>.65f?5:energy<.25f?3:7):std::clamp(selected,1,8);}
 }

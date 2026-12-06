@@ -7,4 +7,8 @@ int main(){
  Particle p{};const auto b=budget(2,0,0);
  for(unsigned i=0;i<100;++i){spawn(p,i,10,20,30,b);assert(std::hypot(p.x-10,p.z-30)<=25.001f);assert(std::abs(p.y-20)<=10.001f);assert(opacity(p,0,b.radius)==0.f);p.age=1;assert(opacity(p,0,b.radius)>.99f);assert(opacity(p,25,b.radius)==0.f);}
  assert(style(0,.1f)==3&&style(0,.9f)==5&&style(7,.1f)==7);
+ assert(mixedStyle(0,0)==0&&mixedStyle(3,0)==1&&mixedStyle(3,1)==2&&mixedStyle(3,2)==1);
+ std::array<float,12> bands{};bands[11]=1;assert(band(bands,0.f)==0&&band(bands,1.f)==1);
+ float recovery=0;int q=adaptiveTier(2,0,recovery,.016f);assert(q==0);for(int i=0;i<12;++i)q=adaptiveTier(q,2,recovery,.2f);assert(q==1);
+ p.age=.3f;p.life=8;assert(opacity(p,0,25,.14f)>opacity(p,0,25,.65f));
 }
