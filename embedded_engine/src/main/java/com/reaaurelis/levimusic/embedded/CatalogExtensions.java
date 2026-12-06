@@ -6,7 +6,7 @@ import org.json.JSONObject;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
-/** Declarative HTTPS catalog endpoints, not arbitrary executable plug-ins.
+/** Declarative HTTPS catalog endpoints or v1 JSON manifests, not arbitrary executable plug-ins.
  * Explicitly enabled by the user; receive only the public text search query.
  * Playback resolution, credentials, local files and game state stay outside.
  */

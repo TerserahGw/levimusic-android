@@ -99,6 +99,19 @@ public class DiscoveryTest {
         JSONObject response=new JSONObject(CatalogExtensions.report("{\"tracks\":[]}",slots));
         assertEquals("Not tested",response.getJSONArray("extensionHealth").getJSONObject(0).getString("status"));
     }
+    @Test public void declarativeManifestCannotEscapeOrigin()throws Exception{
+        okhttp3.HttpUrl origin=okhttp3.HttpUrl.get("https://catalog.example/extensions/source.json");
+        JSONObject spec=new JSONObject().put("schema","aurelis.catalog.v1").put("searchPath","/catalog/find").put("queryParameter","keyword");
+        okhttp3.HttpUrl url=HostedCatalogFallback.manifestSearchUrl(origin,spec,"song & title");
+        assertNotNull(url);assertEquals("catalog.example",url.host());assertEquals("/catalog/find",url.encodedPath());
+        assertEquals("song & title",url.queryParameter("keyword"));assertEquals("24",url.queryParameter("limit"));
+        for(String path:new String[]{"//evil.example","https://evil.example/search","/a/../b","/a%2fb","/a?x=1","/a#b"})
+            assertNull(path,HostedCatalogFallback.manifestSearchUrl(origin,spec.put("searchPath",path),"song"));
+        spec.put("searchPath","/search").put("queryParameter","limit");
+        assertNull(HostedCatalogFallback.manifestSearchUrl(origin,spec,"song"));
+        spec.put("queryParameter","q").put("schema","unknown");
+        assertNull(HostedCatalogFallback.manifestSearchUrl(origin,spec,"song"));
+    }
     @Test public void extensionArtworkNeverUsesProviderHost(){
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",HostedCatalogFallback.artwork("abcdefghijk","https://private.example/cover",true));
         assertEquals("",HostedCatalogFallback.artwork("bad","https://private.example/cover",true));
