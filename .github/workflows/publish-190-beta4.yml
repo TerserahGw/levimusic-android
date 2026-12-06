@@ -1,0 +1,57 @@
+name: Publish validated Aurelis Lyra 1.9.0 Beta4
+on:
+  push:
+    branches: ['publish/1.9.0-beta4']
+    paths: ['.github/workflows/publish-190-beta4.yml']
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-lyra-190-beta4
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dc497f62ad4319cff8bcd76bc52d3566dc793cb4
+      - name: Publish verified embedded-only package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: dc497f62ad4319cff8bcd76bc52d3566dc793cb4
+          VERIFIED_RUN: '47629188668'
+          TAG: v1.9.0-Beta4
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$VERIFIED_SHA"
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .head_sha)" == "$VERIFIED_SHA" ]]
+          for i in $(seq 1 90); do
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .status)"
+            if [[ "$state" == completed ]]; then break; fi
+            sleep 10
+          done
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq .conclusion)" == success ]]
+          for step in "Verify collection storage round trip, bounds and migration" "Verify library view sorting and bounded search" "Verify extension priority, deduplication and active limits" "Verify adaptive movement tracking math" "Verify world renderer behavior on host" "Verify recommendation ranking and replay exclusion" "Build isolated embedded music engine" "Compile and package unified .levipack" "Name and verify the installable package"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" --jq ".jobs[].steps[] | select(.name == \"$step\") | .conclusion" | grep -x success
+          done
+          mkdir -p release-assets
+          gh run download "$VERIFIED_RUN" --name Aurelis-Lyra-1.9.0-Beta4-arm64-v8a --dir release-assets
+          pack=release-assets/Aurelis-Lyra-1.9.0-Beta4-arm64-v8a.levipack
+          test -s "$pack"
+          test "$(find release-assets -type f | wc -l)" -eq 1
+          unzip -t "$pack"
+          unzip -p "$pack" manifest.json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"]=="Aurelis Lyra" and d["version"]=="1.9.0" and d["entry"]=="liblevimusic.so"'
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Already released; refusing overwrite"; exit 1; fi
+          cat > release-notes.txt <<'NOTES'
+          - Expanded extension management with six slots, provider priorities, health checks, and automatic fallback.
+          - Added playback recovery and buffering detection with position preservation.
+          - Refined 3D lyrics stability, mixed-script segmentation, and adaptive device quality.
+          - Improved Library search, sorting, track selection, and timestamped additions.
+
+          **Note:** Embedded-only prerelease. Extensions use the Lyra manifest protocol; Orpheon ZIP/JavaScript plug-ins are not supported. Live-provider and in-game testing remain necessary. Library format LMPL3 reads older formats, but older builds cannot read LMPL3. Back up your library before downgrading; a pre-migration copy is retained on normal upgrade.
+          NOTES
+          gh release create "$TAG" "$pack" --target "$VERIFIED_SHA" --title "Aurelis Lyra v1.9.0 Beta4" --notes-file release-notes.txt --prerelease --latest=false
+          gh release view "$TAG" --json url,tagName,isPrerelease,assets
