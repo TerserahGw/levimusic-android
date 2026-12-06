@@ -42,6 +42,8 @@ jobs:
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_device_profile_smoke.cpp -o /tmp/lyra-device-profile && /tmp/lyra-device-profile
       - name: Verify global visual quality migration and Custom restore
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_visual_quality_smoke.cpp -o /tmp/lyra-visual-quality && /tmp/lyra-visual-quality
+      - name: Verify thermal and memory pressure hysteresis
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_runtime_pressure_smoke.cpp -o /tmp/lyra-pressure && /tmp/lyra-pressure
       - name: Verify extension priority, deduplication and active limits
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_extension_priority_smoke.cpp -o /tmp/lyra-extensions && /tmp/lyra-extensions
       - name: Verify library view sorting and bounded search
