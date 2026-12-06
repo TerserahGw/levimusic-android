@@ -12,6 +12,7 @@
 #include "LyraExtensionPriority.hpp"
 #include "LyraLibraryView.hpp"
 #include "LyraDeviceProfile.hpp"
+#include "LyraVisualQuality.hpp"
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
 #include "OreUIPalette.hpp"
@@ -2399,6 +2400,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",3,0,1,false},
     {"performanceMode","Adaptive performance",6,0,1,true},
+    {"globalVisualQuality","Global Visual Quality",6,0,3,false},
     {"uiQualityMode","Modern quality: Auto / Full / Lite / Minimal",6,0,3,false},
     {"engineProfile","Engine: Efficiency / Balanced / Performance",6,0,2,false},
     {"discoveryMode","Discovery: Auto / Music / YouTube",6,0,2,false},
@@ -2750,7 +2752,7 @@ class LeviMusic {
     void resetClassicBulkLocked(){classicBulk_=false;classicBulkScope_.clear();classicBulkIds_.clear();}
     bool autoModernDefault_=false;
     lyra_device::Tier deviceTier_=lyra_device::Tier::Mid;
-    std::atomic<int> uiQualityMode_{0};
+    std::atomic<int> uiQualityMode_{0},globalVisualQuality_{3};
     int coverCount_=0;
     std::map<std::string,std::string> coverImages_;
     int selected_=-1,page_=0,volume_=75,elapsed_=0,total_=0;
@@ -3287,7 +3289,8 @@ public:
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
             }
             deviceTier_=lyra_device::classify(ramMiB,std::thread::hardware_concurrency());
-            if(fresh){savedSettings_.try_emplace("engineProfile",std::to_string(lyra_device::engineDefault(deviceTier_)));if(deviceTier_==lyra_device::Tier::Low)savedSettings_.try_emplace("lyricQualityProfile","1");}
+            if(fresh){savedSettings_.try_emplace("engineProfile",std::to_string(lyra_device::engineDefault(deviceTier_)));}
+            lyra_quality::initialize(savedSettings_,fresh,int(deviceTier_));
             extensionRepoUrl_=remembered("extensionRepoUrl","");
             lm_defaults::migrateHud(savedSettings_);
             if(savedSettings_.find("hudLyricPosition")==savedSettings_.end())
@@ -3679,6 +3682,9 @@ private:
         if(restoringSettings_||k=="bridgeKey"||k.size()>40||v.size()>350||v.find('\n')!=v.npos)return;
         std::lock_guard lock(settingsFileMu_);
         savedSettings_[std::string(k)]=std::string(v);
+        writeSettingsLocked();
+    }
+    void writeSettingsLocked(){
         try{
             std::filesystem::create_directories(self_.getConfigDir());
             auto path=self_.getConfigDir()/"settings.conf";
@@ -3926,6 +3932,22 @@ private:
         lyricCv_.notify_one();
     }
     void setConfig(std::string_view k,std::string_view v){
+        const int qualityIndex=lyra_quality::index(k);
+        if(k=="globalVisualQuality"||qualityIndex>=0){
+            if(restoringSettings_){
+                if(k=="globalVisualQuality"){globalVisualQuality_=lyra_quality::digit(v,3,3);return;}
+            }else{
+                const int value=lyra_quality::digit(v,qualityIndex<0?3:lyra_quality::limits[size_t(qualityIndex)],-1);
+                if(value<0)return;
+                {std::lock_guard lock(settingsFileMu_);
+                    if(qualityIndex<0)lyra_quality::select(savedSettings_,value);else lyra_quality::edit(savedSettings_,qualityIndex,value);
+                    const auto values=lyra_quality::read(savedSettings_);
+                    uiQualityMode_=values[0];lm_world3d::lyricQualityProfile=values[1];lm_world3d::lyricFxQuality=values[2];
+                    globalVisualQuality_=lyra_quality::mode(savedSettings_);writeSettingsLocked();
+                }
+                paint();return;
+            }
+        }
         if(k=="hudPresetSave"||k=="hudPresetApply"||k=="hudPresetDelete"){
             if(restoringSettings_||(v!="true"&&v!="1"))return;
             const std::string slot="hud_custom_"+std::to_string(hudPresetSlot_.load());
@@ -4731,6 +4753,7 @@ private:
         if(k=="engineProfile")return engineProfile_;
         if(k=="discoveryMode")return discoveryMode_;
         if(k=="performanceMode")return adaptivePerformance_;
+        if(k=="globalVisualQuality")return globalVisualQuality_;
         if(k=="uiQualityMode")return uiQualityMode_;
         if(k=="crossfade")return crossfade_;
         if(k=="crossfadeSeconds")return crossfadeSeconds_;
@@ -5952,6 +5975,7 @@ private:
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
+                        else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,4>{"Low","Medium","High","Custom"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="uiQualityMode")displayValue=std::array<const char*,4>{"Auto","Full","Lite","Minimal"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,4>{"Adaptive","Efficiency","Balanced","Quality"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricFxQuality")displayValue=std::array<const char*,3>{"Low","Balanced","High"}[size_t(std::clamp(value,0,2))];
