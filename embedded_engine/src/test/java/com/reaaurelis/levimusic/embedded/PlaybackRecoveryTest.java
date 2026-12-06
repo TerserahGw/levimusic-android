@@ -24,6 +24,16 @@ public class PlaybackRecoveryTest {
         assertFalse(w.stalled(50000,true,true,5300));
         assertTrue(w.stalled(65000,true,true,5300));
     }
+    @Test public void resolverDeadlineAndPrefetchValidation(){
+        long deadline=PlaybackRecovery.resolveDeadline(1000);
+        assertFalse(PlaybackRecovery.resolveExpired(0,99999));
+        assertFalse(PlaybackRecovery.resolveExpired(deadline,35999));
+        assertTrue(PlaybackRecovery.resolveExpired(deadline,36000));
+        assertFalse(PlaybackRecovery.hasCandidates(""));
+        assertFalse(PlaybackRecovery.hasCandidates("{\"urls\":[]}"));
+        assertFalse(PlaybackRecovery.hasCandidates("{\"error\":\"network\"}"));
+        assertTrue(PlaybackRecovery.hasCandidates("{\"urls\":[\"https://example.org/audio\"]}"));
+    }
     @Test public void resumePreservesPosition(){
         assertEquals(34567,PlaybackRecovery.resume(34567,180000));
         assertEquals(0,PlaybackRecovery.resume(-10,100));
