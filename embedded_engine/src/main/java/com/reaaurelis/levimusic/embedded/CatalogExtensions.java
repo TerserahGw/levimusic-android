@@ -13,6 +13,24 @@ import java.util.concurrent.TimeUnit;
 final class CatalogExtensions {
     private static final Map<String,Long> retryAt=new LinkedHashMap<>();
     private static final Set<String> verified=new LinkedHashSet<>();
+    private static final Map<String,String> trackOrigins=new LinkedHashMap<>(16,.75f,true);
+    private static synchronized void rememberTracks(String url,JSONArray rows){
+        for(int i=0;i<Math.min(24,rows.length());i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null)continue;
+            String id=row.optString("id");if(id.matches("[A-Za-z0-9_-]{11}"))trackOrigins.put(id,url);
+        }
+        while(trackOrigins.size()>256)trackOrigins.remove(trackOrigins.keySet().iterator().next());
+    }
+    static String resolve(String id,JSONArray enabled){
+        if(enabled==null||Thread.currentThread().isInterrupted())return "";
+        String provider;synchronized(CatalogExtensions.class){provider=trackOrigins.get(id);}
+        if(provider==null)return "";
+        for(int i=0;i<Math.min(2,enabled.length());i++){
+            if(provider.equals(endpoint(enabled.optString(i))))return HostedCatalogFallback.resolveExtension(provider,id);
+        }
+        return "";
+    }
+    static synchronized void clearOrigins(){trackOrigins.clear();}
     private CatalogExtensions(){}
     static String endpoint(String input){
         if(input==null||input.length()>300)return "";
@@ -64,7 +82,7 @@ final class CatalogExtensions {
                 JSONObject response=new JSONObject(result);
                 JSONArray rows=response.optJSONArray("tracks");
                 if(rows!=null&&rows.length()>0){
-                    response.put("source","extension");
+                    response.put("source","extension");rememberTracks(url,rows);
                     synchronized(CatalogExtensions.class){retryAt.remove(url);verified.add(url);while(verified.size()>16)verified.remove(verified.iterator().next());}
                     return response.toString();
                 }

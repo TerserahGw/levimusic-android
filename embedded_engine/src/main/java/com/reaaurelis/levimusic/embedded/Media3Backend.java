@@ -10,6 +10,9 @@ import androidx.media3.common.Player;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import okhttp3.HttpUrl;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.audio.AudioSink;
@@ -39,7 +42,13 @@ final class Media3Backend implements AsyncPlayback.Backend {
             }
             @Override public void onPlayerError(PlaybackException error){listener.error();}
         });
-        p.setMediaItem(MediaItem.fromUri(url));if(seek>0)p.seekTo(seek);p.prepare();
+        if(url.startsWith("lyra-extension:")){
+            HttpUrl audio=HttpUrl.parse(url.substring("lyra-extension:".length()));
+            if(audio==null||!HostedCatalogFallback.sameOrigin(audio,audio)){listener.error();return;}
+            OkHttpDataSource.Factory factory=new OkHttpDataSource.Factory(HostedCatalogFallback.audioClient(audio));
+            p.setMediaSource(new ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(audio.toString())));
+        }else p.setMediaItem(MediaItem.fromUri(url));
+        if(seek>0)p.seekTo(seek);p.prepare();
     }
     public void play(){p.play();}
     public void pause(){p.pause();}

@@ -33,3 +33,7 @@ Both interfaces support user-configured HTTPS repository URLs. Index requests ar
 ## Metadata script runtime
 
 Optional `script` is an array of up to 12 loop-free instructions. Fields are limited to title and artist. Operations: trim, replace (literal from/to), prefix, suffix, lowercase, dropIfEmpty, dropIfContains. Strings and results are bounded. Example: `{"op":"replace","field":"title","from":"[Official]","to":""}`. No arbitrary JavaScript, Java reflection, storage or network access is provided.
+
+## Authorized progressive audio fallback
+
+A manifest may declare `streamPath` (same-origin route) and optional `streamIdParameter` (default id). The provider returns `{"authorized":true,"url":"https://catalog.example/audio.mp3","mime":"audio/mpeg"}` for media it has permission to distribute. The assertion is not independent proof of rights. Only a track returned by that still-enabled source in the current process is eligible, and only if built-in audio resolution yields no URL. Media3 and asynchronous preparation must be enabled. The fallback uses a restricted OkHttp data source, same HTTPS origin, public DNS, no redirect, and progressive audio only. No DRM, account credentials, external download integration, arbitrary URLs, or Platform MediaPlayer fallback for extension audio. A real authorized provider is required for runtime testing.

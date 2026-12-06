@@ -13,6 +13,41 @@ final class HostedCatalogFallback {
             for(java.net.InetAddress address:addresses)if(!publicAddress(address))throw new java.net.UnknownHostException("Non-public extension endpoint");
             return addresses;
         }).proxy(java.net.Proxy.NO_PROXY).connectionPool(new ConnectionPool(2,1,TimeUnit.MINUTES)).build();
+    static OkHttpClient audioClient(HttpUrl origin){
+        return EXTENSION_CLIENT.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(15,TimeUnit.SECONDS)
+            .addInterceptor(chain->{
+                if(!sameOrigin(origin,chain.request().url()))throw new java.io.IOException("External audio origin rejected");
+                return chain.proceed(chain.request());
+            }).build();
+    }
+    static boolean sameOrigin(HttpUrl origin,HttpUrl url){
+        return origin!=null&&url!=null&&origin.isHttps()&&url.isHttps()&&origin.host().equals(url.host())&&origin.port()==url.port()&&url.username().isEmpty()&&url.password().isEmpty()&&url.fragment()==null;
+    }
+    static HttpUrl manifestStreamUrl(HttpUrl manifest,JSONObject spec,String id){
+        if(!CatalogManifest.valid(spec)||manifest==null||!manifest.isHttps()||id==null||!id.matches("[A-Za-z0-9_-]{11}"))return null;
+        String path=spec.optString("streamPath"),param=spec.optString("streamIdParameter","id");
+        if(path.length()>180||!path.matches("/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*")||!param.matches("[A-Za-z][A-Za-z0-9_]{0,31}"))return null;
+        return manifest.newBuilder().encodedPath(path).query(null).fragment(null).addQueryParameter(param,id).build();
+    }
+    static String streamCandidate(HttpUrl manifest,JSONObject reply){
+        if(reply==null||!reply.optBoolean("authorized",false))return "";
+        String mime=reply.optString("mime");
+        if(!Set.of("audio/mpeg","audio/mp4","audio/aac","audio/ogg","audio/flac","audio/wav","audio/x-wav","audio/webm").contains(mime))return "";
+        String raw=reply.optString("url");if(raw.length()>4096)return "";
+        HttpUrl audio=HttpUrl.parse(raw);
+        if(!sameOrigin(manifest,audio))return "";
+        return "lyra-extension:"+audio.toString();
+    }
+    static String resolveExtension(String manifestUrl,String id){
+        try{
+            HttpUrl manifest=HttpUrl.parse(manifestUrl);if(manifest==null||!manifest.encodedPath().endsWith(".json"))return "";
+            JSONObject spec=CatalogManifest.cached(manifestUrl,System.nanoTime());
+            if(spec==null){spec=get(manifest,true,32768L);CatalogManifest.remember(manifestUrl,spec,System.nanoTime());}
+            HttpUrl endpoint=manifestStreamUrl(manifest,spec,id);
+            if(endpoint==null||Thread.currentThread().isInterrupted())return "";
+            return streamCandidate(manifest,get(endpoint,true,32768L));
+        }catch(Exception|LinkageError e){return "";}
+    }
     static boolean publicAddress(java.net.InetAddress a){
         if(a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||a.isMulticastAddress())return false;
         byte[] b=a.getAddress();

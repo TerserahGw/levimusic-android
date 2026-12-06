@@ -2017,10 +2017,10 @@ public:
         if(spectrumAvailable_)try{bass_=std::stof(optString(e,j,"bass"));mid_=std::stof(optString(e,j,"mid"));treble_=std::stof(optString(e,j,"treble"));onset_=std::stof(optString(e,j,"onset"));bpm_=std::stof(optString(e,j,"bpm"));confidence_=std::stof(optString(e,j,"confidence"));beats_=std::stoull(optString(e,j,"beatCount"));}catch(...){spectrumAvailable_=false;}
         e->DeleteLocalRef(j);
     }
-    bool startEmbedded(JNIEnv* e,const std::string& id,int vol,int resume,bool media3,bool fade,int sec,bool norm,bool meter,const std::string& localPath={}){
+    bool startEmbedded(JNIEnv* e,const std::string& id,int vol,int resume,bool media3,bool fade,int sec,bool norm,bool meter,const std::string& localPath={},const std::string& extensionSlots="[]"){
         if(localPath.empty()&&(id.size()!=11||id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos))return false;
         std::string body="{\"cmd\":\"start\",\"id\":"+jsonQuoted(id)+",\"localPath\":"+jsonQuoted(localPath)+",\"volume\":"+std::to_string(vol)+",\"seek\":"+std::to_string(resume)+
-            ",\"media3\":"+yes(media3)+",\"fade\":"+yes(fade)+",\"seconds\":"+std::to_string(sec)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+",\"environment\":"+std::to_string(env_)+"}";
+            ",\"media3\":"+yes(media3)+",\"fade\":"+yes(fade)+",\"seconds\":"+std::to_string(sec)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+",\"environment\":"+std::to_string(env_)+",\"extensions\":"+extensionSlots+"}";
         if(cmd(body)!="ok")return false;
         legacy_.release(e);embedded_=true;state_="loading";playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
     }
@@ -2781,6 +2781,15 @@ class LeviMusic {
     std::atomic<int> extensionRepoCount_{0},extensionRepoTarget_{0};
     std::atomic<bool> extensionRepoBusy_{false};
     std::string extensionRepoUrl_,extensionRepoError_;
+    std::string enabledCatalogExtensions()const{
+        std::string extensions="[";
+        for(int i=0;i<2;++i){const auto slot=std::to_string(i);
+            if(remembered(("extensionEnabled"+slot).c_str(),"false")!="true")continue;
+            auto url=remembered(("extensionUrl"+slot).c_str(),"");if(url.empty())continue;
+            if(extensions.size()>1)extensions+=',';extensions+=jsonQuoted(url);
+        }
+        return extensions+"]";
+    }
     bool requestExtensionRepository(const std::string& url){
         if(url.size()>300||!url.starts_with("https://")||url.size()<=8||url.find_first_of(" @?#\\\r\t\n")!=std::string::npos)return false;
         std::lock_guard lock(mu_);
@@ -6836,7 +6845,7 @@ private:
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
                     if(asyncPreparation_)player.tuning(audioQuality_,bandsCsv());
-                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())))){
+                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())),{},enabledCatalogExtensions())){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
                     // Compatibility fallback: same resolver and blocking platform player as 1.7.3.

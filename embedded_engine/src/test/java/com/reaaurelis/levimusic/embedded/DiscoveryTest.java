@@ -160,6 +160,19 @@ public class DiscoveryTest {
         script.put(new JSONObject().put("op","replace").put("field","url").put("from","x").put("to","y"));
         assertFalse(CatalogManifest.valid(spec));
     }
+    @Test public void streamCandidatesAreAuthorizedAndSameOrigin()throws Exception{
+        okhttp3.HttpUrl origin=okhttp3.HttpUrl.get("https://catalog.example/source.json");
+        JSONObject spec=new JSONObject().put("schema","aurelis.catalog.v1").put("streamPath","/media/resolve");
+        assertEquals("abcdefghijk",HostedCatalogFallback.manifestStreamUrl(origin,spec,"abcdefghijk").queryParameter("id"));
+        assertNull(HostedCatalogFallback.manifestStreamUrl(origin,spec.put("streamPath","//evil.example"),"abcdefghijk"));
+        JSONObject result=new JSONObject().put("url","https://catalog.example/audio.mp3").put("mime","audio/mpeg");
+        assertEquals("",HostedCatalogFallback.streamCandidate(origin,result));
+        result.put("authorized",true);
+        assertEquals("lyra-extension:https://catalog.example/audio.mp3",HostedCatalogFallback.streamCandidate(origin,result));
+        for(String url:new String[]{"https://other.example/a.mp3","http://catalog.example/a.mp3","https://catalog.example:8443/a.mp3","https://user@catalog.example/a.mp3"})
+            assertEquals("",HostedCatalogFallback.streamCandidate(origin,result.put("url",url)));
+        assertEquals("",HostedCatalogFallback.streamCandidate(origin,result.put("url","https://catalog.example/a.m3u8").put("mime","application/vnd.apple.mpegurl")));
+    }
     @Test public void extensionArtworkNeverUsesProviderHost(){
         assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",HostedCatalogFallback.artwork("abcdefghijk","https://private.example/cover",true));
         assertEquals("",HostedCatalogFallback.artwork("bad","https://private.example/cover",true));
