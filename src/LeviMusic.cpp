@@ -128,7 +128,11 @@ struct Track {
     std::string art;
     std::string imageId;
     std::string album{},kind{},artistId{},albumId{};
+    int64_t addedAt=0;
 };
+int64_t libraryAddedNow(){
+    return std::clamp<int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(),1,lm_library::maxAddedAt);
+}
 bool catalogEntity(std::string_view id){return id.starts_with("browse:");}
 bool saveableCatalogEntity(std::string_view id){return id.starts_with("browse:MPRE")||id.starts_with("browse:VL");}
 bool saveableCatalogQuery(std::string_view query){return query.starts_with("@browse:MPRE")||query.starts_with("@browse:VL");}
@@ -3312,7 +3316,8 @@ public:
             for(const char* key:{"useBridge","bridgeKey","embeddedEngine"}) savedSettings_.erase(key);
             auto dir=self_.getConfigDir();
             bool loaded=readLocalPlaylists(dir/"playlists.dat");
-            if(!loaded)loaded=readLocalPlaylists(dir/"playlists.dat.bak");
+            if(!loaded){loaded=readLocalPlaylists(dir/"playlists.dat.bak");libraryReadFromBackup_=loaded;}
+            libraryStorageBlocked_=!loaded&&(std::filesystem::exists(dir/"playlists.dat")||std::filesystem::exists(dir/"playlists.dat.bak"));
             // Never replace a corrupt existing library with a migration.
             if(loaded||(!std::filesystem::exists(dir/"playlists.dat")&&!std::filesystem::exists(dir/"playlists.dat.bak"))){
                 EnvScope migration(vm_);if(migration)importLegacyPlaylistBackup(migration.env);
@@ -3700,7 +3705,9 @@ private:
             localPlaylists_=std::move(loaded);return true;
         }catch(...){return false;}
     }
+    bool libraryReadFromBackup_=false,libraryStorageBlocked_=false;
     bool saveLocalPlaylists(){
+        if(libraryStorageBlocked_)return false;
         try{
             auto dir=self_.getConfigDir();std::filesystem::create_directories(dir);
             auto path=dir/"playlists.dat",tmp=dir/"playlists.dat.tmp";
@@ -3709,10 +3716,17 @@ private:
             {std::lock_guard metadataLock(collectionMetaMu_);if(!lm_library::write(file,localPlaylists_,collectionMeta_))return false;}
             file.flush();if(!file)return false;
             file.close();if(!file||std::filesystem::file_size(tmp)>64'000'000)return false;
-            if(std::filesystem::exists(path)){
+            if(std::filesystem::exists(path)&&!libraryReadFromBackup_){
+                // Keep a one-time downgrade copy of the last pre-LMPL3 library.
+                std::ifstream old(path,std::ios::binary);std::string header;
+                if(lm_library::readField(old,header,5)&&(header=="LMPL1"||header=="LMPL2")){
+                    auto legacy=dir/"playlists.pre-lmpl3.dat";
+                    if(!std::filesystem::exists(legacy))std::filesystem::copy_file(path,legacy);
+                }
                 std::filesystem::copy_file(path,backup,std::filesystem::copy_options::overwrite_existing);
             }
             std::filesystem::rename(tmp,path);
+            libraryReadFromBackup_=false;
             return true;
         }catch(...){return false;}
     }
@@ -3760,7 +3774,7 @@ private:
                 if(!lyra_migration::supportedId(t.id)){++skipped;continue;} // retain unsupported source IDs in original export
                 if(t.title.empty()||t.title.size()>400||t.artist.size()>350||t.art.size()>1000)return;
                 if(t.art.rfind("https://",0)!=0)t.art.clear();
-                incoming.push_back(std::move(t));
+                t.addedAt=libraryAddedNow();incoming.push_back(std::move(t));
             }
             env->DeleteLocalRef(tracks);env->DeleteLocalRef(item);
             if(!lyra_migration::merge(merged,name,incoming,added))return;
@@ -6668,7 +6682,7 @@ private:
                 box(l.savedInput,withAlpha(ambientCard,210),10.f);
                 text(l.savedInput.x+9*u,l.savedInput.y+21*u,"Back to library",11.2f*u,C_DIM,45);
                 box(l.savedCreate,withAlpha(ambientAccent,220),10.f);
-                const char* sortLabels[]={"ORDER","TITLE","ARTIST","REVERSE"};
+                const char* sortLabels[]={"ORDER","TITLE","ARTIST","ADDED"};
                 text(l.savedCreate.x+5*u,l.savedCreate.y+19*u,sortLabels[librarySortMode_.load()],8.3f*u,C_TEXT,8);
                 if(!classicBulk)text(l.right.x+16*u,l.right.y+115*u,
                      activePlaylist.starts_with(LibrarySearchPrefix)?"Search results":activePlaylist.empty()?"SAVED PLAYLIST":libraryLabel(activePlaylist,localFolder),
@@ -7287,6 +7301,7 @@ private:
                         const auto count=songs.size();
                         std::vector<Track> previous;CollectionMeta previousMeta;
                         if(replacing)previous=std::move(localPlaylists_[name]);
+                        lyra_library_view::stamp(songs,previous,libraryAddedNow());
                         localPlaylists_[name]=std::move(songs);
                         {std::lock_guard metaLock(collectionMetaMu_);if(replacing)previousMeta=collectionMeta_.at(name);collectionMeta_[name]=std::move(meta);}
                         if(!saveLocalPlaylists()){
@@ -7327,7 +7342,7 @@ private:
                         auto it=localPlaylists_.find(dest);if(it==localPlaylists_.end())break;
                         auto old=it->second;
                         for(const auto& t:tracks){if(op=="remove")std::erase_if(it->second,[&](const Track& x){return x.id==t.id;});
-                            else if(it->second.size()<5000&&std::none_of(it->second.begin(),it->second.end(),[&](const Track& x){return x.id==t.id;}))it->second.push_back(t);}
+                            else if(it->second.size()<5000&&std::none_of(it->second.begin(),it->second.end(),[&](const Track& x){return x.id==t.id;})){auto added=t;added.addedAt=libraryAddedNow();it->second.push_back(std::move(added));}}
                         if(!saveLocalPlaylists())it->second=std::move(old);
                         {std::lock_guard lock(mu_);if(activePlaylist_==dest&&libraryMode_==2){results_=it->second;lyra_library_view::sort(results_,librarySortMode_);}playlistNames_.clear();playlistNames_.push_back("Offline");playlistNames_.push_back("Recently Added");for(auto mix:SmartMixNames)if(!localPlaylists_.contains(std::string(mix)))playlistNames_.emplace_back(mix);for(const auto& p:localPlaylists_)if(p.first!="Recently Added")playlistNames_.push_back(p.first);info_="Collection updated";}
                         break;
@@ -7475,7 +7490,8 @@ private:
                             if(localPlaylists_.contains(name)){
                                 update("Playlist already imported",name,"Rename it before importing again");break;
                             }
-                            localPlaylists_[name]=std::move(imported.tracks);
+                            lyra_library_view::stamp(imported.tracks,{},libraryAddedNow());
+                             localPlaylists_[name]=std::move(imported.tracks);
                             if(!saveLocalPlaylists()){
                                 localPlaylists_.erase(name);update("Playlist save failed",name,"Check storage");break;
                             }
@@ -7603,12 +7619,12 @@ private:
                         if(songs.size()>=5000){update("Playlist full",name,"Maximum 5000 songs");break;}
                         if(std::none_of(songs.begin(),songs.end(),
                             [&](const Track& song){return song.id==track.id;})){
-                            songs.push_back(track);
+                            track.addedAt=libraryAddedNow();songs.push_back(track);
                             if(!saveLocalPlaylists()){
                                 songs.pop_back();update("Playlist save failed",name,"Check free storage");break;
                             }
                         }
-                        if(name!="Recently Added"&&(localPlaylists_.contains("Recently Added")||localPlaylists_.size()<500)){auto& recent=localPlaylists_["Recently Added"];std::erase_if(recent,[&](const Track& t){return t.id==track.id;});recent.insert(recent.begin(),track);if(recent.size()>5000)recent.resize(5000);saveLocalPlaylists();}
+                        if(track.addedAt>0&&name!="Recently Added"&&(localPlaylists_.contains("Recently Added")||localPlaylists_.size()<500)){auto& recent=localPlaylists_["Recently Added"];auto previous=recent;std::erase_if(recent,[&](const Track& t){return t.id==track.id;});recent.insert(recent.begin(),track);if(recent.size()>5000)recent.resize(5000);if(!saveLocalPlaylists())recent=std::move(previous);}
                         update("Added to playlist",name,track.title);break;
                     }
                     case Action::PlaylistRemove:{
@@ -7664,7 +7680,7 @@ private:
                         auto split=job.query.find('\n');if(split==std::string::npos)break;auto op=job.query.substr(0,split),id=job.query.substr(split+1);
                         if(op=="save"){
                             if(id.empty()||id.size()>96||libraryReadOnly(id)||id=="Offline"||localPlaylists_.contains(id)||localPlaylists_.size()>=500)break;
-                            {std::lock_guard lock(mu_);if(queueTracks_.empty())break;localPlaylists_[id]=queueTracks_;}
+                            {std::lock_guard lock(mu_);if(queueTracks_.empty())break;localPlaylists_[id]=queueTracks_;lyra_library_view::stamp(localPlaylists_[id],{},libraryAddedNow());}
                             if(!saveLocalPlaylists())localPlaylists_.erase(id);else{std::lock_guard lock(mu_);playlistNames_.push_back(id);info_="Queue saved as "+id;}break;
                         }
                         auto target=findManagedTrack(id);

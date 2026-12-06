@@ -211,7 +211,7 @@ main.appendChild(iconLabel('chevron','Back to library',back,'pill'));
 main.appendChild(heading('YOUR COLLECTION',librarySearchName?'Search results':name===localFolder?'All songs':libraryName(name.split('Local Storage / ').pop()),loaded?(state.playlistTracks||[]).length+' tracks':'Loading collection…'));
 if(!loaded){main.appendChild(node('p','muted','Loading…'));return;}
 var tools=node('div','quick library-actions');if(state.playlistTracks.length){tools.appendChild(iconLabel('play','Play all',function(){command('playlistPlay',state.playlistTracks[0].id);openPlayer();},'pill accent'));}
-tools.appendChild(button(['Original order','Title A–Z','Artist A–Z','Reverse order'][Number(state.librarySort)||0],function(){command('librarySort',(Number(state.librarySort)+1)%4);},'pill'));
+tools.appendChild(button(['Original order','Title A–Z','Artist A–Z','Recently added'][Number(state.librarySort)||0],function(){command('librarySort',(Number(state.librarySort)+1)%4);},'pill'));
 main.appendChild(tools);rows(main,sortedLibrary(state.playlistTracks),'playlist');return;
 }
 main.appendChild(heading('YOUR COLLECTION','Library','Your music, neatly organized.'));if(collectionFeedback())main.appendChild(node('p','muted',collectionFeedback()));

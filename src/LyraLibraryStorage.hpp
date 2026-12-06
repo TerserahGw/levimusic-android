@@ -1,5 +1,7 @@
 #pragma once
 #include <istream>
+#include <cstdint>
+#include <charconv>
 #include <ostream>
 #include <iomanip>
 #include <map>
@@ -34,6 +36,13 @@ inline bool readField(std::istream& file,std::string& value,size_t max){
     return false;
 }
 inline constexpr size_t maxTotalTracks=100000;
+inline constexpr int64_t maxAddedAt=253402300799999LL;
+inline bool readAddedAt(std::istream& file,int64_t& value){
+    std::string token;
+    if(!readField(file,token,15))return false;
+    auto result=std::from_chars(token.data(),token.data()+token.size(),value);
+    return result.ec==std::errc{}&&result.ptr==token.data()+token.size()&&value>=0&&value<=maxAddedAt;
+}
 inline bool sourceValid(std::string_view s){
     return s.size()<=1100&&(s.starts_with("@browse:MPRE")||s.starts_with("@browse:VL"));
 }
@@ -46,7 +55,7 @@ template<class Track> bool validTrack(const Track& t){
 template<class Track>
 bool read(std::istream& file,std::map<std::string,std::vector<Track>>& destination,std::map<std::string,CollectionMeta>& destinationMeta){
     std::string header;size_t count=0;
-    if(!(file>>header>>count)||(header!="LMPL1"&&header!="LMPL2")||count>500)return false;
+    if(!readField(file,header,5)||!(file>>count)||(header!="LMPL1"&&header!="LMPL2"&&header!="LMPL3")||count>500)return false;
     std::map<std::string,std::vector<Track>> loaded;
     std::map<std::string,CollectionMeta> metadata;
     std::set<std::string> identities;
@@ -55,7 +64,7 @@ bool read(std::istream& file,std::map<std::string,std::vector<Track>>& destinati
         std::string name;size_t size=0;
         if(!readField(file,name,120)||!(file>>size)||name.empty()||size>5000||size>maxTotalTracks-totalTracks||loaded.contains(name))return false;
         totalTracks+=size;
-        if(header=="LMPL2"){
+        if(header!="LMPL1"){
             CollectionMeta m;
             if(!readField(file,m.source,1100)||!readField(file,m.title,400)||!readField(file,m.artist,350)||!readField(file,m.art,1000)||!validMeta(m))return false;
             if(!m.source.empty()){
@@ -67,6 +76,7 @@ bool read(std::istream& file,std::map<std::string,std::vector<Track>>& destinati
         for(size_t j=0;j<size;++j){
             Track t;
             if(!readField(file,t.id,350)||!readField(file,t.title,400)||!readField(file,t.artist,350)||!readField(file,t.art,1000)||!validTrack(t))return false;
+            if(header=="LMPL3"&&!readAddedAt(file,t.addedAt))return false;
             songs.push_back(std::move(t));
         }
     }
@@ -86,7 +96,7 @@ bool write(std::ostream& file,const std::map<std::string,std::vector<Track>>& co
         if(entry.second.size()>maxTotalTracks-totalTracks)return false;
         totalTracks+=entry.second.size();
     }
-    file<<"LMPL2 "<<collections.size()<<'\n';
+    file<<"LMPL3 "<<collections.size()<<'\n';
     for(const auto& [name,songs]:collections){
         if(name.empty()||name.size()>120||songs.size()>5000)return false;
         file<<std::quoted(name)<<' '<<songs.size()<<'\n';
@@ -94,8 +104,8 @@ bool write(std::ostream& file,const std::map<std::string,std::vector<Track>>& co
         const auto& m=it==metadata.end()?empty:it->second;
         file<<std::quoted(m.source)<<' '<<std::quoted(m.title)<<' '<<std::quoted(m.artist)<<' '<<std::quoted(m.art)<<'\n';
         for(const auto& t:songs){
-            if(!validTrack(t))return false;
-            file<<std::quoted(t.id)<<' '<<std::quoted(t.title)<<' '<<std::quoted(t.artist)<<' '<<std::quoted(t.art)<<'\n';
+            if(!validTrack(t)||t.addedAt<0||t.addedAt>maxAddedAt)return false;
+            file<<std::quoted(t.id)<<' '<<std::quoted(t.title)<<' '<<std::quoted(t.artist)<<' '<<std::quoted(t.art)<<' '<<t.addedAt<<'\n';
         }
     }
     return bool(file);
