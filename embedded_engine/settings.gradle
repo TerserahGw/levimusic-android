@@ -1,3 +1,23 @@
 pluginManagement { repositories { gradlePluginPortal(); mavenCentral(); google() } }
-dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { mavenCentral(); google(); maven { url 'https://jitpack.io' } } }
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        // On a transient Central failure in CI, resolve only the two affected
+        // modules from Central's alternate official hostname, at the same versions.
+        if (System.getenv('LYRA_KOTLIN_CENTRAL_MIRROR') == '1') {
+            exclusiveContent {
+                forRepository {
+                    maven { name = 'KotlinCentralAlternate'; url = uri('https://repo1.maven.org/maven2/') }
+                }
+                filter {
+                    includeVersion('org.jetbrains.kotlin', 'kotlin-stdlib', '1.9.10')
+                    includeVersion('org.jetbrains.kotlin', 'kotlin-stdlib-common', '1.9.10')
+                }
+            }
+        }
+        mavenCentral()
+        google()
+        maven { url 'https://jitpack.io' }
+    }
+}
 rootProject.name='LeviMusicEmbeddedEngine'

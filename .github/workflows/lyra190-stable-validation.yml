@@ -265,12 +265,28 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+          cache-read-only: false
 
       - name: Build isolated embedded music engine
         shell: bash
         run: |
           set -euo pipefail
-          gradle -p embedded_engine testDebugUnitTest assembleRelease --no-daemon
+          # Retry transient repository failures only. Never skip tests or accept a failed build.
+          for attempt in 1 2 3; do
+            if [[ "$attempt" == 1 ]]; then
+              unset LYRA_KOTLIN_CENTRAL_MIRROR
+            else
+              export LYRA_KOTLIN_CENTRAL_MIRROR=1
+            fi
+            if gradle -p embedded_engine testDebugUnitTest assembleRelease --no-daemon --console=plain 2>&1 | tee /tmp/lyra-gradle.log; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eiq 'status code (429|502|503|504)|Read timed out|Connect timed out|Connection reset|Connection refused|Temporary failure in name resolution' /tmp/lyra-gradle.log; then
+              exit 1
+            fi
+            echo "::warning::Transient dependency repository failure; retrying with alternate Maven Central endpoint for affected Kotlin artifacts."
+            sleep "$((attempt * 30))"
+          done
           mapfile -t packages < <(find embedded_engine/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f)
           [[ "${#packages[@]}" == 1 ]]
           python3 embedded_engine/repack_lossless.py "${packages[0]}" build/embedded-engine.jar
