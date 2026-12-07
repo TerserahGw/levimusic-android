@@ -2430,14 +2430,14 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFxParticles","Sparkle particles",10,0,1,true},
     {"lyricFxTrail","Motion trail",10,0,1,true},
     {"lyricFxIntensity","Effects intensity (%)",10,0,100,false},
-    {"lyricFxQuality","Effect quality",10,0,2,false},
+    {"lyricFxQuality","Effect quality",10,0,3,false},
     {"hudSize","Compact HUD size (%)",3,55,125,false},
     {"hudX","Compact HUD horizontal (%)",3,0,100,false},
     {"hudY","Compact HUD vertical (%)",3,0,100,false},
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",3,0,1,false},
     {"performanceMode","Adaptive performance",6,0,1,true},
-    {"globalVisualQuality","Global Visual Quality",6,0,3,false},
+    {"globalVisualQuality","Global Visual Quality",6,0,4,false},
     {"uiQualityMode","Modern quality: Auto / Full / Lite / Minimal",6,0,3,false},
     {"engineProfile","Engine: Efficiency / Balanced / Performance",6,0,2,false},
     {"discoveryMode","Discovery: Auto / Music / YouTube",6,0,2,false},
@@ -2551,7 +2551,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricReactiveStardust","Reactive stardust (%)",14,0,100,false},
     {"lyricReactiveTrail","Motion trail strength (%)",14,0,100,false},
     {"lyricAdaptiveQuality","Adaptive visual quality",14,0,1,true},
-    {"lyricQualityProfile","Visual quality profile",10,0,3,false},
+    {"lyricQualityProfile","Visual quality profile",10,0,4,false},
     {"lyricFrequencyWave","Frequency wave strength (%)",14,0,100,false},
     {"lyricThirdStabilization","Third person stabilization (%)",16,0,100,false},
     {"lyricScreenFraming","Third person framing (%)",16,0,100,false},
@@ -3440,7 +3440,7 @@ public:
             .config("lyricFxParticles","3D Sparkle particles",pl::modmenu::ConfigType::Toggle,remembered("lyricFxParticles","false"))
             .config("lyricFxTrail","3D Motion trail",pl::modmenu::ConfigType::Toggle,remembered("lyricFxTrail","false"))
             .config("lyricFxIntensity","3D Effects intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxIntensity","60"),"0","100")
-            .config("lyricFxQuality","3D Effect quality (0-2)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxQuality","1"),"0","2")
+            .config("lyricFxQuality","3D Effect quality (0-3)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxQuality","1"),"0","3")
             .config("lyricAnimationStyle","3D Animation (0 Classic / 1 Edit / 2 Karaoke / 3 Cinematic / 4 Typewriter / 5 Wave / 6 Impact / 7 Elastic / 8 Drift)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationStyle","0"),"0","8")
             .config("lyricAnimationSpeed","3D Animation Speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationSpeed","100"),"50","200")
             .config("lyricMotionStrength","3D Motion Strength (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricMotionStrength","60"),"0","100")
@@ -3999,9 +3999,9 @@ private:
         const int qualityIndex=lyra_quality::index(k);
         if(k=="globalVisualQuality"||qualityIndex>=0){
             if(restoringSettings_){
-                if(k=="globalVisualQuality"){globalVisualQuality_=lyra_quality::digit(v,3,3);return;}
+                if(k=="globalVisualQuality"){globalVisualQuality_=lyra_quality::digit(v,4,3);return;}
             }else{
-                const int value=lyra_quality::digit(v,qualityIndex<0?3:lyra_quality::limits[size_t(qualityIndex)],-1);
+                const int value=lyra_quality::digit(v,qualityIndex<0?4:lyra_quality::limits[size_t(qualityIndex)],-1);
                 if(value<0)return;
                 {std::lock_guard lock(settingsFileMu_);
                     if(qualityIndex<0)lyra_quality::select(savedSettings_,value);else lyra_quality::edit(savedSettings_,qualityIndex,value);
@@ -4517,7 +4517,7 @@ private:
         } else if(k=="lyricFxIntensity") {
             try{lm_world3d::lyricFxIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="lyricFxQuality") {
-            try{lm_world3d::lyricFxQuality=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+            try{lm_world3d::lyricFxQuality=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
         } else if(k=="lyricPalette") {
             try{lm_world3d::lyricPalette=std::clamp(std::stoi(std::string(v)),0,9);}catch(...){}
         } else if(k=="lyricDistance") {
@@ -4693,7 +4693,7 @@ private:
         } else if(k=="lyricAdaptiveQuality") {
             lm_world3d::lyricAdaptiveQuality=v=="true"||v=="1";
         } else if(k=="lyricQualityProfile") {
-            try{lm_world3d::lyricQualityProfile=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+            try{lm_world3d::lyricQualityProfile=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
         } else if(k=="lyricFrequencyWave") {
             try{lm_world3d::lyricFrequencyWave=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="lyricThirdStabilization") {
@@ -6191,10 +6191,10 @@ private:
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,9>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom"}[size_t(std::clamp(value,0,8))];
                          else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,13>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom"}[size_t(std::clamp(value,0,12))];
-                         else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,4>{"Low","Medium","High","Custom"}[size_t(std::clamp(value,0,3))];
+                         else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,5>{"Low","Medium","High","Custom","Ultra"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="uiQualityMode")displayValue=std::array<const char*,4>{"Auto","Full","Lite","Minimal"}[size_t(std::clamp(value,0,3))];
-                        else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,4>{"Adaptive","Efficiency","Balanced","Quality"}[size_t(std::clamp(value,0,3))];
-                        else if(settingKey=="lyricFxQuality")displayValue=std::array<const char*,3>{"Low","Balanced","High"}[size_t(std::clamp(value,0,2))];
+                        else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,5>{"Adaptive","Efficiency","Balanced","Quality","Ultra"}[size_t(std::clamp(value,0,4))];
+                        else if(settingKey=="lyricFxQuality")displayValue=std::array<const char*,4>{"Low","Balanced","High","Ultra"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricFxColorA"||settingKey=="lyricFxColorB")displayValue=std::array<const char*,9>{"White","Sakura","Violet","Sky","Mint","Gold","Coral","Pearl","Lime"}[size_t(std::clamp(value,0,8))];
                         text(left,row.y+row.h*.36f,displayValue,9.8f*u,C_DIM,12);
                     }

@@ -4,6 +4,10 @@ int main(){
  using namespace lyra_ambient;
  assert(budget(0,0,0).count==48&&budget(1,0,0).radius==32.f&&budget(2,0,0).radius==50.f);
  assert(budget(2,2,0).count==48&&budget(2,0,50).count==160);
+ assert(budget(3,0,0).count>budget(2,0,0).count&&budget(3,1,0).count==400);
+ assert(std::abs(auroraRadius(50,0)-85.5f)<.001f&&auroraRadius(50,2)>auroraRadius(50,0));
+ assert(curtainOpacity(0)==0&&curtainOpacity(1)==0&&curtainOpacity(.4f)>.5f);
+ assert(curtainEnvelope(0,0)>.99f&&curtainEnvelope(3.14159265f,0)==0.f);
  Particle p{};const auto b=budget(2,0,0);
  for(unsigned i=0;i<100;++i){spawn(p,i,10,20,30,b);assert(std::hypot(p.x-10,p.z-30)<=50.001f);assert(std::abs(p.y-20)<=20.001f);assert(opacity(p,0,b.radius)==0.f);p.age=1;assert(opacity(p,0,b.radius)>.99f);assert(opacity(p,50,b.radius)==0.f);}
  assert(style(0,.1f)==3&&style(0,.9f)==5&&style(7,.1f)==7);

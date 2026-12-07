@@ -6,6 +6,7 @@ int main(){
  assert(color(0,white,.5f,0,cover[0],cover[2],cover)==white);
  assert(color(2,white,0,0,cover[0],cover[2],cover)==cover[0]);
  assert(color(4,white,1,0,cover[0],cover[2],cover)==cover[2]);
+ assert(qualityTier(4,3)==3&&qualityTier(0,3)==3&&budget(3,16)>budget(2,16));
  assert(budget(1,45)<budget(1,16));
  assert(optionalRoom(12760,45,.6f)==0);
  assert(optionalRoom(1500,16,1)>optionalRoom(1500,45,.6f));

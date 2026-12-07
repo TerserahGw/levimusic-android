@@ -66,7 +66,7 @@ inline float frequencyWave(float seconds,float coordinate,float bass,float mid,f
 }
 // Auto honors the legacy detail selection; static presets select their own
 // optional geometry budget. Hard frame-pressure limits always remain active.
-inline int qualityTier(int profile,int configured){return profile==0?std::clamp(configured,0,2):std::clamp(profile-1,0,2);}
+inline int qualityTier(int profile,int configured){return profile==0?std::clamp(configured,0,3):std::clamp(profile-1,0,3);}
 inline float qualityGain(int profile,bool automatic,float frameMs){(void)profile;return automatic?std::clamp(30.f/std::max(16.7f,frameMs),.30f,1.f):1.f;}
 // Soft glow uses the existing single optional quad, not extra layers.
 struct GlowProfile{float size,opacity;};
@@ -79,7 +79,7 @@ inline float shadowOpacity(float coverage){return .78f*std::clamp(coverage,0.f,1
 enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8 };
 struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
 inline size_t budget(int quality,float frameMs){
-    size_t n=quality==0?1600:quality==2?12000:6000;
+    size_t n=quality==0?1600:quality==1?6000:quality==2?12000:16000;
     if(frameMs>40.f)n/=4;else if(frameMs>25.f)n/=2;
     return n;
 }

@@ -6,11 +6,14 @@
 namespace lyra_ambient {
 struct Budget{int count;float radius,height;int segments;};
 inline Budget budget(int quality,int pressure,float frameMs){
- constexpr std::array<Budget,3> tiers{{{48,16.f,6.f,24},{160,32.f,12.f,40},{400,50.f,20.f,64}}};
- return tiers[std::max(0,std::clamp(quality,0,2)-std::clamp(pressure,0,2)-(frameMs>42.f?1:0))];
+ constexpr std::array<Budget,4> tiers{{{48,16.f,6.f,24},{160,32.f,12.f,40},{400,50.f,20.f,64},{560,50.f,20.f,96}}};
+ return tiers[std::max(0,std::clamp(quality,0,3)-std::clamp(pressure,0,2)-(frameMs>42.f?1:0))];
 }
 inline float rand01(uint32_t x){x^=x>>16;x*=0x7feb352dU;x^=x>>15;x*=0x846ca68bU;x^=x>>16;return float(x&0xffffffU)/16777216.f;}
 inline float fade(float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);}
+inline float auroraRadius(float field,int layer){return 3.f*field*(.57f+.09f*float(layer));}
+inline float curtainEnvelope(float angle,int layer){return fade((std::cos(angle+float(layer)*2.0943951f)+.78f)/.55f);}
+inline float curtainOpacity(float v){return fade(v/.22f)*fade((1.f-v)/.62f);}
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
 template<class V> struct SpatialMotion{
  V center{},velocity{},sample{},target{};int64_t stamp=0;bool ready=false;

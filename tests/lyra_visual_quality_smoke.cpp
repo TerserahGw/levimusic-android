@@ -8,7 +8,8 @@ int main(){
  initialize(s,false,0);assert(mode(s)==2&&read(s)==preset(2));assert(select(s,3)&&read(s)==old);
  assert(select(s,1)&&edit(s,2,2));const Values edited{2,2,2};assert(mode(s)==3&&read(s)==edited);
  assert(select(s,2)&&select(s,3)&&read(s)==edited);assert(s.at("lyricGlobalScale")=="123");
- assert(!edit(s,2,3)&&!select(s,4)&&read(s)==edited);
+ assert(!edit(s,2,4)&&!select(s,5)&&read(s)==edited);
+ assert(select(s,4)&&mode(s)==4&&read(s)==preset(4));initialize(s,false,0);assert(mode(s)==4&&read(s)==preset(4));assert(select(s,3)&&read(s)==edited);
  Settings fresh;initialize(fresh,true,0);assert(mode(fresh)==0&&read(fresh)==preset(0));
  Settings malformed{{"visualCustom","999"},{"globalVisualQuality","bad"}};initialize(malformed,false,2);assert(mode(malformed)==3&&read(malformed)==defaults);
 }
