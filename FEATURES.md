@@ -1,6 +1,6 @@
-# Aurelis Lyra — Feature Guide (1.9.0 Beta1 development)
+# Aurelis Lyra — Feature Guide (1.9.0 Stable development)
 
-The current published stable is [LeviMusic v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3). Beta1 is Embedded-only and retains supported features from 1.8.3. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain; external source extensions and device-wide storage scanning are planned, not implemented in Beta1.
+The current published stable is [LeviMusic v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3). Lyra 1.9.0 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
 ## Library & discovery
 
@@ -70,6 +70,21 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 
 Native camera orientation is approximate; player and blocks may occlude world text. Shader bloom, terrain-aware occlusion and asynchronous FFT are not included. Test visual quality and frame rate on the exact device and game build.
 
-Modern UI defaults on the verified 1.26.66.1 profile unless a user setting already exists. Other builds default to Classic. Settings organize playback, HUD lyrics, 3D lyrics, flight/motion, visual effects, interface and engine/connection/keybind controls. Modern UI provides settings search and section reset. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
+On the supported Modern UI profile, fresh defaults depend on the device tier: Classic for Low, Modern Lite for Medium and Modern Full for High. Other builds default to Classic. Existing renderer settings are retained. Settings organize playback, HUD lyrics, 3D lyrics, flight/motion, visual effects, interface and engine/connection/keybind controls. Modern UI provides settings search and section reset. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
 
 Settings, playlists and histories are stored locally. Keep backups before updating. For build and release history, see [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
+
+## Global Visual Quality and Ambient Environment (1.9.0)
+
+- Low, Medium, High, Ultra and persistent Custom presets. Ultra is manually selected; device detection never automatically selects Ultra. Quality selection does not change the chosen layout, colors, font size, tracking mode or placement.
+- Adaptive Performance uses measured frame time plus available Android thermal and memory signals, where supported. Optional geometry is reduced before core lyrics; recovery is hysteretic. No specific FPS or hardware benchmark is promised.
+- Experimental Ambient Environment is off by default. Aurora, stars, fireflies, petals, dust, mixed styles, audio-reactive ground effects and album-palette transitions are available.
+- Three world-anchored aurora curtains have a nominal radius three times the corresponding Beta8 radius, an independent radius setting (25–150%), flowing arcs, vertical opacity and color gradients, and altitude-smoothed anchor crossfades.
+- Ultra increases ambient particle capacity from 400 to 560, ground segments from 64 to 96, curtain segments from 48 to 64 and gradient bands from three to five. It enables budgeted secondary particle and 3D lyric halos where permitted by settings and frame pressure. These are ceilings, not guarantees of visible counts.
+- Ground visualizer fades for confirmed water/gliding and sustained airborne movement according to the hide settings. Native state availability depends on the game profile. Ground position is player-relative, not terrain-conforming.
+- The aurora is simulated geometry, not a true volumetric shader. Actual in-game rendering, depth behavior, frame pacing and native sky/time-of-day integration require separate verification; no time-of-day adaptation is claimed.
+- Capsule line splitting preserves UTF-8 offsets for karaoke and estimates untimed part transitions by codepoint count, rather than UTF-8 byte count.
+
+## Compatibility and upgrade
+
+Keep a backup of settings, playlists and downloads before upgrading. LMPL3 reads older library formats, but older builds cannot read LMPL3. Bridge-private files and unsupported IDs are not automatically migrated. Live provider availability, Minecraft profile support and real-device performance are not guaranteed by host tests.
