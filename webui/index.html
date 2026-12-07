@@ -362,6 +362,24 @@ allSettings.set("ambientGroundHideFlight",["ambientGroundHideFlight","Hide durin
 allSettings.set("ambientSmoothQuality",["ambientSmoothQuality","Smooth Quality Transition",true]);
 allSettings.set("ambientDensity",["ambientDensity","Particle density (%)",100,100,10]);
 allSettings.set("ambientRadius",["ambientRadius","Particle radius (%)",100,100,25]);
+allSettings.set("ambientColorMode",["ambientColorMode","Color mode",0,["Vivid cover","Natural cover","Astral palette"]]);
+allSettings.set("ambientVibrancy",["ambientVibrancy","Color vibrancy (%)",100,150,50]);
+allSettings.set("ambientSaturation",["ambientSaturation","Color saturation (%)",110,150,25]);
+allSettings.set("ambientBrightness",["ambientBrightness","Color brightness (%)",115,150,40]);
+allSettings.set("ambientAuroraHeight",["ambientAuroraHeight","Aurora height (%)",100,160,50]);
+allSettings.set("ambientAuroraSpeed",["ambientAuroraSpeed","Aurora wave speed (%)",65,200,0]);
+allSettings.set("ambientAuroraBrightness",["ambientAuroraBrightness","Aurora brightness (%)",120,150,25]);
+allSettings.set("ambientAuroraLayers",["ambientAuroraLayers","Aurora layers",3,3,1]);
+allSettings.set("ambientNebula",["ambientNebula","Celestial Nebula",false]);
+allSettings.set("ambientMeteor",["ambientMeteor","Meteor Shower",false]);
+allSettings.set("ambientConstellation",["ambientConstellation","Dynamic Constellation",false]);
+allSettings.set("ambientHalo",["ambientHalo","Astral Halo",false]);
+allSettings.set("ambientStream",["ambientStream","Celestial Stream",false]);
+allSettings.set("ambientSkyAltitude",["ambientSkyAltitude","Fixed sky altitude",true]);
+allSettings.set("ambientSkyEnvironment",["ambientSkyEnvironment","Environment-aware sky",true]);
+allSettings.set("ambientParticleSpeed",["ambientParticleSpeed","Particle speed (%)",100,200,25]);
+allSettings.set("ambientParticleLifetime",["ambientParticleLifetime","Particle lifetime (%)",125,200,50]);
+allSettings.set("ambientCelestialIntensity",["ambientCelestialIntensity","Celestial intensity (%)",80,100,10]);
 allSettings.set("ambientAuroraRadius",["ambientAuroraRadius","Aurora radius (%)",100,150,25]);
 allSettings.set("ambientSpread",["ambientSpread","Vertical spread (%)",100,100,25]);
 allSettings.set("ambientSize",["ambientSize","Particle size (%)",100,200,50]);
@@ -475,7 +493,11 @@ var categorized=[
 ['3D animation','Select a motion style. Speed, strength and transitions apply to new styles; Classic keeps its original behavior.',['lyricAnimationStyle','lyricAnimationSpeed','lyricMotionStrength','lyricIdleMotion','lyricExitAnimation','lyricSmoothTransition','lyricV2Motion','lyricV2Entrance','lyricV2Idle','lyricV2Exit','lyricV2EntranceMs','lyricV2IdleMs','lyricV2ExitMs','lyricV2EntranceStrength','lyricV2IdleStrength','lyricV2ExitStrength']],
 ['3D audio reactive','Real audio data from Embedded Media3. Auto Director adapts intensity smoothly; enable audio reactivity and the desired effects.',['lyricBeats','audioProfile','audioBassSensitivity','lyricV2Director','lyricDirectorMode','lyricVocalExpression','lyricExpressionStrength','lyricFrequencyWave','lyricReactiveGlow','lyricReactiveStardust','lyricReactiveTrail','audioMidSensitivity','audioTrebleSensitivity','audioBeatStrength','audioPulse','audioBounce','audioGlow','audioSplit','audioParticles','audioTrail','audioWave']],
 ['3D colors','Color modes, gradient and album palette.',['lyricTypography','lyricOutlineStrength','lyricPalette','lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
-['Ambient Environment','Experimental client-side atmosphere. Default off. Uses Global Visual Quality. Ground effects use player-relative height, not block detection.',['ambientEnvironment','ambientStyle','ambientIntensity','ambientGround','ambientGroundStyle','ambientGroundOffset','ambientTrails','ambientColorSeconds','ambientGroundHeight','ambientGroundThickness','ambientGroundRotation','ambientGroundBeat','ambientFlightAura','ambientAuroraStabilizer','ambientAuroraContinuity','ambientMotionStabilizer','ambientLyricsProtection','ambientGroundHideWater','ambientGroundHideGlide','ambientGroundHideFlight','ambientSmoothQuality','ambientDensity','ambientRadius','ambientAuroraRadius','ambientSpread','ambientSize','ambientGroundRadius','ambientReactivity','ambientGlow','ambientStars','ambientPetals','ambientFireflies','ambientAurora','ambientDust']],
+["Ambient Environment","Local atmosphere. Default off. Global Visual Quality governs geometry.",["ambientEnvironment","ambientStyle","ambientIntensity","ambientReactivity","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
+["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds"]],
+["Aurora & sky","Fixed world altitude, colored curtains and optional celestial layers.",["ambientAuroraRadius","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientNebula","ambientMeteor","ambientConstellation","ambientHalo","ambientStream","ambientCelestialIntensity"]],
+["Ambient particles","Local particles, separate from sky objects.",["ambientDensity","ambientRadius","ambientSpread","ambientSize","ambientParticleSpeed","ambientParticleLifetime","ambientTrails","ambientStars","ambientPetals","ambientFireflies","ambientAurora","ambientDust"]],
+["Ground visualizer","Player-relative height; fades while swimming or flying.",["ambientGround","ambientGroundStyle","ambientGroundOffset","ambientGroundHeight","ambientGroundThickness","ambientGroundRotation","ambientGroundBeat","ambientGroundRadius","ambientFlightAura","ambientGroundHideWater","ambientGroundHideGlide","ambientGroundHideFlight"]],
 ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricQualityProfile','lyricFxQuality','lyricAdaptiveQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
 ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricGlobalScale','lyricLayoutMode','lyricAroundPlayer','lyricTrackingMode','lyricV2Radius','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
 ['Adaptive motion','Speed-based lyric tracking; applies to advanced layouts except Ground. World Anchored remains fixed.',['lyricV3Enabled','lyricV3Mode','lyricV3Sensitivity','lyricV3Lag','lyricV3Prediction','lyricV3Lead','lyricV3Readability','lyricV3Budget','lyricFlightAnimStrength','lyricFlightFxStrength','lyricContinuityMs','lyricUniversalStabilizer','lyricAdaptiveDamping','lyricSpatialSpread','lyricV3Compact','lyricV4Style','lyricV4Forward','lyricV4TravelTime','lyricV4Distance','lyricV4Near','lyricV4Spread','lyricV4Stability']],
@@ -489,7 +511,7 @@ var categorized=[
 ['Keybinds','Android key shortcuts.',['keyOpen','keySearch','keyNext','keyPrevious','keyPlay','keyStop','keyRepeat','keyShuffle','keyVolumeUp','keyVolumeDown','keyLyrics','keyHud']]
 ];
 groups=categorized.map(function(g){return [g[0],g[2].map(function(k){return allSettings.get(k);}).filter(Boolean)];});
-var settingsSections=[['Playback',['Playback','Equalizer','Audio effects']],['Lyrics HUD',['HUD Lyrics','Lyrics']],['Lyrics 3D',['3D lyrics','3D placement','First person','Other cameras','3D animation','3D studio']],['Flight & Motion',['Adaptive motion','Flight dynamics']],['Visual Effects',['Ambient Environment','3D colors','3D effects','3D audio reactive','3D presets']],['Music HUD',['Interface & HUD']],['Advanced',['Engine & connection','Keybinds']]];
+var settingsSections=[['Playback',['Playback','Equalizer','Audio effects']],['Lyrics HUD',['HUD Lyrics','Lyrics']],['Lyrics 3D',['3D lyrics','3D placement','First person','Other cameras','3D animation','3D studio']],['Flight & Motion',['Adaptive motion','Flight dynamics']],['Visual Effects',['Ambient Environment','Ambient colors','Aurora & sky','Ambient particles','Ground visualizer','3D colors','3D effects','3D audio reactive','3D presets']],['Music HUD',['Interface & HUD']],['Advanced',['Engine & connection','Keybinds']]];
 var settingsSection=0,settingsSearch='',settingsAdvanced=false;
 var sessionRestored=preview,sessionTimer=0,lastSession='',sessionScroll={},renderedKey='',sessionRestoring=false,forceSearchOnStart=false;
 window.addEventListener('pagehide',function(){if(main&&renderedKey){sessionScroll[renderedKey]=main.scrollTop;saveSession(true);}});

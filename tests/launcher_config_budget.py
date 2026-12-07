@@ -113,8 +113,8 @@ for key in ("lyricThirdStabilization","lyricScreenFraming"):
 
 # Beta6: keep new Classic page storage and all Ambient settings routes in sync.
 assert 'std::array<int,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> classicSettingScroll_' in source
-ambient = set(re.findall(r'\{"(ambient[^"]+)"\s*,\s*"[^"]+",17,', source))
-assert len(ambient) == 34, f"Expected 34 Ambient controls, got {len(ambient)}"
+ambient = set(re.findall(r'\{"(ambient[^"]+)"\s*,\s*"[^"]+",(?:17|18|19),', source))
+assert len(ambient) == 52, f"Expected 52 Ambient controls, got {len(ambient)}"
 assert "ambientAuroraRadius" in ambient
 for key in ambient:
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys

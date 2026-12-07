@@ -11,7 +11,7 @@ namespace lm_oreui {
 using Palette=std::array<std::string,3>;
 inline const Palette neutral{"#435372","#39425a","#a7bbef"};
 inline std::mutex paletteMutex;
-inline std::map<std::string,Palette> palettes;
+inline std::map<std::string,Palette> palettes,worldPalettes;
 inline std::map<std::string,std::string> thumbnails;
 inline std::string rgb(int r,int g,int b){
     char buf[8];
@@ -41,6 +41,23 @@ inline Palette extractPalette(const std::vector<unsigned char>& pixels){
     // is lifted for readable accents, but no longer derived from primary only.
     return {color(buckets[0],.48,20),color(secondary,.40,18),color(tertiary,.52,92)};
 }
+// World colors deliberately bypass UI dimming/lifting; prioritize chromatic hue bins.
+inline Palette extractWorldPalette(const std::vector<unsigned char>& pixels){
+ struct Bucket{double r=0,g=0,b=0,w=0;};
+ std::array<Bucket,12> buckets{};
+ for(size_t i=0;i+3<pixels.size();i+=16){
+  const int r=pixels[i],g=pixels[i+1],b=pixels[i+2],hi=std::max({r,g,b}),lo=std::min({r,g,b}),d=hi-lo;
+  if(pixels[i+3]<160||hi<24||d<12)continue;
+  float h=hi==r?float(g-b)/d:hi==g?2.f+float(b-r)/d:4.f+float(r-g)/d;if(h<0)h+=6;
+  auto& v=buckets[std::clamp(int(h*2),0,11)];const double weight=double(d)/255*(.4+.6*hi/255.);
+  v.r+=r*weight;v.g+=g*weight;v.b+=b*weight;v.w+=weight;
+ }
+ std::sort(buckets.begin(),buckets.end(),[](const auto& a,const auto& b){return a.w>b.w;});
+ if(buckets[0].w<=0)return {"#808080","#808080","#808080"};
+ Palette out{};for(size_t i=0;i<3;++i){const auto& v=buckets[i].w>=buckets[0].w*.08?buckets[i]:buckets[0];out[i]=rgb(int(v.r/v.w),int(v.g/v.w),int(v.b/v.w));}
+ return out;
+}
+inline bool knownWorldPalette(const std::string& url,Palette& result){std::lock_guard lock(paletteMutex);auto i=worldPalettes.find(url);if(i==worldPalettes.end())return false;result=i->second;return true;}
 // A small self-contained PNG, sampled from the already-decoded 96x96 cover.
 // No network or JavaScript image downloader is needed by Gameface.
 inline void appendBE(std::vector<unsigned char>& v,uint32_t x){
@@ -106,14 +123,14 @@ inline std::string thumbnailFor(const std::string& url){
 }
 inline void rememberPalette(const std::string& url,const std::vector<unsigned char>& pixels){
     if(url.empty())return;
-    auto p=extractPalette(pixels);
+    auto p=extractPalette(pixels);auto world=extractWorldPalette(pixels);
     auto thumb=coverThumbnail(pixels);
     std::lock_guard lock(paletteMutex);
     if(palettes.size()>=128&&!palettes.contains(url)){
-        thumbnails.erase(palettes.begin()->first);palettes.erase(palettes.begin());
+        thumbnails.erase(palettes.begin()->first);worldPalettes.erase(palettes.begin()->first);palettes.erase(palettes.begin());
     }
     if(!thumb.empty())thumbnails[url]=std::move(thumb);
-    palettes[url]=std::move(p);
+    palettes[url]=std::move(p);worldPalettes[url]=std::move(world);
 }
 inline bool knownPalette(const std::string& url,Palette& result){std::lock_guard lock(paletteMutex);auto i=palettes.find(url);if(i==palettes.end())return false;result=i->second;return true;}
 inline Palette paletteFor(const std::string& url){

@@ -1,0 +1,80 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+namespace lyra_sky {
+using Color=std::array<float,3>;
+using Palette=std::array<Color,3>;
+inline constexpr float tau=6.28318530718f;
+inline constexpr Palette fallback{{{.28f,.54f,1.f},{.10f,.92f,.65f},{.72f,.26f,1.f}}};
+struct HSV{float h,s,v;};
+inline float unit(float n){return std::isfinite(n)?std::clamp(n,0.f,1.f):0.f;}
+inline float wrap(float h){return h-std::floor(h);}
+inline HSV hsv(Color c){
+ for(auto& x:c)x=unit(x);
+ const float hi=std::max({c[0],c[1],c[2]}),lo=std::min({c[0],c[1],c[2]}),d=hi-lo;
+ float h=0;
+ if(d>.0001f){if(hi==c[0])h=(c[1]-c[2])/d;else if(hi==c[1])h=2+(c[2]-c[0])/d;else h=4+(c[0]-c[1])/d;}
+ return {wrap(h/6),hi>0?d/hi:0,hi};
+}
+inline Color rgb(HSV x){
+ const float h=wrap(x.h)*6,s=unit(x.s),v=unit(x.v),c=v*s,z=c*(1-std::abs(std::fmod(h,2.f)-1)),m=v-c;
+ const std::array<Color,6> p{{{c,z,0},{z,c,0},{0,c,z},{0,z,c},{z,0,c},{c,0,z}}};
+ auto r=p[std::min(5,int(h))];for(auto& q:r)q+=m;return r;
+}
+inline float hueDelta(float a,float b){return wrap(b-a+.5f)-.5f;}
+inline Color blend(Color a,Color b,float t){
+ auto x=hsv(a),y=hsv(b);t=unit(t);
+ if(x.s<.03f)x.h=y.h;if(y.s<.03f)y.h=x.h;
+ return rgb({x.h+hueDelta(x.h,y.h)*t,x.s+(y.s-x.s)*t,x.v+(y.v-x.v)*t});
+}
+inline Palette grade(const Palette& in,int mode,float vibrancy,float saturation,float brightness){
+ Palette out{};std::array<HSV,3> h{};int anchor=0;
+ for(int i=0;i<3;++i){h[i]=hsv(in[i]);if(h[i].s*h[i].v>h[anchor].s*h[anchor].v)anchor=i;}
+ const bool neutral=h[anchor].s<.15f||h[anchor].v<.08f;
+ for(int i=0;i<3;++i){
+  auto x=h[i];if(mode==2||neutral)x=hsv(fallback[i]);
+  else if(mode==0){
+   if(x.s<.18f||x.v<.09f){x=h[anchor];x.h=wrap(x.h+(i-1)*.095f);}
+   if(i&&std::abs(hueDelta(h[0].h,x.h))<.045f)x.h=wrap(x.h+(i==1?.075f:-.105f));
+   x.s=std::max(x.s,.63f);x.v=std::max(x.v,.72f);
+  }else{x.v=std::max(x.v,.48f);}
+  x.s=unit(x.s*(.65f+.35f*vibrancy)*saturation);x.v=unit(x.v*brightness);
+  out[i]=rgb(x);
+ }
+ return out;
+}
+inline float ease(float t){t=unit(t);return t*t*(3-2*t);}
+struct Transition{
+ Palette current{},from{},target{};float elapsed=0;bool ready=false;
+ void update(const Palette& next,float dt,float seconds){
+  if(!ready){current=from=target=next;ready=true;return;}
+  if(next!=target){from=current;target=next;elapsed=0;}
+  elapsed+=std::clamp(dt,0.f,.2f);const float x=ease(elapsed/std::clamp(seconds,.2f,10.f));
+  for(int i=0;i<3;++i)current[i]=x>=1?target[i]:x<=0?from[i]:blend(from[i],target[i],x);
+ }
+};
+inline float skyVisibility(int kind){return kind==2?.42f:kind==3||kind==4||kind==5?0.f:1.f;}
+inline float curtainHeight(float radius,int layer,float heightScale){return radius*(.32f+.11f*layer)*heightScale;}
+inline float curtainAltitude(float radius,int layer,float heightScale){return radius*(.44f+.13f*layer)*heightScale;}
+inline float curtainFold(float a,float t,int layer,int segments){
+ return .09f*std::sin(3*a+.23f*t+layer)+.038f*std::sin(7*a-.16f*t+layer*.8f)+(segments>=48?.017f*std::sin(13*a+.11f*t):0.f);
+}
+inline float curtainLift(float a,float t,int layer,int segments){
+ return .055f*std::sin(a*2+t*.21f+layer)+(segments>=24?.018f*std::sin(a*6-t*.17f):0.f);
+}
+inline Color shade(const Palette& p,int layer,float v){
+ const auto color=blend(p[layer%3],p[(layer+1)%3],ease(v)*.86f);
+ auto h=hsv(color);h.v=unit(h.v*(.84f+.16f*std::sin(v*3.14159265f)));return rgb(h);
+}
+inline Color particle(const Palette& p,int style,unsigned i){
+ auto x=hsv(p[(i+unsigned(style))%3]);x.h=wrap(x.h+(style==2?.035f:style==3?-.025f:0.f));x.v=unit(x.v*(.87f+.13f*float(i%7)/6.f));return rgb(x);
+}
+inline unsigned enabledCount(unsigned mask){unsigned n=0;for(unsigned i=0;i<5;++i)n+=(mask>>i)&1U;return n;}
+inline size_t celestialReserve(int tier,unsigned mask,size_t available){
+ constexpr std::array<size_t,4> max{60,160,320,540};
+ return std::min(available,std::min(max[std::clamp(tier,0,3)],size_t(enabledCount(mask))*108));
+}
+inline float periodic(float t,float period){return t/period-std::floor(t/period);}
+}

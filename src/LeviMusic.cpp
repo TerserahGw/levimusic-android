@@ -2386,14 +2386,14 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientGroundStyle","Ground style",17,0,12,false},
     {"ambientGroundOffset","Ground vertical offset (0.1 block)",17,-40,20,false},
     {"ambientTrails","Motion trails",17,0,1,true},
-    {"ambientColorSeconds","Cover color transition (s)",17,1,10,false},
+    {"ambientColorSeconds","Cover color transition (s)",18,1,10,false},
     {"ambientGroundHeight","Visualizer height (%)",17,25,200,false},
     {"ambientGroundThickness","Visualizer thickness (%)",17,25,200,false},
     {"ambientGroundRotation","Rotation speed (%)",17,0,200,false},
     {"ambientGroundBeat","Beat sensitivity (%)",17,0,200,false},
     {"ambientFlightAura","Flight aura",17,0,1,true},
-    {"ambientAuroraStabilizer","Aurora Stabilizer",17,0,1,true},
-    {"ambientAuroraContinuity","Aurora Continuity",17,0,1,true},
+    {"ambientAuroraStabilizer","Aurora Stabilizer",19,0,1,true},
+    {"ambientAuroraContinuity","Aurora Continuity",19,0,1,true},
     {"ambientMotionStabilizer","Spatial Motion Stabilizer",17,0,1,true},
     {"ambientLyricsProtection","Smart Lyrics Protection",17,0,1,true},
     {"ambientGroundHideWater","Hide while swimming",17,0,1,true},
@@ -2402,7 +2402,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientSmoothQuality","Smooth Quality Transition",17,0,1,true},
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Particle radius (%)",17,25,100,false},
-    {"ambientAuroraRadius","Aurora radius (%)",17,25,150,false},
+    {"ambientAuroraRadius","Aurora radius (%)",19,25,150,false},
     {"ambientSpread","Vertical spread (%)",17,25,100,false},
     {"ambientSize","Particle size (%)",17,50,200,false},
     {"ambientGroundRadius","Ground radius (0.1 block)",17,10,60,false},
@@ -2413,6 +2413,24 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientFireflies","Custom: fireflies",17,0,1,true},
     {"ambientAurora","Custom: aurora",17,0,1,true},
     {"ambientDust","Custom: stardust",17,0,1,true},
+    {"ambientColorMode","Color mode",18,0,2,false},
+    {"ambientVibrancy","Color vibrancy (%)",18,50,150,false},
+    {"ambientSaturation","Color saturation (%)",18,25,150,false},
+    {"ambientBrightness","Color brightness (%)",18,40,150,false},
+    {"ambientAuroraHeight","Aurora height (%)",19,50,160,false},
+    {"ambientAuroraSpeed","Aurora wave speed (%)",19,0,200,false},
+    {"ambientAuroraBrightness","Aurora brightness (%)",19,25,150,false},
+    {"ambientAuroraLayers","Aurora layers",19,1,3,false},
+    {"ambientNebula","Celestial Nebula",19,0,1,true},
+    {"ambientMeteor","Meteor Shower",19,0,1,true},
+    {"ambientConstellation","Dynamic Constellation",19,0,1,true},
+    {"ambientHalo","Astral Halo",19,0,1,true},
+    {"ambientStream","Celestial Stream",19,0,1,true},
+    {"ambientSkyAltitude","Fixed sky altitude",19,0,1,true},
+    {"ambientSkyEnvironment","Environment-aware sky",19,0,1,true},
+    {"ambientParticleSpeed","Particle speed (%)",17,25,200,false},
+    {"ambientParticleLifetime","Particle lifetime (%)",17,50,200,false},
+    {"ambientCelestialIntensity","Celestial intensity (%)",19,10,100,false},
     {"lyricTrackingMode","Tracking mode",12,0,4,false},
     {"lyricSpacing","Adaptive spacing (%)",12,0,100,false},
     {"lyricTrackingSmoothness","Tracking smoothness (%)",12,0,100,false},
@@ -2566,8 +2584,8 @@ inline Rect settingsSidebar(const UI& l){
     return {l.outer.x+20*u,l.outer.y+82*u,std::min(158*u,l.outer.w*.25f),l.outer.h-130*u};
 }
 inline constexpr const char* settingsTopNames[]={"PLAYBACK","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","VISUAL EFFECTS","MUSIC HUD","ADVANCED"};
-inline constexpr int settingsSubPages[7][6]={{4,7,-1,-1,-1,-1},{15,0,-1,-1,-1,-1},{8,12,1,2,9,13},{16,-1,-1,-1,-1,-1},{10,17,14,11,-1,-1},{3,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1}};
-inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT"};
+inline constexpr int settingsSubPages[7][6]={{4,7,-1,-1,-1,-1},{15,0,-1,-1,-1,-1},{8,12,1,2,9,13},{16,-1,-1,-1,-1,-1},{10,17,18,19,14,11},{3,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1}};
+inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY"};
 inline int settingsGroupFor(int page){for(int g=0;g<7;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
 inline int settingsSidebarPage(int current,int row){if(row<7)return settingsSubPages[row][0];if(row<13)return settingsSubPages[settingsGroupFor(current)][row-7];return -1;}
 inline Rect settingsCategoryRow(const UI& l,int index){
@@ -4482,6 +4500,42 @@ private:
             lm_world3d::ambientAurora=v=="true"||v=="1";
         } else if(k=="ambientDust") {
             lm_world3d::ambientDust=v=="true"||v=="1";
+        } else if(k=="ambientColorMode") {
+            try{lm_world3d::ambientColorMode=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="ambientVibrancy") {
+            try{lm_world3d::ambientVibrancy=std::clamp(std::stoi(std::string(v)),50,150);}catch(...){}
+        } else if(k=="ambientSaturation") {
+            try{lm_world3d::ambientSaturation=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
+        } else if(k=="ambientBrightness") {
+            try{lm_world3d::ambientBrightness=std::clamp(std::stoi(std::string(v)),40,150);}catch(...){}
+        } else if(k=="ambientAuroraHeight") {
+            try{lm_world3d::ambientAuroraHeight=std::clamp(std::stoi(std::string(v)),50,160);}catch(...){}
+        } else if(k=="ambientAuroraSpeed") {
+            try{lm_world3d::ambientAuroraSpeed=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientAuroraBrightness") {
+            try{lm_world3d::ambientAuroraBrightness=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
+        } else if(k=="ambientAuroraLayers") {
+            try{lm_world3d::ambientAuroraLayers=std::clamp(std::stoi(std::string(v)),1,3);}catch(...){}
+        } else if(k=="ambientNebula") {
+            lm_world3d::ambientNebula=v=="true"||v=="1";
+        } else if(k=="ambientMeteor") {
+            lm_world3d::ambientMeteor=v=="true"||v=="1";
+        } else if(k=="ambientConstellation") {
+            lm_world3d::ambientConstellation=v=="true"||v=="1";
+        } else if(k=="ambientHalo") {
+            lm_world3d::ambientHalo=v=="true"||v=="1";
+        } else if(k=="ambientStream") {
+            lm_world3d::ambientStream=v=="true"||v=="1";
+        } else if(k=="ambientSkyAltitude") {
+            lm_world3d::ambientSkyAltitude=v=="true"||v=="1";
+        } else if(k=="ambientSkyEnvironment") {
+            lm_world3d::ambientSkyEnvironment=v=="true"||v=="1";
+        } else if(k=="ambientParticleSpeed") {
+            try{lm_world3d::ambientParticleSpeed=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientParticleLifetime") {
+            try{lm_world3d::ambientParticleLifetime=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="ambientCelestialIntensity") {
+            try{lm_world3d::ambientCelestialIntensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
         } else if(k=="lyricEnvironment") {
             lm_world3d::lyricEnvironment=v=="true"||v=="1";
             lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
@@ -4831,7 +4885,7 @@ private:
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
         const std::string_view k=row.key;
-        if(row.page==17){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&!lm_world3d::ambientEnvironment.load())return false;
+        if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&!lm_world3d::ambientEnvironment.load())return false;
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust")&&lm_world3d::ambientStyle.load()!=8)return false;
             if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;}
         if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
@@ -5107,6 +5161,24 @@ private:
         if(k=="ambientFireflies")return lm_world3d::ambientFireflies;
         if(k=="ambientAurora")return lm_world3d::ambientAurora;
         if(k=="ambientDust")return lm_world3d::ambientDust;
+        if(k=="ambientColorMode")return lm_world3d::ambientColorMode;
+        if(k=="ambientVibrancy")return lm_world3d::ambientVibrancy;
+        if(k=="ambientSaturation")return lm_world3d::ambientSaturation;
+        if(k=="ambientBrightness")return lm_world3d::ambientBrightness;
+        if(k=="ambientAuroraHeight")return lm_world3d::ambientAuroraHeight;
+        if(k=="ambientAuroraSpeed")return lm_world3d::ambientAuroraSpeed;
+        if(k=="ambientAuroraBrightness")return lm_world3d::ambientAuroraBrightness;
+        if(k=="ambientAuroraLayers")return lm_world3d::ambientAuroraLayers;
+        if(k=="ambientNebula")return lm_world3d::ambientNebula;
+        if(k=="ambientMeteor")return lm_world3d::ambientMeteor;
+        if(k=="ambientConstellation")return lm_world3d::ambientConstellation;
+        if(k=="ambientHalo")return lm_world3d::ambientHalo;
+        if(k=="ambientStream")return lm_world3d::ambientStream;
+        if(k=="ambientSkyAltitude")return lm_world3d::ambientSkyAltitude;
+        if(k=="ambientSkyEnvironment")return lm_world3d::ambientSkyEnvironment;
+        if(k=="ambientParticleSpeed")return lm_world3d::ambientParticleSpeed;
+        if(k=="ambientParticleLifetime")return lm_world3d::ambientParticleLifetime;
+        if(k=="ambientCelestialIntensity")return lm_world3d::ambientCelestialIntensity;
         if(k=="lyricEnvironment")return lm_world3d::lyricEnvironment;
         if(k=="lyricLayoutMode")return lm_world3d::lyricLayoutMode;
         if(k=="lyricTrackingMode")return lm_world3d::lyricTrackingMode;
@@ -5865,11 +5937,11 @@ private:
         auto ambientPalette=lm_oreui::paletteFor(paletteKey);
         if(palettePendingKey_!=paletteKey){palettePendingKey_=paletteKey;palettePendingSince_=visualNow;}
         lm_oreui::Palette readyPalette;
-        const bool paletteReady=lm_oreui::knownPalette(paletteKey,readyPalette);
+        const bool paletteReady=lm_oreui::knownWorldPalette(paletteKey,readyPalette);
         // A pending or unavailable cover cannot flash a neutral color for a frame.
         // After a bounded wait, genuinely unavailable art eases to neutral.
         if(paletteReady||paletteKey.empty()||visualNow-palettePendingSince_>=8000){
-            const auto& targetPalette=paletteReady?readyPalette:lm_oreui::neutral;
+            const auto& targetPalette=paletteReady?readyPalette:lm_oreui::Palette{"#808080","#808080","#808080"};
             lyra_ambient::Palette target{};for(size_t i=0;i<3;++i)target[i]=lm_lyrics_fx::fromArgb(paletteColor(targetPalette[i]));lm_world3d::publishAmbientPalette(target);
         }
         if(lm_world3d::ambientEnvironment.load()){
