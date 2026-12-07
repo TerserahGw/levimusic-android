@@ -72,13 +72,17 @@ struct Snapshot {
     bool waterKnown=false,inWater=false;
     int64_t waterSampled=0;
 };
-inline std::mutex cacheMutex;
-inline Snapshot cache{};
+inline std::mutex cacheMutex,publishedMutex;
+inline Snapshot cache{},published{};
+// Readers never wait for a native query; publication holds only the snapshot lock.
+inline void publishCache(){std::lock_guard lock(publishedMutex);published=cache;}
+struct PublishOnExit { ~PublishOnExit(){publishCache();} };
 inline lyra_terrain::Scan scan{};
 inline uintptr_t scanSource=0;
 inline int64_t lastSample=0,lastComplete=0,lastLog=0,lastWater=0;
 inline BlockPos latest{};
 inline bool haveLatest=false;
+inline std::atomic<bool> haveConsumers{false};
 inline bool waterKnown(){return isInWater!=nullptr;}
 inline bool waterAtPlayer(void* player){return player&&isInWater&&isInWater(player);}
 inline void resetLocked(){
@@ -86,11 +90,16 @@ inline void resetLocked(){
 }
 inline void request(bool value){
     if(enabled.exchange(value)==value)return;
-    if(!value){std::lock_guard lock(cacheMutex);resetLocked();}
+    if(!value){std::lock_guard lock(cacheMutex);resetLocked();publishCache();}
 }
 inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,int pressure=0,bool visualConsumer=false,bool moving=false,bool actorReady=true,int64_t now=nowMs()){
-    if(!enabled&&!visualConsumer)return;
+    if(!enabled&&!visualConsumer){
+        if(!haveConsumers.exchange(false))return;
+        std::lock_guard lock(cacheMutex);resetLocked();publishCache();return;
+    }
+    haveConsumers=true;
     std::lock_guard lock(cacheMutex);
+    PublishOnExit publication;
     const auto actor=reinterpret_cast<uintptr_t>(player);
     if(!actor||!world||!actorReady||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z)||std::abs(x)>3.1e7f||std::abs(z)>3.1e7f||std::abs(y)>1.e6f){
         resetLocked();return;
@@ -110,7 +119,6 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
     const auto b=lyra_terrain::budget(pressure,moving);
     if(lastSample&&now-lastSample<b.intervalMs)return;
     lastSample=now;
-    if(!scan.active&&lastComplete&&now-lastComplete<b.refreshMs)return;
     void* source=supported&&isSolid?playerRegion(player):nullptr;
     const auto sourceId=reinterpret_cast<uintptr_t>(source);
     if(!source){
@@ -119,6 +127,8 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
         return;
     }
     if(scanSource!=sourceId){scan={};cache.terrain={};cache.sampled=0;lastComplete=0;scanSource=sourceId;}
+    if(scan.active&&(scan.limits.radius>b.radius||scan.limits.depth>b.depth))scan={};
+    if(!scan.active&&lastComplete&&now-lastComplete<b.refreshMs)return;
     if(!scan.active)scan.begin(feet,b);
     scan.advance([&](const BlockPos& p){return isSolid(source,p);},b.queries);
     if(!scan.done)return;
@@ -130,9 +140,9 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
     }
 }
 inline Snapshot snapshot(uintptr_t actor=0,uintptr_t world=0,int64_t now=nowMs()){
-    std::unique_lock lock(cacheMutex,std::try_to_lock);
-    if(!lock||(actor&&cache.actor!=actor)||(world&&cache.world!=world))return {};
-    Snapshot s=cache;
+    Snapshot s;
+    {std::lock_guard lock(publishedMutex);s=published;}
+    if((actor&&s.actor!=actor)||(world&&s.world!=world))return {};
     if(!s.sampled||now<s.sampled||now-s.sampled>1500){s.terrain={};s.sampled=0;}
     if(!s.waterSampled||now<s.waterSampled||now-s.waterSampled>350){s.waterKnown=false;s.inWater=false;s.waterSampled=0;if(s.terrain.kind==lyra_terrain::Kind::Underwater){s.terrain={};s.sampled=0;}}
     return s;
@@ -142,17 +152,17 @@ inline ProbeState currentProbeState(){
     if(s.waterKnown&&s.inWater)return ProbeState::Water;
     return s.terrain.kind==lyra_terrain::Kind::Unknown?ProbeState::Unknown:ProbeState::Valid;
 }
-inline Environment current(){
-    const auto s=snapshot();
+inline Environment current(uintptr_t actor=0,uintptr_t world=0){
+    const auto s=snapshot(actor,world);
     if(s.waterKnown&&s.inWater)return Environment::Underwater;
     const auto k=s.terrain.kind;
-    return k==lyra_terrain::Kind::Cave||k==lyra_terrain::Kind::Room||k==lyra_terrain::Kind::Covered?Environment::Cave:Environment::Open;
+    return k==lyra_terrain::Kind::Cave||k==lyra_terrain::Kind::Room?Environment::Cave:Environment::Open;
 }
 inline const char* name(Environment value){
     return value==Environment::Underwater?"underwater":value==Environment::Cave?"cave":"open";
 }
 inline void unload(){
-    request(false);{std::lock_guard lock(cacheMutex);resetLocked();}
+    request(false);{std::lock_guard lock(cacheMutex);resetLocked();publishCache();}
     isSolid=nullptr;isInWater=nullptr;supported=false;
 }
 }

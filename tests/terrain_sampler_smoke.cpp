@@ -10,6 +10,7 @@ int main(){
     auto empty=run([](BlockPos){return false;});assert(empty.kind==Kind::Unknown&&!empty.groundKnown);
     auto open=run([](BlockPos p){return p.y<=63;});assert(open.kind==Kind::Open&&open.groundKnown&&open.groundY==64&&open.groundHits==5);
     auto room=run([](BlockPos p){return p.y<=63||p.y>=68||p.x==3||p.x==-3||p.z==3||p.z==-3;});assert(room.kind==Kind::Cave&&room.roof==5&&room.walls==8);
+    auto smallRoom=run([](BlockPos p){return p.y<=63||p.y==68||((p.x==3||p.x==-3)&&p.z==0)||(p.x==0&&p.z==3);});assert(smallRoom.kind==Kind::Room&&smallRoom.walls==3);
     auto covered=run([](BlockPos p){return p.y<=63||p.y==68;});assert(covered.kind==Kind::Covered);
     auto nearbyGround=run([](BlockPos p){return p.x!=0&&p.y==62;});assert(!nearbyGround.groundKnown&&nearbyGround.groundHits==2&&nearbyGround.kind==Kind::Open);
     auto low=run([](BlockPos){return false;},2);assert(low.queries<empty.queries);

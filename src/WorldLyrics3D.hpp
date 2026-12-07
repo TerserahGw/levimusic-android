@@ -1807,7 +1807,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
     }else scene.lastVisualSignal={};
     const auto& liveSignal=scene.lastVisualSignal;
-    const auto environment=lyricEnvironment.load()&&lm_immersive::supported.load()?lm_immersive::current():lm_immersive::Environment::Open;
+    const auto environment=lyricEnvironment.load()?lm_immersive::current(view.player,view.world):lm_immersive::Environment::Open;
     const float envWeight=1.f-std::exp(-dt/380.f);
     scene.waterVisual+=((environment==lm_immersive::Environment::Underwater?1.f:0.f)-scene.waterVisual)*envWeight;
     scene.caveVisual+=((environment==lm_immersive::Environment::Cave?1.f:0.f)-scene.caveVisual)*envWeight;

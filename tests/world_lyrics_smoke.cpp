@@ -83,6 +83,12 @@ int main(){
     assert(empty.terrain.kind==lyra_terrain::Kind::Unknown);
     assert(lm_immersive::snapshot(0,1,probeTime+1900).sampled==0);
     assert(lm_immersive::snapshot(0,2,probeTime+4000).sampled==0);
+    dimensionFixture.source=nullptr;
+    lm_immersive::observePlayer(actorFixture.data(),0,64,0,2,0,false,false,true,probeTime+2500);
+    assert(lm_immersive::snapshot(0,2,probeTime+2500).sampled==0);
+    dimensionFixture.source=sourceFixture.data();
+    lm_immersive::observePlayer(actorFixture.data(),0,64,0,0,0,false,false,false,probeTime+2600);
+    assert(lm_immersive::snapshot(0,2,probeTime+2600).sampled==0);
     lm_immersive::request(false);
     // The actual detour submits local world glyphs once, restores game color,
     // and leaves Minecraft's original world-render call intact.
