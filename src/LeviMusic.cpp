@@ -2402,7 +2402,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientSmoothQuality","Smooth Quality Transition",17,0,1,true},
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Particle radius (%)",17,25,100,false},
-    {"ambientAuroraRadius","Aurora radius (%)",19,25,150,false},
+    {"ambientAuroraRadius","Aurora radius (%)",19,25,400,false},
     {"ambientSpread","Vertical spread (%)",17,25,100,false},
     {"ambientSize","Particle size (%)",17,50,200,false},
     {"ambientGroundRadius","Ground radius (0.1 block)",17,10,60,false},
@@ -2417,7 +2417,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientVibrancy","Color vibrancy (%)",18,50,150,false},
     {"ambientSaturation","Color saturation (%)",18,25,150,false},
     {"ambientBrightness","Color brightness (%)",18,40,150,false},
-    {"ambientAuroraHeight","Aurora height (%)",19,50,160,false},
+    {"ambientAuroraHeight","Aurora curtain size (%)",19,25,400,false},
     {"ambientAuroraSpeed","Aurora wave speed (%)",19,0,200,false},
     {"ambientAuroraBrightness","Aurora brightness (%)",19,25,150,false},
     {"ambientAuroraLayers","Aurora layers",19,1,3,false},
@@ -2431,6 +2431,23 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientParticleSpeed","Particle speed (%)",17,25,200,false},
     {"ambientParticleLifetime","Particle lifetime (%)",17,50,200,false},
     {"ambientCelestialIntensity","Celestial intensity (%)",19,10,100,false},
+    {"ambientAuroraAltitude","Aurora base altitude (blocks)",19,-20,160,false},
+    {"ambientNebulaDepth","Nebula depth (%)",19,50,300,false},
+    {"ambientNebulaHeight","Nebula altitude (blocks)",19,-20,160,false},
+    {"ambientNebulaRadius","Nebula radius (blocks)",19,8,220,false},
+    {"ambientNebulaSize","Nebula size (%)",19,25,400,false},
+    {"ambientMeteorHeight","Meteor altitude (blocks)",19,-20,160,false},
+    {"ambientMeteorRadius","Meteor radius (blocks)",19,8,220,false},
+    {"ambientMeteorSize","Meteor size (%)",19,25,400,false},
+    {"ambientConstellationHeight","Constellation altitude (blocks)",19,-20,160,false},
+    {"ambientConstellationRadius","Constellation radius (blocks)",19,8,220,false},
+    {"ambientConstellationSize","Constellation size (%)",19,25,400,false},
+    {"ambientHaloHeight","Halo altitude (blocks)",19,-20,160,false},
+    {"ambientHaloRadius","Halo radius (blocks)",19,8,220,false},
+    {"ambientHaloSize","Halo size (%)",19,25,400,false},
+    {"ambientStreamHeight","Stream altitude (blocks)",19,-20,160,false},
+    {"ambientStreamRadius","Stream radius (blocks)",19,8,220,false},
+    {"ambientStreamSize","Stream size (%)",19,25,400,false},
     {"lyricTrackingMode","Tracking mode",12,0,4,false},
     {"lyricSpacing","Adaptive spacing (%)",12,0,100,false},
     {"lyricTrackingSmoothness","Tracking smoothness (%)",12,0,100,false},
@@ -4479,7 +4496,7 @@ private:
         } else if(k=="ambientRadius") {
             try{lm_world3d::ambientRadius=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
         } else if(k=="ambientAuroraRadius") {
-            try{lm_world3d::ambientAuroraRadius=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
+            try{lm_world3d::ambientAuroraRadius=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
         } else if(k=="ambientSpread") {
             try{lm_world3d::ambientSpread=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
         } else if(k=="ambientSize") {
@@ -4509,7 +4526,7 @@ private:
         } else if(k=="ambientBrightness") {
             try{lm_world3d::ambientBrightness=std::clamp(std::stoi(std::string(v)),40,150);}catch(...){}
         } else if(k=="ambientAuroraHeight") {
-            try{lm_world3d::ambientAuroraHeight=std::clamp(std::stoi(std::string(v)),50,160);}catch(...){}
+            try{lm_world3d::ambientAuroraHeight=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
         } else if(k=="ambientAuroraSpeed") {
             try{lm_world3d::ambientAuroraSpeed=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
         } else if(k=="ambientAuroraBrightness") {
@@ -4536,6 +4553,40 @@ private:
             try{lm_world3d::ambientParticleLifetime=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
         } else if(k=="ambientCelestialIntensity") {
             try{lm_world3d::ambientCelestialIntensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientAuroraAltitude") {
+            try{lm_world3d::ambientAuroraAltitude=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientNebulaDepth") {
+            try{lm_world3d::ambientNebulaDepth=std::clamp(std::stoi(std::string(v)),50,300);}catch(...){}
+        } else if(k=="ambientNebulaHeight") {
+            try{lm_world3d::ambientNebulaHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientNebulaRadius") {
+            try{lm_world3d::ambientNebulaRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientNebulaSize") {
+            try{lm_world3d::ambientNebulaSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientMeteorHeight") {
+            try{lm_world3d::ambientMeteorHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientMeteorRadius") {
+            try{lm_world3d::ambientMeteorRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientMeteorSize") {
+            try{lm_world3d::ambientMeteorSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientConstellationHeight") {
+            try{lm_world3d::ambientConstellationHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientConstellationRadius") {
+            try{lm_world3d::ambientConstellationRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientConstellationSize") {
+            try{lm_world3d::ambientConstellationSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientHaloHeight") {
+            try{lm_world3d::ambientHaloHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientHaloRadius") {
+            try{lm_world3d::ambientHaloRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientHaloSize") {
+            try{lm_world3d::ambientHaloSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientStreamHeight") {
+            try{lm_world3d::ambientStreamHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientStreamRadius") {
+            try{lm_world3d::ambientStreamRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientStreamSize") {
+            try{lm_world3d::ambientStreamSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
         } else if(k=="lyricEnvironment") {
             lm_world3d::lyricEnvironment=v=="true"||v=="1";
             lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
@@ -5179,6 +5230,23 @@ private:
         if(k=="ambientParticleSpeed")return lm_world3d::ambientParticleSpeed;
         if(k=="ambientParticleLifetime")return lm_world3d::ambientParticleLifetime;
         if(k=="ambientCelestialIntensity")return lm_world3d::ambientCelestialIntensity;
+        if(k=="ambientAuroraAltitude")return lm_world3d::ambientAuroraAltitude;
+        if(k=="ambientNebulaDepth")return lm_world3d::ambientNebulaDepth;
+        if(k=="ambientNebulaHeight")return lm_world3d::ambientNebulaHeight;
+        if(k=="ambientNebulaRadius")return lm_world3d::ambientNebulaRadius;
+        if(k=="ambientNebulaSize")return lm_world3d::ambientNebulaSize;
+        if(k=="ambientMeteorHeight")return lm_world3d::ambientMeteorHeight;
+        if(k=="ambientMeteorRadius")return lm_world3d::ambientMeteorRadius;
+        if(k=="ambientMeteorSize")return lm_world3d::ambientMeteorSize;
+        if(k=="ambientConstellationHeight")return lm_world3d::ambientConstellationHeight;
+        if(k=="ambientConstellationRadius")return lm_world3d::ambientConstellationRadius;
+        if(k=="ambientConstellationSize")return lm_world3d::ambientConstellationSize;
+        if(k=="ambientHaloHeight")return lm_world3d::ambientHaloHeight;
+        if(k=="ambientHaloRadius")return lm_world3d::ambientHaloRadius;
+        if(k=="ambientHaloSize")return lm_world3d::ambientHaloSize;
+        if(k=="ambientStreamHeight")return lm_world3d::ambientStreamHeight;
+        if(k=="ambientStreamRadius")return lm_world3d::ambientStreamRadius;
+        if(k=="ambientStreamSize")return lm_world3d::ambientStreamSize;
         if(k=="lyricEnvironment")return lm_world3d::lyricEnvironment;
         if(k=="lyricLayoutMode")return lm_world3d::lyricLayoutMode;
         if(k=="lyricTrackingMode")return lm_world3d::lyricTrackingMode;

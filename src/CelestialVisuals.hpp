@@ -78,6 +78,16 @@ inline size_t celestialReserve(int tier,unsigned mask,size_t available){
  constexpr std::array<size_t,4> max{60,160,320,540};
  return std::min(available,std::min(max[std::clamp(tier,0,3)],size_t(enabledCount(mask))*108));
 }
+// Distances and object size are independent of quality and each other.
+struct Placement {float altitude=0,radius=1,size=1;};
+inline Placement placement(int height,int radius,int size){return {float(std::clamp(height,-20,160)),float(std::clamp(radius,8,220)),std::clamp(size,25,400)*.01f};}
+inline Placement smoothPlacement(Placement previous,Placement target,float dt,bool reset){
+ if(reset)return target;
+ const float k=1.f-std::exp(-std::clamp(dt,0.f,.2f)/.48f);
+ return {previous.altitude+(target.altitude-previous.altitude)*k,previous.radius+(target.radius-previous.radius)*k,previous.size+(target.size-previous.size)*k};
+}
+inline float auroraBase(float altitude,int layer){return altitude+float(layer)*6.f;}
+inline float nebulaDensity(float radial,float depth){return ease(1.f-radial)*(.48f+.52f*ease(1.f-std::abs(depth)));}
 inline float periodic(float t,float period){return t/period-std::floor(t/period);}
 // Nested, deterministic angular slots. Every prefix covers the sky without moving existing objects.
 inline float slotAngle(unsigned slot){return tau*wrap(float(slot)*.61803398875f);}

@@ -366,7 +366,7 @@ allSettings.set("ambientColorMode",["ambientColorMode","Color mode",0,["Vivid co
 allSettings.set("ambientVibrancy",["ambientVibrancy","Color vibrancy (%)",100,150,50]);
 allSettings.set("ambientSaturation",["ambientSaturation","Color saturation (%)",110,150,25]);
 allSettings.set("ambientBrightness",["ambientBrightness","Color brightness (%)",115,150,40]);
-allSettings.set("ambientAuroraHeight",["ambientAuroraHeight","Aurora height (%)",100,160,50]);
+allSettings.set("ambientAuroraHeight",["ambientAuroraHeight","Aurora curtain size (%)",100,400,25]);
 allSettings.set("ambientAuroraSpeed",["ambientAuroraSpeed","Aurora wave speed (%)",65,200,0]);
 allSettings.set("ambientAuroraBrightness",["ambientAuroraBrightness","Aurora brightness (%)",120,150,25]);
 allSettings.set("ambientAuroraLayers",["ambientAuroraLayers","Aurora layers",3,3,1]);
@@ -380,7 +380,24 @@ allSettings.set("ambientSkyEnvironment",["ambientSkyEnvironment","Environment-aw
 allSettings.set("ambientParticleSpeed",["ambientParticleSpeed","Particle speed (%)",100,200,25]);
 allSettings.set("ambientParticleLifetime",["ambientParticleLifetime","Particle lifetime (%)",125,200,50]);
 allSettings.set("ambientCelestialIntensity",["ambientCelestialIntensity","Celestial intensity (%)",80,100,10]);
-allSettings.set("ambientAuroraRadius",["ambientAuroraRadius","Aurora radius (%)",100,150,25]);
+allSettings.set("ambientAuroraRadius",["ambientAuroraRadius","Aurora radius (%)",100,400,25]);
+allSettings.set("ambientAuroraAltitude",["ambientAuroraAltitude","Aurora base altitude (blocks)",18,160,-20]);
+allSettings.set("ambientNebulaDepth",["ambientNebulaDepth","Nebula depth (%)",150,300,50]);
+allSettings.set("ambientNebulaHeight",["ambientNebulaHeight","Nebula altitude (blocks)",18,160,-20]);
+allSettings.set("ambientNebulaRadius",["ambientNebulaRadius","Nebula radius (blocks)",44,220,8]);
+allSettings.set("ambientNebulaSize",["ambientNebulaSize","Nebula size (%)",150,400,25]);
+allSettings.set("ambientMeteorHeight",["ambientMeteorHeight","Meteor altitude (blocks)",30,160,-20]);
+allSettings.set("ambientMeteorRadius",["ambientMeteorRadius","Meteor radius (blocks)",58,220,8]);
+allSettings.set("ambientMeteorSize",["ambientMeteorSize","Meteor size (%)",130,400,25]);
+allSettings.set("ambientConstellationHeight",["ambientConstellationHeight","Constellation altitude (blocks)",22,160,-20]);
+allSettings.set("ambientConstellationRadius",["ambientConstellationRadius","Constellation radius (blocks)",48,220,8]);
+allSettings.set("ambientConstellationSize",["ambientConstellationSize","Constellation size (%)",140,400,25]);
+allSettings.set("ambientHaloHeight",["ambientHaloHeight","Halo altitude (blocks)",25,160,-20]);
+allSettings.set("ambientHaloRadius",["ambientHaloRadius","Halo radius (blocks)",48,220,8]);
+allSettings.set("ambientHaloSize",["ambientHaloSize","Halo size (%)",130,400,25]);
+allSettings.set("ambientStreamHeight",["ambientStreamHeight","Stream altitude (blocks)",16,160,-20]);
+allSettings.set("ambientStreamRadius",["ambientStreamRadius","Stream radius (blocks)",42,220,8]);
+allSettings.set("ambientStreamSize",["ambientStreamSize","Stream size (%)",140,400,25]);
 allSettings.set("ambientSpread",["ambientSpread","Vertical spread (%)",100,100,25]);
 allSettings.set("ambientSize",["ambientSize","Particle size (%)",100,200,50]);
 allSettings.set("ambientGroundRadius",["ambientGroundRadius","Ground radius (0.1 block)",24,60,10]);
@@ -495,7 +512,12 @@ var categorized=[
 ['3D colors','Color modes, gradient and album palette.',['lyricTypography','lyricOutlineStrength','lyricPalette','lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
 ["Ambient Environment","Local atmosphere. Default off. Global Visual Quality governs geometry.",["ambientEnvironment","ambientStyle","ambientIntensity","ambientReactivity","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
 ["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds"]],
-["Aurora & sky","Fixed world altitude, colored curtains and optional celestial layers.",["ambientAuroraRadius","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientNebula","ambientMeteor","ambientConstellation","ambientHalo","ambientStream","ambientCelestialIntensity"]],
+["Aurora & sky","Independent altitude, radius and curtain size. Fixed world Y by default.",["ambientAuroraRadius","ambientAuroraAltitude","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientCelestialIntensity"]],
+["Nebula","Independent world altitude, radius and object size.",["ambientNebula","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],
+["Meteor shower","Independent world altitude, radius and object size.",["ambientMeteor","ambientMeteorHeight","ambientMeteorRadius","ambientMeteorSize"]],
+["Constellation","Independent world altitude, radius and object size.",["ambientConstellation","ambientConstellationHeight","ambientConstellationRadius","ambientConstellationSize"]],
+["Astral halo","Independent world altitude, radius and object size.",["ambientHalo","ambientHaloHeight","ambientHaloRadius","ambientHaloSize"]],
+["Celestial stream","Independent world altitude, radius and object size.",["ambientStream","ambientStreamHeight","ambientStreamRadius","ambientStreamSize"]],
 ["Ambient particles","Local particles, separate from sky objects.",["ambientDensity","ambientRadius","ambientSpread","ambientSize","ambientParticleSpeed","ambientParticleLifetime","ambientTrails","ambientStars","ambientPetals","ambientFireflies","ambientAurora","ambientDust"]],
 ["Ground visualizer","Player-relative height; fades while swimming or flying.",["ambientGround","ambientGroundStyle","ambientGroundOffset","ambientGroundHeight","ambientGroundThickness","ambientGroundRotation","ambientGroundBeat","ambientGroundRadius","ambientFlightAura","ambientGroundHideWater","ambientGroundHideGlide","ambientGroundHideFlight"]],
 ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricQualityProfile','lyricFxQuality','lyricAdaptiveQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
@@ -511,7 +533,7 @@ var categorized=[
 ['Keybinds','Android key shortcuts.',['keyOpen','keySearch','keyNext','keyPrevious','keyPlay','keyStop','keyRepeat','keyShuffle','keyVolumeUp','keyVolumeDown','keyLyrics','keyHud']]
 ];
 groups=categorized.map(function(g){return [g[0],g[2].map(function(k){return allSettings.get(k);}).filter(Boolean)];});
-var settingsSections=[['Playback',['Playback','Equalizer','Audio effects']],['Lyrics HUD',['HUD Lyrics','Lyrics']],['Lyrics 3D',['3D lyrics','3D placement','First person','Other cameras','3D animation','3D studio']],['Flight & Motion',['Adaptive motion','Flight dynamics']],['Visual Effects',['Ambient Environment','Ambient colors','Aurora & sky','Ambient particles','Ground visualizer','3D colors','3D effects','3D audio reactive','3D presets']],['Music HUD',['Interface & HUD']],['Advanced',['Engine & connection','Keybinds']]];
+var settingsSections=[['Playback',['Playback','Equalizer','Audio effects']],['Lyrics HUD',['HUD Lyrics','Lyrics']],['Lyrics 3D',['3D lyrics','3D placement','First person','Other cameras','3D animation','3D studio']],['Flight & Motion',['Adaptive motion','Flight dynamics']],['Visual Effects',['Ambient Environment','Ambient colors','Aurora & sky','Nebula','Meteor shower','Constellation','Astral halo','Celestial stream','Ambient particles','Ground visualizer','3D colors','3D effects','3D audio reactive','3D presets']],['Music HUD',['Interface & HUD']],['Advanced',['Engine & connection','Keybinds']]];
 var settingsSection=0,settingsSearch='',settingsAdvanced=false;
 var sessionRestored=preview,sessionTimer=0,lastSession='',sessionScroll={},renderedKey='',sessionRestoring=false,forceSearchOnStart=false;
 window.addEventListener('pagehide',function(){if(main&&renderedKey){sessionScroll[renderedKey]=main.scrollTop;saveSession(true);}});

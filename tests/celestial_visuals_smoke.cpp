@@ -15,6 +15,11 @@ int main(){
  assert(meteorEnvelope(0)==0&&meteorEnvelope(1)==0&&meteorEnvelope(.5f)==1);
  assert(auroraBand(0)==0&&auroraBand(1)==0&&auroraBand(.2f)>.9f);
  assert(qualityCount(10,5,.1f)==5&&qualityCount(5,10,.1f)<10);
+ const auto near=placement(18,44,150),far=placement(90,220,400);
+ assert(near.altitude==18&&near.radius==44&&near.size==1.5f);
+ assert(far.radius==220&&far.size==4&&auroraBase(18,2)==30);
+ const auto smooth=smoothPlacement(near,far,.1f,false);assert(smooth.radius>44&&smooth.radius<220&&smooth.altitude>18&&smooth.altitude<90);
+ assert(nebulaDensity(0,0)==1&&nebulaDensity(1,0)==0&&nebulaDensity(0,1)<1);
  assert(skyVisibility(0)==1&&skyVisibility(2)<1&&skyVisibility(4)==0&&skyVisibility(5)==0);
  assert(curtainHeight(100,0,1)==32&&curtainAltitude(100,0,1)==44);
  for(int i=0;i<100;++i){auto z=shade(p,i%3,i*.01f);assert(hsv(z).s>.3f);assert(std::abs(curtainFold(i*.1f,3,0,64))<.2f);}
