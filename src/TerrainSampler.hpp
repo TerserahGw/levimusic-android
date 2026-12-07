@@ -26,6 +26,18 @@ struct Result {
     std::array<int,5> surface{};
     std::array<bool,5> surfaceKnown{};
 };
+// Enter on a completed positive enclosure scan. Require two consecutive
+// non-enclosed known scans to leave; unknown is immediately neutral.
+struct EnclosureLatch {
+    bool enclosed=false;
+    int clearCount=0;
+    bool update(Kind kind){
+        if(kind==Kind::Unknown||kind==Kind::Underwater){enclosed=false;clearCount=0;}
+        else if(kind==Kind::Room||kind==Kind::Cave){enclosed=true;clearCount=0;}
+        else if(enclosed&&++clearCount>=2){enclosed=false;clearCount=0;}
+        return enclosed;
+    }
+};
 struct Scan {
     static constexpr std::array<std::array<int,2>,5> columns{{{0,0},{2,0},{-2,0},{0,2},{0,-2}}};
     static constexpr std::array<std::array<int,2>,8> directions{{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}}};
@@ -35,8 +47,13 @@ struct Scan {
     bool active=false,done=false;
     void begin(BlockPos p,Budget b){*this=Scan{};result.feet=p;limits=b;active=true;}
     template<class Query> int advance(Query&& query,int cap){
+        return advance(query,cap,[]{return false;});
+    }
+    template<class Query,class Stop> int advance(Query&& query,int cap,Stop&& stop){
         int calls=0;cap=std::clamp(cap,0,48);
         while(active&&!done&&calls<cap){
+            // Cooperative time limit; an individual native call cannot be preempted.
+            if(calls>0&&calls%4==0&&stop())break;
             auto p=result.feet;int length=0;
             if(ray<5){
                 p.x+=columns[ray][0];p.z+=columns[ray][1];p.y-=step+1;length=limits.depth;

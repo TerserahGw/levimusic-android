@@ -9,6 +9,7 @@
 #include <cstring>
 #include <mutex>
 #include "TerrainSampler.hpp"
+#include "NativeProbeGuard.hpp"
 
 namespace lm_immersive {
 enum class Environment : int { Open=0, Cave=1, Underwater=2 };
@@ -17,8 +18,8 @@ using BlockPos=lyra_terrain::BlockPos;
 using IsInWaterFn=bool(*)(void*);
 using IsSolidFn=bool(*)(void*,const BlockPos&);
 inline std::atomic<bool> enabled{false},supported{false};
-inline IsInWaterFn isInWater=nullptr;
-inline IsSolidFn isSolid=nullptr;
+inline std::atomic<IsInWaterFn> isInWater{nullptr};
+inline std::atomic<IsSolidFn> isSolid{nullptr};
 inline uintptr_t imageBase=0;
 inline int64_t nowMs(){
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -28,14 +29,17 @@ inline bool plausible(uintptr_t value,size_t alignment=alignof(void*)){
     return value>0x10000 && value<0x0001000000000000ULL && value%alignment==0;
 }
 inline void* playerRegion(void* player){
-    if(!plausible(reinterpret_cast<uintptr_t>(player)))return nullptr;
-    void* dimension=nullptr;
-    std::memcpy(&dimension,static_cast<uint8_t*>(player)+0x1E0,sizeof(dimension));
-    if(!plausible(reinterpret_cast<uintptr_t>(dimension)))return nullptr;
-    // Only use the existing exact-profile direct field. No guessed vtable fallback.
-    void* source=nullptr;
-    std::memcpy(&source,static_cast<uint8_t*>(dimension)+0xD0,sizeof(source));
-    return plausible(reinterpret_cast<uintptr_t>(source))?source:nullptr;
+    static thread_local lyra_probe::ReadableMaps maps;
+    if(!maps.ensure(nowMs()))return nullptr;
+    const auto actor=reinterpret_cast<uintptr_t>(player);
+    uintptr_t dimension=0,source=0,vtable=0,target=0;
+    if(!plausible(actor)||!maps.read(actor+0x1E0,dimension)||!plausible(dimension))return nullptr;
+    // Only use existing exact-profile fields. The dispatch slot is decoded
+    // from the already audited isSolid instruction (ldr x4,[x9,#0x1b8]).
+    if(!maps.read(dimension+0xD0,source)||!plausible(source)||
+       !maps.read(source,vtable)||!plausible(vtable)||
+       !maps.read(vtable+0x1B8,target)||!target||!maps.contains(target,4,true))return nullptr;
+    return reinterpret_cast<void*>(source);
 }
 inline void prepare(uintptr_t base,bool exact26661){
     supported=false;isInWater=nullptr;isSolid=nullptr;imageBase=base;
@@ -51,18 +55,15 @@ inline void prepare(uintptr_t base,bool exact26661){
         0x28,0x08,0x40,0x29,0x24,0xdd,0x40,0xf9,0xe1,0x03,0x08,0x2a,0x80,0x00,0x1f,0xd6};
     const auto* water=reinterpret_cast<const uint8_t*>(base+waterRva);
     const auto* solid=reinterpret_cast<const uint8_t*>(base+solidRva);
-    const bool waterOk=std::memcmp(water,waterSignature,sizeof(waterSignature))==0;
+    lyra_probe::ReadableMaps maps;
+    if(!maps.refresh(nowMs()))return;
+    const bool waterOk=maps.contains(base+waterRva,sizeof(waterSignature),true)&&std::memcmp(water,waterSignature,sizeof(waterSignature))==0;
+    const bool solidOk=maps.contains(base+solidRva,sizeof(solidSignature),true)&&std::memcmp(solid,solidSignature,sizeof(solidSignature))==0;
     if(waterOk)isInWater=reinterpret_cast<IsInWaterFn>(base+waterRva);
-    if(!waterOk||std::memcmp(solid,solidSignature,sizeof(solidSignature))){
-        __android_log_print(ANDROID_LOG_WARN,"LeviMusicImmersive",
-            "environment access signature mismatch");
-        return;
-    }
-    isInWater=reinterpret_cast<IsInWaterFn>(base+waterRva);
-    isSolid=reinterpret_cast<IsSolidFn>(base+solidRva);
-    supported=true;
-    __android_log_print(ANDROID_LOG_INFO,"LeviMusicImmersive",
-        "synchronous Actor dimension probe ready");
+    if(solidOk)isSolid=reinterpret_cast<IsSolidFn>(base+solidRva);
+    supported=solidOk;
+    __android_log_print(solidOk&&waterOk?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"LeviMusicImmersive",
+        "environment bindings water=%d solid=%d",int(waterOk),int(solidOk));
 }
 
 struct Snapshot {
@@ -70,6 +71,10 @@ struct Snapshot {
     uintptr_t actor=0,world=0;
     int64_t sampled=0;
     bool waterKnown=false,inWater=false;
+    bool enclosed=false,groundKnown=false;
+    BlockPos groundOrigin{};
+    int groundY=0;
+    int64_t groundSampled=0;
     int64_t waterSampled=0;
 };
 inline std::mutex cacheMutex,publishedMutex;
@@ -78,15 +83,16 @@ inline Snapshot cache{},published{};
 inline void publishCache(){std::lock_guard lock(publishedMutex);published=cache;}
 struct PublishOnExit { ~PublishOnExit(){publishCache();} };
 inline lyra_terrain::Scan scan{};
+inline lyra_terrain::EnclosureLatch enclosure{};
 inline uintptr_t scanSource=0;
 inline int64_t lastSample=0,lastComplete=0,lastLog=0,lastWater=0;
 inline BlockPos latest{};
 inline bool haveLatest=false;
 inline std::atomic<bool> haveConsumers{false};
 inline bool waterKnown(){return isInWater!=nullptr;}
-inline bool waterAtPlayer(void* player){return player&&isInWater&&isInWater(player);}
+inline bool waterAtPlayer(void* player){const auto fn=isInWater.load();return player&&fn&&fn(player);}
 inline void resetLocked(){
-    cache={};scan={};scanSource=0;lastSample=lastComplete=lastWater=lastLog=0;haveLatest=false;
+    cache={};scan={};enclosure={};scanSource=0;lastSample=lastComplete=lastWater=lastLog=0;haveLatest=false;
 }
 inline void request(bool value){
     if(enabled.exchange(value)==value)return;
@@ -108,31 +114,40 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
     const BlockPos feet{int(std::floor(x)),int(std::floor(y)),int(std::floor(z))};
     if(haveLatest&&!lyra_terrain::nearby(feet,latest,16,12)){resetLocked();cache.actor=actor;cache.world=world;}
     latest=feet;haveLatest=true;
-    if(cache.sampled&&!lyra_terrain::nearby(feet,cache.terrain.feet)){cache.terrain={};cache.sampled=0;}
-    if(scan.active&&!lyra_terrain::nearby(feet,scan.result.feet)){scan={};lastSample=0;}
+    if(cache.sampled&&!lyra_terrain::nearby(feet,cache.terrain.feet)){cache.terrain={};cache.sampled=0;cache.enclosed=false;enclosure={};lastComplete=0;}
+    if(cache.groundSampled&&(feet.x!=cache.groundOrigin.x||feet.z!=cache.groundOrigin.z||!lyra_terrain::nearby(feet,cache.groundOrigin,0,2))){cache.groundSampled=0;cache.groundKnown=false;}
+    // Do not bypass interval limits when rapid motion repeatedly invalidates scans.
+    if(scan.active&&!lyra_terrain::nearby(feet,scan.result.feet))scan={};
     // Water is sampled independently and shared by visual/audio consumers.
     if(!lastWater||now-lastWater>=100){
         lastWater=now;cache.waterKnown=waterKnown();cache.inWater=cache.waterKnown&&waterAtPlayer(player);cache.waterSampled=cache.waterKnown?now:0;
     }
-    if(cache.inWater){scan={};cache.terrain={};cache.terrain.feet=feet;cache.terrain.kind=lyra_terrain::Kind::Underwater;cache.sampled=now;return;}
+    if(cache.inWater){scan={};enclosure={};cache.enclosed=false;cache.groundKnown=false;cache.groundSampled=0;cache.terrain={};cache.terrain.feet=feet;cache.terrain.kind=lyra_terrain::Kind::Underwater;cache.sampled=now;return;}
     if(cache.terrain.kind==lyra_terrain::Kind::Underwater){cache.terrain={};cache.sampled=0;lastComplete=0;}
     const auto b=lyra_terrain::budget(pressure,moving);
     if(lastSample&&now-lastSample<b.intervalMs)return;
     lastSample=now;
-    void* source=supported&&isSolid?playerRegion(player):nullptr;
+    const auto solid=isSolid.load();
+    void* source=supported&&solid?playerRegion(player):nullptr;
     const auto sourceId=reinterpret_cast<uintptr_t>(source);
     if(!source){
-        scan={};scanSource=0;cache.terrain={};cache.sampled=0;lastComplete=0;
+        scan={};enclosure={};scanSource=0;cache.terrain={};cache.sampled=0;cache.enclosed=false;cache.groundKnown=false;cache.groundSampled=0;lastComplete=0;
         if(!lastLog||now-lastLog>=3000){lastLog=now;__android_log_print(ANDROID_LOG_WARN,"LeviMusicImmersive","probe unavailable: exact binding/BlockSource missing");}
         return;
     }
-    if(scanSource!=sourceId){scan={};cache.terrain={};cache.sampled=0;lastComplete=0;scanSource=sourceId;}
+    if(scanSource!=sourceId){scan={};enclosure={};cache.terrain={};cache.sampled=0;cache.enclosed=false;cache.groundKnown=false;cache.groundSampled=0;lastComplete=0;scanSource=sourceId;}
     if(scan.active&&(scan.limits.radius>b.radius||scan.limits.depth>b.depth))scan={};
     if(!scan.active&&lastComplete&&now-lastComplete<b.refreshMs)return;
     if(!scan.active)scan.begin(feet,b);
-    scan.advance([&](const BlockPos& p){return isSolid(source,p);},b.queries);
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(pressure>=2?750:1500);
+    const bool hadGround=scan.ray>=1;
+    scan.advance([&](const BlockPos& p){return solid(source,p);},b.queries,[&]{return std::chrono::steady_clock::now()>=deadline;});
+    if(!hadGround&&scan.ray>=1&&feet.x==scan.result.feet.x&&feet.z==scan.result.feet.z){
+        cache.groundKnown=scan.result.groundKnown;cache.groundOrigin=scan.result.feet;
+        cache.groundY=scan.result.groundY;cache.groundSampled=now;
+    }
     if(!scan.done)return;
-    cache.terrain=scan.result;cache.sampled=now;lastComplete=now;
+    cache.terrain=scan.result;cache.enclosed=enclosure.update(scan.result.kind);cache.sampled=now;lastComplete=now;
     if(!lastLog||now-lastLog>=3000){
         lastLog=now;const auto& r=cache.terrain;
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicImmersive","probe=%s pos=%d,%d,%d groundKnown=%d groundY=%d roof=%d walls=%d solids=%d queries=%d budget=%d radius=%d interval=%d",
@@ -143,7 +158,8 @@ inline Snapshot snapshot(uintptr_t actor=0,uintptr_t world=0,int64_t now=nowMs()
     Snapshot s;
     {std::lock_guard lock(publishedMutex);s=published;}
     if((actor&&s.actor!=actor)||(world&&s.world!=world))return {};
-    if(!s.sampled||now<s.sampled||now-s.sampled>1500){s.terrain={};s.sampled=0;}
+    if(!s.sampled||now<s.sampled||now-s.sampled>1500){s.terrain={};s.sampled=0;s.enclosed=false;}
+    if(!s.groundSampled||now<s.groundSampled||now-s.groundSampled>350){s.groundKnown=false;s.groundSampled=0;}
     if(!s.waterSampled||now<s.waterSampled||now-s.waterSampled>350){s.waterKnown=false;s.inWater=false;s.waterSampled=0;if(s.terrain.kind==lyra_terrain::Kind::Underwater){s.terrain={};s.sampled=0;}}
     return s;
 }
@@ -155,8 +171,7 @@ inline ProbeState currentProbeState(){
 inline Environment current(uintptr_t actor=0,uintptr_t world=0){
     const auto s=snapshot(actor,world);
     if(s.waterKnown&&s.inWater)return Environment::Underwater;
-    const auto k=s.terrain.kind;
-    return k==lyra_terrain::Kind::Cave||k==lyra_terrain::Kind::Room?Environment::Cave:Environment::Open;
+    return s.enclosed?Environment::Cave:Environment::Open;
 }
 inline const char* name(Environment value){
     return value==Environment::Underwater?"underwater":value==Environment::Cave?"cave":"open";

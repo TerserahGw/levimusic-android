@@ -16,5 +16,10 @@ int main(){
     auto low=run([](BlockPos){return false;},2);assert(low.queries<empty.queries);
     assert(budget(2,false).queries<budget(0,false).queries&&budget(0,true).radius<budget(0,false).radius);
     assert(nearby({1,64,1},{3,66,3})&&!nearby({1,64,1},{1,67,1}));
+    EnclosureLatch latch;assert(latch.update(Kind::Cave));assert(latch.update(Kind::Open));assert(!latch.update(Kind::Open));
+    assert(latch.update(Kind::Room));assert(!latch.update(Kind::Unknown));
+    Scan timed;timed.begin({0,64,0},budget(0,false));
+    assert(timed.advance([](BlockPos){return false;},48,[]{return true;})==4&&timed.active);
+    assert(timed.result.queries==4);
     Scan interrupted;interrupted.begin({0,64,0},budget(0,false));interrupted.advance([](BlockPos){return true;},2);interrupted.begin({100,80,100},budget(1,false));assert(interrupted.result.queries==0&&interrupted.result.feet.x==100);
 }

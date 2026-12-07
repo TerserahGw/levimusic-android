@@ -64,6 +64,10 @@ int main(){
     dimensionFixture.source=sourceFixture.data();
     auto* dimensionPointer=&dimensionFixture;
     std::memcpy(actorFixture.data()+0x1E0,&dimensionPointer,sizeof(dimensionPointer));
+    std::array<uintptr_t,56> sourceVtable{};
+    sourceVtable[0x1B8/sizeof(uintptr_t)]=reinterpret_cast<uintptr_t>(&fixtureSolid);
+    const auto sourceTable=reinterpret_cast<uintptr_t>(sourceVtable.data());
+    std::memcpy(sourceFixture.data(),&sourceTable,sizeof(sourceTable));
     regionFixture=sourceFixture.data();
     lm_immersive::supported=true;lm_immersive::isInWater=fixtureWater;
     lm_immersive::isSolid=fixtureSolid;
@@ -86,6 +90,8 @@ int main(){
     dimensionFixture.source=nullptr;
     lm_immersive::observePlayer(actorFixture.data(),0,64,0,2,0,false,false,true,probeTime+2500);
     assert(lm_immersive::snapshot(0,2,probeTime+2500).sampled==0);
+    dimensionFixture.source=reinterpret_cast<void*>(0x20000);
+    assert(lm_immersive::playerRegion(actorFixture.data())==nullptr);
     dimensionFixture.source=sourceFixture.data();
     lm_immersive::observePlayer(actorFixture.data(),0,64,0,0,0,false,false,false,probeTime+2600);
     assert(lm_immersive::snapshot(0,2,probeTime+2600).sampled==0);
