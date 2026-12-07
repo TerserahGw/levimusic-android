@@ -22,12 +22,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(cat VERSION)" == 1.9.0 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 8 ]]
+          [[ "$(cat VERSION)" == 1.9.0 && "$(cat RELEASE_CHANNEL)" == dev ]]
           {
             echo "version=1.9.0"
-            echo "display_version=1.9.0-Beta8"
-            echo "tag=v1.9.0-Beta8"
-            echo "channel=beta"
+            echo "display_version=1.9.0-Dev"
+            echo "tag=v1.9.0-Dev"
+            echo "channel=dev"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify embedded-only identity and migration boundaries

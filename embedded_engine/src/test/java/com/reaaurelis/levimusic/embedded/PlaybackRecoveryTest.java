@@ -29,6 +29,9 @@ public class PlaybackRecoveryTest {
         assertFalse(PlaybackRecovery.resolveExpired(0,99999));
         assertFalse(PlaybackRecovery.resolveExpired(deadline,35999));
         assertTrue(PlaybackRecovery.resolveExpired(deadline,36000));
+        assertTrue(PlaybackRecovery.resolveAcceptable(deadline,35999));
+        assertFalse(PlaybackRecovery.resolveAcceptable(deadline,36000));
+        assertFalse(PlaybackRecovery.resolveAcceptable(0,1000));
         assertFalse(PlaybackRecovery.hasCandidates(""));
         assertFalse(PlaybackRecovery.hasCandidates("{\"urls\":[]}"));
         assertFalse(PlaybackRecovery.hasCandidates("{\"error\":\"network\"}"));
