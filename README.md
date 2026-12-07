@@ -1,150 +1,143 @@
-# LeviMusic - Aurelis Online
+# Aurelis Lyra
 
-**A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android (ARM64).**
+**A fully Embedded music player with synchronized lyrics and immersive visuals for Minecraft Bedrock on LeviLauncher Android (ARM64).**
+
+Formerly **LeviMusic – Aurelis Online**.
 
 [![Latest release](https://img.shields.io/github/v/release/TerserahGw/levimusic-android?label=Latest%20stable)](https://github.com/TerserahGw/levimusic-android/releases/latest)
 [![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-**Current stable:** [v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3)  
+**Current stable:** [v1.9.0](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.9.0)  
 **Author:** Liliyana Rea de Aurelis  
 **Platform:** Android ARM64 · **Loader:** LeviLauncher
 
-LeviMusic brings music playback, synchronized lyrics and customizable 3D floating lyrics into Minecraft. One unified LeviPack includes an Embedded Engine that works without the companion APK, automatic Bridge selection when paired, and an optional Aurelis Symphony API fallback.
-
 ## Downloads
 
-| Version | LeviPack (ARM64) | Optional Bridge APK |
-| --- | --- | --- |
-| **1.8.3 Stable** — recommended | [Download](https://github.com/TerserahGw/levimusic-android/releases/download/v1.8.3/LeviMusic-1.8.3-arm64-v8a.levipack) | [Download](https://github.com/TerserahGw/levimusic-android/releases/download/v1.8.3/LeviMusic-Bridge-1.8.3.apk) |
+| Version | Package |
+| --- | --- |
+| **1.9.0 Stable** — recommended | [Download LeviPack (ARM64)](https://github.com/TerserahGw/levimusic-android/releases/download/v1.9.0/Aurelis-Lyra-1.9.0-arm64-v8a.levipack) |
+| Older releases | [Release archive](https://github.com/TerserahGw/levimusic-android/releases) |
 
-[Latest stable](https://github.com/TerserahGw/levimusic-android/releases/latest) · [Stable source](https://github.com/TerserahGw/levimusic-android/tree/release/1.8.3-stable) · [All releases](https://github.com/TerserahGw/levimusic-android/releases) · [Detailed feature guide](FEATURES.md)
+**No Bridge APK, pairing or separate companion app is required or supported in 1.9.0.**
 
-The LeviPack is required; the Bridge APK is optional when using Embedded. Use matching package versions and back up settings and local libraries before switching releases.
+[Latest release](https://github.com/TerserahGw/levimusic-android/releases/latest) · [Stable source](https://github.com/TerserahGw/levimusic-android/tree/v1.9.0) · [Detailed feature guide](FEATURES.md)
+
+> **Upgrade warning:** Back up settings, playlists, offline downloads and listening history. Some older data may not migrate. Older releases cannot read the new LMPL3 library format.
 
 ## Features
 
-The following features describe **1.8.3 Stable**.
+### Music & Embedded Engine
 
-### Playback & music discovery
-
-- Search songs, artists and albums, or paste supported public YouTube, YouTube Music and Spotify links. Spotify tracks can be matched to available recordings; Bridge also supports compatible optional source extensions.
-- Infinite scrolling, incremental loading, cover art and artist metadata.
-- Editable Up Next with Play Next, Add to Queue, reordering, Clear Queue and saving queues as playlists where supported.
-- Repeat, shuffle, playback recovery, engine warm-up, smart prefetch and asynchronous preparation.
-- Improved recommendations using related tracks, artist, title, script/language and genre-related metadata, with recent-track avoidance.
+- Fully independent Embedded Engine using NewPipeExtractor and Media3, with Android MediaPlayer fallback and optional hosted Aurelis Symphony fallback.
+- Hybrid YouTube Music discovery with NewPipe fallback, categorized search, suggestions, artist/album/playlist browsing, and incremental results.
+- Supported public YouTube, YouTube Music and Spotify links, recording matching, collection import and direct playlist/album saving.
+- Queue management, repeat, shuffle, radio, personalized recommendations, engine warm-up, smart prefetch, asynchronous preparation and playback recovery.
+- Declarative Lyra source extensions with priority, health checks and fallback. Arbitrary Orpheon ZIP/JavaScript plugins are not supported.
 
 ### Library & offline music
 
-- Organized collections: **Your Music**, **Smart Mixes**, **Offline & Device**, and **Your Playlists**.
 - Favorites, Recently Played, Recently Added, Most Played, Daily Mix, Discover Mix, On Repeat and Forgotten Favorites.
-- Library search, title/artist sorting where supported, playlist import and Multi-Select.
-- Offline downloads with available synchronized lyrics, romanization and artwork metadata; queued downloads, retries, pause/resume and cancellation controls.
-- Device music organized into real folders through Android MediaStore (**Bridge only**, permission required). Original device files are read-only to LeviMusic.
-- Listening time statistics and most-played collections.
+- Library filters, search, sorting, multi-select, listening statistics and persistent local playlists.
+- Offline downloads with available synchronized lyrics, romanization and artwork metadata.
+- Local audio in the mod configuration directory's `music/` folder, with same-name LRC files. Device-wide storage scanning is not supported.
 
-### Lyrics & visuals
+### 3D Floating Lyrics & Capsule HUD
 
-- Synchronized line lyrics and word-by-word highlights when authentic word timestamps are available.
-- Lyrics Studio with per-song source selection and timing offset; optional romanized readings.
-- Multiple sources, including AMLL, NetEase YRC, lrc.red, BetterLyrics, LRCLIB, NetEase, QQ Music, LiriQo, local LRC and supported captions. Native word timing is retained when available; improved recording matching and lyric prefetching support both playback modes.
-- Client-only 3D Floating Lyrics with Minecraft Style / Smooth fonts, Unicode fallback and camera-specific settings.
-- **3D Lyrics Studio:** Classic, Edit, Karaoke, Cinematic, Typewriter, Wave, Impact, Elastic and Drift animations; independent entrance, idle and exit controls; Original, Soft Shadow, Neon Outline and Clean typography; speed, strength, idle motion and transition controls.
-- **Placement:** Legacy, Scatter, Orbit, Arc, Vertical Stack, Ground, Cinematic, Front View and Spatial Flow; Player Follow, Camera Follow, World Anchored and Elastic Follow. Scatter, Orbit, Arc and Cinematic support up to 360° around the player in third person.
-- **Motion and flight:** adaptive high-speed placement, velocity prediction, trajectory cone, adjustable forward distance, camera inertia, smooth motion recovery, Flight Stabilizer (Custom, Responsive, Balanced, Cinematic), speed-adaptive angular/depth damping, universal stabilization, third-person screen framing, pre-reserved spatial composition, bounded final projection correction and flight diagnostics. Guarded read-only native camera and Elytra detection is available for the exact 1.26.66.1 build, with fallback to existing estimates. Ground and World Anchored retain their distinct tracking behavior.
-- **Lyric timing and composition:** improved CJK segmentation, character/phrase reveal, active-word emphasis, next-line preview and previous-cue controls.
-- **Visual effects:** text-only Echo, RGB Glitch, Dissolve, simulated Glow, RGB Split, Sparkle Particles, Motion Trail, Solid / Gradient / Rainbow / Album Ambient / Aurora gradient colors, timestamp-triggered lyric sparkles, refined glow and shadows, custom palettes, adaptive visual quality profiles and adaptive geometry budgets.
-- **Music experience:** configurable song intro, ending, eight instrumental styles, in-world idle preview, Dynamic Lyrics Focus and optional environmental response.
-- **Presets:** Chill, Normal, Hype, Dreamy, Minimal, Custom and three reusable user slots.
-- **Audio reactivity (Bridge / Embedded Media3):** FFT frequency analysis, onset detection, confidence-gated tempo estimation, reactive pulse, bounce, glow, RGB split, particles, trail, Spectrum Ring, PCM Waveform and Auto Director. Measured visualizers fall back when PCM data is unavailable.
-- **Customizable HUD:** independent 2D lyric position, size (60–200%), opacity, alignment, four colors, background and outline; six music HUD themes, movable music HUD, optional cover, artist and progress display, and twelve configurable keyboard actions. Full-line karaoke offers dimmed upcoming words, Instant, Smooth Fade, Progressive and Capsule Highlight styles. Capsule Highlight uses configurable fixed dimensions, with one active lyric, timed two-part splitting or horizontal scrolling, animated highlights, optional timestamp and spectrum bars. Other styles can show previous/next lyrics. Includes Lyric Float, romanization and transition controls, and three reusable HUD preset slots.
+- Synchronized line and authentic word-by-word lyrics, source selection, timing offsets and optional romanization.
+- Minecraft Style / Smooth fonts, Unicode fallback, mixed-script segmentation, global lyric size and camera-specific controls.
+- Nine animation styles, independent entrance/idle/exit effects, nine placement styles and five tracking modes.
+- Third-person coverage up to 360° for supported placements, motion stabilization, flight presets, velocity prediction and native camera/Elytra detection on supported profiles.
+- Simulated glow, Ultra halo, RGB split, sparkle particles, trails, Echo, Glitch, Dissolve, color gradients and album-cover colors.
+- Audio-reactive effects, instrumental visuals, song intro and ending effects, and optional dynamic lyric focus.
+- Customizable music HUD and fixed-size Capsule Highlight with timed word highlights, centered lyrics, split/scroll overflow, romanization and reusable HUD presets.
+- Playback-linked visual fade transitions for HUD lyrics, 3D lyrics and ambient effects.
+
+### Ambient Environment (Experimental)
+
+Disabled by default. Enable it in Settings to add client-side atmospheric effects.
+
+- Three flowing aurora curtains with a nominal radius 3× the Beta8 radius, vertical color/opacity gradients, independent radius adjustment and smoothed world-anchor transitions.
+- Stars, fireflies, petals, dust, mixed styles, motion trails and album-cover color transitions.
+- Beat-reactive ground visualizers with selectable styles and adjustable height; default vertical offset **-16** (0.1-block units).
+- Smooth ground visualizer fade-out while swimming, gliding or sustained flight, and fade-in on return, according to settings and available native states.
+- Lyrics readability protection and adaptive geometry budgets.
+
+Effects are simulated geometry, not actual world lighting or volumetric shaders. Ground effects are player-relative, not terrain-conforming; native day/night adaptation is not implemented.
+
+### Global Visual Quality
+
+| Preset | Purpose |
+| --- | --- |
+| Low | Prioritize performance |
+| Medium | Balanced visuals |
+| High | High-detail rendering |
+| Ultra | Enhanced aurora gradients, particles, ground geometry and optional lyric halos |
+| Custom | Restore the user's saved manual quality configuration |
+
+Ultra is manually selected. Adaptive Device selects an initial profile based on device capabilities, while Adaptive Performance reduces optional effects under frame-time, thermal or memory pressure where supported.
 
 ### Audio & interface
 
-- 10-band equalizer with five presets and custom gains from -12 to +12 dB (**Bridge / Embedded Media3**).
-- Auto, Low, Normal and High quality profiles for supported streams.
-- Experimental crossfade, environmental audio effects, loudness normalization and reactive ambient, subject to the active playback engine.
-- **Modern UI:** ambient cover-driven colors, mini/full player, Home, Search, Library and Settings, horizontal category scrolling, transparent edge fades and deliberate-drag sliders.
-- **Classic UI:** lightweight native interface, categorized Library and Settings, with manual renderer selection and fallback. Both interfaces retain Basic/Advanced preferences and settings navigation within the game session; Modern includes settings search, section reset and approximate HUD previews.
-- Efficiency, Balanced and Performance engine profiles.
-
-## Playback engines
-
-| Engine | Companion APK | Description |
-| --- | --- | --- |
-| Bridge | Required | Automatically selected when connected. Media3 playback, source extensions, device music and audio processing. |
-| Embedded | Not required | Local JNI integration with NewPipeExtractor and Media3; Android MediaPlayer fallback. |
-| Aurelis fallback | Not required | Optional hosted API fallback when the local path is unavailable. |
-
-Bridge and Embedded maintain separate local libraries and listening histories. Online source availability depends on providers and network access; the Embedded Engine is not an offline-only mode.
-
-See the [feature guide](FEATURES.md) for engine differences and current limitations.
+- 10-band equalizer, five EQ presets, stream quality selection, experimental crossfade, loudness normalization and immersive cave/underwater sound where supported.
+- PCM-driven spectrum, frequency bands, onset and tempo-dependent effects with Media3; fallback playback does not provide identical DSP.
+- **Modern UI:** cover-reactive ambient colors, mini/full player, Home, Search, Library, Settings, category scrolling and settings search.
+- **Classic UI:** lightweight native interface with organized categories and manual renderer selection.
+- Basic/Advanced settings, session navigation persistence, reusable presets and scroll-safe sliders.
 
 ## Compatibility
 
 | Component | Requirements / limitations |
 | --- | --- |
-| Device | Android ARM64 (arm64-v8a); Bridge and Embedded Java modules target Android 9 / API 28 or newer as their minimum |
-| Game / launcher | Minecraft Bedrock through LeviLauncher with a compatible native mod loader |
-| 3D world lyrics | Exact ARM64 profiles for **1.26.52**, **1.26.60**, **1.26.62.1** and **1.26.66.1** |
-| Modern UI default | Verified 1.26.66.1 binary profile on fresh/default settings; other builds default to Classic |
-| Native camera / Elytra detection | Guarded read-only bindings for the exact 1.26.66.1 binary; fallback on other builds |
-| Audio effects | Depends on engine, decoder, device and verified native environment detection |
+| Platform | Android ARM64, Android 9 / API 28 or newer |
+| Launcher | LeviLauncher with compatible native mod loader |
+| 3D world lyrics | Native profiles for 1.26.52, 1.26.60, 1.26.62.1 and 1.26.66.1; exact Build ID/signatures matter |
+| Modern UI | Supported 1.26.66.1 profile; fresh device defaults: Classic / Modern Lite / Modern Full |
+| Native camera & Elytra | Verified 1.26.66.1 bindings, fallback estimates on other builds |
+| Ambient & audio effects | Depend on native profile, decoder, graphics mode and device |
 
-Native renderer support is determined by the exact game Build ID and signatures, not the version number alone. A successful CI build does not prove device compatibility. Shader packs, Vibrant Visuals and ray tracing do not have a guaranteed compatible 3D rendering path. If 3D is unavailable, use 2D HUD lyrics.
+Vibrant Visuals, shader packs and all devices are not guaranteed compatible. Use Classic UI or 2D HUD lyrics if the native rendering path is unavailable. Ultra has higher rendering costs; no fixed FPS is guaranteed.
 
 ## Installation
 
-1. Download the latest stable LeviPack and install it through LeviLauncher.
-2. Enable **LeviMusic - Aurelis Online** in the mod menu and enter a world.
-3. Open the in-game music player. The Embedded Engine can work without installing or pairing an APK.
-4. Optional: install the matching **LeviMusic - Aurelis Symphony** Bridge APK, open it and allow the requested permissions as needed. The mod detects the companion automatically.
-5. If automatic pairing fails, copy the recovery key from Bridge Settings / Pair Minecraft and use the in-game pairing option or Bridge Key setting. Notification Access is optional.
+1. Download the latest Stable LeviPack above.
+2. Install it through LeviLauncher and enable **Aurelis Lyra** in the mod menu.
+3. Enter a world and open the in-game music player.
+4. Configure Global Visual Quality under Advanced settings. Enable Ambient Environment separately if desired.
 
-Keep the APK and LeviPack on the same release version. To access local device music, grant music/storage access in the Bridge app. For offline audio placed manually in Embedded mode, use the mod configuration directory's `music/` folder with matching same-name `.lrc` files.
+No Bridge APK is needed. Existing Embedded configuration paths and mod ID are retained. For supported Bridge playlist migration, export the backup and place `LeviMusic-playlists-backup.json` in the existing mod configuration folder. Keep the original export; private media and unsupported IDs may not migrate.
 
-## What's new
+## What's new — v1.9.0 Stable
 
-### v1.8.3 Stable
+- Rebranded LeviMusic to Aurelis Lyra with a fully independent Embedded Engine (no Bridge required).
+- Added hybrid YouTube Music discovery, categorized search, artist/album browsing, Smart Mixes, direct collection saving, and Lyra source extensions.
+- Added Experimental Ambient Environment: distant flowing Aurora, cover-reactive particles, and ground visualizers with smooth swimming/flight transitions.
+- Added Global Visual Quality (Low, Medium, High, Ultra, Custom), adaptive device profiles, and performance protection.
+- Refined 3D lyrics, motion stabilization, global lyric size, Capsule HUD, and playback-linked visual transitions.
+- Improved Modern and Classic UI, library persistence, streaming recovery, prefetch, and overall stability.
 
-- Improved 3D lyric stability, tracking, and spatial composition across all camera views.
-- Enhanced motion stabilization, animations, and music-reactive effects.
-- Refined Capsule Highlight HUD and removed Aurora Karaoke.
-- Expanded word-timed lyric sources and improved synchronization, matching, and prefetching.
-- Optimized rendering performance and adaptive visual quality.
-- General bug fixes and stability improvements.
+**Warning:** Back up your settings, playlists, offline downloads, and history before updating. Some older data may not carry over. Older versions cannot read the new LMPL3 library format.
 
-The signed ARM64 release passed automated build, native regression tests and signing validation. Visual quality, FPS and device behavior still depend on the game build, graphics mode and hardware. Music-reactive camera manipulation is not part of this release.
+**Note:** Ambient Environment is Experimental and off by default. Native effects and Modern UI depend on the supported Minecraft profile; actual performance may vary.
 
-[Full release notes](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3) · [Previous releases](https://github.com/TerserahGw/levimusic-android/releases)
+[Full release notes](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.9.0)
 
 ## Troubleshooting
 
-- **Bridge not connected:** open the matching APK and retry pairing. Use the recovery key if needed. Never share your pairing token publicly.
-- **Music does not play:** check the current engine, internet connection and source availability. Try a different recording or the optional fallback.
-- **Modern UI does not open:** switch Menu Renderer to Classic in LeviLauncher Mod Menu.
-- **No 3D lyrics:** check the exact ARM64 game build and the 3D lyrics setting. Try Classic/Fancy graphics and use 2D HUD lyrics if necessary. [3D technical notes](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.3-stable/docs/WORLD_LYRICS_3D.md).
-- **Missing lyrics:** try another source in Lyrics Studio. Word timing and romanization depend on available metadata.
-- **Capsule Highlight:** choose HUD Lyrics → Full Karaoke → Capsule Highlight. Generic lyric width, wrapping and previous/next controls are intentionally unavailable in this style; capsule dimensions, overflow, position, font size, opacity and highlight appearance remain configurable.
-- **Missing device songs:** enable the Bridge, grant audio permission and refresh Local Storage.
-- **Elytra jitter or camera stutter:** try a Flight Stabilizer preset or adjust the Custom strength under movement/flight settings, try a simpler placement and reduce optional visual effects. Enable Flight Debug Log for reproducible motion issues.
-- **Slow playback or FPS drops:** try the Efficiency engine profile, reduce 3D effect quality/intensity, select a simpler placement or disable 3D lyrics while troubleshooting.
+- **Music unavailable:** check connectivity and source availability; try another recording or the optional hosted fallback.
+- **Modern UI unavailable:** select Classic in the mod menu.
+- **No 3D lyrics / ambient effects:** verify the exact game build, feature settings and graphics mode; try 2D HUD lyrics.
+- **Missing lyrics:** try another source in Lyrics Studio.
+- **Jitter or FPS drops:** use a lower visual preset, enable Adaptive Performance, reduce optional effects or adjust Flight Stabilizer.
+- **Missing local files:** use the supported mod `music/` directory or offline Library; system-wide scanning is not included.
 
-Report reproducible issues at [GitHub Issues](https://github.com/TerserahGw/levimusic-android/issues) with the mod version, Minecraft version/build, device, active engine, UI renderer and relevant logs (without credentials).
+Report issues at [GitHub Issues](https://github.com/TerserahGw/levimusic-android/issues) with mod/game version, device, renderer and relevant logs (without credentials).
 
 ## Source & development
 
-Release source is maintained on version-specific branches; the default branch contains older source history and current documentation.
+The default branch hosts current documentation and older source history. The exact 1.9.0 release source is [tag v1.9.0](https://github.com/TerserahGw/levimusic-android/tree/v1.9.0); build and publication are recorded in [GitHub Actions](https://github.com/TerserahGw/levimusic-android/actions/runs/47753533587).
 
-| Channel | Development branch | Reproducible release |
-| --- | --- | --- |
-| Stable | [release/1.8.3-stable](https://github.com/TerserahGw/levimusic-android/tree/release/1.8.3-stable) | [v1.8.3](https://github.com/TerserahGw/levimusic-android/tree/v1.8.3) |
+Native C++ / Android NDK, Java Embedded Engine, and local Android WebView / JNI for Modern UI. See [third-party licenses](https://github.com/TerserahGw/levimusic-android/blob/v1.9.0/THIRD_PARTY_LICENSES.md).
 
-Build using the workflow at the corresponding release tag: [Stable workflow](https://github.com/TerserahGw/levimusic-android/blob/v1.8.3/.github/workflows/stable183-release.yml).
+## License
 
-The Android companion and Embedded Engine use Java, NewPipeExtractor and AndroidX Media3. The native mod is built with C++ / Android NDK, and Modern UI uses a local Android WebView / JNI bridge. Distribution is through GitHub Releases; LeviModHub catalog availability depends on its maintainers.
-
-## License & acknowledgments
-
-Licensed under [GNU GPL v3](LICENSE). See [third-party licenses and acknowledgments](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.3-stable/THIRD_PARTY_LICENSES.md). Respect media rights and applicable source-provider terms.
-
-LeviMusic is an unofficial community mod, not affiliated with Mojang, Microsoft or the LeviLauncher maintainers.
+[GNU GPL v3](LICENSE). Respect media rights and provider terms. Aurelis Lyra is an unofficial community mod, not affiliated with Mojang, Microsoft or the LeviLauncher maintainers.

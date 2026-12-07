@@ -1,26 +1,6 @@
-# LeviMusic - Aurelis Online — Feature Guide
+# Aurelis Lyra — Feature Guide (1.9.0 Stable)
 
-Current stable: [v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3). See the [README](README.md) for installation and compatibility.
-
-## Playback engine support
-
-| Feature | Bridge | Embedded |
-| --- | --- | --- |
-| Online search and public playlist imports | Yes | Yes |
-| Public Spotify track, playlist and album links | Yes | Yes (matching supported recordings) |
-| Optional Spotify-related source extensions | Yes | No |
-| Playback without companion | No | Yes |
-| Media3 playback | Yes | Enabled by default; MediaPlayer fallback |
-| Offline music and available synced lyrics | Yes | Yes |
-| Local Storage device folder scanning | Yes (permission required) | No |
-| Queue management, playlists and smart collections | Yes | Yes |
-| Listening statistics | Local to Bridge | Local to Embedded |
-| 10-band PCM EQ / loudness / immersive processing | Media3 | Media3 only |
-| Experimental crossfade | Yes | Async playback path |
-| Audio-reactive 3D lyrics and measured visualizers | Supported PCM | Media3 PCM; unavailable with legacy MediaPlayer fallback |
-| Cross-source duplicate recording checks | Yes | ID-based checks; not full parity |
-
-Aurelis Symphony is an optional hosted fallback, not a third full-featured library engine. Availability depends on the active source, network and Android playback backend.
+Lyra 1.9.0 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
 ## Library & discovery
 
@@ -31,25 +11,25 @@ The reorganized Library separates personal collections, smart mixes, offline/dev
 - Discover Mix depends on collected related-track candidates and may be empty at first. It is not a cloud recommendation service.
 - Listening time uses actual elapsed playback time rather than seek distance; day buckets use UTC. Daily, last 7 days, last 30 days and all-time summaries are available.
 - Artist and album exploration uses search and available metadata, with public album links supported. A complete provider-native artist discography is not guaranteed.
-- Queue edits, multi-select, downloads and sorting are exposed through different controls in Bridge App, Modern and Classic UI; not every control has identical UI parity.
+- Queue edits, multi-select, downloads and sorting are exposed through different controls in Modern and Classic UI; not every control has identical UI parity.
 
 ## Offline downloads
 
-Save supported online audio with available synchronized lyrics and romanization; manage downloaded songs from Offline. Embedded also supports manually placed audio and same-stem LRC files in its configuration `music/` directory. Downloads are serialized with retry handling. Pause generally takes effect between tracks; canceling pending tracks does not guarantee that an active Bridge transfer stops immediately. Android codec support and provider availability determine playable formats. Local Storage is read-only and does not copy or delete original device music.
+Save supported online audio with available synchronized lyrics and romanization; manage downloaded songs from Offline. Embedded also supports manually placed audio and same-stem LRC files in its configuration `music/` directory. Downloads are serialized with retry handling. Pause generally takes effect between tracks; active transfers may take time to cancel. Android codec support and provider availability determine playable formats. Local Storage is read-only and does not copy or delete original device music.
 
 ## Audio
 
-Equalizer bands: 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz. Each supports -12 to +12 dB. Presets: Flat, Bass Boost, Vocal, Rock and Pop. PCM DSP requires Bridge or Embedded Media3; the legacy MediaPlayer fallback does not provide the same DSP.
+Equalizer bands: 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz. Each supports -12 to +12 dB. Presets: Flat, Bass Boost, Vocal, Rock and Pop. PCM DSP requires Embedded Media3; the legacy MediaPlayer fallback does not provide the same DSP.
 
-Quality profiles (Auto, Low, Normal, High) select supported stream bitrates; Auto is a selection heuristic, not continuous network-adaptive streaming. Crossfade is experimental and off by default, with 1–10 second duration (default 5 seconds). Playback preparation, prefetch and recovery reduce interruptions but do not guarantee true gapless transitions.
+Quality profiles (Auto, Low, Normal, High) select supported stream bitrates; Auto is a selection heuristic, not continuous network-adaptive streaming. Crossfade is experimental (fresh settings may enable it), with 1–10 second duration (default 5 seconds). Playback preparation, prefetch and recovery reduce interruptions but do not guarantee true gapless transitions.
 
 Immersive Sound includes Auto/Cave/Underwater modes. Automatic detection requires compatible native game bindings. Loudness normalization and reactive ambient also depend on the active audio processor.
 
 ## Lyrics & UI
 
-Word timing is retained from supported provider data, including AMLL and native NetEase YRC; improved recording matching, source resolution and lyric prefetching are available for Bridge and Embedded. When word timing is unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see [3D renderer documentation](https://github.com/TerserahGw/levimusic-android/blob/release/1.8.3-stable/docs/WORLD_LYRICS_3D.md).
+Word timing is retained from supported provider data, including AMLL and native NetEase YRC; improved recording matching, source resolution and lyric prefetching are available for Embedded. When word timing is unavailable, line timing is used. Lyrics Studio can choose an alternative source for the current recording and retain a timing offset. 3D Floating Lyrics are local to the player and use exact native profiles; see the [Stable source](https://github.com/TerserahGw/levimusic-android/tree/v1.9.0) for native renderer implementation.
 
-### 3D Lyrics Studio (v1.8.3 Stable)
+### 3D Lyrics Studio
 
 - Animation: Classic, Edit, Karaoke, Cinematic, Typewriter, Wave, Impact, Elastic and Drift. Independent entrance, idle and exit controls. Bitmap glyphs support character animation; shaped Unicode remains grouped to preserve text shaping.
 - Placement: Legacy, Scatter, Orbit, Arc, Vertical Stack, Ground, Cinematic, Front View and Spatial Flow; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground is feet-relative, not terrain-aware.
@@ -61,7 +41,7 @@ Word timing is retained from supported provider data, including AMLL and native 
 - Timing and effects: improved CJK segmentation, configurable grouping, active-word emphasis, next-line preview, previous-cue controls, Echo, Glitch and Dissolve.
 - Motion: adaptive high-speed placement, predicted player motion, adjustable forward distance and flight cone, inferred low posture, camera inertia, recovery and optional Flight Debug Log. Ground and World Anchored keep distinct behavior.
 
-### HUD (v1.8.3 Stable)
+### HUD
 
 The music HUD has six themes, size and position controls, and optional cover, artist and progress display. The lyric overlay can be positioned independently using horizontal/vertical sliders, with size, opacity, alignment, four text colors, background and outline controls. Legacy attached positions remain available.
 
@@ -75,7 +55,7 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 ### HUD Karaoke & Capsule Highlight
 
 - Full-line karaoke shows upcoming words dimmed and highlights sung words using the selected color. Styles: Instant, Smooth Fade, Progressive and Capsule Highlight. Aurora Karaoke has been removed; older capsule settings are mapped to Capsule Highlight.
-- Capsule Highlight uses a configurable fixed viewport width and a fixed height for the selected font size, padding and romanization settings; lyric changes do not resize it. It stays visible in the normal HUD context during pause, instrumental gaps and missing lyrics when enabled.
+- Capsule Highlight uses a configurable fixed viewport width and a fixed height for the selected font size, padding and romanization settings; lyric changes do not resize it. It uses a fixed viewport; playback-linked fade rules control visibility when playback pauses or stops.
 - Only the current lyric is displayed; short lines are centered, longer lines may be split into two sequential parts at suitable word/cue boundaries, and lines that do not fit scroll horizontally. Part changes use a short slide/crossfade. Word highlights follow source timestamps; line-only timing uses proportional progress.
 - Optional elapsed time and spectrum bars, smooth cover-color transitions, and romanized readings. Instrumental symbols use authentic end timing where available and a conservative estimate for unusually long line-only gaps; this is not real-time vocal detection.
 - Other karaoke styles retain optional previous/next lyrics, width, wrapping and alignment controls. Capsule Highlight hides incompatible controls instead of deleting saved settings.
@@ -90,6 +70,21 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 
 Native camera orientation is approximate; player and blocks may occlude world text. Shader bloom, terrain-aware occlusion and asynchronous FFT are not included. Test visual quality and frame rate on the exact device and game build.
 
-Modern UI defaults on the verified 1.26.66.1 profile unless a user setting already exists. Other builds default to Classic. Settings organize playback, HUD lyrics, 3D lyrics, flight/motion, visual effects, interface and engine/connection/keybind controls. Modern UI provides settings search and section reset. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
+On the supported Modern UI profile, fresh defaults depend on the device tier: Classic for Low, Modern Lite for Medium and Modern Full for High. Other builds default to Classic. Existing renderer settings are retained. Settings organize playback, HUD lyrics, 3D lyrics, flight/motion, visual effects, interface and engine/connection/keybind controls. Modern UI provides settings search and section reset. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
 
 Settings, playlists and histories are stored locally. Keep backups before updating. For build and release history, see [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
+
+## Global Visual Quality and Ambient Environment (1.9.0)
+
+- Low, Medium, High, Ultra and persistent Custom presets. Ultra is manually selected; device detection never automatically selects Ultra. Quality selection does not change the chosen layout, colors, font size, tracking mode or placement.
+- Adaptive Performance uses measured frame time plus available Android thermal and memory signals, where supported. Optional geometry is reduced before core lyrics; recovery is hysteretic. No specific FPS or hardware benchmark is promised.
+- Experimental Ambient Environment is off by default. Aurora, stars, fireflies, petals, dust, mixed styles, audio-reactive ground effects and album-palette transitions are available.
+- Three world-anchored aurora curtains have a nominal radius three times the corresponding Beta8 radius, an independent radius setting (25–150%), flowing arcs, vertical opacity and color gradients, and altitude-smoothed anchor crossfades.
+- Ultra increases ambient particle capacity from 400 to 560, ground segments from 64 to 96, curtain segments from 48 to 64 and gradient bands from three to five. It enables budgeted secondary particle and 3D lyric halos where permitted by settings and frame pressure. These are ceilings, not guarantees of visible counts.
+- Ground visualizer fades for confirmed water/gliding and sustained airborne movement according to the hide settings. Native state availability depends on the game profile. Ground position is player-relative, not terrain-conforming. The default offset is -16 (0.1-block units); existing saved offsets are preserved.
+- The aurora is simulated geometry, not a true volumetric shader. Actual in-game rendering, depth behavior, frame pacing and native sky/time-of-day integration require separate verification; no time-of-day adaptation is claimed.
+- Capsule line splitting preserves UTF-8 offsets for karaoke and estimates untimed part transitions by codepoint count, rather than UTF-8 byte count.
+
+## Compatibility and upgrade
+
+Keep a backup of settings, playlists and downloads before upgrading. LMPL3 reads older library formats, but older builds cannot read LMPL3. Bridge-private files and unsupported IDs are not automatically migrated. Live provider availability, Minecraft profile support and real-device performance are not guaranteed by host tests.
