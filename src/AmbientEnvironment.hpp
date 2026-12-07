@@ -14,6 +14,15 @@ inline float fade(float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);}
 inline float auroraRadius(float field,int layer){return 3.f*field*(.57f+.09f*float(layer));}
 inline float curtainEnvelope(float angle,int layer){return fade((std::cos(angle+float(layer)*2.0943951f)+.78f)/.55f);}
 inline float curtainOpacity(float v){return fade(v/.22f)*fade((1.f-v)/.62f);}
+// Budget complete strips for both anchors, not partially drawn rings. Keep all
+// three curtains even on Low; pressure reduces tessellation instead of radius.
+struct CurtainPlan{int segments,bands;bool glow;size_t cap,reserve;};
+inline CurtainPlan curtainPlan(int tier,bool crossfade,bool glow){
+ constexpr std::array<int,4> seg{10,24,48,64},bands{2,2,3,5};
+ constexpr std::array<size_t,4> caps{300,900,1600,3600};
+ tier=std::clamp(tier,0,3);const bool g=tier==3&&glow;
+ return {seg[tier],bands[tier],g,caps[tier],size_t(3*seg[tier]*(bands[tier]+int(g))*(crossfade?2:1))};
+}
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
 template<class V> struct SpatialMotion{
  V center{},velocity{},sample{},target{};int64_t stamp=0;bool ready=false;
@@ -41,6 +50,17 @@ struct GroundGate{
   if(want!=hidden){pending+=dt;if(pending>=(want?.20f:.30f)){hidden=want;pending=0;}}else pending=0;
   const float target=hidden?0.f:((glide||flight)&&aura?.65f:1.f);
   alpha=approach(alpha,target,dt,target<alpha?.60f:.80f);return fade(alpha);
+ }
+};
+// Independently smooth altitude and horizontal travel; rapid vertical camera
+// changes must not drag the distant sky field. World changes still reset it.
+template<class V> struct AuroraFollow{
+ V center{};bool ready=false;
+ V update(V target,float dt){
+  if(!ready){center=target;ready=true;return center;}
+  const V d=target-center;
+  center.x+=d.x*response(dt,.24f);center.z+=d.z*response(dt,.24f);
+  center.y+=d.y*response(dt,.65f);return center;
  }
 };
 template<class V> struct RibbonAnchor{

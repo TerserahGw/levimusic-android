@@ -2401,7 +2401,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientGroundHideFlight","Hide during sustained flight",17,0,1,true},
     {"ambientSmoothQuality","Smooth Quality Transition",17,0,1,true},
     {"ambientDensity","Particle density (%)",17,10,100,false},
-    {"ambientRadius","Environment radius (%)",17,25,100,false},
+    {"ambientRadius","Particle radius (%)",17,25,100,false},
+    {"ambientAuroraRadius","Aurora radius (%)",17,25,150,false},
     {"ambientSpread","Vertical spread (%)",17,25,100,false},
     {"ambientSize","Particle size (%)",17,50,200,false},
     {"ambientGroundRadius","Ground radius (0.1 block)",17,10,60,false},
@@ -4459,6 +4460,8 @@ private:
             try{lm_world3d::ambientDensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
         } else if(k=="ambientRadius") {
             try{lm_world3d::ambientRadius=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
+        } else if(k=="ambientAuroraRadius") {
+            try{lm_world3d::ambientAuroraRadius=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
         } else if(k=="ambientSpread") {
             try{lm_world3d::ambientSpread=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
         } else if(k=="ambientSize") {
@@ -5093,6 +5096,7 @@ private:
         if(k=="ambientTrails")return lm_world3d::ambientTrails;
         if(k=="ambientDensity")return lm_world3d::ambientDensity;
         if(k=="ambientRadius")return lm_world3d::ambientRadius;
+        if(k=="ambientAuroraRadius")return lm_world3d::ambientAuroraRadius;
         if(k=="ambientSpread")return lm_world3d::ambientSpread;
         if(k=="ambientSize")return lm_world3d::ambientSize;
         if(k=="ambientGroundRadius")return lm_world3d::ambientGroundRadius;

@@ -8,6 +8,11 @@ int main(){
  assert(std::abs(auroraRadius(50,0)-85.5f)<.001f&&auroraRadius(50,2)>auroraRadius(50,0));
  assert(curtainOpacity(0)==0&&curtainOpacity(1)==0&&curtainOpacity(.4f)>.5f);
  assert(curtainEnvelope(0,0)>.99f&&curtainEnvelope(3.14159265f,0)==0.f);
+ for(int tier=0;tier<4;++tier)for(bool blend:{false,true}){
+  const auto plan=curtainPlan(tier,blend,true);
+  assert(plan.reserve==size_t(3*plan.segments*(plan.bands+int(plan.glow))*(blend?2:1)));
+  assert(plan.reserve+size_t(budget(tier,0,0).segments)*6<plan.cap);
+ }
  Particle p{};const auto b=budget(2,0,0);
  for(unsigned i=0;i<100;++i){spawn(p,i,10,20,30,b);assert(std::hypot(p.x-10,p.z-30)<=50.001f);assert(std::abs(p.y-20)<=20.001f);assert(opacity(p,0,b.radius)==0.f);p.age=1;assert(opacity(p,0,b.radius)>.99f);assert(opacity(p,50,b.radius)==0.f);}
  assert(style(0,.1f)==3&&style(0,.9f)==5&&style(7,.1f)==7);
@@ -21,6 +26,8 @@ int main(){
  float vis=0;for(int i=0;i<6;++i)vis=visibility(vis,true,.1f);assert(vis==1);for(int i=0;i<8;++i)vis=visibility(vis,false,.1f);assert(vis==0);
  Palette x{},y{};y[0][0]=1;PaletteTransition transition;transition.update(x,0,4);transition.update(y,.2f,4);assert(transition.current[0][0]>0&&transition.current[0][0]<1);const auto current=transition.current;transition.update(x,0,4);assert(transition.current==current);for(int i=0;i<21;++i)transition.update(x,.2f,4);assert(transition.current==x);assert(beatEnvelope(0,1,.1f)==1&&beatEnvelope(1,0,.1f)<1);
  struct V{float x=0,y=0,z=0;V operator+(V b)const{return{x+b.x,y+b.y,z+b.z};}V operator-(V b)const{return{x-b.x,y-b.y,z-b.z};}V operator*(float s)const{return{x*s,y*s,z*s};}};
+ AuroraFollow<V> sky;sky.update({0,0,0},0);V previous{};
+ for(int i=1;i<=600;++i){auto v=sky.update({i*.35f,10.f*std::sin(i*.04f),i*.05f},.01f);assert(std::abs(v.y-previous.y)<.25f&&std::abs(v.x-previous.x)<.5f);previous=v;}
  SpatialMotion<V> m;m.update({},0,0,0,true);for(int i=1;i<250;++i){V p{float(i)*2.f,10.f*std::sin(float(i)*.08f),0};auto prev=m.center;m.update(p,i*50,i*50,.05f,false);assert(std::abs(m.center.y-prev.y)<3.f&&std::abs(m.center.x-p.x)<15.f);}
  GroundGate gate;for(int i=0;i<10;++i)gate.update(true,false,false,true,0,0,true,true,true,false,.1f);assert(gate.alpha<.001f);for(int i=0;i<13;++i)gate.update(false,false,true,true,0,0,true,true,true,false,.1f);assert(gate.alpha>.999f);for(int i=0;i<8;++i)gate.update(false,false,false,true,2,2,true,true,true,false,.1f);assert(!gate.hidden);for(int i=0;i<10;++i)gate.update(false,true,false,true,10,25,true,true,true,false,.1f);assert(gate.alpha<.001f);
  RibbonAnchor<V> ribbon;ribbon.update({0,0,0},50,0);ribbon.update({20,0,0},50,.05f);assert(ribbon.blend==0&&ribbon.previous.x==0&&ribbon.current.x==20);ribbon.update({21,0,0},50,.1f);assert(ribbon.blend>0&&ribbon.blend<1&&ribbon.current.x==20);assert(softView(20,0,0)>.99f&&softView(-2,0,0)==0&&lyricClearance(0,.1f)<.3f);

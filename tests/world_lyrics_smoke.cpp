@@ -946,6 +946,17 @@ int main(){
         assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
     }
     for(int mode=7;mode<=12;++mode){ambientGroundStyle=mode;ambientStyle=8;ambientStars=false;ambientPetals=false;ambientFireflies=false;ambientAurora=false;ambientDust=false;++ambientEpoch;const int start=meshes;for(int frame=0;frame<5;++frame){std::this_thread::sleep_for(std::chrono::milliseconds(40));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);}assert(meshes>start&&declared<=1600*4);}
+    // Ultra Aurora-only: actual submitted geometry, finite vertices, vertical
+    // alpha gradient, and all three camera-relative axes during fast flight.
+    ambientStyle=8;ambientAurora=true;ambientGround=false;lyricQualityProfile=4;lyricFxQuality=3;ambientAuroraRadius=100;
+    pose.position={100,65,200};pose.nativeFlight=true;pose.gliding=true;pose.onGround=false;++ambientEpoch;
+    captureFlightVertices=true;flightVertices.clear();const int ultraStart=meshes;
+    for(int i=0;i<22;++i){std::this_thread::sleep_for(std::chrono::milliseconds(35));pose.position={100.f+1.1f*i,65.f+5.f*std::sin(i*.2f),200.f+.6f*i};pose.time=nowMs();cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);renderHook(renderer.data(),screen.data(),nullptr);assert(declared<=3600*4);}
+    assert(meshes>ultraStart&&!flightVertices.empty());
+    assert(std::any_of(flightVertices.begin(),flightVertices.end(),[](const Vec3& v){return std::hypot(v.x,v.z)>65.f;}));
+    assert(std::any_of(flightVertices.begin(),flightVertices.end(),[](const Vec3& v){return v.y>10.f;}));
+    assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
+    captureFlightVertices=false;flightVertices.clear();ambientAurora=false;ambientGround=true;lyricQualityProfile=3;lyricFxQuality=2;pose.gliding=false;
     // Beta8: ground-only path fades to no mesh while swimming or gliding, then returns.
     ambientGroundStyle=7;ambientStyle=8;ambientGround=true;ambientGroundHideWater=true;ambientGroundHideGlide=true;ambientGroundHideFlight=true;
     pose.nativeFlight=true;pose.onGround=true;pose.gliding=false;pose.waterKnown=true;pose.inWater=false;++ambientEpoch;
