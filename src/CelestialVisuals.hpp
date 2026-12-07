@@ -26,7 +26,8 @@ inline Color rgb(HSV x){
 inline float hueDelta(float a,float b){return wrap(b-a+.5f)-.5f;}
 inline Color blend(Color a,Color b,float t){
  auto x=hsv(a),y=hsv(b);t=unit(t);
- if(x.s<.03f)x.h=y.h;if(y.s<.03f)y.h=x.h;
+ if(x.s<.03f)x.h=y.h;
+ if(y.s<.03f)y.h=x.h;
  return rgb({x.h+hueDelta(x.h,y.h)*t,x.s+(y.s-x.s)*t,x.v+(y.v-x.v)*t});
 }
 inline Palette grade(const Palette& in,int mode,float vibrancy,float saturation,float brightness){
