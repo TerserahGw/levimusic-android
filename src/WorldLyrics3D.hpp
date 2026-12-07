@@ -1261,7 +1261,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    const float gain=layer==0?1.f-ribbonMix:ribbonMix;if(gain<.01f)continue;
    const Vec3 center=stable?(continuity?(layer==0?f.ribbon.previous:f.ribbon.current):skyCenter):Vec3{f.fieldCenter.x,skyCenter.y,f.fieldCenter.z};
    const float radius=lyra_ambient::auroraRadius(f.auroraField,k);
-   const float h=lyra_sky::curtainHeight(radius,k,f.skyHeight),height=lyra_sky::auroraBase(f.auroraBase,k);
+   const float h=lyra_sky::curtainHeight(lyra_ambient::auroraRadius(50.f,k),k,f.skyHeight),height=lyra_sky::auroraBase(f.auroraBase,k);
    struct Edge{Vec3 base;float rise,alpha;};
    auto edge=[&](float ang){
     const float rr=radius*(1.f+lyra_sky::curtainFold(ang,f.waveTime,k,segments));
@@ -1328,17 +1328,20 @@ inline void renderAmbient(void* renderer,void* ctx){
     for(const auto& cl:cloud){
      const Vec3 p=cl.p,rel=p-cam;const float z=dot(rel,basis.forward);
      const float sz=std::max(3.f,radius*.25f*size),depth=sz*ambientNebulaDepth.load()*.01f;
-     const float v=lyra_ambient::softView(z,dot(rel,basis.right)*.75f,dot(rel,basis.up)*.75f)*protect(p);
+     const float margin=sz*.8f;
+     const float side=dot(rel,basis.right),up=dot(rel,basis.up);
+     const float v=lyra_ambient::softView(z+margin*.4f,std::copysign(std::max(0.f,std::abs(side)-margin),side),std::copysign(std::max(0.f,std::abs(up)-margin),up))*protect(p);
      if(v<.015f||count>=limit)continue;
      const int usable=std::min(slices,int((limit-count)/size_t(wedges)));
      if(!usable)break;
-     const Vec3 normal=normalized(rel),horizontal=normalized(cross(Vec3{0,1,0},normal)),vertical=normalized(cross(normal,horizontal));
+     const Vec3 normal=magnitude2(rel)>.001f?normalized(rel):basis.forward;
+     const Vec3 horizontal=std::abs(normal.y)>.96f?basis.right:normalized(cross(Vec3{0,1,0},normal)),vertical=normalized(cross(normal,horizontal));
      for(int layer=0;layer<usable;++layer){
       const float q=usable==1?0.f:1.f-2.f*layer/float(usable-1);
       const Vec3 center=p+normal*(q*depth*.45f)+horizontal*(std::sin(cl.angle*5+q*2.f)*sz*.24f)+vertical*(std::cos(cl.angle*3+q)*sz*.12f);
       const float extent=sz*(.78f+.22f*std::sqrt(std::max(0.f,1.f-q*q)));
       const auto color=lyra_sky::blend(f.colors[0],f.colors[2],.5f+.45f*std::sin(cl.angle+q));
-      const float alpha=power*v*(.30f/std::sqrt(float(usable)))*lyra_sky::nebulaDensity(0,q)*(1.f+.12f*bass);
+      const float alpha=lyra_sky::volumeAlpha(power*v*(.58f+.10f*bass),usable)*lyra_sky::nebulaDensity(0,q);
       for(int k=0;k<wedges;++k){
        const float x=lyra_sky::tau*k/wedges,y=lyra_sky::tau*(k+1)/wedges;
        auto rim=[&](float a){const float r=extent*(1.f+.13f*std::sin(a*3+cl.angle+q));return center+horizontal*(std::cos(a)*r*1.5f)+vertical*(std::sin(a)*r*.65f);};

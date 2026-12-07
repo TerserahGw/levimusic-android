@@ -116,7 +116,12 @@ assert 'std::array<int,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> c
 ambient = set(re.findall(r'\{"(ambient[^"]+)"\s*,\s*"[^"]+",(?:17|18|19),', source))
 assert len(ambient) == 69, f"Expected 69 Ambient controls, got {len(ambient)}"
 assert "ambientAuroraRadius" in ambient
+import json
+sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
+assert {r[0] for r in sky_placement} == {"Nebula","Meteor","Constellation","Halo","Stream"}
+generated = {"ambient"+r[0]+suffix for r in sky_placement for suffix in ("Height","Radius","Size")}
+assert 'allSettings.set(k,[k,e[0]+" "+r[1],r[2],r[3],r[4]])' in ui
 for key in ambient:
-    assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui and key not in keys
+    assert f'if(k=="{key}")' in source and (f'allSettings.set("{key}"' in ui or key in generated) and key not in keys
 assert '["ambientEnvironment","Ambient Environment (Experimental)",false]' in ui
 print("Ambient Environment: internal controls and default-off wiring verified")

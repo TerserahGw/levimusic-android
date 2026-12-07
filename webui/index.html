@@ -383,21 +383,7 @@ allSettings.set("ambientCelestialIntensity",["ambientCelestialIntensity","Celest
 allSettings.set("ambientAuroraRadius",["ambientAuroraRadius","Aurora radius (%)",100,400,25]);
 allSettings.set("ambientAuroraAltitude",["ambientAuroraAltitude","Aurora base altitude (blocks)",18,160,-20]);
 allSettings.set("ambientNebulaDepth",["ambientNebulaDepth","Nebula depth (%)",150,300,50]);
-allSettings.set("ambientNebulaHeight",["ambientNebulaHeight","Nebula altitude (blocks)",18,160,-20]);
-allSettings.set("ambientNebulaRadius",["ambientNebulaRadius","Nebula radius (blocks)",44,220,8]);
-allSettings.set("ambientNebulaSize",["ambientNebulaSize","Nebula size (%)",150,400,25]);
-allSettings.set("ambientMeteorHeight",["ambientMeteorHeight","Meteor altitude (blocks)",30,160,-20]);
-allSettings.set("ambientMeteorRadius",["ambientMeteorRadius","Meteor radius (blocks)",58,220,8]);
-allSettings.set("ambientMeteorSize",["ambientMeteorSize","Meteor size (%)",130,400,25]);
-allSettings.set("ambientConstellationHeight",["ambientConstellationHeight","Constellation altitude (blocks)",22,160,-20]);
-allSettings.set("ambientConstellationRadius",["ambientConstellationRadius","Constellation radius (blocks)",48,220,8]);
-allSettings.set("ambientConstellationSize",["ambientConstellationSize","Constellation size (%)",140,400,25]);
-allSettings.set("ambientHaloHeight",["ambientHaloHeight","Halo altitude (blocks)",25,160,-20]);
-allSettings.set("ambientHaloRadius",["ambientHaloRadius","Halo radius (blocks)",48,220,8]);
-allSettings.set("ambientHaloSize",["ambientHaloSize","Halo size (%)",130,400,25]);
-allSettings.set("ambientStreamHeight",["ambientStreamHeight","Stream altitude (blocks)",16,160,-20]);
-allSettings.set("ambientStreamRadius",["ambientStreamRadius","Stream radius (blocks)",42,220,8]);
-allSettings.set("ambientStreamSize",["ambientStreamSize","Stream size (%)",140,400,25]);
+var skyPlacement=[["Nebula",18,44,150],["Meteor",30,58,130],["Constellation",22,48,140],["Halo",25,48,130],["Stream",16,42,140]];skyPlacement.forEach(function(e){[["Height","Altitude (blocks)",e[1],160,-20],["Radius","Radius (blocks)",e[2],220,8],["Size","Size (%)",e[3],400,25]].forEach(function(r){var k="ambient"+e[0]+r[0];allSettings.set(k,[k,e[0]+" "+r[1],r[2],r[3],r[4]]);});});
 allSettings.set("ambientSpread",["ambientSpread","Vertical spread (%)",100,100,25]);
 allSettings.set("ambientSize",["ambientSize","Particle size (%)",100,200,50]);
 allSettings.set("ambientGroundRadius",["ambientGroundRadius","Ground radius (0.1 block)",24,60,10]);
@@ -513,11 +499,11 @@ var categorized=[
 ["Ambient Environment","Local atmosphere. Default off. Global Visual Quality governs geometry.",["ambientEnvironment","ambientStyle","ambientIntensity","ambientReactivity","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
 ["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds"]],
 ["Aurora & sky","Independent altitude, radius and curtain size. Fixed world Y by default.",["ambientAuroraRadius","ambientAuroraAltitude","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientCelestialIntensity"]],
-["Nebula","Independent world altitude, radius and object size.",["ambientNebula","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],
-["Meteor shower","Independent world altitude, radius and object size.",["ambientMeteor","ambientMeteorHeight","ambientMeteorRadius","ambientMeteorSize"]],
-["Constellation","Independent world altitude, radius and object size.",["ambientConstellation","ambientConstellationHeight","ambientConstellationRadius","ambientConstellationSize"]],
-["Astral halo","Independent world altitude, radius and object size.",["ambientHalo","ambientHaloHeight","ambientHaloRadius","ambientHaloSize"]],
-["Celestial stream","Independent world altitude, radius and object size.",["ambientStream","ambientStreamHeight","ambientStreamRadius","ambientStreamSize"]],
+["Nebula","Adjust placement and size.",["ambientNebula","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],
+["Meteor shower","Adjust placement and size.",["ambientMeteor","ambientMeteorHeight","ambientMeteorRadius","ambientMeteorSize"]],
+["Constellation","Adjust placement and size.",["ambientConstellation","ambientConstellationHeight","ambientConstellationRadius","ambientConstellationSize"]],
+["Astral halo","Adjust placement and size.",["ambientHalo","ambientHaloHeight","ambientHaloRadius","ambientHaloSize"]],
+["Celestial stream","Adjust placement and size.",["ambientStream","ambientStreamHeight","ambientStreamRadius","ambientStreamSize"]],
 ["Ambient particles","Local particles, separate from sky objects.",["ambientDensity","ambientRadius","ambientSpread","ambientSize","ambientParticleSpeed","ambientParticleLifetime","ambientTrails","ambientStars","ambientPetals","ambientFireflies","ambientAurora","ambientDust"]],
 ["Ground visualizer","Player-relative height; fades while swimming or flying.",["ambientGround","ambientGroundStyle","ambientGroundOffset","ambientGroundHeight","ambientGroundThickness","ambientGroundRotation","ambientGroundBeat","ambientGroundRadius","ambientFlightAura","ambientGroundHideWater","ambientGroundHideGlide","ambientGroundHideFlight"]],
 ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricQualityProfile','lyricFxQuality','lyricAdaptiveQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
