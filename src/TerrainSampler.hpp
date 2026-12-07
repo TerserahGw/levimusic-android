@@ -1,0 +1,72 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+
+namespace lyra_terrain {
+struct BlockPos { int x=0,y=0,z=0; };
+enum class Kind { Unknown, Open, Covered, Room, Cave, Underwater };
+struct Budget { int radius, depth, queries, intervalMs, refreshMs; };
+inline Budget budget(int pressure,bool moving){
+    pressure=std::clamp(pressure,0,2);
+    if(pressure==2)return {4,8,20,100,650};
+    if(pressure==1||moving)return {6,10,32,75,450};
+    return {8,12,48,50,350};
+}
+inline bool nearby(BlockPos a,BlockPos b,int horizontal=3,int vertical=2){
+    return std::abs(int64_t(a.x)-b.x)<=horizontal&&std::abs(int64_t(a.z)-b.z)<=horizontal&&std::abs(int64_t(a.y)-b.y)<=vertical;
+}
+struct Result {
+    Kind kind=Kind::Unknown;
+    BlockPos feet{};
+    int roof=0,walls=0,groundHits=0,queries=0,positives=0;
+    bool groundKnown=false;
+    int groundY=0; // upper surface of center-column solid; never inferred from nearby columns
+    std::array<int,5> surface{};
+    std::array<bool,5> surfaceKnown{};
+};
+struct Scan {
+    static constexpr std::array<std::array<int,2>,5> columns{{{0,0},{2,0},{-2,0},{0,2},{0,-2}}};
+    static constexpr std::array<std::array<int,2>,8> directions{{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}}};
+    Result result{};
+    Budget limits=budget(0,false);
+    int ray=0,step=0;
+    bool active=false,done=false;
+    void begin(BlockPos p,Budget b){*this=Scan{};result.feet=p;limits=b;active=true;}
+    template<class Query> int advance(Query&& query,int cap){
+        int calls=0;cap=std::clamp(cap,0,48);
+        while(active&&!done&&calls<cap){
+            auto p=result.feet;int length=0;
+            if(ray<5){
+                p.x+=columns[ray][0];p.z+=columns[ray][1];p.y-=step+1;length=limits.depth;
+            }else if(ray<10){
+                p.x+=columns[ray-5][0];p.z+=columns[ray-5][1];p.y+=step+2;length=limits.depth;
+            }else{
+                const auto d=directions[ray-10];const int r=step/2+1;
+                p.x+=d[0]*r;p.z+=d[1]*r;p.y+=step%2;length=limits.radius*2;
+            }
+            const bool hit=query(p);++calls;++result.queries;
+            if(hit){
+                ++result.positives;
+                if(ray<5){++result.groundHits;result.surfaceKnown[ray]=true;result.surface[ray]=p.y+1;if(ray==0){result.groundKnown=true;result.groundY=p.y+1;}}
+                else if(ray<10)++result.roof;
+                else ++result.walls;
+            }
+            if(hit||++step>=length){step=0;if(++ray==18){
+                active=false;done=true;
+                // Native isSolid returns only bool: all negatives may mean unavailable chunks.
+                // Positive evidence near the player is required before inferring openness.
+                if(result.roof>=3&&result.walls>=3)result.kind=result.walls>=6?Kind::Cave:Kind::Room;
+                else if(result.roof>=3)result.kind=Kind::Covered;
+                else if(result.groundKnown||result.groundHits>=2)result.kind=Kind::Open;
+                else result.kind=Kind::Unknown;
+            }}
+        }
+        return calls;
+    }
+};
+inline const char* name(Kind kind){
+    switch(kind){case Kind::Open:return "open-candidate";case Kind::Covered:return "covered";case Kind::Room:return "room-candidate";case Kind::Cave:return "cave-candidate";case Kind::Underwater:return "underwater";default:return "unknown";}
+}
+}

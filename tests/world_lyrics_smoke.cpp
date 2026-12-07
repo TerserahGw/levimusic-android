@@ -69,19 +69,20 @@ int main(){
     lm_immersive::isSolid=fixtureSolid;
     lm_immersive::request(true);
     environmentFixture=1;
-    lm_immersive::observePlayer(actorFixture.data(),0,64,0);
-    assert(lm_immersive::lastWorldProbe.load()>0);
+    auto probeTime=lm_immersive::nowMs()-1000;
+    for(int i=0;i<8;++i)lm_immersive::observePlayer(actorFixture.data(),0,64,0,1,0,false,false,true,probeTime+i*100);
+    assert(lm_immersive::snapshot().sampled>0);
     assert(lm_immersive::currentProbeState()==lm_immersive::ProbeState::Valid);
     assert(lm_immersive::current()==lm_immersive::Environment::Cave);
-    environmentFixture=2;lm_immersive::lastSample=0;
-    lm_immersive::observePlayer(actorFixture.data(),0,64,0);
+    environmentFixture=2;
+    lm_immersive::observePlayer(actorFixture.data(),0,64,0,1,0,false,false,true,probeTime+900);
     assert(lm_immersive::current()==lm_immersive::Environment::Underwater);
-    environmentFixture=0;lm_immersive::lastSample=0;
-    lm_immersive::lastCaveEvidence=lm_immersive::nowMs()-7000;
-    lm_immersive::observePlayer(actorFixture.data(),0,64,0);
-    assert(lm_immersive::current()==lm_immersive::Environment::Open);
-    lm_immersive::lastWorldProbe=lm_immersive::nowMs()-2000;
-    assert(lm_immersive::currentProbeState()==lm_immersive::ProbeState::Unknown);
+    environmentFixture=0;
+    for(int i=0;i<10;++i)lm_immersive::observePlayer(actorFixture.data(),0,64,0,2,0,false,false,true,probeTime+1000+i*100);
+    const auto empty=lm_immersive::snapshot(0,2,probeTime+1900);
+    assert(empty.terrain.kind==lyra_terrain::Kind::Unknown);
+    assert(lm_immersive::snapshot(0,1,probeTime+1900).sampled==0);
+    assert(lm_immersive::snapshot(0,2,probeTime+4000).sampled==0);
     lm_immersive::request(false);
     // The actual detour submits local world glyphs once, restores game color,
     // and leaves Minecraft's original world-render call intact.

@@ -506,7 +506,17 @@ inline void tickHook(void* player){
     const float normalizedYaw=std::remainder(yaw,360.f);
     const auto world=read<uintptr_t>(player,profile->level);
     lastPlayerTick=nowMs();lastPlayerWorld=world;
-    lm_immersive::observePlayer(player,position.x,position.y,position.z,world);
+    const bool actorReady=world&&valid(read<void*>(player,0x10));
+    const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load();
+    // A tick-local sample controls query radius; never carry motion across actors/worlds.
+    static thread_local uintptr_t terrainActor=0,terrainWorld=0;
+    static thread_local Vec3 terrainPosition{};
+    static thread_local int64_t terrainTime=0;
+    const auto terrainNow=nowMs();const auto terrainDelta=terrainNow-terrainTime;
+    const bool terrainMoving=terrainActor==reinterpret_cast<uintptr_t>(player)&&terrainWorld==world&&terrainDelta>0&&terrainDelta<500&&magnitude2(position-terrainPosition)>std::pow(float(terrainDelta)*.008f,2.f);
+    terrainActor=reinterpret_cast<uintptr_t>(player);terrainWorld=world;terrainPosition=position;terrainTime=terrainNow;
+    const bool adaptive=globalAdaptivePerformance.load();
+    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe,terrainMoving,actorReady,terrainNow);
     if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
     Pose next{pitch,normalizedYaw,reinterpret_cast<uintptr_t>(player),
               world,nowMs(),position};
@@ -517,7 +527,9 @@ inline void tickHook(void* player){
         next.gliding=nativeIsGliding(player);
         next.onGround=nativeOnGround(static_cast<const char*>(player)+0x8);
     }
-    if(world&&ambientEnvironment.load()&&ambientGround.load()&&ambientGroundHideWater.load()&&lm_immersive::waterKnown()&&valid(read<void*>(player,0x10))){next.waterKnown=true;next.inWater=lm_immersive::waterAtPlayer(player);}
+    if(actorReady&&ambientEnvironment.load()&&ambientGround.load()&&ambientGroundHideWater.load()){
+        const auto env=lm_immersive::snapshot(next.player,world);next.waterKnown=env.waterKnown;next.inWater=env.inWater;
+    }
     std::unique_lock lock(poseMutex,std::try_to_lock);
     if(lock)pose=next;
 }

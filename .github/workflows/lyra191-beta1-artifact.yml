@@ -40,6 +40,8 @@ jobs:
 
       - name: Verify automatic device tier and quality defaults
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_device_profile_smoke.cpp -o /tmp/lyra-device-profile && /tmp/lyra-device-profile
+      - name: Verify incremental terrain sampling and conservative classification
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/terrain_sampler_smoke.cpp -o /tmp/lyra-terrain && /tmp/lyra-terrain
       - name: Verify ambient field budget, spawn and fade
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/ambient_environment_smoke.cpp -o /tmp/lyra-ambient && /tmp/lyra-ambient
       - name: Verify global visual quality migration and Custom restore
