@@ -71,6 +71,7 @@ int main(){
     environmentFixture=1;
     lm_immersive::observePlayer(actorFixture.data(),0,64,0);
     assert(lm_immersive::lastWorldProbe.load()>0);
+    assert(lm_immersive::currentProbeState()==lm_immersive::ProbeState::Valid);
     assert(lm_immersive::current()==lm_immersive::Environment::Cave);
     environmentFixture=2;lm_immersive::lastSample=0;
     lm_immersive::observePlayer(actorFixture.data(),0,64,0);
@@ -79,6 +80,8 @@ int main(){
     lm_immersive::lastCaveEvidence=lm_immersive::nowMs()-7000;
     lm_immersive::observePlayer(actorFixture.data(),0,64,0);
     assert(lm_immersive::current()==lm_immersive::Environment::Open);
+    lm_immersive::lastWorldProbe=lm_immersive::nowMs()-2000;
+    assert(lm_immersive::currentProbeState()==lm_immersive::ProbeState::Unknown);
     lm_immersive::request(false);
     // The actual detour submits local world glyphs once, restores game color,
     // and leaves Minecraft's original world-render call intact.

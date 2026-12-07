@@ -506,7 +506,7 @@ inline void tickHook(void* player){
     const float normalizedYaw=std::remainder(yaw,360.f);
     const auto world=read<uintptr_t>(player,profile->level);
     lastPlayerTick=nowMs();lastPlayerWorld=world;
-    lm_immersive::observePlayer(player,position.x,position.y,position.z);
+    lm_immersive::observePlayer(player,position.x,position.y,position.z,world);
     if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
     Pose next{pitch,normalizedYaw,reinterpret_cast<uintptr_t>(player),
               world,nowMs(),position};
@@ -1062,7 +1062,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_ambient::PaletteTransition palette{};float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7,framePenalty=0;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_ambient::PaletteTransition palette{};float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.renderer!=reinterpret_cast<uintptr_t>(rp)||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>std::pow(std::max(28.f,150.f*std::clamp(float(now-f.last)*.001f,0.f,.5f)),2.f);
@@ -1102,8 +1102,8 @@ inline void renderAmbient(void* renderer,void* ctx){
  const int style=f.style;
  const int quality=lm_lyrics_fx::qualityTier(lyricQualityProfile.load(),lyricFxQuality.load());
  const bool adaptiveBudget=globalAdaptivePerformance.load();
- f.framePenalty=adaptiveBudget?lyra_ambient::framePenalty(f.framePenalty,f.frame,quality):0;
- const auto target=lyra_ambient::budget(quality,adaptiveBudget?runtimePressure.load():0,f.framePenalty?43.f:0.f);
+ const int framePenalty=f.framePressure.update(f.frame,quality,dt,adaptiveBudget);
+ const auto target=lyra_ambient::budget(quality,adaptiveBudget?runtimePressure.load():0,framePenalty?43.f:0.f);
  const int wanted=target.count==560?3:target.count==400?2:target.count==160?1:0;
  f.tier=reset||!ambientSmoothQuality.load()?wanted:lyra_ambient::adaptiveTier(f.tier,wanted,f.recovery,dt);
  f.detailBlend=reset?std::min(1.f,float(f.tier)/2.f):lyra_ambient::approach(f.detailBlend,std::min(1.f,float(f.tier)/2.f),dt,.65f);
@@ -1197,7 +1197,7 @@ inline void renderAmbient(void* renderer,void* ctx){
   const int segments=curtain.segments,bands=curtain.bands;
   for(int k=2;k>=0;--k)for(int layer=0;layer<2;++layer){
    const float gain=layer==0?1.f-ribbonMix:ribbonMix;if(gain<.01f)continue;
-   const Vec3 center=stable?(continuity?(layer==0?f.ribbon.previous:f.ribbon.current):skyCenter):f.fieldCenter;
+   const Vec3 center=stable?(continuity?(layer==0?f.ribbon.previous:f.ribbon.current):skyCenter):Vec3{f.fieldCenter.x,skyCenter.y,f.fieldCenter.z};
    const float radius=lyra_ambient::auroraRadius(f.auroraField,k);
    const float h=radius*(.16f+.055f*k),height=radius*(.22f+.065f*k);
    struct Edge{Vec3 base;float rise,alpha;};

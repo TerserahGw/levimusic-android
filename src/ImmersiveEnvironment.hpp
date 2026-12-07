@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <algorithm>
 
 namespace lm_immersive {
 enum class Environment : int { Open=0, Cave=1, Underwater=2 };
@@ -21,6 +22,9 @@ inline std::atomic<bool> enabled{false},supported{false};
 inline std::atomic<int> environment{0};
 inline std::atomic<int64_t> lastSample{0},lastWorldProbe{0},lastCaveEvidence{0},lastUnderwaterEvidence{0};
 inline std::atomic<int> loggedEnvironment{-1},loggedProbeState{-1};
+enum class ProbeState : int { Unknown=0, Valid=1, Water=2 };
+inline std::atomic<ProbeState> probeState{ProbeState::Unknown};
+inline std::atomic<uintptr_t> probeWorld{0},probeActor{0};
 inline std::atomic<bool> probeUnderwater{false};
 inline std::atomic<int> probePlayerX{0},probePlayerY{0},probePlayerZ{0};
 inline std::atomic<int64_t> probePlayerSample{0};
@@ -70,7 +74,7 @@ inline void sampleEnclosure(void* source,const BlockPos& head,int64_t now){
     int roofHits=0;
     for(const auto& d:roofOffsets){
         bool hit=false;
-        for(int height=1;height<=20&&!hit;++height)
+        for(int height=1;height<=12&&!hit;++height)
             hit=solidAt(source,{head.x+d[0],head.y+height,head.z+d[1]});
         if(hit)++roofHits;
     }
@@ -79,7 +83,7 @@ inline void sampleEnclosure(void* source,const BlockPos& head,int64_t now){
         {1,1},{1,-1},{-1,1},{-1,-1}};
     for(const auto& d:directions){
         bool blocked=false;
-        for(int radius=1;radius<=20&&!blocked;++radius){
+        for(int radius=1;radius<=8&&!blocked;++radius){
             for(int height:{-1,0,1,2}){
                 if(solidAt(source,{head.x+d[0]*radius,head.y+height,
                                   head.z+d[1]*radius})){
@@ -91,8 +95,8 @@ inline void sampleEnclosure(void* source,const BlockPos& head,int64_t now){
     }
     // A roof plus two obstructed directions is already a room/cave. A dense
     // horizontal enclosure is also accepted even when the ceiling is tall.
-    const bool cave=(roofHits>=1&&enclosedDirections>=2)||
-                    roofHits>=4||enclosedDirections>=5;
+    const bool cave=(roofHits>=3&&enclosedDirections>=2)||roofHits>=7;
+    probeState=ProbeState::Valid;
     if(cave){lastCaveEvidence=now;publish(Environment::Cave,roofHits,enclosedDirections);}
     else publish(now-lastCaveEvidence.load()<3500?Environment::Cave:Environment::Open,
                  roofHits,enclosedDirections);
@@ -126,30 +130,37 @@ inline void prepare(uintptr_t base,bool exact26661){
 }
 inline bool waterKnown(){return isInWater!=nullptr;}
 inline bool waterAtPlayer(void* player){return player&&isInWater&&isInWater(player);}
-inline void observePlayer(void* player,float x,float y,float z){
-    if(!enabled){publish(Environment::Open);return;}
+inline void observePlayer(void* player,float x,float y,float z,uintptr_t world=0){
+    if(!enabled)return;
     const int64_t now=nowMs();
+    const auto actor=reinterpret_cast<uintptr_t>(player);
+    if(probeActor.exchange(actor)!=actor||probeWorld.exchange(world)!=world){
+        probeWorld=world;lastSample=0;lastWorldProbe=0;lastCaveEvidence=0;lastUnderwaterEvidence=0;
+        probeState=ProbeState::Unknown;probeUnderwater=false;publish(Environment::Open);
+    }
+    if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z)||std::abs(x)>3.1e7f||std::abs(z)>3.1e7f||std::abs(y)>1.e6f){probeState=ProbeState::Unknown;lastWorldProbe=0;return;}
     const BlockPos head{int(std::floor(x)),int(std::floor(y+1.55f)),int(std::floor(z))};
     probePlayerX=head.x;probePlayerY=head.y;probePlayerZ=head.z;
     probePlayerSample.store(now,std::memory_order_release);
     int64_t previous=lastSample.load(std::memory_order_relaxed);
-    if(now-previous<300||!lastSample.compare_exchange_strong(
+    if(now-previous<450||!lastSample.compare_exchange_strong(
        previous,now,std::memory_order_relaxed))return;
-    if(!player||!supported||!isInWater||!isSolid){publish(Environment::Open);return;}
+    if(!player||!isInWater){probeState=ProbeState::Unknown;lastWorldProbe=0;publish(Environment::Open);return;}
     if(isInWater(player)){
-        lastUnderwaterEvidence=now;probeUnderwater=true;publish(Environment::Underwater);return;
+        lastUnderwaterEvidence=now;lastWorldProbe=0;lastCaveEvidence=0;probeState=ProbeState::Water;probeUnderwater=true;publish(Environment::Underwater);return;
     }
     probeUnderwater=false;
     lastUnderwaterEvidence=0;
-    void* source=playerRegion(player);
+    void* source=supported&&isSolid?playerRegion(player):nullptr;
     if(plausible(reinterpret_cast<uintptr_t>(source))){
         lastWorldProbe=now;
         if(loggedProbeState.exchange(1)!=1)__android_log_print(ANDROID_LOG_INFO,
             "LeviMusicImmersive","live BlockSource acquired from Dimension+0xD0");
         sampleEnclosure(source,head,now);
     }else{
-        loggedProbeState=0;
-        publish(now-lastCaveEvidence.load()<1200?Environment::Cave:Environment::Open);
+        if(loggedProbeState.exchange(0)!=0)__android_log_print(ANDROID_LOG_WARN,"LeviMusicImmersive","BlockSource unavailable; enclosure unknown");
+        probeState=ProbeState::Unknown;lastWorldProbe=0;lastCaveEvidence=0;
+        publish(Environment::Open);
     }
 }
 inline void request(bool value){
@@ -157,10 +168,14 @@ inline void request(bool value){
     if(!value){
         environment=0;lastSample=0;lastWorldProbe=0;lastCaveEvidence=0;lastUnderwaterEvidence=0;
         loggedEnvironment=-1;probeUnderwater=false;probePlayerSample=0;
-        loggedProbeState=-1;
+        loggedProbeState=-1;probeState=ProbeState::Unknown;probeWorld=0;probeActor=0;
     }
 }
-inline Environment current(){return static_cast<Environment>(environment.load());}
+inline ProbeState currentProbeState(){
+    const auto state=probeState.load();const auto stamp=state==ProbeState::Water?lastUnderwaterEvidence.load():lastWorldProbe.load();
+    return stamp>0&&nowMs()-stamp<=1400?state:ProbeState::Unknown;
+}
+inline Environment current(){return currentProbeState()==ProbeState::Unknown?Environment::Open:static_cast<Environment>(environment.load());}
 inline const char* name(Environment value){
     return value==Environment::Underwater?"underwater":value==Environment::Cave?"cave":"open";
 }

@@ -35,6 +35,18 @@ inline CurtainPlan curtainPlan(int tier,bool crossfade,bool glow){
  tier=std::clamp(tier,0,3);const bool g=tier==3&&glow;
  return {seg[tier],bands[tier],g,caps[tier],size_t(3*seg[tier]*(bands[tier]+int(g))*(crossfade?2:1))};
 }
+// Require sustained overload before degrading; recovery is handled separately.
+struct FramePressure {
+ int penalty=0;float dwell=0;
+ int update(float ms,int quality,float dt,bool enabled){
+  if(!enabled){penalty=0;dwell=0;return 0;}
+  const int wanted=framePenalty(penalty,ms,quality);
+  if(wanted==penalty){dwell=0;return penalty;}
+  dwell+=std::clamp(dt,0.f,.2f);
+  if(dwell>=(wanted?.35f:1.5f)){penalty=wanted;dwell=0;}
+  return penalty;
+ }
+};
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
 template<class V> struct SpatialMotion{
  V center{},velocity{},sample{},target{};int64_t stamp=0;bool ready=false;
@@ -64,15 +76,15 @@ struct GroundGate{
   alpha=approach(alpha,target,dt,target<alpha?.60f:.80f);return fade(alpha);
  }
 };
-// Independently smooth altitude and horizontal travel; rapid vertical camera
-// changes must not drag the distant sky field. World changes still reset it.
+// Anchor the sky in world Y at first activation. Only horizontal travel is
+// followed. World/actor/session discontinuities reset the containing Field.
 template<class V> struct AuroraFollow{
  V center{};bool ready=false;
  V update(V target,float dt){
   if(!ready){center=target;ready=true;return center;}
   const V d=target-center;
   center.x+=d.x*response(dt,.24f);center.z+=d.z*response(dt,.24f);
-  center.y+=d.y*response(dt,.65f);return center;
+  return center;
  }
 };
 template<class V> struct RibbonAnchor{
