@@ -1096,7 +1096,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  struct Field{std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<float,5> celestialFade{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
- const bool reset=f.world!=view.world||f.player!=view.player||f.renderer!=reinterpret_cast<uintptr_t>(rp)||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>std::pow(std::max(28.f,150.f*std::clamp(float(now-f.last)*.001f,0.f,.5f)),2.f);
+ const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>std::pow(std::max(28.f,150.f*std::clamp(float(now-f.last)*.001f,0.f,.5f)),2.f);
  const float dt=reset?0.f:std::clamp(float(now-f.last)*.001f,0.f,.2f);
  if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;{std::lock_guard lock(ambientPaletteMutex);f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),0.f,4.f);f.colors=f.palette.current;}}
  f.motion.update(view.position,view.time,now,dt,reset);
@@ -1164,7 +1164,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  f.waveTime+=dt*ambientAuroraSpeed.load()*.01f;
  f.skyHeight=reset?ambientAuroraHeight.load()*.01f:f.skyHeight+(ambientAuroraHeight.load()*.01f-f.skyHeight)*lyra_ambient::response(dt,.65f);
  const auto environment=lm_immersive::snapshot(view.player,view.world);
- const float skyWanted=ambientSkyEnvironment.load()?lyra_sky::skyVisibility(int(environment.terrain.kind)):1.f;
+ const float skyWanted=ambientSkyEnvironment.load()?(environment.waterKnown&&environment.inWater?0.f:lyra_sky::skyVisibility(int(environment.terrain.kind))):1.f;
  f.skyGain=lyra_ambient::approach(f.skyGain,skyWanted,dt,skyWanted<f.skyGain?.7f:1.4f);
  const std::array<bool,5> enabledSky{ambientNebula.load(),ambientMeteor.load(),ambientConstellation.load(),ambientHalo.load(),ambientStream.load()};
  unsigned skyMask=0;for(size_t i=0;i<enabledSky.size();++i){f.celestialFade[i]=lyra_ambient::approach(f.celestialFade[i],enabledSky[i]?1.f:0.f,dt,.8f);if(f.celestialFade[i]>.008f)skyMask|=1U<<i;}
@@ -1174,7 +1174,8 @@ inline void renderAmbient(void* renderer,void* ctx){
  const size_t cap=curtain.cap;
  const size_t groundReserve=ambientGround.load()&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
  const size_t ribbonReserve=auraStyle?curtain.reserve:0;
- const size_t skyReserve=lyra_sky::celestialReserve(f.tier,skyMask,cap-std::min(cap,groundReserve+ribbonReserve));
+ const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve);
+ const size_t skyReserve=lyra_sky::celestialReserve(f.tier,skyMask,freeSky);
  size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve);
  struct Cue{float x,y,r;};std::array<Cue,12> cues{};size_t nCues=0;
  if(ambientLyricsProtection.load()&&enabled.load()&&playbackVisualAlpha.load()>.05f&&scene.world==view.world&&scene.player==view.player&&now-lastDraw.load()<250){
@@ -1288,7 +1289,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    const float power=intensity*f.skyGain*lyra_sky::ease(f.celestialFade[effect])*ambientCelestialIntensity.load()*.01f;
    const int n=std::clamp(int(share),4,72);
    if(effect==0){ // Nebula: layered, soft-edged diamond fans; no solid rectangles.
-    const int clouds=std::max(1,n/8);
+    const int clouds=std::max(4,n/8);
     for(int j=0;j<clouds;++j){
      const float ang=lyra_sky::tau*j/clouds+.018f*clock;
      const Vec3 p=polarSky(ang,radius*.85f,radius*(.72f+.12f*std::sin(ang*3)));
@@ -1297,14 +1298,14 @@ inline void renderAmbient(void* renderer,void* ctx){
      for(int k=0;k<8;++k){float x=lyra_sky::tau*k/8.f,y=lyra_sky::tau*(k+1)/8.f;const Vec3 a=p+basis.right*(std::cos(x)*sz*1.6f)+basis.up*(std::sin(x)*sz*.7f),b=p+basis.right*(std::cos(y)*sz*1.6f)+basis.up*(std::sin(y)*sz*.7f);emitGradient(p,a,b,p,color,{power*v*.15f,0.f,0.f,power*v*.15f});}
     }
    }else if(effect==1){ // Deterministic repeating meteors with a tapered trail.
-    const int meteors=std::max(1,n/5);
+    const int meteors=std::max(6,n/5);
     for(int j=0;j<meteors;++j){const float seed=lyra_ambient::rand01(991U+unsigned(j)*19U),phase=lyra_sky::periodic(clock+seed*23.f,9.f+seed*8.f);if(phase>.28f)continue;const float q=phase/.28f,ang=lyra_sky::tau*seed;const Vec3 p=polarSky(ang,radius,radius*.93f)+Vec3{q*radius*.35f,-q*radius*.27f,q*radius*.18f};const Vec3 tail=p-Vec3{radius*.12f,-radius*.09f,radius*.06f};const float gain=power*lyra_sky::ease(q/.15f)*lyra_sky::ease((1.f-q)/.2f)*visibilityAt(p);const auto rgb=lyra_sky::shade(f.colors,j%3,.7f);const Vec3 side=basis.up*(radius*.003f);emitGradient(tail,p-side,p+side,tail,rgb,{0.f,gain,gain,0.f});billboard(p,radius*.004f,1.f,rgb,gain);}
    }else if(effect==2){ // Small linked star figures on a world-space arc.
-    const int clusters=std::max(1,n/9);
+    const int clusters=std::max(4,n/9);
     for(int j=0;j<clusters;++j){const float a=lyra_sky::tau*j/clusters+.01f*clock;const Vec3 center=polarSky(a,radius,radius*.88f);std::array<Vec3,5> stars{};const Vec3 tangent{-std::sin(a),0,std::cos(a)};for(int k=0;k<5;++k){const float q=lyra_sky::tau*k/5.f;stars[k]=center+tangent*(std::cos(q)*radius*.10f)+Vec3{0,std::sin(q)*radius*.07f,0};}const auto rgb=lyra_sky::shade(f.colors,j%3,.6f);for(int k=0;k<5;++k){const float v=power*visibilityAt(stars[k]);billboard(stars[k],radius*.0035f,1.f,rgb,v*.85f);if(k<4)line(stars[k],stars[k+1],radius*.0009f,rgb,v*.32f);}}
    }else if(effect==3){ // Tilted astral halo, sparse inner arc on higher tiers.
     const int segments=std::max(6,n/2);const float rot=clock*.035f;
-    for(int j=0;j<segments;++j){const float a=lyra_sky::tau*j/segments+rot,b=lyra_sky::tau*(j+1)/segments+rot;auto point=[&](float x){return polarSky(x,radius*.72f,radius*.90f+std::sin(x)*radius*.20f);};const Vec3 p=point(a),q=point(b);const float v=std::max(visibilityAt(p),visibilityAt(q));const auto rgb=lyra_sky::shade(f.colors,j%3,.5f+.3f*std::sin(a));line(p,q,radius*(.0018f+.0012f*bass),rgb,power*v*.6f);}
+    for(int j=0;j<segments;++j){const float a=lyra_sky::tau*j/segments+rot,b=lyra_sky::tau*(j+1)/segments+rot;auto point=[&](float x){return polarSky(x,radius*.72f,radius*.90f+std::sin(x)*radius*.20f);};const Vec3 p=point(a),q=point(b);const float v=std::max(visibilityAt(p),visibilityAt(q));const auto rgb=lyra_sky::blend(f.colors[0],f.colors[2],.5f+.5f*std::sin(a));line(p,q,radius*(.0018f+.0012f*bass),rgb,power*v*.6f);}
    }else{ // Celestial stream: coherent ribbon of travelling, tapered sparks.
     for(int j=0;j<n;++j){const float q=lyra_sky::periodic(float(j)/n+clock*.035f,1.f),ang=q*lyra_sky::tau;const Vec3 p=polarSky(ang,radius*(.82f+.10f*std::sin(ang*3)),radius*(.68f+.14f*std::sin(ang*2+clock*.1f)));const auto rgb=lyra_sky::blend(f.colors[0],f.colors[2],.5f+.5f*std::sin(ang));const float v=visibilityAt(p)*(.45f+.45f*std::sin(ang*3+clock)*std::sin(ang*3+clock));billboard(p,radius*(.003f+.0015f*bass),.65f,rgb,power*v);}
    }

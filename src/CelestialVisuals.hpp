@@ -60,7 +60,7 @@ inline float skyVisibility(int kind){return kind==2?.42f:kind==3||kind==4||kind=
 inline float curtainHeight(float radius,int layer,float heightScale){return radius*(.32f+.11f*layer)*heightScale;}
 inline float curtainAltitude(float radius,int layer,float heightScale){return radius*(.44f+.13f*layer)*heightScale;}
 inline float curtainFold(float a,float t,int layer,int segments){
- return .09f*std::sin(3*a+.23f*t+layer)+.038f*std::sin(7*a-.16f*t+layer*.8f)+(segments>=48?.017f*std::sin(13*a+.11f*t):0.f);
+ return  .09f*std::sin(3*a+.23f*t+layer)+(segments>=24?.038f*std::sin(7*a-.16f*t+layer*.8f):0.f)+(segments>=48?.017f*std::sin(13*a+.11f*t):0.f);
 }
 inline float curtainLift(float a,float t,int layer,int segments){
  return .055f*std::sin(a*2+t*.21f+layer)+(segments>=24?.018f*std::sin(a*6-t*.17f):0.f);

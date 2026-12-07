@@ -15,4 +15,6 @@ int main(){
  for(int i=0;i<100;++i){auto z=shade(p,i%3,i*.01f);assert(hsv(z).s>.3f);assert(std::abs(curtainFold(i*.1f,3,0,64))<.2f);}
  std::vector<unsigned char> pixels(64*4);for(size_t i=0;i<pixels.size();i+=4){pixels[i]=220;pixels[i+1]=40;pixels[i+2]=70;pixels[i+3]=255;}
  assert(lm_oreui::extractWorldPalette(pixels)[0]=="#dc2846");
+ for(size_t i=0;i<pixels.size();i+=4){pixels[i]=pixels[i+1]=pixels[i+2]=128;}
+ assert(lm_oreui::extractWorldPalette(pixels)[0]=="#808080");
 }

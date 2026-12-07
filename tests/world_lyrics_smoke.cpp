@@ -973,6 +973,27 @@ int main(){
     assert(std::any_of(flightVertices.begin(),flightVertices.end(),[](const Vec3& v){return v.y>10.f;}));
     assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
     captureFlightVertices=false;flightVertices.clear();ambientAurora=false;ambientGround=true;lyricQualityProfile=3;lyricFxQuality=2;pose.gliding=false;
+    // Beta2: sky effects are real geometry, respect renderer cap, and do not alter game state.
+    ambientGround=false;ambientStyle=8;ambientAurora=false;ambientSkyEnvironment=false;
+    pose.nativeFlight=false;pose.waterKnown=false;pose.pitch=-35;pose.position={100,65,200};
+    std::array<std::atomic<bool>*,5> skyToggles{&ambientNebula,&ambientMeteor,&ambientConstellation,&ambientHalo,&ambientStream};
+    for(size_t k=0;k<skyToggles.size();++k){
+        for(auto* v:skyToggles)*v=false;
+        *skyToggles[k]=true;++ambientEpoch;
+        const int start=meshes;
+        for(int frame=0;frame<32;++frame){
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            pose.yaw=float(frame)*15.f;pose.time=nowMs();cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);
+            renderHook(renderer.data(),screen.data(),nullptr);assert(declared<=1600*4);
+        }
+        if(k!=1)assert(meshes>start);
+        assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
+    }
+    for(auto* v:skyToggles)*v=true;
+    ++ambientEpoch;
+    for(int frame=0;frame<24;++frame){std::this_thread::sleep_for(std::chrono::milliseconds(30));pose.yaw=float(frame)*15.f;pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);assert(declared<=1600*4);}
+    for(auto* v:skyToggles)*v=false;
+    ambientSkyEnvironment=true;pose.pitch=0;pose.yaw=0;
     // Beta8: ground-only path fades to no mesh while swimming or gliding, then returns.
     ambientGroundStyle=7;ambientStyle=8;ambientGround=true;ambientGroundHideWater=true;ambientGroundHideGlide=true;ambientGroundHideFlight=true;
     pose.nativeFlight=true;pose.onGround=true;pose.gliding=false;pose.waterKnown=true;pose.inWater=false;++ambientEpoch;

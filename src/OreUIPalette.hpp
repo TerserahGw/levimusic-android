@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <mutex>
@@ -54,7 +55,7 @@ inline Palette extractWorldPalette(const std::vector<unsigned char>& pixels){
  }
  std::sort(buckets.begin(),buckets.end(),[](const auto& a,const auto& b){return a.w>b.w;});
  if(buckets[0].w<=0)return {"#808080","#808080","#808080"};
- Palette out{};for(size_t i=0;i<3;++i){const auto& v=buckets[i].w>=buckets[0].w*.08?buckets[i]:buckets[0];out[i]=rgb(int(v.r/v.w),int(v.g/v.w),int(v.b/v.w));}
+ Palette out{};for(size_t i=0;i<3;++i){const auto& v=buckets[i].w>=buckets[0].w*.08?buckets[i]:buckets[0];out[i]=rgb(int(std::lround(v.r/v.w)),int(std::lround(v.g/v.w)),int(std::lround(v.b/v.w)));}
  return out;
 }
 inline bool knownWorldPalette(const std::string& url,Palette& result){std::lock_guard lock(paletteMutex);auto i=worldPalettes.find(url);if(i==worldPalettes.end())return false;result=i->second;return true;}
