@@ -8,6 +8,11 @@ int main(){
  assert(color(4,white,1,0,cover[0],cover[2],cover)==cover[2]);
  assert(qualityTier(4,3)==3&&qualityTier(0,3)==3&&budget(3,16)>budget(2,16));
  assert(budget(1,45)<budget(1,16));
+ assert(optionalRoom(12000,16,1,3)>optionalRoom(12000,16,1,2));
+ assert(optionalRoom(12000,55,1,3)==optionalRoom(12000,55,1,2));
+ const auto halo=outerGlow(softGlow(1,1,0));assert(halo.size>3.3f&&halo.opacity<.2f);
+ assert(plan(Glow|Halo,80,0,159).mask==Glow&&plan(Glow|Halo,80,0,160).quads==160);
+ assert(plan(Halo,80,0,160).mask==0);
  assert(optionalRoom(12760,45,.6f)==0);
  assert(optionalRoom(1500,16,1)>optionalRoom(1500,45,.6f));
  assert(optionalRoom(1500,65,.4f)<optionalRoom(1500,45,.6f));

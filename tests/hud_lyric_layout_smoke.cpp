@@ -11,7 +11,8 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
   {auto m=[](const std::string& s){return float(s.size());};
    auto a=capsulePlan("abc def",4.f,m);assert(a.parts.size()==2&&!a.scroll&&a.parts[1].offset==4);
    assert(capsulePart(a,3,.9f,true)==0);assert(capsulePart(a,5,0.f,true)==1);
-   assert(capsulePart(a,0,.8f,false)==1);assert(capsulePlan("abcdefghij",4.f,m).scroll);
+   assert(capsulePart(a,0,.8f,false)==1);
+   CapsulePlan mixed{{{"日本",0},{"abcd",7}},false};assert(std::abs(capsuleSplitProgress(mixed)-1.f/3.f)<.001f&&capsulePart(mixed,0,.4f,false)==1);assert(capsulePlan("abcdefghij",4.f,m).scroll);
    assert(capsulePlan("abcdef",4.f,m).scroll);assert(capsulePlan("abc def",4.f,m,{7}).scroll);
    assert(capsulePlan("abc",4.f,m).parts.size()==1);}
   {auto a=capsulePlan("日本語の歌",3.f,fallbackWidth);assert(a.parts.size()==2&&!a.scroll);

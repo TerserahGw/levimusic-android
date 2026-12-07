@@ -6344,7 +6344,7 @@ private:
                     auto drawPart=[&](const std::string& value,const std::string& sung,const std::string& old,float fs,float baseline,float opacity,CachedCapsule& cache,bool reading){
                         if(value.empty()||fs<=0.f)return;
                         auto metric=[&](const std::string& v){return hudWidth(v,1.f);};
-                        const float viewport=std::max(1.f,contentWidth/fs-.15f);
+                        const float viewport=std::max(1.f,contentWidth/fs-.25f);
                         if(cache.text!=value||cache.track!=visualTrack||cache.lineMs!=item->ms||cache.words!=item->words.size()||cache.overflow!=hudCapsuleOverflow_||std::abs(cache.width-viewport)>.01f){
                             cache.text=value;cache.track=visualTrack;cache.lineMs=item->ms;cache.words=item->words.size();cache.width=viewport;cache.overflow=hudCapsuleOverflow_;
                             const auto boundaries=lm_timing::alignedTokenEnds(value,item->words);
@@ -6373,7 +6373,7 @@ private:
                         if(part>0&&timed&&shown&&old.size()<=row.offset)
                             partEntry=lm_world3d::smoothstep(float(visualElapsed-item->words[shown-1].startMs)/120.f);
                         else if(part>0&&!timed&&end!=INT32_MAX){
-                            const float split=float(row.offset)/float(std::max<size_t>(1,value.size()));
+                            const float split=lm_hud_layout::capsuleSplitProgress(plan);
                             partEntry=lm_world3d::smoothstep((progress-split)*float(end-item->ms)/120.f);
                         }
                         const float lineOpacity=opacity*(1.f-.7f*intensity*(1.f-fade));

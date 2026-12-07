@@ -68,15 +68,16 @@ inline float frequencyWave(float seconds,float coordinate,float bass,float mid,f
 // optional geometry budget. Hard frame-pressure limits always remain active.
 inline int qualityTier(int profile,int configured){return profile==0?std::clamp(configured,0,3):std::clamp(profile-1,0,3);}
 inline float qualityGain(int profile,bool automatic,float frameMs){(void)profile;return automatic?std::clamp(30.f/std::max(16.7f,frameMs),.30f,1.f):1.f;}
-// Soft glow uses the existing single optional quad, not extra layers.
+// Base glow and an independently budgeted Ultra halo.
 struct GlowProfile{float size,opacity;};
 inline GlowProfile softGlow(float gain,float strength,int tier){
     const float s=std::clamp(strength,0.f,1.f),g=std::clamp(gain,0.f,2.f);
     const float quality=1.f-.12f*float(std::clamp(tier,0,2));
     return {2.5f+.8f*s*quality,std::clamp((.22f+.25f*s)*g,0.f,.65f)};
 }
+inline GlowProfile outerGlow(const GlowProfile& inner){return {inner.size*1.55f,inner.opacity*.26f};}
 inline float shadowOpacity(float coverage){return .78f*std::clamp(coverage,0.f,1.f);}
-enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8 };
+enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8, Halo=16 };
 struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
 inline size_t budget(int quality,float frameMs){
     size_t n=quality==0?1600:quality==1?6000:quality==2?12000:16000;
@@ -85,9 +86,10 @@ inline size_t budget(int quality,float frameMs){
 }
 // Reserve only optional geometry against the adaptive budget. The base
 // lyric batch and word timestamps are never reduced by performance mode.
-inline size_t optionalRoom(size_t base,float frameMs,float quality){
+inline size_t optionalRoom(size_t base,float frameMs,float quality,int tier=2){
     const float pressure=std::clamp((frameMs-25.f)/30.f,0.f,1.f);
-    const size_t target=size_t(14000.f-9000.f*pressure);
+    const float extra=tier>=3?4500.f*(1.f-pressure):0.f;
+    const size_t target=size_t(14000.f-9000.f*pressure+extra);
     const size_t room=target>base?target-base:0;
     return size_t(float(room)*std::clamp(quality,.25f,1.f));
 }
@@ -98,6 +100,7 @@ inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){
         if((wanted&mask)&&cost>0&&cost<=room-p.quads){p.mask|=mask;p.quads+=cost;}
     };
     add(Glow,samples);add(Split,samples*2);add(Trail,samples);add(Echo,samples);
+    if(p.mask&Glow)add(Halo,samples);
     p.particles=std::min(particles,room-p.quads);p.quads+=p.particles;
     return p;
 }

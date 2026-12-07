@@ -14,6 +14,18 @@ inline float fade(float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);}
 inline float auroraRadius(float field,int layer){return 3.f*field*(.57f+.09f*float(layer));}
 inline float curtainEnvelope(float angle,int layer){return fade((std::cos(angle+float(layer)*2.0943951f)+.78f)/.55f);}
 inline float curtainOpacity(float v){return fade(v/.22f)*fade((1.f-v)/.62f);}
+// Limit spatial harmonics to the mesh resolution so low tiers do not shimmer.
+inline float curtainRipple(float angle,float time,int layer,int segments){
+ const int n=segments>=48?11:segments>=24?5:2;
+ const float fine=segments>=48?.10f*std::sin(angle*19.f+time*.43f):0.f;
+ return std::clamp(.78f+.18f*std::sin(angle*float(n)-time*.8f+layer)+fine,0.f,1.f);
+}
+// A dead band avoids repeatedly dropping/restoring detail near the FPS threshold.
+inline int framePenalty(int previous,float frameMs,int quality){
+ const float enter=quality>=3?35.f:42.f,leave=quality>=3?27.f:33.f;
+ if(!std::isfinite(frameMs))return previous;
+ return frameMs>enter?1:frameMs<leave?0:std::clamp(previous,0,1);
+}
 // Budget complete strips for both anchors, not partially drawn rings. Keep all
 // three curtains even on Low; pressure reduces tessellation instead of radius.
 struct CurtainPlan{int segments,bands;bool glow;size_t cap,reserve;};

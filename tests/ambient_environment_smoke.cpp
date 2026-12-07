@@ -8,6 +8,8 @@ int main(){
  assert(std::abs(auroraRadius(50,0)-85.5f)<.001f&&auroraRadius(50,2)>auroraRadius(50,0));
  assert(curtainOpacity(0)==0&&curtainOpacity(1)==0&&curtainOpacity(.4f)>.5f);
  assert(curtainEnvelope(0,0)>.99f&&curtainEnvelope(3.14159265f,0)==0.f);
+ assert(framePenalty(0,36,3)==1&&framePenalty(1,30,3)==1&&framePenalty(1,26,3)==0&&framePenalty(0,36,2)==0);
+ for(int n:{10,24,48,64})for(int j=0;j<100;++j){float a=j*.063f;const float r=curtainRipple(a,10.f,2,n);assert(r>=0.f&&r<=1.f);assert(std::abs(r-curtainRipple(a+6.2831853f,10.f,2,n))<.00002f);}
  for(int tier=0;tier<4;++tier)for(bool blend:{false,true}){
   const auto plan=curtainPlan(tier,blend,true);
   assert(plan.reserve==size_t(3*plan.segments*(plan.bands+int(plan.glow))*(blend?2:1)));

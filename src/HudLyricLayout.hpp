@@ -124,12 +124,17 @@ template<class Measure> inline CapsulePlan capsulePlan(const std::string& text,f
     if(best)return {{{text.substr(0,best),0},{text.substr(bestStart),bestStart}},false};
     return {{{text,0}},true};
 }
+inline float capsuleSplitProgress(const CapsulePlan& plan){
+    if(plan.parts.size()<2)return 1.f;
+    size_t first=0,second=0;for(size_t i=0;i<plan.parts[0].text.size();i=next(plan.parts[0].text,i))++first;
+    for(size_t i=0;i<plan.parts[1].text.size();i=next(plan.parts[1].text,i))++second;
+    return float(first)/float(std::max<size_t>(1,first+second));
+}
 inline size_t capsulePart(const CapsulePlan& plan,size_t revealed,float progress,bool timed){
     if(plan.parts.size()<2)return 0;
     const size_t cut=plan.parts[1].offset;
     if(timed)return revealed>cut?1:0;
-    const size_t total=cut+plan.parts[1].text.size();
-    return progress>=float(cut)/float(std::max<size_t>(1,total))?1:0;
+    return progress>=capsuleSplitProgress(plan)?1:0;
 }
 // Prefer authentic timestamps; estimate only unusually long line-only gaps.
 inline int capsuleEnd(int start,int next,int explicitEnd,int lastWordEnd,size_t glyphs){
@@ -175,7 +180,7 @@ struct CapsuleTextLayout {float mainY,readingY,mainTop,mainBottom;};
 inline CapsuleTextLayout capsuleTextLayout(float top,float height,float main,float reading,bool twoLines){
     const float mainH=main*1.05f,readH=twoLines?reading*.90f:0.f,gap=twoLines?main*.16f:0.f;
     const float block=mainH+readH+gap;
-    const float first=top+(height-block)*.5f+(twoLines?main*.10f:0.f);
+    const float first=top+std::max(0.f,(height-block)*.5f);
     const float mainCenter=first+mainH*.5f;
     return {mainCenter+main*.32f,first+mainH+gap+readH*.5f+reading*.32f,first,first+mainH};
 }
