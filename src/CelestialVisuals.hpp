@@ -41,7 +41,8 @@ inline Palette grade(const Palette& in,int mode,float vibrancy,float saturation,
    if(i&&std::abs(hueDelta(h[0].h,x.h))<.045f)x.h=wrap(x.h+(i==1?.075f:-.105f));
    x.s=std::max(x.s,.63f);x.v=std::max(x.v,.72f);
   }else{x.v=std::max(x.v,.48f);}
-  x.s=unit(x.s*(.65f+.35f*vibrancy)*saturation);x.v=unit(x.v*brightness);
+  // Vibrancy boosts muted colors more than already saturated ones; preserve a colored highlight.
+  x.s=unit((x.s+(vibrancy-1.f)*.55f*(1.f-x.s))*saturation);x.v=unit(x.v*brightness);
   out[i]=rgb(x);
  }
  return out;
@@ -78,4 +79,11 @@ inline size_t celestialReserve(int tier,unsigned mask,size_t available){
  return std::min(available,std::min(max[std::clamp(tier,0,3)],size_t(enabledCount(mask))*108));
 }
 inline float periodic(float t,float period){return t/period-std::floor(t/period);}
+// Nested, deterministic angular slots. Every prefix covers the sky without moving existing objects.
+inline float slotAngle(unsigned slot){return tau*wrap(float(slot)*.61803398875f);}
+inline float slotFade(unsigned slot,float count){return ease(count-float(slot));}
+inline float meteorEnvelope(float q){return ease(q/.12f)*ease((1.f-q)/.22f);}
+inline float auroraBand(float v){return ease(v/.12f)*ease((1.f-v)/.83f);}
+inline float qualityCount(float previous,float target,float dt){return std::min(target,previous+std::max(0.f,dt)*18.f);}
+inline size_t quota(size_t reserve,unsigned active,unsigned ordinal){return active?reserve/active+(ordinal<reserve%active?1:0):0;}
 }

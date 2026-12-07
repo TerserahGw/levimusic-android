@@ -10,6 +10,11 @@ int main(){
  auto x=blend({1,0,0},{0,1,1},.5f);assert(hsv(x).s>.9f);
  Transition tr;tr.update(p,0,1);for(int i=0;i<6;++i)tr.update(r,.2f,1);assert(tr.current==r);
  for(int tier=0;tier<4;++tier)for(unsigned mask=0;mask<32;++mask)assert(celestialReserve(tier,mask,100)<=100);
+ for(unsigned mask=1;mask<32;++mask){const unsigned n=enabledCount(mask);for(size_t q=0;q<120;++q){size_t sum=0;for(unsigned j=0;j<n;++j)sum+=quota(q,n,j);assert(sum==q);}}
+ assert(slotFade(0,1)==1&&slotFade(1,1)==0&&slotFade(1,1.5f)>.4f);
+ assert(meteorEnvelope(0)==0&&meteorEnvelope(1)==0&&meteorEnvelope(.5f)==1);
+ assert(auroraBand(0)==0&&auroraBand(1)==0&&auroraBand(.2f)>.9f);
+ assert(qualityCount(10,5,.1f)==5&&qualityCount(5,10,.1f)<10);
  assert(skyVisibility(0)==1&&skyVisibility(2)<1&&skyVisibility(4)==0&&skyVisibility(5)==0);
  assert(curtainHeight(100,0,1)==32&&curtainAltitude(100,0,1)==44);
  for(int i=0;i<100;++i){auto z=shade(p,i%3,i*.01f);assert(hsv(z).s>.3f);assert(std::abs(curtainFold(i*.1f,3,0,64))<.2f);}
