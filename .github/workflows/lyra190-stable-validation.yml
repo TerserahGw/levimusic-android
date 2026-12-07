@@ -1,4 +1,4 @@
-name: Aurelis Lyra 1.9.0 Stable development validation (no release)
+name: Aurelis Lyra 1.9.0 Stable build and publish
 on:
   push:
     branches: ['work/1.9.0-stable']
@@ -22,12 +22,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(cat VERSION)" == 1.9.0 && "$(cat RELEASE_CHANNEL)" == dev ]]
+          [[ "$(cat VERSION)" == 1.9.0 && "$(cat RELEASE_CHANNEL)" == stable ]]
           {
             echo "version=1.9.0"
-            echo "display_version=1.9.0-Dev"
-            echo "tag=v1.9.0-Dev"
-            echo "channel=dev"
+            echo "display_version=1.9.0"
+            echo "tag=v1.9.0"
+            echo "channel=stable"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify embedded-only identity and migration boundaries
@@ -336,3 +336,36 @@ jobs:
           path: ${{ steps.package.outputs.file }}
           if-no-files-found: error
 
+  publish-stable:
+    needs: build-artifacts
+    if: github.ref == 'refs/heads/work/1.9.0-stable' && needs.build-artifacts.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aurelis-Lyra-1.9.0-arm64-v8a
+          path: release-assets
+      - name: Publish verified Stable package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$VERIFIED_SHA" ]]
+          [[ "$(cat VERSION)" == 1.9.0 && "$(cat RELEASE_CHANNEL)" == stable ]]
+          pack=release-assets/Aurelis-Lyra-1.9.0-arm64-v8a.levipack
+          test -s "$pack"
+          test "$(find release-assets -type f | wc -l)" -eq 1
+          unzip -t "$pack"
+          unzip -p "$pack" manifest.json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"]=="Aurelis Lyra" and d["version"]=="1.9.0" and d["entry"]=="liblevimusic.so"'
+          sha256sum "$pack"
+          if gh release view v1.9.0 >/dev/null 2>&1; then echo "Release already exists; refusing overwrite"; exit 1; fi
+          gh release create v1.9.0 "$pack" --target "$VERIFIED_SHA" --title "Aurelis Lyra v1.9.0 Stable" --notes-file release-notes/v1.9.0.md --latest
+          gh release view v1.9.0 --json url,tagName,isPrerelease,assets

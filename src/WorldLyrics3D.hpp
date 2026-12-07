@@ -51,7 +51,7 @@ enum class State {Idle,Preparing,Ready,Unsupported,BindingMismatch,HookFailed};
 inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
 inline std::atomic<bool> ambientEnvironment{false},ambientGround{false},ambientPlaying{false},ambientTrails{true};
-inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{7},ambientGroundOffset{-17};
+inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{7},ambientGroundOffset{-16};
 inline std::atomic<uint64_t> ambientEpoch{0};
 inline std::atomic<int> ambientColorSeconds{4},ambientGroundHeight{100},ambientGroundThickness{100},ambientGroundRotation{100},ambientGroundBeat{100};
 inline std::atomic<bool> ambientFlightAura{false};

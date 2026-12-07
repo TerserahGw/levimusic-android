@@ -1,6 +1,6 @@
-# Aurelis Lyra — Feature Guide (1.9.0 Stable development)
+# Aurelis Lyra — Feature Guide (1.9.0 Stable)
 
-The current published stable is [LeviMusic v1.8.3](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.8.3). Lyra 1.9.0 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
+Lyra 1.9.0 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
 ## Library & discovery
 
@@ -81,7 +81,7 @@ Settings, playlists and histories are stored locally. Keep backups before updati
 - Experimental Ambient Environment is off by default. Aurora, stars, fireflies, petals, dust, mixed styles, audio-reactive ground effects and album-palette transitions are available.
 - Three world-anchored aurora curtains have a nominal radius three times the corresponding Beta8 radius, an independent radius setting (25–150%), flowing arcs, vertical opacity and color gradients, and altitude-smoothed anchor crossfades.
 - Ultra increases ambient particle capacity from 400 to 560, ground segments from 64 to 96, curtain segments from 48 to 64 and gradient bands from three to five. It enables budgeted secondary particle and 3D lyric halos where permitted by settings and frame pressure. These are ceilings, not guarantees of visible counts.
-- Ground visualizer fades for confirmed water/gliding and sustained airborne movement according to the hide settings. Native state availability depends on the game profile. Ground position is player-relative, not terrain-conforming.
+- Ground visualizer fades for confirmed water/gliding and sustained airborne movement according to the hide settings. Native state availability depends on the game profile. Ground position is player-relative, not terrain-conforming. The default offset is -16 (0.1-block units); existing saved offsets are preserved.
 - The aurora is simulated geometry, not a true volumetric shader. Actual in-game rendering, depth behavior, frame pacing and native sky/time-of-day integration require separate verification; no time-of-day adaptation is claimed.
 - Capsule line splitting preserves UTF-8 offsets for karaoke and estimates untimed part transitions by codepoint count, rather than UTF-8 byte count.
 

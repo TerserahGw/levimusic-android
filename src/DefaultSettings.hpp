@@ -16,7 +16,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"ambientEnvironment","false"},
         {"ambientAuroraRadius","100"},
         {"ambientFlightAura","false"},
-        {"ambientGroundOffset","-17"},
+        {"ambientGroundOffset","-16"},
         {"ambientGroundStyle","7"},
         {"ambientReactive","true"},
         {"animation","1"},
