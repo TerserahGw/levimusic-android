@@ -1316,23 +1316,30 @@ inline void renderAmbient(void* renderer,void* ctx){
     const int clouds=6;
     const int slices=f.tier==0?1:f.tier==1?2:f.tier==2?3:5;
     const int wedges=share<16?4:share<48?6:8;
-    struct Cloud{Vec3 p;float angle,dist;};
+    struct Cloud{Vec3 p;float angle,dist,visibility;};
     std::array<Cloud,6> cloud{};
     for(int j=0;j<clouds;++j){
      const float ang=lyra_sky::slotAngle(unsigned(j))+.012f*clock;
      const Vec3 p=polarSky(ang,radius,altitude+3.f*std::sin(ang*3));
-     cloud[j]={p,ang,magnitude2(p-cam)};
+     cloud[j]={p,ang,magnitude2(p-cam),0.f};
     }
     // Render far-to-near within this effect; skip invisible clouds before spending quota.
     std::sort(cloud.begin(),cloud.end(),[](const Cloud& a,const Cloud& b){return a.dist>b.dist;});
-    for(const auto& cl:cloud){
+    const float sz=std::max(3.f,radius*.25f*size),depth=sz*ambientNebulaDepth.load()*.01f;
+    int visibleClouds=0;
+    for(auto& cl:cloud){
      const Vec3 p=cl.p,rel=p-cam;const float z=dot(rel,basis.forward);
-     const float sz=std::max(3.f,radius*.25f*size),depth=sz*ambientNebulaDepth.load()*.01f;
      const float margin=sz*.8f;
      const float side=dot(rel,basis.right),up=dot(rel,basis.up);
      const float v=lyra_ambient::softView(z+margin*.4f,std::copysign(std::max(0.f,std::abs(side)-margin),side),std::copysign(std::max(0.f,std::abs(up)-margin),up))*protect(p);
+     cl.visibility=v;if(v>=.015f)++visibleClouds;
+    }
+    for(const auto& cl:cloud){
+     const float v=cl.visibility;
      if(v<.015f||count>=limit)continue;
-     const int usable=std::min(slices,int((limit-count)/size_t(wedges)));
+     const Vec3 p=cl.p,rel=p-cam;
+     const int usable=lyra_sky::nebulaLayers(limit-count,wedges,visibleClouds,slices);
+     --visibleClouds;
      if(!usable)break;
      const Vec3 normal=magnitude2(rel)>.001f?normalized(rel):basis.forward;
      const Vec3 horizontal=std::abs(normal.y)>.96f?basis.right:normalized(cross(Vec3{0,1,0},normal)),vertical=normalized(cross(normal,horizontal));

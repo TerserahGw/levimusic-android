@@ -88,6 +88,13 @@ inline Placement smoothPlacement(Placement previous,Placement target,float dt,bo
 }
 inline float auroraBase(float altitude,int layer){return altitude+float(layer)*6.f;}
 inline float nebulaDensity(float radial,float depth){return ease(1.f-radial)*(.48f+.52f*ease(1.f-std::abs(depth)));}
+inline int nebulaLayers(size_t remaining,int wedges,int visible,int wanted){
+ if(visible<=0||wedges<=0)return 0;
+ const size_t reserve=size_t(visible-1)*size_t(wedges);
+ if(remaining<size_t(wedges))return 0;
+ if(remaining<=reserve)return 1;
+ return std::clamp(int((remaining-reserve)/size_t(wedges)),1,std::max(1,wanted));
+}
 inline float volumeAlpha(float opacity,int layers){return 1.f-std::pow(1.f-unit(opacity),1.f/float(std::max(1,layers)));}
 inline float periodic(float t,float period){return t/period-std::floor(t/period);}
 // Nested, deterministic angular slots. Every prefix covers the sky without moving existing objects.

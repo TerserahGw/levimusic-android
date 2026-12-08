@@ -20,6 +20,7 @@ int main(){
  assert(far.radius==220&&far.size==4&&auroraBase(18,2)==30);
  const auto smooth=smoothPlacement(near,far,.1f,false);assert(smooth.radius>44&&smooth.radius<220&&smooth.altitude>18&&smooth.altitude<90);
  for(int n=1;n<=5;++n){const float a=volumeAlpha(.6f,n);assert(std::abs(1.f-std::pow(1.f-a,n)-.6f)<.0001f);}
+ assert(nebulaLayers(48,8,3,5)==4&&nebulaLayers(24,8,3,5)==1&&nebulaLayers(3,8,1,5)==0);
  assert(nebulaDensity(0,0)==1&&nebulaDensity(1,0)==0&&nebulaDensity(0,1)<1);
  assert(skyVisibility(0)==1&&skyVisibility(2)<1&&skyVisibility(4)==0&&skyVisibility(5)==0);
  assert(curtainHeight(100,0,1)==32&&curtainAltitude(100,0,1)==44);

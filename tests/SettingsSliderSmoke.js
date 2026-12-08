@@ -4,15 +4,15 @@ const setting=(name)=>{const line=html.split('\n').find(v=>v.startsWith('allSett
 assert.deepStrictEqual(setting('globalVisualQuality')[3],['Low','Medium','High','Custom','Ultra']);
 assert.strictEqual(setting('lyricQualityProfile')[3][4],'Ultra');
 assert.strictEqual(setting('lyricFxQuality')[3][3],'Ultra');
-assert.deepStrictEqual(setting('ambientAuroraRadius').slice(2),[100,400,25]);
-assert.deepStrictEqual(setting('ambientAuroraHeight').slice(2),[100,400,25]);
-assert.deepStrictEqual(setting('ambientAuroraAltitude').slice(2),[18,160,-20]);
+assert.deepStrictEqual(setting('ambientAuroraRadius').slice(2),[175,400,25]);
+assert.deepStrictEqual(setting('ambientAuroraHeight').slice(2),[50,400,25]);
+assert.deepStrictEqual(setting('ambientAuroraAltitude').slice(2),[30,160,-20]);
 assert.deepStrictEqual(setting('ambientNebulaDepth').slice(2),[150,300,50]);
 const skyLine=html.split('\n').find(v=>v.startsWith('var skyPlacement='));
 assert(skyLine);
 const allSettings=new Map();
 vm.runInNewContext(skyLine,{allSettings});
-const skyDefaults={Nebula:[18,44,150],Meteor:[30,58,130],Constellation:[22,48,140],Halo:[25,48,130],Stream:[16,42,140]};
+const skyDefaults={Nebula:[5,125,299],Meteor:[15,58,130],Constellation:[30,48,140],Halo:[25,19,108],Stream:[4,42,140]};
 for(const [effect,[height,radius,size]] of Object.entries(skyDefaults)){
   assert.deepStrictEqual(Array.from(allSettings.get('ambient'+effect+'Height')).slice(2),[height,160,-20]);
   assert.deepStrictEqual(Array.from(allSettings.get('ambient'+effect+'Radius')).slice(2),[radius,220,8]);
