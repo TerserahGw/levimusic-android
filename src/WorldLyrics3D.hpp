@@ -90,7 +90,8 @@ inline std::atomic<bool> ambientConstellation{false};
 inline std::atomic<bool> ambientHalo{false};
 inline std::atomic<bool> ambientStream{false};
 inline std::atomic<bool> ambientSkyAltitude{true};
-inline std::atomic<bool> ambientSkyEnvironment{true};
+inline std::atomic<bool> ambientSkyEnvironment{true},ambientAdaptiveGround{false};
+inline std::array<std::atomic<int>,5> ambientEffectMix{{100,100,100,100,100}};
 inline std::atomic<int> ambientParticleSpeed{100};
 inline std::atomic<int> ambientParticleLifetime{125};
 inline std::atomic<int> ambientCelestialIntensity{80};
@@ -543,7 +544,7 @@ inline void tickHook(void* player){
     const auto world=read<uintptr_t>(player,profile->level);
     lastPlayerTick=nowMs();lastPlayerWorld=world;
     const bool actorReady=world&&valid(read<void*>(player,0x10));
-    const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load();
+    const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||(ambientGround.load()&&ambientAdaptiveGround.load()));
     // A tick-local sample controls query radius; never carry motion across actors/worlds.
     static thread_local uintptr_t terrainActor=0,terrainWorld=0;
     static thread_local Vec3 terrainPosition{};
@@ -1110,7 +1111,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<float,5> celestialFade{},celestialCount{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<float,5> celestialFade{},celestialCount{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>std::pow(std::max(28.f,150.f*std::clamp(float(now-f.last)*.001f,0.f,.5f)),2.f);
@@ -1184,10 +1185,9 @@ inline void renderAmbient(void* renderer,void* ctx){
  const std::array<lyra_sky::Placement,5> desiredPlacement{lyra_sky::placement(ambientNebulaHeight.load(),ambientNebulaRadius.load(),ambientNebulaSize.load()),lyra_sky::placement(ambientMeteorHeight.load(),ambientMeteorRadius.load(),ambientMeteorSize.load()),lyra_sky::placement(ambientConstellationHeight.load(),ambientConstellationRadius.load(),ambientConstellationSize.load()),lyra_sky::placement(ambientHaloHeight.load(),ambientHaloRadius.load(),ambientHaloSize.load()),lyra_sky::placement(ambientStreamHeight.load(),ambientStreamRadius.load(),ambientStreamSize.load())};
  for(size_t i=0;i<desiredPlacement.size();++i)f.placement[i]=lyra_sky::smoothPlacement(f.placement[i],desiredPlacement[i],dt,reset);
  const auto environment=lm_immersive::snapshot(view.player,view.world);
- const float skyWanted=ambientSkyEnvironment.load()?(environment.waterKnown&&environment.inWater?0.f:lyra_sky::skyVisibility(int(environment.terrain.kind))):1.f;
- f.skyGain=lyra_ambient::approach(f.skyGain,skyWanted,dt,skyWanted<f.skyGain?.7f:1.4f);
+ f.skyGain=f.director.update(int(environment.terrain.kind),water||(environment.waterKnown&&environment.inWater),ambientSkyEnvironment.load(),dt);
  const std::array<bool,5> enabledSky{ambientNebula.load(),ambientMeteor.load(),ambientConstellation.load(),ambientHalo.load(),ambientStream.load()};
- unsigned skyMask=0;for(size_t i=0;i<enabledSky.size();++i){f.celestialFade[i]=lyra_ambient::approach(f.celestialFade[i],enabledSky[i]?1.f:0.f,dt,.8f);if(f.celestialFade[i]>.008f)skyMask|=1U<<i;}
+ unsigned skyMask=0;for(size_t i=0;i<enabledSky.size();++i){f.celestialFade[i]=lyra_ambient::approach(f.celestialFade[i],enabledSky[i]?std::clamp(ambientEffectMix[i].load(),0,100)*.01f:0.f,dt,.8f);if(f.celestialFade[i]>.008f)skyMask|=1U<<i;}
  f.ribbon.update(skyCenter,f.auroraField*3.f,dt);
  const float ribbonMix=continuity?lyra_ambient::fade(f.ribbon.blend):1.f;
  const auto curtain=lyra_ambient::curtainPlan(f.tier,continuity&&ribbonMix<.99f,ambientGlow.load());
@@ -1375,7 +1375,10 @@ inline void renderAmbient(void* renderer,void* ctx){
  limit=cap;
  if(ambientGround.load()&&baseIntensity>.01f&&f.groundAlpha>.008f){
   const float beat=std::clamp(f.groundBeat*ambientGroundBeat.load()*.01f,0.f,1.5f);
-  const float y=f.fieldCenter.y+.06f+ambientGroundOffset.load()*.1f,r=ambientGroundRadius.load()*.1f*(1.f+.13f*beat)*(1.f-.18f*f.flightShape);
+  const float fixedY=f.fieldCenter.y+.06f+ambientGroundOffset.load()*.1f;
+  const bool adaptiveGround=ambientAdaptiveGround.load()&&environment.groundKnown&&!flight&&!water&&std::abs(view.position.x-(environment.groundOrigin.x+.5f))<=1.f&&std::abs(view.position.z-(environment.groundOrigin.z+.5f))<=1.f&&std::abs(view.position.y-environment.groundY)<=2.f;
+  const float trackedY=f.groundFollow.update(fixedY,float(environment.groundY)+.06f,adaptiveGround,dt);
+  const float y=ambientAdaptiveGround.load()?trackedY:fixedY,r=ambientGroundRadius.load()*.1f*(1.f+.13f*beat)*(1.f-.18f*f.flightShape);
   const int mode=ambientGroundStyle.load(),rings=mode==6||mode==5?3:mode==3?2:1;
   const float height=ambientGroundHeight.load()*.01f*(1.f-.30f*f.flightShape),thick=ambientGroundThickness.load()*.01f,rot=f.t*.24f*ambientGroundRotation.load()*.01f;
   const float groundOpacity=baseIntensity*f.groundAlpha*(.43f+.20f*beat+.05f*treble);

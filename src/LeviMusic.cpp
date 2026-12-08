@@ -2385,6 +2385,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientGround","Ground Visualizer",17,0,1,true},
     {"ambientGroundStyle","Ground style",17,0,12,false},
     {"ambientGroundOffset","Ground vertical offset (0.1 block)",17,-40,20,false},
+    {"ambientAdaptiveGround","Adaptive ground height (Experimental)",17,0,1,true},
     {"ambientTrails","Motion trails",17,0,1,true},
     {"ambientColorSeconds","Cover color transition (s)",18,1,10,false},
     {"ambientGroundHeight","Visualizer height (%)",17,25,200,false},
@@ -2431,6 +2432,11 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientParticleSpeed","Particle speed (%)",17,25,200,false},
     {"ambientParticleLifetime","Particle lifetime (%)",17,50,200,false},
     {"ambientCelestialIntensity","Celestial intensity (%)",19,10,100,false},
+    {"ambientNebulaMix","Nebula intensity (%)",19,0,100,false},
+    {"ambientMeteorMix","Meteor intensity (%)",19,0,100,false},
+    {"ambientConstellationMix","Constellation intensity (%)",19,0,100,false},
+    {"ambientHaloMix","Halo intensity (%)",19,0,100,false},
+    {"ambientStreamMix","Stream intensity (%)",19,0,100,false},
     {"ambientAuroraAltitude","Aurora base altitude (blocks)",19,-20,160,false},
     {"ambientNebulaDepth","Nebula depth (%)",19,50,300,false},
     {"ambientNebulaHeight","Nebula altitude (blocks)",19,-20,160,false},
@@ -4459,6 +4465,8 @@ private:
             lm_world3d::ambientGround=v=="true"||v=="1";
         } else if(k=="ambientGroundStyle") {
             try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,12);}catch(...){}
+        } else if(k=="ambientAdaptiveGround") {
+            lm_world3d::ambientAdaptiveGround=v=="true"||v=="1";
         } else if(k=="ambientGroundOffset") {
             try{lm_world3d::ambientGroundOffset=std::clamp(std::stoi(std::string(v)),-40,20);}catch(...){}
         } else if(k=="ambientColorSeconds") {
@@ -4551,6 +4559,16 @@ private:
             try{lm_world3d::ambientParticleSpeed=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
         } else if(k=="ambientParticleLifetime") {
             try{lm_world3d::ambientParticleLifetime=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="ambientNebulaMix") {
+            try{lm_world3d::ambientEffectMix[0]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientMeteorMix") {
+            try{lm_world3d::ambientEffectMix[1]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientConstellationMix") {
+            try{lm_world3d::ambientEffectMix[2]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientHaloMix") {
+            try{lm_world3d::ambientEffectMix[3]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientStreamMix") {
+            try{lm_world3d::ambientEffectMix[4]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
         } else if(k=="ambientCelestialIntensity") {
             try{lm_world3d::ambientCelestialIntensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
         } else if(k=="ambientAuroraAltitude") {
@@ -5183,6 +5201,7 @@ private:
         if(k=="ambientIntensity")return lm_world3d::ambientIntensity;
         if(k=="ambientGround")return lm_world3d::ambientGround;
         if(k=="ambientGroundStyle")return lm_world3d::ambientGroundStyle;
+        if(k=="ambientAdaptiveGround")return lm_world3d::ambientAdaptiveGround;
         if(k=="ambientGroundOffset")return lm_world3d::ambientGroundOffset;
         if(k=="ambientColorSeconds")return lm_world3d::ambientColorSeconds;
         if(k=="ambientGroundHeight")return lm_world3d::ambientGroundHeight;
@@ -5229,6 +5248,11 @@ private:
         if(k=="ambientSkyEnvironment")return lm_world3d::ambientSkyEnvironment;
         if(k=="ambientParticleSpeed")return lm_world3d::ambientParticleSpeed;
         if(k=="ambientParticleLifetime")return lm_world3d::ambientParticleLifetime;
+        if(k=="ambientNebulaMix")return lm_world3d::ambientEffectMix[0];
+        if(k=="ambientMeteorMix")return lm_world3d::ambientEffectMix[1];
+        if(k=="ambientConstellationMix")return lm_world3d::ambientEffectMix[2];
+        if(k=="ambientHaloMix")return lm_world3d::ambientEffectMix[3];
+        if(k=="ambientStreamMix")return lm_world3d::ambientEffectMix[4];
         if(k=="ambientCelestialIntensity")return lm_world3d::ambientCelestialIntensity;
         if(k=="ambientAuroraAltitude")return lm_world3d::ambientAuroraAltitude;
         if(k=="ambientNebulaDepth")return lm_world3d::ambientNebulaDepth;

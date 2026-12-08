@@ -21,6 +21,24 @@ void mesh(void*,void*,void* material,char*){assert(material);assert(batchVertice
 }
 int main(){
     using namespace lm_world3d;
+    {
+        lyra_sky::AtmosphereDirector director;
+        for(int i=0;i<10;++i)director.update(4,false,true,.1f);
+        assert(director.gain<.05f);
+        for(int i=0;i<5;++i)director.update(0,false,true,.1f);
+        assert(director.gain<.05f); // incomplete scans must not flash the sky
+        for(int i=0;i<25;++i)director.update(0,false,true,.1f);
+        assert(std::abs(director.gain-.65f)<.01f);
+        for(int i=0;i<25;++i)director.update(1,false,true,.1f);
+        assert(director.gain>.99f);
+        for(int i=0;i<10;++i)director.update(1,true,true,.1f);
+        assert(director.gain<.01f);
+        lyra_sky::GroundFollow ground;
+        for(int i=0;i<20;++i)ground.update(62.4f,64.06f,true,.1f);
+        assert(std::abs(ground.y-64.06f)<.02f);
+        for(int i=0;i<20;++i)ground.update(62.4f,1000.f,false,.1f);
+        assert(std::abs(ground.y-62.4f)<.02f);
+    }
     lyricV3Enabled=false; // baseline Beta2 fixtures must exercise the original path
     assert(otherDistanceTenths==18&&otherHeightTenths==0&&
            otherVerticalRangeTenths==4&&otherFontPercent==140);

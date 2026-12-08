@@ -58,6 +58,46 @@ struct Transition{
  }
 };
 inline float skyVisibility(int kind){return kind==2?.42f:kind==3||kind==4||kind==5?0.f:1.f;}
+// Hold a confirmed environment briefly through incomplete scans, then
+// return to a conservative neutral opacity. Never keep state across a world reset.
+struct AtmosphereDirector {
+ float gain=1.f,target=1.f,pending=1.f,dwell=0.f,unknown=0.f;
+ bool ready=false;
+ float update(int kind,bool water,bool enabled,float dt){
+  dt=std::isfinite(dt)?std::clamp(dt,0.f,.2f):0.f;
+  if(!enabled){target=pending=1.f;dwell=unknown=0.f;ready=false;}
+  else if(water||kind==5){target=pending=0.f;dwell=unknown=0.f;ready=true;}
+  else if(kind==0){
+   unknown+=dt;dwell=0.f;pending=target;
+   if(unknown>=1.25f||!ready){target=pending=.65f;}
+  }else{
+   unknown=0.f;const float next=skyVisibility(kind);
+   if(!ready){target=pending=next;ready=true;dwell=0.f;}
+   else if(next==target){pending=target;dwell=0.f;}
+   else {if(next!=pending){pending=next;dwell=0.f;}dwell+=dt;
+    if(dwell>=(next<target?.25f:.65f)){target=pending;dwell=0.f;}}
+  }
+  const float step=dt/(target<gain?.65f:1.35f);
+  gain+=std::clamp(target-gain,-step,step);
+  return unit(gain);
+ }
+};
+// Only use fresh, local ground evidence; offset is retained on the legacy
+// feet-relative path, while adaptive placement sits just above the solid surface.
+struct GroundFollow {
+ float y=0.f,blend=0.f;bool ready=false;
+ float update(float fallback,float surface,bool known,float dt){
+  dt=std::isfinite(dt)?std::clamp(dt,0.f,.2f):0.f;
+  if(!ready){y=fallback;ready=true;}
+  const bool valid=known&&std::isfinite(surface)&&std::abs(surface-fallback)<8.f;
+  const float target=valid?1.f:0.f;
+  const float step=dt/(valid?.35f:.25f);
+  blend+=std::clamp(target-blend,-step,step);
+  const float wanted=valid?fallback+(surface-fallback)*blend:fallback;
+  y+=(wanted-y)*(1.f-std::exp(-dt/.12f));
+  return y;
+ }
+};
 inline float curtainHeight(float radius,int layer,float heightScale){return radius*(.32f+.11f*layer)*heightScale;}
 inline float curtainAltitude(float radius,int layer,float heightScale){return radius*(.44f+.13f*layer)*heightScale;}
 inline float curtainFold(float a,float t,int layer,int segments){
