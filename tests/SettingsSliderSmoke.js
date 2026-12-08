@@ -34,3 +34,7 @@ w.children[1].children[0].click();assert.deepStrictEqual(sent,[80,79]);console.l
 
 assert.strictEqual(setting('ambientAdaptiveGround')[2],false);
 for(const k of ['Nebula','Meteor','Constellation','Halo','Stream'])assert.deepStrictEqual(setting('ambient'+k+'Mix').slice(2),[100,100,0]);
+
+assert.deepStrictEqual(setting('ambientComposition')[3],['Custom','Aurora Dream','Cosmic Dream','Silent Night','Celestial Symphony']);
+assert.deepStrictEqual(setting('ambientGroundMix').slice(2),[100,100,0]);
+for(const k of ['Nebula','Meteor','Constellation','Halo','Stream']){assert.deepStrictEqual(setting('ambient'+k+'Speed').slice(2),[100,200,0]);assert.deepStrictEqual(setting('ambient'+k+'Density').slice(2),[100,100,10]);}

@@ -11,6 +11,10 @@ int main(){
  Transition tr;tr.update(p,0,1);for(int i=0;i<6;++i)tr.update(r,.2f,1);assert(tr.current==r);
  for(int tier=0;tier<4;++tier)for(unsigned mask=0;mask<32;++mask)assert(celestialReserve(tier,mask,100)<=100);
  for(unsigned mask=1;mask<32;++mask){const unsigned n=enabledCount(mask);for(size_t q=0;q<120;++q){size_t sum=0;for(unsigned j=0;j<n;++j)sum+=quota(q,n,j);assert(sum==q);}}
+ for(unsigned mask=1;mask<32;++mask)for(size_t q=0;q<540;++q){size_t sum=0;for(unsigned i=0;i<5;++i)sum+=weightedQuota(q,mask,i);assert(sum==q);}
+ for(size_t i=0;i<compositions.size();++i){Composition decoded{};assert(decodeComposition(encodeComposition(compositions[i]),decoded));assert(decoded==compositions[i]&&compositionId(decoded)==int(i+1));assert(!decodeComposition(encodeComposition(decoded)+",1",decoded));}
+ Composition malformed{};assert(!decodeComposition("1,1,2",malformed));
+ assert(densitySlots(10,50)==5&&advanceClock(2,.1f,0)==2&&advanceClock(2,.1f,200)>2.19f);
  assert(slotFade(0,1)==1&&slotFade(1,1)==0&&slotFade(1,1.5f)>.4f);
  assert(meteorEnvelope(0)==0&&meteorEnvelope(1)==0&&meteorEnvelope(.5f)==1);
  assert(auroraBand(0)==0&&auroraBand(1)==0&&auroraBand(.2f)>.9f);

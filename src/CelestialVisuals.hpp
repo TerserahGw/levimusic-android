@@ -3,6 +3,9 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <charconv>
+#include <string>
+#include <string_view>
 namespace lyra_sky {
 using Color=std::array<float,3>;
 using Palette=std::array<Color,3>;
@@ -114,9 +117,15 @@ inline Color particle(const Palette& p,int style,unsigned i){
  auto x=hsv(p[(i+unsigned(style))%3]);x.h=wrap(x.h+(style==2?.035f:style==3?-.025f:0.f));x.v=unit(x.v*(.87f+.13f*float(i%7)/6.f));return rgb(x);
 }
 inline unsigned enabledCount(unsigned mask){unsigned n=0;for(unsigned i=0;i<5;++i)n+=(mask>>i)&1U;return n;}
+inline unsigned skyWeight(unsigned mask){constexpr unsigned weights[]{3,1,2,1,1};unsigned sum=0;for(unsigned i=0;i<5;++i)if(mask&(1U<<i))sum+=weights[i];return sum;}
+inline size_t weightedQuota(size_t reserve,unsigned mask,unsigned effect){
+ if(effect>=5||!(mask&(1U<<effect)))return 0;
+ const unsigned total=skyWeight(mask),before=skyWeight(mask&((1U<<effect)-1U)),weight=skyWeight(1U<<effect);
+ return reserve*(before+weight)/total-reserve*before/total;
+}
 inline size_t celestialReserve(int tier,unsigned mask,size_t available){
  constexpr std::array<size_t,4> max{60,160,320,540};
- return std::min(available,std::min(max[std::clamp(tier,0,3)],size_t(enabledCount(mask))*108));
+ return std::min(available,std::min(max[std::clamp(tier,0,3)],size_t(skyWeight(mask))*108));
 }
 // Distances and object size are independent of quality and each other.
 struct Placement {float altitude=0,radius=1,size=1;};
@@ -142,6 +151,36 @@ inline float slotAngle(unsigned slot){return tau*wrap(float(slot)*.61803398875f)
 inline float slotFade(unsigned slot,float count){return ease(count-float(slot));}
 inline float meteorEnvelope(float q){return ease(q/.12f)*ease((1.f-q)/.22f);}
 inline float auroraBand(float v){return ease(v/.12f)*ease((1.f-v)/.83f);}
+using Composition=std::array<int,16>;
+inline constexpr std::array<std::string_view,16> compositionKeys{
+ "ambientStyle","ambientIntensity","ambientDensity","ambientGround","ambientGroundMix","ambientAuroraBrightness",
+ "ambientNebula","ambientMeteor","ambientConstellation","ambientHalo","ambientStream",
+ "ambientNebulaMix","ambientMeteorMix","ambientConstellationMix","ambientHaloMix","ambientStreamMix"};
+inline constexpr std::array<Composition,4> compositions{{
+ {4,80,60,0,70,125,0,0,1,0,0,65,45,55,55,50},
+ {1,88,65,0,75,95,1,1,1,0,1,100,65,80,60,65},
+ {6,42,35,0,50,60,0,1,1,0,0,40,25,42,35,35},
+ {7,100,100,1,85,125,1,1,1,1,1,100,80,90,65,80}
+}};
+inline int compositionId(const Composition& current){for(size_t i=0;i<compositions.size();++i)if(current==compositions[i])return int(i)+1;return 0;}
+inline std::string encodeComposition(const Composition& value){std::string out="1";for(int x:value){out+=',';out+=std::to_string(x);}return out;}
+inline bool decodeComposition(std::string_view input,Composition& result){
+ if(!input.starts_with("1,"))return false;
+ input.remove_prefix(2);Composition parsed{};
+ for(size_t i=0;i<parsed.size();++i){
+  const auto end=input.find(',');const auto token=input.substr(0,end);int value=0;
+  const int low=i==2?10:i==5?25:0,high=i==0?8:i==3||(i>=6&&i<=10)?1:i==5?150:100;
+  if(token.empty())return false;
+  const auto r=std::from_chars(token.data(),token.data()+token.size(),value);
+  if(r.ec!=std::errc{}||r.ptr!=token.data()+token.size()||value<low||value>high)return false;
+  parsed[i]=value;
+  if(i+1==parsed.size()){if(end!=input.npos)return false;}
+  else {if(end==input.npos)return false;input.remove_prefix(end+1);}
+ }
+ result=parsed;return true;
+}
+inline float densitySlots(float base,int density){return std::max(1.f,base*std::clamp(density,10,100)*.01f);}
+inline float advanceClock(float clock,float dt,int speed){return clock+std::clamp(dt,0.f,.2f)*std::clamp(speed,0,200)*.01f;}
 inline float qualityCount(float previous,float target,float dt){return std::min(target,previous+std::max(0.f,dt)*18.f);}
 inline size_t quota(size_t reserve,unsigned active,unsigned ordinal){return active?reserve/active+(ordinal<reserve%active?1:0):0;}
 }
