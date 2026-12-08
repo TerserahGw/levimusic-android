@@ -98,7 +98,7 @@ inline void request(bool value){
     if(enabled.exchange(value)==value)return;
     if(!value){std::lock_guard lock(cacheMutex);resetLocked();publishCache();}
 }
-inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,int pressure=0,bool visualConsumer=false,bool moving=false,bool actorReady=true,int64_t now=nowMs()){
+inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,int pressure=0,bool visualConsumer=false,bool moving=false,bool actorReady=true,int64_t now=nowMs(),bool groundConsumer=false){
     if(!enabled&&!visualConsumer){
         if(!haveConsumers.exchange(false))return;
         std::lock_guard lock(cacheMutex);resetLocked();publishCache();return;
@@ -137,12 +137,23 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
     }
     if(scanSource!=sourceId){scan={};enclosure={};cache.terrain={};cache.sampled=0;cache.enclosed=false;cache.groundKnown=false;cache.groundSampled=0;lastComplete=0;scanSource=sourceId;}
     if(scan.active&&(scan.limits.radius>b.radius||scan.limits.depth>b.depth))scan={};
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(pressure>=2?750:1500);
+    int remaining=b.queries;
+    // Independent short center-column probe keeps the visualizer responsive while
+    // moving. It shares the existing native call/time budget and never guesses ground.
+    if(groundConsumer&&(!cache.groundSampled||now-cache.groundSampled>=150)){
+        cache.groundKnown=false;cache.groundOrigin=feet;cache.groundSampled=now;
+        for(int depth=1;depth<=3&&remaining>0;++depth){
+            if(std::chrono::steady_clock::now()>=deadline)break;
+            --remaining;const BlockPos p{feet.x,feet.y-depth,feet.z};
+            if(solid(source,p)){cache.groundKnown=true;cache.groundY=p.y+1;break;}
+        }
+    }
     if(!scan.active&&lastComplete&&now-lastComplete<b.refreshMs)return;
     if(!scan.active)scan.begin(feet,b);
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::microseconds(pressure>=2?750:1500);
     const bool hadGround=scan.ray>=1;
-    scan.advance([&](const BlockPos& p){return solid(source,p);},b.queries,[&]{return std::chrono::steady_clock::now()>=deadline;});
-    if(!hadGround&&scan.ray>=1&&feet.x==scan.result.feet.x&&feet.z==scan.result.feet.z){
+    scan.advance([&](const BlockPos& p){return solid(source,p);},remaining,[&]{return std::chrono::steady_clock::now()>=deadline;});
+    if(!groundConsumer&&!hadGround&&scan.ray>=1&&feet.x==scan.result.feet.x&&feet.z==scan.result.feet.z){
         cache.groundKnown=scan.result.groundKnown;cache.groundOrigin=scan.result.feet;
         cache.groundY=scan.result.groundY;cache.groundSampled=now;
     }

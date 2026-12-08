@@ -345,6 +345,7 @@ allSettings.set("ambientIntensity",["ambientIntensity","Atmosphere intensity (%)
 allSettings.set("ambientGround",["ambientGround","Ground Visualizer",false]);
 allSettings.set("ambientGroundStyle",["ambientGroundStyle","Ground style",3,["Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom"]]);
 allSettings.set("ambientGroundOffset",["ambientGroundOffset","Ground vertical offset (0.1 block)",-16,20,-40]);
+allSettings.set("ambientAdaptiveGround",["ambientAdaptiveGround","Adaptive ground height (Experimental)",false]);
 allSettings.set("ambientTrails",["ambientTrails","Motion trails",true]);
 allSettings.set("ambientColorSeconds",["ambientColorSeconds","Cover color transition (s)",4,10,1]);
 allSettings.set("ambientGroundHeight",["ambientGroundHeight","Visualizer height (%)",100,200,25]);
@@ -380,6 +381,11 @@ allSettings.set("ambientSkyEnvironment",["ambientSkyEnvironment","Environment-aw
 allSettings.set("ambientParticleSpeed",["ambientParticleSpeed","Particle speed (%)",100,200,25]);
 allSettings.set("ambientParticleLifetime",["ambientParticleLifetime","Particle lifetime (%)",125,200,50]);
 allSettings.set("ambientCelestialIntensity",["ambientCelestialIntensity","Celestial intensity (%)",100,100,10]);
+allSettings.set("ambientNebulaMix",["ambientNebulaMix","Nebula intensity (%)",100,100,0]);
+allSettings.set("ambientMeteorMix",["ambientMeteorMix","Meteor intensity (%)",100,100,0]);
+allSettings.set("ambientConstellationMix",["ambientConstellationMix","Constellation intensity (%)",100,100,0]);
+allSettings.set("ambientHaloMix",["ambientHaloMix","Halo intensity (%)",100,100,0]);
+allSettings.set("ambientStreamMix",["ambientStreamMix","Stream intensity (%)",100,100,0]);
 allSettings.set("ambientAuroraRadius",["ambientAuroraRadius","Aurora radius (%)",175,400,25]);
 allSettings.set("ambientAuroraAltitude",["ambientAuroraAltitude","Aurora base altitude (blocks)",30,160,-20]);
 allSettings.set("ambientNebulaDepth",["ambientNebulaDepth","Nebula depth (%)",150,300,50]);
@@ -499,13 +505,13 @@ var categorized=[
 ["Ambient Environment","Local atmosphere. Default off. Global Visual Quality governs geometry.",["ambientEnvironment","ambientStyle","ambientIntensity","ambientReactivity","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
 ["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds"]],
 ["Aurora & sky","Independent altitude, radius and curtain size. Fixed world Y by default.",["ambientAuroraRadius","ambientAuroraAltitude","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientCelestialIntensity"]],
-["Nebula","Adjust placement and size.",["ambientNebula","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],
-["Meteor shower","Adjust placement and size.",["ambientMeteor","ambientMeteorHeight","ambientMeteorRadius","ambientMeteorSize"]],
-["Constellation","Adjust placement and size.",["ambientConstellation","ambientConstellationHeight","ambientConstellationRadius","ambientConstellationSize"]],
-["Astral halo","Adjust placement and size.",["ambientHalo","ambientHaloHeight","ambientHaloRadius","ambientHaloSize"]],
-["Celestial stream","Adjust placement and size.",["ambientStream","ambientStreamHeight","ambientStreamRadius","ambientStreamSize"]],
+["Nebula","Adjust placement and size.",["ambientNebula","ambientNebulaMix","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],
+["Meteor shower","Adjust placement and size.",["ambientMeteor","ambientMeteorMix","ambientMeteorHeight","ambientMeteorRadius","ambientMeteorSize"]],
+["Constellation","Adjust placement and size.",["ambientConstellation","ambientConstellationMix","ambientConstellationHeight","ambientConstellationRadius","ambientConstellationSize"]],
+["Astral halo","Adjust placement and size.",["ambientHalo","ambientHaloMix","ambientHaloHeight","ambientHaloRadius","ambientHaloSize"]],
+["Celestial stream","Adjust placement and size.",["ambientStream","ambientStreamMix","ambientStreamHeight","ambientStreamRadius","ambientStreamSize"]],
 ["Ambient particles","Local particles, separate from sky objects.",["ambientDensity","ambientRadius","ambientSpread","ambientSize","ambientParticleSpeed","ambientParticleLifetime","ambientTrails","ambientStars","ambientPetals","ambientFireflies","ambientAurora","ambientDust"]],
-["Ground visualizer","Player-relative height; fades while swimming or flying.",["ambientGround","ambientGroundStyle","ambientGroundOffset","ambientGroundHeight","ambientGroundThickness","ambientGroundRotation","ambientGroundBeat","ambientGroundRadius","ambientFlightAura","ambientGroundHideWater","ambientGroundHideGlide","ambientGroundHideFlight"]],
+["Ground visualizer","Optional surface tracking; legacy offset is the fallback.",["ambientGround","ambientGroundStyle","ambientAdaptiveGround","ambientGroundOffset","ambientGroundHeight","ambientGroundThickness","ambientGroundRotation","ambientGroundBeat","ambientGroundRadius","ambientFlightAura","ambientGroundHideWater","ambientGroundHideGlide","ambientGroundHideFlight"]],
 ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricQualityProfile','lyricFxQuality','lyricAdaptiveQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
 ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricGlobalScale','lyricLayoutMode','lyricAroundPlayer','lyricTrackingMode','lyricV2Radius','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
 ['Adaptive motion','Speed-based lyric tracking; applies to advanced layouts except Ground. World Anchored remains fixed.',['lyricV3Enabled','lyricV3Mode','lyricV3Sensitivity','lyricV3Lag','lyricV3Prediction','lyricV3Lead','lyricV3Readability','lyricV3Budget','lyricFlightAnimStrength','lyricFlightFxStrength','lyricContinuityMs','lyricUniversalStabilizer','lyricAdaptiveDamping','lyricSpatialSpread','lyricV3Compact','lyricV4Style','lyricV4Forward','lyricV4TravelTime','lyricV4Distance','lyricV4Near','lyricV4Spread','lyricV4Stability']],

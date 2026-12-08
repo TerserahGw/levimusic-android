@@ -31,3 +31,6 @@ rail.events.pointerdown(ev(90,0));rail.events.pointerup(ev(90,0));assert.deepStr
 rail.events.pointerdown(ev(50,0));rail.events.pointermove(ev(80,2));rail.events.pointercancel(ev(80,2));assert.deepStrictEqual(sent,[]);
 rail.events.pointerdown(ev(50,0));rail.events.pointermove(ev(80,2));rail.events.pointerup(ev(80,2));assert.deepStrictEqual(sent,[80]);
 w.children[1].children[0].click();assert.deepStrictEqual(sent,[80,79]);console.log('Scroll-safe slider gesture smoke passed');
+
+assert.strictEqual(setting('ambientAdaptiveGround')[2],false);
+for(const k of ['Nebula','Meteor','Constellation','Halo','Stream'])assert.deepStrictEqual(setting('ambient'+k+'Mix').slice(2),[100,100,0]);

@@ -544,7 +544,7 @@ inline void tickHook(void* player){
     const auto world=read<uintptr_t>(player,profile->level);
     lastPlayerTick=nowMs();lastPlayerWorld=world;
     const bool actorReady=world&&valid(read<void*>(player,0x10));
-    const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||(ambientGround.load()&&ambientAdaptiveGround.load()));
+    const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||ambientGround.load());
     // A tick-local sample controls query radius; never carry motion across actors/worlds.
     static thread_local uintptr_t terrainActor=0,terrainWorld=0;
     static thread_local Vec3 terrainPosition{};
@@ -553,7 +553,7 @@ inline void tickHook(void* player){
     const bool terrainMoving=terrainActor==reinterpret_cast<uintptr_t>(player)&&terrainWorld==world&&terrainDelta>0&&terrainDelta<500&&magnitude2(position-terrainPosition)>std::pow(float(terrainDelta)*.008f,2.f);
     terrainActor=reinterpret_cast<uintptr_t>(player);terrainWorld=world;terrainPosition=position;terrainTime=terrainNow;
     const bool adaptive=globalAdaptivePerformance.load();
-    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe,terrainMoving,actorReady,terrainNow);
+    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load());
     if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
     Pose next{pitch,normalizedYaw,reinterpret_cast<uintptr_t>(player),
               world,nowMs(),position};

@@ -114,7 +114,7 @@ for key in ("lyricThirdStabilization","lyricScreenFraming"):
 # Beta6: keep new Classic page storage and all Ambient settings routes in sync.
 assert 'std::array<int,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> classicSettingScroll_' in source
 ambient = set(re.findall(r'\{"(ambient[^"]+)"\s*,\s*"[^"]+",(?:17|18|19),', source))
-assert len(ambient) == 69, f"Expected 69 Ambient controls, got {len(ambient)}"
+assert len(ambient) == 75, f"Expected 75 Ambient controls, got {len(ambient)}"
 assert "ambientAuroraRadius" in ambient
 import json
 sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
