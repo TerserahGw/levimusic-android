@@ -61,7 +61,9 @@ struct Response{
   energy=approach(energy,level(in.energy),dt,.22f);
   slowEnergy=approach(slowEnergy,energy,dt,.9f);
   analysisEnergy=approach(analysisEnergy,live?unit(in.energy):0.f,dt,.9f);
-  beat*=std::exp(-dt/.23f);
+  // Serial rollback identifies a new analysis stream. Do not carry its predecessor's pulse.
+  if(in.serial<serial||mode==0||scale==0.f)beat=0.f;
+  else beat*=std::exp(-dt/(live?.23f:.10f));
   // One pulse per measured beat; do not retrigger every rendered frame.
   if(live&&active&&in.serial>serial)beat=std::max(beat,unit(unit(in.onset)*sense)*scale);
   serial=in.serial;active=live;

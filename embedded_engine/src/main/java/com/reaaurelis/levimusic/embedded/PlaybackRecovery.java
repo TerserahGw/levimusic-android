@@ -28,6 +28,7 @@ final class PlaybackRecovery {
     static long resolveDeadline(long now){return now+35000;}
     static boolean resolveExpired(long deadline,long now){return deadline>0&&now>=deadline;}
     static boolean resolveAcceptable(long deadline,long now){return deadline>0&&now<deadline;}
+    static boolean prefetchFresh(long cachedAt,long now){return cachedAt>0&&now>=cachedAt&&now-cachedAt<45000;}
     static boolean hasCandidates(String result){
         if(result==null||result.isEmpty())return false;
         try{org.json.JSONArray urls=new org.json.JSONObject(result).optJSONArray("urls");return urls!=null&&urls.length()>0&&!urls.optString(0).isEmpty();}catch(Exception e){return false;}

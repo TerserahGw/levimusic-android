@@ -1,6 +1,7 @@
 #include "../src/LyricsAnimation.hpp"
 #include <cassert>
 #include <cmath>
+#include <limits>
 int main(){
     using namespace lm_lyrics_animation;
     assert(styleFromInt(-1)==Style::Classic);
@@ -38,6 +39,8 @@ int main(){
         assert(std::isfinite(m.scale)&&m.scale>0.f&&m.alpha>=0.f&&m.alpha<=1.f);
     }
     for(int style=0;style<5;++style){auto m=layeredExit(style,1.f,100,0);assert(m.alpha==0.f&&m.scale>0.f);}
+    assert(directorBand(std::numeric_limits<float>::quiet_NaN())==1);
+    assert(std::isfinite(layered(0,4,900,440,1800,100,100,0,std::numeric_limits<float>::quiet_NaN()).scale));
     assert(directorBand(.1f)==0&&directorBand(.5f)==1&&directorBand(.9f)==2);
     assert(directorBand(.31f,0)==0&&directorBand(.62f,2)==2);
     assert(direction(2,0).entrance==1&&direction(0,3).exit==3&&direction(2,2).idle==4);

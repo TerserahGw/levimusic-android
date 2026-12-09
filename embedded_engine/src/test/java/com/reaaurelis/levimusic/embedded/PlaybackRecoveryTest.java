@@ -25,6 +25,10 @@ public class PlaybackRecoveryTest {
         assertTrue(w.stalled(65000,true,true,5300));
     }
     @Test public void resolverDeadlineAndPrefetchValidation(){
+        assertTrue(PlaybackRecovery.prefetchFresh(1000,45999));
+        assertFalse(PlaybackRecovery.prefetchFresh(1000,46000));
+        assertFalse(PlaybackRecovery.prefetchFresh(1000,999));
+        assertFalse(PlaybackRecovery.prefetchFresh(0,1000));
         long deadline=PlaybackRecovery.resolveDeadline(1000);
         assertFalse(PlaybackRecovery.resolveExpired(0,99999));
         assertFalse(PlaybackRecovery.resolveExpired(deadline,35999));

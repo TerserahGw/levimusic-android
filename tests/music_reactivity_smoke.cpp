@@ -8,6 +8,9 @@ int main(){
  assert(r.bass>0&&r.energy>0&&r.beat==0);
  s.serial=2;r.update(s,.1f,2,100,50,50);assert(r.beat>.5f);
  auto b=r.beat;r.update(s,.1f,2,100,50,50);assert(r.beat<b);
+ s.serial=0;r.update(s,.01f,2,100,50,50);assert(r.beat==0.f);
+ s.serial=1;r.update(s,.01f,2,100,50,50);assert(r.beat>0.f);
+ r.update(s,.01f,2,0,50,50);assert(r.beat==0.f);
  assert(r.effect(1,0,2)==0&&r.effect(1,100,0)==0);
  assert(r.effect(1,100,1)>=r.effect(1,100,2));
  s.fresh=false;for(int i=0;i<100;++i)r.update(s,.1f,2,100,50,50);

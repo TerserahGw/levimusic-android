@@ -4,8 +4,9 @@
 #include <string>
 #include <vector>
 #include <cstddef>
+#include "WordTiming.hpp"
 namespace lm_hud_layout {
-inline size_t next(const std::string& s,size_t i){if(i>=s.size())return s.size();++i;while(i<s.size()&&(static_cast<unsigned char>(s[i])&0xc0)==0x80)++i;return i;}
+inline size_t next(const std::string& s,size_t i){if(i>=s.size())return s.size();++i;while(i<s.size()&&(static_cast<unsigned char>(s[i])&0xc0)==0x80)++i;return lm_timing::completeGlyphPrefix(s,i);}
 inline std::string truncate(const std::string& s,size_t max){size_t i=0,n=0;while(i<s.size()&&n<max){i=next(s,i);++n;}return i==s.size()?s:s.substr(0,i)+"…";}
 inline float fallbackWidth(const std::string& s){float w=0;for(size_t i=0;i<s.size();i=next(s,i)){const unsigned char c=s[i];w+=c>=128?1.f:c==' '? .28f:std::string("ilI.,'!|:;").find(char(c))!=std::string::npos?.25f:std::string("MW@").find(char(c))!=std::string::npos?.85f:.49f;}return w;}
 struct Row{std::string text;size_t offset=0;};
@@ -21,10 +22,10 @@ template<class Measure> inline std::vector<Row> wrap(const std::string& text,flo
     if(start>=text.size())return {{text,0}};
     return {{text.substr(0,cut),0},{text.substr(start),start}};
 }
-inline size_t safePrefix(const std::string& s,size_t n){n=std::min(n,s.size());while(n>0&&n<s.size()&&(static_cast<unsigned char>(s[n])&0xc0)==0x80)--n;return n;}
+inline size_t safePrefix(const std::string& s,size_t n){n=std::min(n,s.size());size_t i=0;while(i<n){const size_t after=next(s,i);if(after>n)break;i=after;}return i;}
 inline size_t progressPrefix(const std::string& text,size_t begin,size_t end,float progress){
     begin=safePrefix(text,begin);end=safePrefix(text,std::max(begin,end));size_t count=0;for(size_t i=begin;i<end;i=next(text,i))++count;
-    size_t n=size_t(std::floor(float(count)*std::clamp(progress,0.f,1.f)));while(n--&&begin<end)begin=next(text,begin);return begin;
+    size_t n=size_t(std::floor(float(count)*(std::isfinite(progress)?std::clamp(progress,0.f,1.f):0.f)));while(n--&&begin<end)begin=next(text,begin);return begin;
 }
 // Return a codepoint-safe range in a wrapped line, excluding separators.
 struct WordRange{size_t begin=0,end=0;};

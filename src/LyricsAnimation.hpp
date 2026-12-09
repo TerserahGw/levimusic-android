@@ -9,7 +9,7 @@ inline Style styleFromInt(int value) {
     return static_cast<Style>(std::clamp(value,0,maxStyle));
 }
 struct Motion { float scale=1.f, lift=0.f, tilt=0.f, alpha=1.f, lateral=0.f; };
-inline float unit(float x) { return std::clamp(x,0.f,1.f); }
+inline float unit(float x) { return std::isfinite(x)?std::clamp(x,0.f,1.f):0.f; }
 inline float smooth(float x) { x=unit(x);return x*x*(3.f-2.f*x); }
 // These transforms never change the source cue or word timestamps.
 inline Motion sample(Style style,float ageMs,int part,int speedPercent,
@@ -162,7 +162,7 @@ inline Motion layeredExit(int style,float progress,int strength,int part){
     }
     return m;
 }
-inline int directorBand(float energy){return energy<.28f?0:energy>.68f?2:1;}
+inline int directorBand(float energy){return !std::isfinite(energy)?1:energy<.28f?0:energy>.68f?2:1;}
 inline int directorBand(float energy,int previous){
     // Hysteresis keeps near-threshold phrases from flipping styles.
     if(previous==0&&energy<.34f)return 0;
