@@ -92,7 +92,7 @@ template<class V> struct RibbonAnchor{
  void update(V p,float radius,float dt){if(!ready){current=previous=p;ready=true;return;}blend=approach(blend,1.f,dt,.65f);const V d=p-current;if(blend>=1.f&&(std::hypot(d.x,d.z)>radius*.28f||std::abs(d.y)>std::max(2.f,radius*.12f))){previous=current;current=p;blend=0;}}
 };
 inline float softView(float z,float x,float y){return fade((z+.8f)/2.f)*fade((std::max(z,1.f)*2.8f-std::abs(x))/3.f)*fade((std::max(z,1.f)*2.1f-std::abs(y))/3.f);}
-inline float lyricClearance(float d,float r){return .23f+.77f*fade((d-r*.55f)/std::max(.035f,r));}
+inline float lyricClearance(float d,float r,float alpha=1.f){return 1.f-.77f*std::clamp(alpha,0.f,1.f)*(1.f-fade((d-r*.55f)/std::max(.035f,r)));}
 inline float visibility(float current,bool playing,float dt){return std::clamp(current+(playing?1.f:-1.f)*std::clamp(dt,0.f,.2f)/(playing?.55f:.75f),0.f,1.f);}
 // Bounded neighborhood for a stopped HUD/world cue; no full-song retention.
 inline std::array<size_t,2> fadeCueWindow(size_t count,size_t next){next=std::min(count,next);return {next>4?next-4:0,std::min(count,next+2)};}

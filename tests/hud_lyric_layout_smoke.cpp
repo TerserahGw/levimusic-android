@@ -37,6 +37,8 @@ int main(){using namespace lm_hud_layout;assert(fallbackWidth("iiii")<fallbackWi
    }}
   {auto b=highlightBox(30.f,12.f,5.f,45.f,115,0.f);assert(b.height>20.f&&b.y+b.height<=45.f&&b.y>30.f-12.f*1.05f);auto small=highlightBox(8.f,20.f,3.f,18.f,150,1.f);assert(small.y>=3.f&&small.y+small.height<=18.f);}
   {auto t=capsuleTextLayout(0,42,13,9,true);auto pill=glyphPill(t.mainTop,t.mainBottom,13,1,t.mainBottom+2,115,0);assert(t.mainY<t.readingY&&pill.y<=t.mainTop&&pill.y+pill.height>=t.mainBottom);auto one=capsuleTextLayout(0,42,13,9,false);assert(one.mainY>t.mainY);}
+  assert(listPage(999,10,4)==6&&listPage(-1,10,4)==0&&listPage(3,2,4)==0);
+  assert(followPage(9,10,4)==6&&followPage(0,10,4)==0&&followPage(5,10,1)==5);
   assert(pillCovers(10,30,12,14)&&!pillCovers(10,30,29,20));
   {const std::string composed="か\u3099き";assert(lm_timing::completeGlyphPrefix(composed,3)==6);assert(next(composed,0)==6);assert(safePrefix(composed,3)==0);assert(progressPrefix(composed,0,composed.size(),.5f)==6);assert(truncate(composed,1)=="か\u3099…");}
 }

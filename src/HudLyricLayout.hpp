@@ -87,6 +87,14 @@ template<class Measure> inline Window cachedScrollWindow(const std::string& full
     while(e+1<m.offsets.size()&&left+measure(full.substr(begin,m.offsets[e+1]-begin))<=viewport+.001f)++e;
     return {{full.substr(begin,m.offsets[e]-begin),begin},left};
 }
+// Clamp scroll origins so the final page stays full even after a seek or a list shrink.
+inline int listPage(int requested,size_t count,size_t visible){
+    const size_t last=count>visible?count-visible:0;
+    return int(std::min(size_t(std::max(0,requested)),last));
+}
+inline int followPage(int active,size_t count,size_t visible){
+    return listPage(std::max(0,active-int(std::min<size_t>(2,visible?visible-1:0))),count,visible);
+}
 inline float scrollTarget(float wordCenter,float totalWidth,float viewport){
     return std::clamp(wordCenter-viewport*.5f,0.f,std::max(0.f,totalWidth-viewport));
 }

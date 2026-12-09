@@ -2064,8 +2064,7 @@ public:
 // No external LeviLauncher buttons are registered.
 std::string shorten(const std::string& value,size_t bytes) {
     if(value.size()<=bytes)return value;
-    size_t n=bytes>3?bytes-3:bytes;
-    while(n>0 && (static_cast<unsigned char>(value[n])&0xC0u)==0x80u)--n;
+    const size_t n=lm_hud_layout::safePrefix(value,bytes>3?bytes-3:bytes);
     return value.substr(0,n)+"...";
 }
 
@@ -5601,12 +5600,11 @@ private:
                     rightTab_==2?lyrics_.size():
                     (libraryMode_==1?classicLibraryLocked().size():results_.size());
                 const int visible=settingsOpen_?7:int(l.rows.size());
-                const int limit=std::max(0,int(count)-visible);
-                const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,34*l.s))),0,limit);
+                const int next=lm_hud_layout::listPage(origin+int(std::round(delta/std::max(18.f,34*l.s))),count,size_t(visible));
                 if(settingsOpen_){changed=next!=settingsScroll_;settingsScroll_=next;classicSettingScroll_[size_t(settingsPage_)]=next;}
                 else {changed=next!=page_;page_=next;
                     if(changed&&rightTab_==2)lyricsAutoScroll_=false;
-                    if(changed)contentChanged_=std::chrono::steady_clock::now();
+                    // Do not replay row-entry animations on every scroll step.
                     if(rightTab_==0&&catalogMore_&&!catalogBusy_&&!catalogQuery_.empty()&&page_+visible+3>=int(count)&&jobs_.size()<30){queueSearchLocked(catalogQuery_,true);}}
             }
             if(changed)paint();return true;
@@ -5758,8 +5756,7 @@ private:
                 contentChanged_=std::chrono::steady_clock::now();
                 int active=0;
                 for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
-                if(compactUi_)page_=std::max(0,active-2);
-                else page_=std::max(0,active-2);
+                page_=lm_hud_layout::followPage(active,lyrics_.size(),l.rows.size());
             }
             pl::input::hideKeyboard();
         }else if(l.tabPlaylist.contains(e.x,e.y)){
@@ -6112,12 +6109,15 @@ private:
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
-                const int follow=compactUi_?std::max(0,active-2):std::max(0,active-2);
-                if(page_!=follow){page_=follow;contentChanged_=std::chrono::steady_clock::now();}
+                page_=lm_hud_layout::followPage(active,timedLyrics.size(),l.rows.size());
             }
             panelAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-panelToggled_).count();
             contentAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-contentChanged_).count();
             lyricAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-lyricChanged_).count();
+            if(open_&&!modernMenu_&&!webVisible_&&!settingsOpen_){
+                const size_t count=rightTab==0?tracks.size():rightTab==1?queueTracks.size():rightTab==2?timedLyrics.size():libraryMode==1?playlistNames.size():tracks.size();
+                page_=lm_hud_layout::listPage(page_,count,l.rows.size());
+            }
             current=selected_;page=page_;lyricsAutoScroll=lyricsAutoScroll_;
             elapsed=elapsed_;total=total_;volume=volume_;
             open=open_;showHud=hud_;playing=playing_;typing=typing_;

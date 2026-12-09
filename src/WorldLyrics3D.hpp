@@ -1393,7 +1393,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const int selected=ambientStyle.load();
  const auto cover=f.colors[2];
  const int coverChoice=lyra_ambient::coverStyle(cover[0],cover[1],cover[2],.4f);
- if(!fresh||ambientMusicStrength.load()==0)f.autoStyle=coverChoice;else if(f.autoStyle==3){if(f.energy>.34f)f.autoStyle=coverChoice;}else if(f.autoStyle==5){if(f.energy<.52f)f.autoStyle=coverChoice;}else if(f.energy>.68f)f.autoStyle=5;else if(f.energy<.20f&&fresh)f.autoStyle=3;else f.autoStyle=coverChoice;
+ f.autoStyle=lyra_music::autoStyle(f.autoStyle,coverChoice,f.reactive.analysisEnergy,fresh&&ambientMusicStrength.load()>0);
  // Auto needs a sustained choice before changing, not one frame of color/beat noise.
  if(reset){f.pendingAuto=f.autoStyle;f.autoDwell=.4f;}
  if(f.pendingAuto!=f.autoStyle){f.pendingAuto=f.autoStyle;f.autoDwell=0.f;}else f.autoDwell=std::min(.4f,f.autoDwell+dt);
@@ -1450,11 +1450,11 @@ inline void renderAmbient(void* renderer,void* ctx){
  const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve);
  const size_t skyReserve=lyra_sky::celestialReserve(f.tier,skyMask,freeSky);
  size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve);
- struct Cue{float x,y,r;};std::array<Cue,12> cues{};size_t nCues=0;
+ struct Cue{float x,y,r,alpha;};std::array<Cue,12> cues{};size_t nCues=0;float visibleCue=0.f;
  if(ambientLyricsProtection.load()&&enabled.load()&&playbackVisualAlpha.load()>.05f&&scene.world==view.world&&scene.player==view.player&&now-lastDraw.load()<250){
-  for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const Vec3 rel=p.visualAnchor-cam;const float z=dot(rel,basis.forward);if(z>.5f)cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp(p.width/std::max(z,1.f)*.62f,.045f,.48f)};}
+  for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const Vec3 rel=p.visualAnchor-cam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp(p.width/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
  }
- auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-cam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];gain=std::min(gain,lyra_ambient::lyricClearance(std::hypot(dot(rel,basis.right)/z-c.x,dot(rel,basis.up)/z-c.y),c.r));}return gain;};
+ auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-cam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];gain=std::min(gain,lyra_ambient::lyricClearance(std::hypot(dot(rel,basis.right)/z-c.x,dot(rel,basis.up)/z-c.y),c.r,c.alpha));}return gain;};
  auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f}){
   if(count>=limit||*std::max_element(alpha.begin(),alpha.end())<=.008f)return;
   for(auto& v:alpha)v=std::clamp(v,0.f,1.f);
@@ -1465,7 +1465,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const int vocal=ambientVocal.load();
  const auto phase=lyra_music::songPhase(ambientSongPosition.load(),ambientSongDuration.load(),vocal,ambientPlaying.load());
  const float phaseTarget=lyra_music::phaseGain(phase,fresh?musicMode:0,ambientMusicStrength.load());
- f.vocalGain+=((vocal==1?.76f:phaseTarget)-f.vocalGain)*lyra_ambient::response(dt,.65f);
+ f.vocalGain+=(lyra_music::vocalProtection(phaseTarget,vocal==1&&ambientLyricsProtection.load(),visibleCue)-f.vocalGain)*lyra_ambient::response(dt,.65f);
  const float playbackGain=lyra_ambient::fade(f.alpha);
  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain;
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;

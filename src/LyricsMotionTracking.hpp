@@ -28,7 +28,8 @@ template<class V> struct MotionState{
         return true;
     }
     float freshSpeed(int64_t now)const{
-        if(now<time)return 0.f;
+        // A newer tick can be published while a render frame is in flight.
+        // Use its measured speed, but never extrapolate into negative time.
         const auto age=std::max<int64_t>(0,now-time);
         return time?speed*std::clamp(1.f-float(std::max<int64_t>(0,age-100))/200.f,0.f,1.f):0.f;
     }

@@ -44,6 +44,16 @@ inline float phaseGain(SongPhase phase,int mode,int strength){
  const float delta=phase==SongPhase::Intro?-.18f:phase==SongPhase::Outro?-.24f:phase==SongPhase::InstrumentalGap?.10f:0.f;
  return 1.f+delta*(mode==1?1.f:mode==2?.55f:0.f)*std::clamp(strength,0,100)*.01f;
 }
+// Auto style classification is independent of the user's effect intensity.
+inline int autoStyle(int current,int cover,float analysis,bool active){
+ if(!active||!std::isfinite(analysis))return cover;
+ if(current==3)return analysis>.34f?cover:3;
+ if(current==5)return analysis<.52f?cover:5;
+ return analysis>.68f?5:analysis<.20f?3:cover;
+}
+inline float vocalProtection(float phase,bool protect,float visible){
+ return phase*(1.f-(protect?.24f*unit(visible):0.f));
+}
 struct Response{
  float bass=0,mid=0,treble=0,onset=0,energy=0,beat=0,slowEnergy=0,analysisEnergy=0;
  uint64_t serial=0;bool active=false;

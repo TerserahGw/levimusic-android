@@ -28,6 +28,10 @@ int main(){
  assert(lyra_music::songPhase(178000,180000,0,true)==Phase::Outro);
  assert(lyra_music::songPhase(1000,180000,-1,true)==Phase::Unknown);
  assert(lyra_music::phaseGain(Phase::Intro,0,100)==1.f);
+ assert(lyra_music::autoStyle(7,7,.8f,true)==5&&lyra_music::autoStyle(5,7,.55f,true)==5);
+ assert(lyra_music::autoStyle(3,7,.35f,true)==7&&lyra_music::autoStyle(5,7,.9f,false)==7);
+ assert(lyra_music::vocalProtection(1.f,false,1.f)==1.f&&lyra_music::vocalProtection(1.f,true,0.f)==1.f);
+ assert(std::abs(lyra_music::vocalProtection(1.f,true,1.f)-.76f)<.001f);
  lyra_music::SceneDirector director;
  for(int i=0;i<20;++i)director.update(true,.05f,.1f,1);
  assert(director.current==lyra_music::EnergyScene::Quiet&&director.gain<1.f);
