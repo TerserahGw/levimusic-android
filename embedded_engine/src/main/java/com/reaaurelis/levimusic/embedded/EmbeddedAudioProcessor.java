@@ -16,6 +16,7 @@ final class EmbeddedAudioProcessor extends BaseAudioProcessor {
     private volatile boolean reactiveMeter;
     void setReactive(boolean value){reactiveMeter=value;}
     PcmSpectrum.Frame spectrum(){return spectrum.frame();}
+    void analysisRate(int hz){spectrum.setAnalysisHz(hz);}
     private volatile String bands=AudioTuning.preset(0);
     private final AudioTuning tuning=new AudioTuning();
     private float waterCoefficient;

@@ -13,6 +13,12 @@ public class PcmSpectrumSmoke {
   PcmSpectrum p=new PcmSpectrum();p.reset(48000);
   for(int i=0;i<48000*8;i++){float amplitude=i%24000<4800?.8f:0f;p.sample((float)(amplitude*Math.sin(2*Math.PI*100*i/48000)));}
   PcmSpectrum.Frame f=p.frame();check(f.beatCount>=12&&f.beatCount<=18,"onset count "+f.beatCount);check(f.bpm>110&&f.bpm<130&&f.confidence>.55f,"tempo "+f.bpm);
+  for(int hz:new int[]{15,30,45,60}){
+   PcmSpectrum rate=new PcmSpectrum();rate.setAnalysisHz(hz);rate.reset(48000);
+   for(int i=0;i<48000;i++)rate.sample((float)(.5*Math.sin(2*Math.PI*100*i/48000)));
+   long windows=rate.analyzedWindows();check(windows>=hz-3&&windows<=hz,"analysis rate "+hz+": "+windows);
+   check(rate.frame().bass>rate.frame().mid*5,"rate spectrum");
+  }
   p.reset(48000);check(!p.frame().fresh(),"reset");for(int i=0;i<4096;i++)p.sample(0);check(p.frame().energy==0&&p.frame().onset==0,"silence");
   for(int i=0;i<4096;i++)p.sample(i%2==0?Float.NaN:.00001f);check(p.frame().energy==0&&p.frame().onset==0,"quiet / nonfinite input");
  }

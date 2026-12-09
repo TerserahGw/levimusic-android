@@ -64,4 +64,5 @@ final class Media3Backend implements AsyncPlayback.Backend {
     public void equalizer(String bands){dsp.setEqualizer(bands);}
     public float intensity(){return dsp.intensity();}
     public PcmSpectrum.Frame spectrum(){return dsp.spectrum();}
+    public void analysisRate(int hz){dsp.analysisRate(hz);}
 }

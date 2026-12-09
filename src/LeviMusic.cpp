@@ -1996,7 +1996,7 @@ class HybridPlayer {
     AndroidPlayer legacy_;
     bool embedded_=false;
     std::string state_="idle",backend_,source_;
-    int pos_=0,dur_=0,env_=0,quality_=-1;
+    int pos_=0,dur_=0,env_=0,quality_=-1,analysisHz_=-1;
     std::string bands_;
     bool playing_=false,dsp_=false,norm_=false,meter_=false,buffering_=false;
     float intensity_=0;
@@ -2019,6 +2019,10 @@ public:
     bool externalAudio()const{return embedded_&&source_=="Extension";}
     void poll(JNIEnv* e){
         if(!embedded_)return;
+        const int tier=lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load());
+        const int pressure=lm_world3d::globalAdaptivePerformance.load()?lm_world3d::runtimePressure.load():0;
+        const int hz=std::array<int,4>{15,30,45,60}[size_t(std::clamp(tier-pressure,0,3))];
+        if(hz!=analysisHz_&&cmd("{\"cmd\":\"analysisRate\",\"hz\":"+std::to_string(hz)+"}")=="ok")analysisHz_=hz;
         spectrumAvailable_=false;
         auto body=cmd("{\"cmd\":\"status\"}");if(body.empty()){state_="error";playing_=false;return;}
         auto j=makeJson(e,body);if(!j)return;
@@ -2039,7 +2043,7 @@ public:
         legacy_.release(e);embedded_=true;state_="loading";source_.clear();buffering_=false;playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
     }
     bool startUrl(JNIEnv* e,const std::string& url,int vol,bool trusted=false){release(e);return legacy_.startUrl(e,url,vol,trusted);}
-    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");quality_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
+    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");quality_=analysisHz_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
     bool isPlaying(JNIEnv* e){return embedded_?playing_:legacy_.isPlaying(e);}
     int position(JNIEnv* e){return embedded_?pos_:legacy_.position(e);}
     int duration(JNIEnv* e){return embedded_?dur_:legacy_.duration(e);}

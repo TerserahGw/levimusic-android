@@ -23,6 +23,7 @@ final class AsyncPlayback {
         default float intensity(){return 0;}
         default PcmSpectrum.Frame spectrum(){return PcmSpectrum.Frame.EMPTY;}
         default void equalizer(String bands){}
+        default void analysisRate(int hz){}
     }
     private static final class Platform implements Backend {
         private final MediaPlayer p=new MediaPlayer();
@@ -62,7 +63,7 @@ final class AsyncPlayback {
     private volatile long prefetchAt;
     private Backend current,incoming,outgoing;
     private String state="idle",id="",backend="";
-    private int volume=75,environment,fadeSeconds=5,seekAt;
+    private int volume=75,environment,fadeSeconds=5,seekAt,analysisHz=30;
     private boolean wanted=true,normalize,meter,fadeEnabled,wantsMedia3,oldWasPlaying;
     private long fadeStart,fadeDuration,prepareDeadline,requestedAt;
     private long resolveDeadline; // audio looper only; zero means no resolution pending
@@ -229,7 +230,7 @@ final class AsyncPlayback {
         if(external&&!media3){candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);return;}
         try{
             Backend p=media3?new Media3Backend(context):new Platform();
-            incoming=p;p.volume(0);p.effects(environment,normalize,meter);p.equalizer(bands);
+            incoming=p;p.volume(0);p.effects(environment,normalize,meter);p.equalizer(bands);p.analysisRate(analysisHz);
             final Runnable fail=()->{
                 if(closed||ticket!=generation||incoming!=p)return;
                 release(incoming);incoming=null;
@@ -302,6 +303,7 @@ final class AsyncPlayback {
                 case "seek":stall.reset();seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading"))current.seek(seekAt);break;
                 case "volume":volume=Math.max(0,Math.min(100,j.optInt("value")));if(current!=null&&outgoing==null)current.volume(volume/100f);break;
                 case "tuning":bands=AudioTuning.sanitize(j.optString("bands"));if(current!=null)current.equalizer(bands);if(incoming!=null)incoming.equalizer(bands);if(outgoing!=null)outgoing.equalizer(bands);break;
+                case "analysisRate":analysisHz=Math.max(15,Math.min(60,j.optInt("hz",30)));if(current!=null)current.analysisRate(analysisHz);if(incoming!=null)incoming.analysisRate(analysisHz);if(outgoing!=null)outgoing.analysisRate(15);break;
                 case "effects":environment=j.optInt("env");normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");
                     if(current!=null)current.effects(environment,normalize,meter);if(incoming!=null)incoming.effects(environment,normalize,meter);if(outgoing!=null)outgoing.effects(environment,normalize,false);break;
             }
