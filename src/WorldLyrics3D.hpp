@@ -368,9 +368,56 @@ struct HashedString {
 using MaterialPtr=std::shared_ptr<void>;
 inline MaterialPtr material;
 inline int64_t materialRetry=0;
+// 26.70.3 grew the HashedString map key from 0x28 to 0x30 bytes.
+// Use the game's own constructor and matching string cleanup, not the
+// legacy C++ key or an uninitialized extra cache field.
+struct NativeMaterialView26703 { const char* data; size_t size; };
+struct alignas(8) NativeMaterialKey26703 { std::array<uint8_t,0x30> bytes{}; };
+static_assert(sizeof(NativeMaterialView26703)==0x10);
+static_assert(sizeof(NativeMaterialKey26703)==0x30);
+static_assert(sizeof(MaterialPtr)==0x10);
+using NativeMaterialCtor26703=void(*)(void*,const NativeMaterialView26703*);
+using NativeMaterialDelete26703=void(*)(void*);
+using NativeMaterialLookup26703=MaterialPtr(*)(void*,const void*);
+inline NativeMaterialCtor26703 nativeMaterialCtor26703=nullptr;
+inline NativeMaterialDelete26703 nativeMaterialDelete26703=nullptr;
+inline uintptr_t nativeMaterialTarget26703=0;
+inline void resolveMaterial26703(int64_t now){
+    if(!nativeMaterialCtor26703||!nativeMaterialDelete26703||!nativeMaterialTarget26703)return;
+    static thread_local lyra_probe::ReadableMaps maps;
+    uintptr_t table=0,target=0;
+    if(!maps.ensure(now)||!maps.read(reinterpret_cast<uintptr_t>(materialGroup),table)||
+       !lm_immersive::plausible(table)||!maps.read(table+2*sizeof(void*),target)||
+       target!=nativeMaterialTarget26703||!maps.contains(target,8,true))return;
+    const auto fn=reinterpret_cast<NativeMaterialLookup26703>(target);
+    for(const char* name:{"name_tag_depth_tested","name_tag_depth_tested_with_backface","selection_box"}){
+        NativeMaterialKey26703 key{};
+        NativeMaterialView26703 view{name,std::strlen(name)};
+        nativeMaterialCtor26703(key.bytes.data(),&view);
+        // Native callers only destroy the string at key+8. The long-string
+        // allocation is at key+0x18; release it with the game's own delete.
+        struct Cleanup {
+            NativeMaterialKey26703& key;
+            ~Cleanup(){
+                if(key.bytes[8]&1){
+                    void* heap=nullptr;
+                    std::memcpy(&heap,key.bytes.data()+0x18,sizeof(heap));
+                    if(heap)nativeMaterialDelete26703(heap);
+                }
+            }
+        } cleanup{key};
+        material=fn(materialGroup,key.bytes.data());
+        if(material){
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicWorld3D","1.26.70.3 native material resolved: %s",name);
+            break;
+        }
+    }
+}
 inline void resolveMaterial(int64_t now){
     if(material||now<materialRetry||!valid(materialGroup))return;
     materialRetry=now+1000;
+    // Never pass the 0x28 legacy key to the 0x30 native ABI.
+    if(profile==&lyra_26703::profile){resolveMaterial26703(now);return;}
     auto** table=read<void**>(materialGroup,0);
     if(!valid(table)||!table[2])return;
     using Fn=MaterialPtr(*)(void*,const HashedString*);
@@ -3186,6 +3233,7 @@ inline void prepare(){
         +(((b>>10)&0xfff)<<((b&0x400000)?12:0))+32;
     if(!image.contains(group,sizeof(void*),PF_R)){state=State::BindingMismatch;return;}
     profile=selected;materialGroup=reinterpret_cast<void*>(group);
+    nativeMaterialCtor26703=nullptr;nativeMaterialDelete26703=nullptr;nativeMaterialTarget26703=0;
     nativeIsGliding=nullptr;nativeOnGround=nullptr;nativeCameraVerified=false;
     nativeCameraForwardOffset=0x1178;nativeCameraUpOffset=0x1184;
     // Exact ELF identity and exact function-entry bytes are required. Do not
@@ -3214,6 +3262,28 @@ inline void prepare(){
             return image.contains(addr,size,PF_R|PF_X)&&
                 matchesPattern({reinterpret_cast<const uint8_t*>(addr),size},pattern);
         };
+        // Exact world-entry crash: resolveMaterial -> native key lookup.
+        // Check constructor call site, native delete call site, this-adjusting
+        // thunk, callee and two-word shared_ptr return before enabling lookup.
+        const bool materialAbiOk=
+            group==image.base+0x14197b28 &&
+            verified(0x9006604,"A9 23 3A A9 A0 43 01 D1 A1 83 01 D1 21 D6 27 95") &&
+            verified(0x900673c,"A0 83 5C F8 E2 1E 27 95") &&
+            verified(0xd9fbe94,"E4 FD 70 15") &&
+            verified(0xd9ce2c8,"EE 97 77 15") &&
+            image.contains(image.base+0x1363b624,4,PF_R|PF_X) &&
+            image.contains(image.base+0x137b4280,4,PF_R|PF_X) &&
+            verified(0xa1baf90,"00 80 00 D1 93 FF FF 17") &&
+            verified(0xa1bade0,"FF C3 01 D1 FD 7B 01 A9 FB 13 00 F9 FA 67 03 A9 F8 5F 04 A9 F6 57 05 A9 F4 4F 06 A9 FD 43 00 91 5A D0 3B D5 F4 03 08 AA") &&
+            verified(0xa1bae34,"08 20 40 F9") &&
+            verified(0xa1bae5c,"C9 26 40 F9 88 26 00 A9 89 00 00 B4");
+        if(materialAbiOk){
+            nativeMaterialCtor26703=reinterpret_cast<NativeMaterialCtor26703>(image.base+0xd9fbe94);
+            nativeMaterialDelete26703=reinterpret_cast<NativeMaterialDelete26703>(image.base+0xd9ce2c8);
+            nativeMaterialTarget26703=image.base+0xa1baf90;
+        }
+        __android_log_print(materialAbiOk?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"LeviMusicWorld3D",
+            "1.26.70.3 material ABI: %s",materialAbiOk?"native 48-byte key enabled":"rejected; 3D material fallback");
         if(verified(lyra_26703::isGlidingRva,"01 04 80 52 79 EA 0A 14")&&
            verified(lyra_26703::onGroundRva,"09 04 40 F9 0A 14 8F 52 0A 52 B8 72 2B A1 43 A9")){
             nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+lyra_26703::isGlidingRva);
