@@ -287,7 +287,7 @@ inline std::string motionDiagnostics(){
 }
 inline std::atomic<int64_t> ambientDiagnosticStamp{0};
 inline std::atomic<unsigned> ambientDiagnosticBudget{0};
-inline std::atomic<int> ambientDiagnosticSky{-1};
+inline std::atomic<int> ambientDiagnosticSky{-1},ambientDiagnosticScene{0};
 inline std::string ambientDiagnostics(){
  if(!ambientEnvironment.load())return "Environment: disabled";
  const auto s=lm_immersive::snapshot();
@@ -296,6 +296,7 @@ inline std::string ambientDiagnostics(){
  const auto stamp=ambientDiagnosticStamp.load();
  if(stamp&&nowMs()-stamp<1500){const auto b=ambientDiagnosticBudget.load();out+=" | Sky "+std::to_string(ambientDiagnosticSky.load())+"% | "+std::to_string(b&65535U)+"/"+std::to_string(b>>16)+" quads";}
  else out+=" | Waiting for render";
+ if(ambientReactivity.load()&&ambientMusicMode.load()!=0){const int scene=stamp&&nowMs()-stamp<1500?ambientDiagnosticScene.load():0;out+=std::string(" | PCM: ")+(scene==1?"Quiet":scene==2?"Steady":scene==3?"Peak":"waiting");}
  return out;
 }
 inline Pose pose;
@@ -1168,7 +1169,8 @@ inline void renderAmbient(void* renderer,void* ctx){
  std::array<float,7> reaction{};for(size_t i=0;i<reaction.size();++i)reaction[i]=f.reactive.effect(unsigned(i),ambientMusicEffect[i].load(),musicMode);
  f.groundBeat+=(std::clamp((.54f*f.beat+.36f*f.bass+.10f*f.mid)*ambientMusicEffect[6].load()*.01f,0.f,1.f)-f.groundBeat)*lyra_ambient::response(dt,.085f);
  const float bass=f.bass,treble=f.treble;
- f.musicDirector.update(fresh,f.reactive.slowEnergy,dt,musicMode);
+ f.musicDirector.update(fresh,f.reactive.analysisEnergy,dt,musicMode);
+ const float directorGain=1.f+(f.musicDirector.gain-1.f)*ambientMusicStrength.load()*.01f;
  {std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(!fresh){for(auto& b:f.bands)b+=(0.f-b)*smoothing;}else if(lock){for(size_t i=0;i<f.bands.size();++i)f.bands[i]+=((audioVisualSignal.valid?audioVisualSignal.bands[i]*ambientMusicStrength.load()*.01f*ambientMusicEffect[6].load()*.01f:0.f)-f.bands[i])*smoothing;}}
  const int selected=ambientStyle.load();
  const auto cover=f.colors[2];
@@ -1245,7 +1247,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  f.vocalGain+=((vocal==1?.76f:1.f)-f.vocalGain)*lyra_ambient::response(dt,.45f);
  const float playbackGain=lyra_ambient::fade(f.alpha);
  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain;
- const float intensity=baseIntensity*f.styleFade*f.vocalGain*f.musicDirector.gain;
+ const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
  const float speed=std::sqrt(magnitude2(f.velocity));
  const float entry=std::clamp(.65f-speed*.016f,.14f,.65f);
  const unsigned custom=(ambientStars.load()?1U:0U)|(ambientPetals.load()?2U:0U)|(ambientFireflies.load()?4U:0U)|(ambientAurora.load()?8U:0U)|(ambientDust.load()?16U:0U);
@@ -1299,7 +1301,7 @@ inline void renderAmbient(void* renderer,void* ctx){
     const float rr=radius*(1.f+lyra_sky::curtainFold(ang,f.waveTime,k,segments)*(1.f+.4f*reaction[0]));
     const float y=height+std::min(radius,90.f)*lyra_sky::curtainLift(ang,f.waveTime,k,segments);
     const Vec3 base=center+Vec3{std::cos(ang)*rr,y,std::sin(ang)*rr};
-    const float rise=h*(.80f+ .20f*std::sin(ang*(segments>=24?5.f:2.f)+f.waveTime*.24f));
+    const float rise=h*(.80f+.16f*std::sin(ang*(segments>=24?5.f:2.f)+f.waveTime*.24f)+.04f*std::sin(ang*2.f-f.waveTime*.13f+k))*(1.f+.10f*reaction[0]);
     auto visible=[&](Vec3 pos){const Vec3 rel=pos-cam;return lyra_ambient::softView(dot(rel,basis.forward),dot(rel,basis.right),dot(rel,basis.up));};
     const Vec3 mid=base+Vec3{0,rise*.5f,0};
     const float margin=std::min(24.f,radius*3.14159265f/segments);
@@ -1385,12 +1387,12 @@ inline void renderAmbient(void* renderer,void* ctx){
      for(int layer=0;layer<usable;++layer){
       const float q=usable==1?0.f:order*(1.f-2.f*layer/float(usable-1));
       const Vec3 center=p+depthAxis*(q*depth*.45f)+tangent*(std::sin(cl.angle*5+q*2.f)*sz*.24f)+Vec3{0,std::cos(cl.angle*3+q)*sz*.12f,0};
-      const float extent=sz*(.78f+.22f*std::sqrt(std::max(0.f,1.f-q*q)));
+      const float extent=sz*(.78f+.22f*std::sqrt(std::max(0.f,1.f-q*q)))*(1.f+.055f*std::sin(clock*.21f+cl.angle*2.f+q*2.f));
       const auto color=lyra_sky::blend(f.colors[0],f.colors[2],.5f+.45f*std::sin(cl.angle+q));
       const float alpha=lyra_sky::volumeAlpha(power*v*(.72f+.18f*reaction[1]),usable)*lyra_sky::nebulaDensity(0,q);
       for(int k=0;k<wedges;++k){
        const float x=lyra_sky::tau*k/wedges,y=lyra_sky::tau*(k+1)/wedges;
-       auto rim=[&](float a){const float r=extent*(1.f+.13f*std::sin(a*3+cl.angle+q));return center+horizontal*(std::cos(a)*r*1.5f)+vertical*(std::sin(a)*r*.65f);};
+       auto rim=[&](float a){const float r=extent*(1.f+.13f*std::sin(a*3+cl.angle+q)+.05f*std::sin(a*5-cl.angle+q*2.f));return center+horizontal*(std::cos(a)*r*1.5f)+vertical*(std::sin(a)*r*.65f);};
        const Vec3 a=rim(x),b=rim(y);
        // Real nondegenerate quad with inner and outer radii, soft edge and bright core.
        emitGradient(center+(a-center)*.06f,center+(b-center)*.06f,b,a,color,{alpha,alpha,0.f,0.f});
@@ -1423,7 +1425,30 @@ inline void renderAmbient(void* renderer,void* ctx){
   const float groundResponse=musicMode==0?0.f:ambientMusicEffect[6].load()*.01f;
   const float groundOpacity=baseIntensity*f.groundAlpha*ambientGroundMix.load()*.01f*(.43f+.20f*beat+.05f*treble*groundResponse);
   auto polar=[&](float ang,float radius,float lift){return Vec3{f.fieldCenter.x+std::cos(ang)*radius,y+lift,f.fieldCenter.z+std::sin(ang)*radius};};
-  if(mode>=7){
+  if(mode>=13){
+   // At most three quads per segment; preserve the existing ground quota.
+   const int n=budget.segments;const float step=lyra_sky::tau/n;
+   for(int j=0;j<n;++j){
+    const float a=j*step+rot,z=a+step;
+    const float band=lyra_ambient::band(f.bands,float(j)/std::max(1,n-1));
+    const auto rgb=f.colors[size_t(j*3/n)%3];
+    const float width=std::max(.015f,thick*.065f);
+    if(mode==13){
+     for(int k=0;k<2;++k){const float radius=r*(k==0?.75f:1.f);
+      auto point=[&](float ang,int index){const float sample=lyra_ambient::band(f.bands,float(index%n)/std::max(1,n-1));return polar(ang,radius,height*(.15f+sample*.85f+.20f*beat+.08f*std::sin(ang*4.f-f.t*1.2f+k*3.14f)));};
+      const Vec3 p=point(a,j),q=point(z,j+1);emit(p,q,q+Vec3{0,width,0},p+Vec3{0,width,0},rgb,groundOpacity*(k==0?.65f:1.f));
+     }
+    }else if(mode==14){
+     const float inner=r*.22f,outer=r*(.55f+.35f*band+.10f*std::min(beat,1.f));
+     emitGradient(polar(a,inner,0),polar(z,inner,0),polar(z,outer,height*.15f*band),polar(a,outer,height*.15f*band),rgb,{0.f,0.f,groundOpacity*.85f,groundOpacity*.85f});
+    }else{
+     for(int k=0;k<3;++k){const float phase=lyra_sky::periodic(f.t*.75f+k/3.f,1.f);
+      const float radius=r*(.15f+.85f*phase),gain=(1.f-phase)*(.35f+.65f*beat);
+      emit(polar(a,radius,0),polar(z,radius,0),polar(z,radius+width*(1.f+band),0),polar(a,radius+width*(1.f+band),0),rgb,groundOpacity*gain);
+     }
+    }
+   }
+  }else if(mode>=7){
    const int n=budget.segments;const float step=6.2831853f/n;
    for(int j=0;j<n;++j){const float a=j*step+rot,z=a+step;const float band=lyra_ambient::band(f.bands,float(j)/std::max(1,n-1));const auto rgb=f.colors[size_t(j*3/n)%3];const float width=(.05f+.10f*beat)*thick;
     if(mode==7||mode==8){if(mode==8&&j%4!=0)continue;const float hh=height*(mode==7?.10f+1.4f*band+.32f*beat:.22f+1.1f*beat+.7f*band);const float b=a+step*.6f;const Vec3 p=polar(a,r,0),q=polar(b,r,0),u=polar(a,r+width,0),v=polar(b,r+width,0),dy{0,hh,0};emit(p,q,q+dy,p+dy,rgb,groundOpacity);emit(u,u+dy,v+dy,v,rgb,groundOpacity*.65f);if(f.tier>0){emit(p,p+dy,u+dy,u,rgb,groundOpacity*.55f);emit(q,v,v+dy,q+dy,rgb,groundOpacity*.55f);emit(p+dy,q+dy,v+dy,u+dy,rgb,groundOpacity*.85f);}}
@@ -1442,7 +1467,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    emit(v(a,rr),v(z,rr),v(z,rr+width),v(a,rr+width),f.colors[size_t(j)%3],groundOpacity*fadeRing);
   }
  }
- ambientDiagnosticBudget=(unsigned(cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticStamp=now;
+ ambientDiagnosticBudget=(unsigned(cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticScene=int(f.musicDirector.current);ambientDiagnosticStamp=now;
  if(!count)return;
  ColorGuard guard(colors);
  tessBegin(tess,nullptr,1,int(count*4),0);

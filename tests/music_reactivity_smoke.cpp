@@ -14,6 +14,10 @@ int main(){
  assert(r.bass<.001f&&r.beat<.001f&&r.energy<.001f);
  s.fresh=true;s.bass=std::numeric_limits<float>::quiet_NaN();
  r.update(s,.1f,0,100,50,50);assert(std::isfinite(r.bass)&&r.effect(0,100,0)==0);
+ lyra_music::Response lowStrength;
+ s.fresh=true;s.energy=.95f;s.serial=10;
+ for(int i=0;i<50;++i)lowStrength.update(s,.1f,1,20,50,50);
+ assert(lowStrength.energy<.21f&&lowStrength.analysisEnergy>.9f);
  lyra_music::SceneDirector director;
  for(int i=0;i<20;++i)director.update(true,.05f,.1f,1);
  assert(director.current==lyra_music::EnergyScene::Quiet&&director.gain<1.f);

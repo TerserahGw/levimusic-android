@@ -30,7 +30,7 @@ struct SceneDirector {
  }
 };
 struct Response{
- float bass=0,mid=0,treble=0,onset=0,energy=0,beat=0,slowEnergy=0;
+ float bass=0,mid=0,treble=0,onset=0,energy=0,beat=0,slowEnergy=0,analysisEnergy=0;
  uint64_t serial=0;bool active=false;
  void update(Input in,float dt,int mode,int strength,int sensitivity,int smoothing){
   dt=std::isfinite(dt)?std::clamp(dt,0.f,.2f):0.f;
@@ -45,9 +45,10 @@ struct Response{
   onset=approach(onset,level(in.onset),dt,smooth);
   energy=approach(energy,level(in.energy),dt,.22f);
   slowEnergy=approach(slowEnergy,energy,dt,.9f);
+  analysisEnergy=approach(analysisEnergy,live?unit(in.energy):0.f,dt,.9f);
   beat*=std::exp(-dt/.23f);
   // One pulse per measured beat; do not retrigger every rendered frame.
-  if(live&&active&&in.serial!=serial)beat=std::max(beat,unit(unit(in.onset)*sense)*scale);
+  if(live&&active&&in.serial>serial)beat=std::max(beat,unit(unit(in.onset)*sense)*scale);
   serial=in.serial;active=live;
  }
  float effect(unsigned i,int strength,int mode)const{

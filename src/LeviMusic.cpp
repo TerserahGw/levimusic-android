@@ -2386,7 +2386,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
     {"ambientGround","Ground Visualizer",17,0,1,true},
     {"ambientGroundMix","Ground intensity (%)",17,0,100,false},
-    {"ambientGroundStyle","Ground style",17,0,12,false},
+    {"ambientGroundStyle","Ground style",17,0,15,false},
     {"ambientGroundOffset","Ground vertical offset (0.1 block)",17,-40,20,false},
     {"ambientAdaptiveGround","Adaptive ground height (Experimental)",17,0,1,true},
     {"ambientTrails","Motion trails",17,0,1,true},
@@ -2594,6 +2594,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudCapsuleHeight","Capsule height (%)",15,80,150,false},
     {"hudCapsuleOverflow","Capsule overflow: Smart Split / Smooth Scroll / Auto",15,0,2,false},
     {"hudCapsuleIntensity","Capsule animation intensity (%)",15,0,100,false},
+    {"hudCapsuleMusic","Capsule music glow (%)",15,0,100,false},
     {"hudCapsuleWordHeight","Highlight height (%)",15,80,150,false},
     {"hudCapsuleWordOpacity","Highlight opacity (%)",15,30,100,false},
     {"hudCapsuleWordColor","Highlight color: Aqua / Gold / Rose / White",15,0,3,false},
@@ -2904,7 +2905,7 @@ class LeviMusic {
     std::atomic<int> hudLyricWidth_{85},hudLyricPadding_{70},hudLyricWrap_{1},hudLyricExitMs_{420},hudLyricEmphasis_{75};
     std::map<std::string,float> hudTextMetrics_;
     std::atomic<bool> hudFullKaraoke_{true},settingsAdvancedMode_{false},hudContextLyrics_{false};
-    std::atomic<int> hudCapsuleWeight_{1};
+    std::atomic<int> hudCapsuleWeight_{1},hudCapsuleMusic_{0};
     std::atomic<bool> lyricSmartPrefetch_{true};
     std::atomic<int> hudCapsuleWordHeight_{115},hudCapsuleWordOpacity_{95},hudCapsuleWordColor_{0};
     std::atomic<int> hudCapsuleLength_{50},hudCapsuleHeight_{100},hudCapsuleOverflow_{0},hudCapsuleIntensity_{75};
@@ -4096,7 +4097,7 @@ private:
         if(k=="hudPresetSave"||k=="hudPresetApply"||k=="hudPresetDelete"){
             if(restoringSettings_||(v!="true"&&v!="1"))return;
             const std::string slot="hud_custom_"+std::to_string(hudPresetSlot_.load());
-            auto eligible=[](const SettingRow& r){std::string_view key=r.key;return (r.page==15||key=="hudSize"||key=="hudX"||key=="hudY"||key=="hudTheme"||key.starts_with("hudShow")||key=="hudPanelOpacity")&&!key.starts_with("hudPreset");};
+            auto eligible=[](const SettingRow& r){std::string_view key=r.key;return (r.page==15||key=="hudSize"||key=="hudX"||key=="hudY"||key=="hudTheme"||key.starts_with("hudShow")||key=="hudPanelOpacity")&&!key.starts_with("hudPreset")&&key!="hudCapsuleMusic";};
             if(k=="hudPresetDelete"){persistSetting(slot,"");return;}
             if(k=="hudPresetSave"){std::string values="1";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));persistSetting(slot,values);return;}
             const std::string values=remembered(slot.c_str(),"");if(!values.starts_with("1,"))return;
@@ -4505,7 +4506,7 @@ private:
         } else if(k=="ambientGround") {
             lm_world3d::ambientGround=v=="true"||v=="1";
         } else if(k=="ambientGroundStyle") {
-            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,12);}catch(...){}
+            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,15);}catch(...){}
         } else if(k=="ambientAdaptiveGround") {
             lm_world3d::ambientAdaptiveGround=v=="true"||v=="1";
         } else if(k=="ambientGroundOffset") {
@@ -4915,6 +4916,8 @@ private:
             try{hudCapsuleHeight_=std::clamp(std::stoi(std::string(v)),80,150);}catch(...){}
         } else if(k=="hudCapsuleOverflow") {
             try{hudCapsuleOverflow_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="hudCapsuleMusic") {
+            try{hudCapsuleMusic_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="hudCapsuleIntensity") {
             try{hudCapsuleIntensity_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="hudLyricWidth") {
@@ -5166,6 +5169,7 @@ private:
         if(k=="hudCapsuleHeight")return hudCapsuleHeight_;
         if(k=="hudCapsuleOverflow")return hudCapsuleOverflow_;
         if(k=="hudCapsuleIntensity")return hudCapsuleIntensity_;
+        if(k=="hudCapsuleMusic")return hudCapsuleMusic_;
         if(k=="hudLyricWidth")return hudLyricWidth_;
         if(k=="hudLyricPadding")return hudLyricPadding_;
         if(k=="hudLyricWrap")return hudLyricWrap_;
@@ -6465,7 +6469,7 @@ private:
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="ambientComposition")displayValue=std::array<const char*,5>{"Custom","Aurora Dream","Cosmic Dream","Silent Night","Celestial Symphony"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,9>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom"}[size_t(std::clamp(value,0,8))];
-                         else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,13>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom"}[size_t(std::clamp(value,0,12))];
+                         else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,16>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom","Twin Spectrum","Energy Field","Pulse Wavefront"}[size_t(std::clamp(value,0,15))];
                          else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,5>{"Low","Medium","High","Custom","Ultra"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="uiQualityMode")displayValue=std::array<const char*,4>{"Auto","Full","Lite","Minimal"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,5>{"Adaptive","Efficiency","Balanced","Quality","Ultra"}[size_t(std::clamp(value,0,4))];
@@ -6569,13 +6573,20 @@ private:
                 colors.tick=now;
                 box({left,y,width,height},withAlpha(0x16191fU,int(alpha*235.f)),height*.5f);
                 const float inset=std::min(1.5f*u,height*.05f);
-                box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*7.f)),height*.5f-inset);
+                // Only inner color responds; layout and text geometry remain unchanged.
+                static float musicGlow=0.f;static int64_t musicAt=0;
+                const float glowDt=musicAt?std::clamp(float(now-musicAt)*.001f,0.f,.2f):0.f;
+                musicAt=now;
+                const bool pcm=playing&&lm_world3d::audioSpectrumReady.load()&&now-lm_world3d::beatUpdated.load()<500;
+                const float wantedGlow=pcm?lyra_music::unit(.65f*lm_world3d::audioBass.load()+.35f*lm_world3d::audioEnergy.load())*hudCapsuleMusic_.load()*.01f:0.f;
+                musicGlow=lyra_music::approach(musicGlow,wantedGlow,glowDt,.16f);
+                box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*(7.f+24.f*musicGlow))),height*.5f-inset);
                 const bool accessories=width>220.f*u;
                 const float side=accessories&&(hudShowProgress_||hudShowEqualizer_)?std::min(width*.22f,std::max(40.f*u,hudWidth("00:00:00",9.f*u)+padding)):0.f;
                 const float contentLeft=left+side+padding,contentWidth=std::max(1.f,width-2.f*(side+padding));
                 if(accessories&&hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,visualElapsed)),9.f*u,withAlpha(colors.soft,int(alpha*220.f)),16);
                 if(accessories&&hudShowEqualizer_){
-                    const bool fresh=playing&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
+                    const bool fresh=playing&&lm_world3d::audioSpectrumReady.load()&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
                     const float bands[3]={lm_world3d::audioBass.load(),lm_world3d::audioMid.load(),lm_world3d::audioTreble.load()};
                     for(int b=0;b<3;++b){
                         const float energy=fresh&&std::isfinite(bands[b])?std::clamp(bands[b],0.f,1.f):0.f;
@@ -6792,7 +6803,7 @@ private:
                         if(capsule&&leading>0.f)
                             text(left,y+height*.55f,capsuleTime,timeSize,withAlpha(ambientSoft,int(alpha*220.f)),16);
                         if(capsule&&trailing>0.f){
-                            const bool fresh=playing&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
+                            const bool fresh=playing&&lm_world3d::audioSpectrumReady.load()&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
                             const float bands[3]={lm_world3d::audioBass.load(),lm_world3d::audioMid.load(),lm_world3d::audioTreble.load()};
                             for(int b=0;b<3;++b){
                                 const float energy=fresh&&std::isfinite(bands[b])?std::clamp(bands[b],0.f,1.f):0.f;
@@ -7471,7 +7482,7 @@ private:
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
                     player.tuning(audioQuality_,bandsCsv());
-                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))),mediaUrl)){
+                    if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3))||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))),mediaUrl)){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
                     }
                 }
@@ -7486,7 +7497,7 @@ private:
                     }
                     update(tr.title,tr.artist,"Embedded engine: preparing audio...");
                     if(asyncPreparation_)player.tuning(audioQuality_,bandsCsv());
-                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))),{},enabledCatalogExtensions())){
+                    if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,((ambientReactive_&&webVisible_)||(((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3))||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))),{},enabledCatalogExtensions())){
                         pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
                     }
                     // Compatibility fallback: same resolver and blocking platform player as 1.7.3.
@@ -7650,7 +7661,7 @@ private:
             const int desiredEnvironment=immersiveSound_?
                 (forcedEnvironment?forcedEnvironment:static_cast<int>(lm_immersive::current())):0;
             if(!useBridge_&&!player.embedded())player.setEnvironment(env,desiredEnvironment);
-            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))));
+            else if(!useBridge_)player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||(((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3))||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))));
 #endif
             const bool inWorld=lm_world3d::inWorld();
             if(!sawWorld&&inWorld){sawWorld=true;lastInWorld=true;}
@@ -7709,7 +7720,7 @@ private:
                 warmingAttempted=true;if(embedded.warm())embedded.call("playback","{\"cmd\":\"warm\"}");
             }
             player.poll(env);if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
-            if(((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))&&player.dsp()){
+            if((((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3))||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();
                 else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());
                 else{lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=2;}
@@ -8283,7 +8294,7 @@ private:
                     }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
                 }
             }
-            if(player.embedded()){player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))));player.tuning(audioQuality_,bandsCsv());}
+            if(player.embedded()){player.effects(desiredEnvironment,normalization_,((ambientReactive_&&webVisible_)||(((lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||(hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3))||(lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0))));player.tuning(audioQuality_,bandsCsv());}
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
             {bool count=playing&&!recoveryPending&&pendingTrack.id.empty();if(count&&countedPlaying){auto ms=std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(recoveryNow-listeningTick).count(),0,1000);listeningDays_[dayNow()]+=ms;listeningTotal_+=ms;}

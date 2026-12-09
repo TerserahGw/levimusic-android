@@ -286,6 +286,7 @@ allSettings.set("lyricFrequencyWave",["lyricFrequencyWave","Frequency wave stren
 allSettings.set("lyricThirdStabilization",["lyricThirdStabilization","Third person stabilization (%)",85,100,0]);
 allSettings.set("lyricScreenFraming",["lyricScreenFraming","Third person framing (%)",80,100,0]);
 allSettings.set("hudCapsuleIntensity",["hudCapsuleIntensity","Capsule animation intensity (%)",100,100,0]);
+allSettings.set("hudCapsuleMusic",["hudCapsuleMusic","Capsule music glow (%)",0,100,0]);
 allSettings.set("hudLyricWidth",["hudLyricWidth","Maximum lyric width (%)",85,100,30]);
 allSettings.set("hudLyricPadding",["hudLyricPadding","Lyric horizontal padding (%)",85,200,0]);
 allSettings.set("hudLyricWrap",["hudLyricWrap","Lyric wrapping",1,["Fit","Two lines"]]);
@@ -345,7 +346,7 @@ allSettings.set("ambientComposition",["ambientComposition","Environment preset",
 allSettings.set("ambientIntensity",["ambientIntensity","Atmosphere intensity (%)",100,100,0]);
 allSettings.set("ambientGround",["ambientGround","Ground Visualizer",false]);
 allSettings.set("ambientGroundMix",["ambientGroundMix","Ground intensity (%)",100,100,0]);
-allSettings.set("ambientGroundStyle",["ambientGroundStyle","Ground style",3,["Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom"]]);
+allSettings.set("ambientGroundStyle",["ambientGroundStyle","Ground style",3,["Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom","Twin Spectrum","Energy Field","Pulse Wavefront"]]);
 allSettings.set("ambientGroundOffset",["ambientGroundOffset","Ground vertical offset (0.1 block)",-16,20,-40]);
 allSettings.set("ambientAdaptiveGround",["ambientAdaptiveGround","Adaptive ground height (Experimental)",false]);
 allSettings.set("ambientTrails",["ambientTrails","Motion trails",true]);
@@ -406,7 +407,7 @@ allSettings.set("ambientSpread",["ambientSpread","Vertical spread (%)",100,100,2
 allSettings.set("ambientSize",["ambientSize","Particle size (%)",100,200,50]);
 allSettings.set("ambientGroundRadius",["ambientGroundRadius","Ground radius (0.1 block)",24,60,10]);
 allSettings.set("ambientReactivity",["ambientReactivity","Music reactivity",true]);
-allSettings.set("ambientMusicMode",["ambientMusicMode","Music mode: Manual / Adaptive / Hybrid",2,2,0]);
+allSettings.set("ambientMusicMode",["ambientMusicMode","Music mode",2,["Manual","Adaptive","Hybrid"]]);
 allSettings.set("ambientMusicStrength",["ambientMusicStrength","Music reaction strength (%)",60,100,0]);
 allSettings.set("ambientMusicSensitivity",["ambientMusicSensitivity","Beat sensitivity (%)",50,100,0]);
 allSettings.set("ambientMusicSmoothing",["ambientMusicSmoothing","Music smoothing (%)",75,100,0]);
@@ -544,7 +545,7 @@ var categorized=[
 ['First person','Placement in first-person view.',['lyricDistance','lyricHeight','lyricVerticalRange','lyricFontSize','lyricScatterFov','firstPlacement']],
 ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
 ['Interface & HUD','Menu renderer and music HUD.',['menuRenderer','compactUi','animation','hud','hudTheme','hudSize','hudX','hudY','hudShowCover','hudShowArtist','hudShowProgress','hudShowEqualizer','hudPanelOpacity','panelTop']],
-['HUD Lyrics','Independent lyric overlay styling and placement.',['hudLyrics','hudLyricPosition','hudLyricFree','hudLyricX','hudLyricY','hudLyricSize','hudLyricOpacity','hudLyricAlign','hudLyricColor','hudLyricBackdrop','hudLyricCorner','hudLyricOutline','hudLyricRomanized','hudLyricReadingSize','hudLyricReadingGap','hudLyricMotion','hudLyricTransition','hudLyricSlide','hudLyricMaxChars','hudLyricWidth','hudCapsuleLength','hudCapsuleHeight','hudCapsuleOverflow','hudCapsuleIntensity','hudCapsuleWeight','hudCapsuleWordHeight','hudCapsuleWordOpacity','hudCapsuleWordColor','hudLyricPadding','hudLyricWrap','hudLyricExitMs','hudLyricEmphasis','hudFullKaraoke','hudInactiveOpacity','hudHighlightMs','hudKaraokeStyle','hudContextLyrics','hudPresetSlot','hudPresetSave','hudPresetApply','hudPresetDelete']],
+['HUD Lyrics','Independent lyric overlay styling and placement.',['hudLyrics','hudLyricPosition','hudLyricFree','hudLyricX','hudLyricY','hudLyricSize','hudLyricOpacity','hudLyricAlign','hudLyricColor','hudLyricBackdrop','hudLyricCorner','hudLyricOutline','hudLyricRomanized','hudLyricReadingSize','hudLyricReadingGap','hudLyricMotion','hudLyricTransition','hudLyricSlide','hudLyricMaxChars','hudLyricWidth','hudCapsuleLength','hudCapsuleHeight','hudCapsuleOverflow','hudCapsuleIntensity','hudCapsuleMusic','hudCapsuleWeight','hudCapsuleWordHeight','hudCapsuleWordOpacity','hudCapsuleWordColor','hudLyricPadding','hudLyricWrap','hudLyricExitMs','hudLyricEmphasis','hudFullKaraoke','hudInactiveOpacity','hudHighlightMs','hudKaraokeStyle','hudContextLyrics','hudPresetSlot','hudPresetSave','hudPresetApply','hudPresetDelete']],
 ['Engine & connection','Quality presets restore the last Custom configuration.',['globalVisualQuality','performanceMode','uiQualityMode','engineProfile','discoveryMode','engineWarmup','smartPrefetch','asyncPreparation','embeddedMedia3','aurelisFallback','chruServer','embeddedBrowser']],
 ['Keybinds','Android key shortcuts.',['keyOpen','keySearch','keyNext','keyPrevious','keyPlay','keyStop','keyRepeat','keyShuffle','keyVolumeUp','keyVolumeDown','keyLyrics','keyHud']]
 ];
