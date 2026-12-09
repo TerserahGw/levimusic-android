@@ -3,6 +3,7 @@
 // itself derived from BedrockTools by RadiantByte. GPL-3.0-only.
 #include "WorldLyricsBindings.hpp"
 #include "NativeCandidate26703.hpp"
+#include "NativeMaterialKey26703.hpp"
 #include "MusicReactivity.hpp"
 #include "WordTiming.hpp"
 #include "LyricsAnimation.hpp"
@@ -404,20 +405,43 @@ struct HashedString {
 using MaterialPtr=std::shared_ptr<void>;
 inline MaterialPtr material;
 inline int64_t materialRetry=0;
-// 26.70.3 grew the HashedString map key from 0x28 to 0x30 bytes.
-// Use the game's own constructor and matching string cleanup, not the
-// legacy C++ key or an uninitialized extra cache field.
-struct NativeMaterialView26703 { const char* data; size_t size; };
-struct alignas(8) NativeMaterialKey26703 { std::array<uint8_t,0x30> bytes{}; };
-static_assert(sizeof(NativeMaterialView26703)==0x10);
-static_assert(sizeof(NativeMaterialKey26703)==0x30);
+// The old 26.70 ResourceLocation-like constructor is NOT HashedString:
+ // it wrote a hash at +0x20, which the real key treats as variant index.
+using NativeMaterialKey26703=lyra_material26703::Key;
 static_assert(sizeof(MaterialPtr)==0x10);
-using NativeMaterialCtor26703=void(*)(void*,const NativeMaterialView26703*);
+using NativeMaterialCtor26703=void(*)(void*,const char*,size_t);
 using NativeMaterialDelete26703=void(*)(void*);
 using NativeMaterialLookup26703=MaterialPtr(*)(void*,const void*);
 inline NativeMaterialCtor26703 nativeMaterialCtor26703=nullptr;
 inline NativeMaterialDelete26703 nativeMaterialDelete26703=nullptr;
 inline uintptr_t nativeMaterialTarget26703=0;
+// Probe only existing material entries, under the same std::__ndk1::mutex
+// that the native lookup uses. Never hold it across native lookup itself.
+inline bool materialEntryReady26703(std::string_view name,lyra_probe::ReadableMaps& maps){
+    const auto base=reinterpret_cast<uintptr_t>(materialGroup)-0x20;
+    if(!maps.contains(base,0xa0)||!maps.contains(base+0x98,sizeof(std::mutex),false,true))return false;
+    std::unique_lock<std::mutex> lock(*reinterpret_cast<std::mutex*>(base+0x98),std::try_to_lock);
+    if(!lock.owns_lock())return false;
+    uintptr_t node=0;size_t count=0;
+    if(!maps.read(base+0x38,node)||!maps.read(base+0x40,count)||count==0||count>16384)return false;
+    const auto wanted=lyra_material26703::hash(name);
+    for(size_t i=0;node&&i<count;++i){
+        uintptr_t next=0;uint64_t hash=0;
+        if(!maps.read(node,next)||!maps.read(node+8,hash)||next==node)return false;
+        if(hash==wanted){
+            NativeMaterialKey26703 key{};
+            if(!maps.read(node+0x10,key))return false;
+            if(lyra_material26703::matches(key,name,maps)){
+                uintptr_t ptr=0,control=0;
+                return maps.read(node+0x40,ptr)&&maps.read(node+0x48,control)&&
+                    lm_immersive::plausible(ptr)&&lm_immersive::plausible(control)&&
+                    maps.contains(ptr,0x48)&&maps.contains(control,0x18);
+            }
+        }
+        node=next;
+    }
+    return false;
+}
 inline void resolveMaterial26703(int64_t now){
     if(!nativeMaterialCtor26703||!nativeMaterialDelete26703||!nativeMaterialTarget26703)return;
     static thread_local lyra_probe::ReadableMaps maps;
@@ -428,8 +452,15 @@ inline void resolveMaterial26703(int64_t now){
     const auto fn=reinterpret_cast<NativeMaterialLookup26703>(target);
     unsigned index=0;
     for(const char* name:{"name_tag_depth_tested","name_tag_depth_tested_with_backface","selection_box"}){
-        // Keep foreign writes off the caller's stack and check a bounded
-        // tail guard; this does not prove the native constructor's ABI.
+        const auto candidate=index++;
+        const unsigned trace=20+candidate*8;
+        // The preflight rejects absent or unready nodes rather than asking
+        // the game to create a placeholder. The native lookup re-locks the
+        // map and acquires its own shared ownership after the preflight.
+        if(!materialEntryReady26703(name,maps)){
+            nativeTrace26703(52+candidate,"existing material unavailable; retry");
+            continue;
+        }
         struct alignas(16) Storage {
             NativeMaterialKey26703 key{};
             std::array<uint8_t,80> tail{};
@@ -439,27 +470,22 @@ inline void resolveMaterial26703(int64_t now){
         auto& key=storage->key;
         const auto intact=[&]{return std::all_of(storage->tail.begin(),storage->tail.end(),
             [](uint8_t value){return value==0xa5;});};
-        NativeMaterialView26703 view{name,std::strlen(name)};
-        const unsigned trace=20+index++*8;
-        nativeTrace26703(trace,"material ctor begin");
-        nativeMaterialCtor26703(key.bytes.data(),&view);
-        nativeTrace26703(trace+1,"material ctor returned");
-        uintptr_t heap=0;size_t size=0;
-        const char* chars=nullptr;
-        if(key.bytes[8]&1){
-            std::memcpy(&size,key.bytes.data()+0x10,sizeof(size));
-            std::memcpy(&heap,key.bytes.data()+0x18,sizeof(heap));
-            chars=reinterpret_cast<const char*>(heap);
-        }else{size=key.bytes[8]>>1;chars=reinterpret_cast<const char*>(key.bytes.data()+9);}
-        const bool readable=!heap||(maps.contains(heap,view.size+1)||
-            (maps.refresh(now)&&maps.contains(heap,view.size+1)));
-        if(!intact()||size!=view.size||!chars||!readable||
-           (!(key.bytes[8]&1)&&size>22)||std::memcmp(chars,name,view.size+1)!=0){
-            nativeTrace26703(trace+2,"material key rejected; disabled this session");
+        const std::string_view view{name};
+        nativeTrace26703(trace,"correct HashedString ctor begin");
+        nativeMaterialCtor26703(&key,name,view.size());
+        nativeTrace26703(trace+1,"correct HashedString ctor returned");
+        uintptr_t heap=0;
+        if(key.discriminator==0&&(key.storage[0]&1)){
+            std::memcpy(&heap,key.storage.data()+16,8);
+            if(!maps.contains(heap,view.size()))maps.refresh(now);
+        }
+        if(!intact()||!lyra_material26703::constructed(key,view,maps)){
+            nativeTrace26703(trace+2,"material key hash/type rejected; disabled this session");
             nativeMaterialCtor26703=nullptr;return;
         }
+        nativeTrace26703(55+candidate,"material key hash and variant verified");
         nativeTrace26703(trace+3,"material lookup begin");
-        auto result=fn(materialGroup,key.bytes.data());
+        auto result=fn(materialGroup,&key);
         nativeTrace26703(trace+4,"material lookup returned");
         if(!intact()){
             nativeTrace26703(trace+2,"material lookup exceeded key storage; disabled this session");
@@ -3388,28 +3414,34 @@ inline void prepare(){
             return image.contains(addr,size,PF_R|PF_X)&&
                 matchesPattern({reinterpret_cast<const uint8_t*>(addr),size},pattern);
         };
-        // Exact world-entry crash: resolveMaterial -> native key lookup.
-        // Check constructor call site, native delete call site, this-adjusting
-        // thunk, callee and two-word shared_ptr return before enabling lookup.
+        // Exact 26.70.3: distinguish the actual HashedString constructor
+        // from the similarly sized ResourceLocation-like key. Check both
+        // constructor stores, discriminator dispatch, hash getter, map
+        // node layout, mutex acquisition and the shared_ptr return path.
         const bool materialAbiOk=diagnostic>=4&&
             group==image.base+0x14197b28 &&
-            verified(0x9006604,"A9 23 3A A9 A0 43 01 D1 A1 83 01 D1 21 D6 27 95") &&
-            verified(0x900673c,"A0 83 5C F8 E2 1E 27 95") &&
-            verified(0xd9fbe94,"E4 FD 70 15") &&
+            verified(0x1362735c,"FF 03 01 D1 FD 7B 02 A9 F4 4F 03 A9 FD 83 00 91 54 D0 3B D5 F3 03 00 AA 88 16 40 F9 A8 83 1F F8 E2 01 00 B4") &&
+            verified(0x136273bc,"E0 03 00 91 68 02 00 F9 E7 35 06 94 E0 03 C0 3D E8 0B 40 F9 7F 22 00 B9 7F 16 00 F9 60 82 80 3C 68 0E 00 F9") &&
+            verified(0xd9fd320,"0F A8 70 15") &&
+            verified(0x13626e48,"68 22 40 B9 1F 05 00 31 00 06 00 54 58 51 00 90 18 E3 1E 91 E9 3F 00 91 08 7B 68 F8 E9 0B 00 F9 E0 43 00 91 61 22 00 91 00 01 3F D6") &&
+            verified(0x136277ec,"00 00 40 F9 C0 03 5F D6") &&
+            verified(0x1363207c,"28 00 40 39 2A A4 40 A9 0B FD 41 D3 1F 01 00 72 20 15 81 9A 61 01 8A 9A C0 03 5F D6 20 04 40 A9 C0 03 5F D6") &&
+            verified(0xa1bab20,"78 1E 40 F9 D8 05 00 B5 F8 03 13 AA 00 8F 45 F8 18 12 02 94 1F 7F 00 A9 18 83 1F F8 68 02 03 91") &&
+            verified(0xa24377c,"00 0A 80 52 77 42 00 91 18 2B DE 94 C1 02 40 F9 F4 03 00 AA E0 5F 00 A9 FF 43 00 39 1F 54 81 A8 3D E2 DE 94 21 03 23 9E 68 0E 40 F9 60 22 40 BD 29 00 80 52 9F 7E 04 A9") &&
+            verified(0xd9ce1d0,"88 98 77 15 8B 98 77 15") &&
             verified(0xd9ce2c8,"EE 97 77 15") &&
-            image.contains(image.base+0x1363b624,4,PF_R|PF_X) &&
-            image.contains(image.base+0x137b4280,4,PF_R|PF_X) &&
+            verified(0x137b4280,"D0 45 00 F0 11 0A 41 F9 10 42 08 91 20 02 1F D6") &&
             verified(0xa1baf90,"00 80 00 D1 93 FF FF 17") &&
             verified(0xa1bade0,"FF C3 01 D1 FD 7B 01 A9 FB 13 00 F9 FA 67 03 A9 F8 5F 04 A9 F6 57 05 A9 F4 4F 06 A9 FD 43 00 91 5A D0 3B D5 F4 03 08 AA") &&
             verified(0xa1bae34,"08 20 40 F9") &&
             verified(0xa1bae5c,"C9 26 40 F9 88 26 00 A9 89 00 00 B4");
         if(materialAbiOk){
-            nativeMaterialCtor26703=reinterpret_cast<NativeMaterialCtor26703>(image.base+0xd9fbe94);
+            nativeMaterialCtor26703=reinterpret_cast<NativeMaterialCtor26703>(image.base+0xd9fd320);
             nativeMaterialDelete26703=reinterpret_cast<NativeMaterialDelete26703>(image.base+0xd9ce2c8);
             nativeMaterialTarget26703=image.base+0xa1baf90;
         }
         __android_log_print(materialAbiOk?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"LeviMusicWorld3D",
-            "1.26.70.3 material ABI: %s",materialAbiOk?"native 48-byte key enabled":"rejected; 3D material fallback");
+            "1.26.70.3 material ABI: %s",materialAbiOk?"verified HashedString variant key":"rejected; 3D material fallback");
         if(diagnostic>=2&&verified(lyra_26703::isGlidingRva,"01 04 80 52 79 EA 0A 14")&&
            verified(lyra_26703::onGroundRva,"09 04 40 F9 0A 14 8F 52 0A 52 B8 72 2B A1 43 A9")){
             nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+lyra_26703::isGlidingRva);

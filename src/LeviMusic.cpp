@@ -3449,7 +3449,7 @@ public:
             try{diagnostic=std::clamp(std::stoi(remembered("native26703Stage","1")),0,5);}catch(...){}
             lm_world3d::configureNative26703(self_.getConfigDir().string(),diagnostic);
             auto image=lm_world3d::findImage();
-            const bool modernGame=image.selected&&image.selected->name=="1.26.66.1";
+            const bool modernGame=image.selected&&(image.selected->name=="1.26.66.1"||image.selected->name=="1.26.70.3");
             autoModernDefault_=lyra_device::modernDefault(deviceTier_,modernGame);
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
         }catch(...){}

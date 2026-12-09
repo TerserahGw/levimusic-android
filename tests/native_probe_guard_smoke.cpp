@@ -1,4 +1,5 @@
 #include "../src/NativeProbeGuard.hpp"
+#include "../src/NativeMaterialKey26703.hpp"
 #include <cassert>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -22,4 +23,24 @@ int main(){
     assert(!m.contains(0,4)&&!m.contains(UINTPTR_MAX,4));
     assert(munmap(p,page*2)==0);
     assert(m.refresh(1600)&&!m.contains(address,4));
+    using namespace lyra_material26703;
+    Key key{};
+    constexpr std::string_view name="name_tag_depth_tested";
+    key.hash=hash(name);
+    key.storage[0]=uint8_t(name.size()*2);
+    std::memcpy(key.storage.data()+1,name.data(),name.size());
+    assert(constructed(key,name,m));
+    key.discriminator=42; // previous constructor placed hash here
+    assert(!matches(key,name,m));
+    key.discriminator=0;key.hash=0;
+    assert(!constructed(key,name,m));
+    key.hash=hash(name);key.cache=123;
+    assert(matches(key,name,m)&&!constructed(key,name,m));
+    Key view{};view.hash=hash(name);view.discriminator=1;
+    const char* str=name.data();size_t length=name.size();
+    std::memcpy(view.storage.data(),&str,8);
+    std::memcpy(view.storage.data()+8,&length,8);
+    assert(m.refresh(1700)&&matches(view,name,m)&&!constructed(view,name,m));
+    view.discriminator=0xffffffff;
+    assert(!matches(view,name,m));
 }
