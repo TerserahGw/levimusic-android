@@ -32,7 +32,8 @@ int main(){
  assert(director.current==lyra_music::EnergyScene::Peak&&director.gain>1.f);
  for(int i=0;i<30;++i)director.update(false,.9f,.1f,1);
  assert(director.current==lyra_music::EnergyScene::Unknown&&std::abs(director.gain-1.f)<.01f);
- assert(lyra_26703::bindings.size()==7&&lyra_26703::buildId.size()==40);
+ assert(lyra_26703::bindings.size()==7&&lyra_26703::buildId.size()==40&&lyra_26703::sha256.size()==64);
+ assert(!lyra_26703::hookReady);
  for(auto b:lyra_26703::bindings)assert(b.rva%4==0&&lm_world3d::patternBytes(b.pattern)>=32);
  for(auto p:lm_world3d::profiles)assert(p.buildId!=lyra_26703::buildId);
 }

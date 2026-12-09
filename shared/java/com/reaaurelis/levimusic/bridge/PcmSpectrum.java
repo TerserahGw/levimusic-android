@@ -1,5 +1,7 @@
 package com.reaaurelis.levimusic.bridge;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 // Fixed-size real PCM FFT. No Android dependencies; identical implementation in both engines.
 public final class PcmSpectrum {
     private static final int N=2048;
@@ -12,6 +14,9 @@ public final class PcmSpectrum {
     private int fill,rate=48000,write,since;
     private volatile int analysisHz=30;
     private long analyzed;
+    private final AtomicInteger resetGeneration=new AtomicInteger();
+    private int appliedGeneration;
+    private volatile int publishedGeneration;
     public void setAnalysisHz(int hz){analysisHz=Math.max(15,Math.min(60,hz));}
     public long analyzedWindows(){return analyzed;}
     private long frames,lastOnset,beatCount,previousBeat;
@@ -38,17 +43,23 @@ public final class PcmSpectrum {
         for(int i=0;i<N;i++){window[i]=(float)(.5-.5*Math.cos(2*Math.PI*i/(N-1)));reverse[i]=Integer.reverse(i)>>>21;}
         for(int i=0;i<N/2;i++){cos[i]=(float)Math.cos(-2*Math.PI*i/N);sin[i]=(float)Math.sin(-2*Math.PI*i/N);}
     }
-    public void reset(int sampleRate){rate=Math.max(8000,sampleRate);fill=write=since=0;analyzed=0;frames=lastOnset=previousBeat=0;average=.02f;prevBass=tempo=confidence=0;snapshot=Frame.EMPTY;}
-    public Frame frame(){Frame f=snapshot;return f.fresh()?f:Frame.EMPTY;}
+    private void clearState(){fill=write=since=0;analyzed=0;frames=lastOnset=previousBeat=0;average=.02f;prevBass=tempo=confidence=0;snapshot=Frame.EMPTY;}
+    public void reset(int sampleRate){rate=Math.max(8000,sampleRate);int generation=resetGeneration.incrementAndGet();clearState();appliedGeneration=publishedGeneration=generation;}
+    /** Immediately invalidates published audio and resets the FFT on its audio thread. */
+    public void discontinuity(){resetGeneration.incrementAndGet();snapshot=Frame.EMPTY;}
+    public Frame frame(){Frame f=snapshot;return publishedGeneration==resetGeneration.get()&&f.fresh()?f:Frame.EMPTY;}
     public void sample(float v){
+        int generation=resetGeneration.get();
+        if(appliedGeneration!=generation){clearState();appliedGeneration=generation;}
         samples[write]=Float.isFinite(v)?Math.max(-1f,Math.min(1f,v)):0f;
         write=(write+1)&(N-1);if(fill<N)fill++;since++;
         int hop=Math.max(1,rate/analysisHz);
-        if(fill==N&&since>=hop){int elapsed=since;since=0;analyze(elapsed);analyzed++;}
+        if(fill==N&&since>=hop){int elapsed=since;since=0;analyze(elapsed,generation);analyzed++;}
     }
     private static float unit(float v){return Math.max(0,Math.min(1,v));}
     private static final float[] SILENT_BANDS=new float[BANDS],SILENT_TRACE=new float[TRACE];
-    private void analyze(int elapsed){
+    private void publish(Frame frame,int generation){if(resetGeneration.get()==generation){publishedGeneration=generation;snapshot=frame;}}
+    private void analyze(int elapsed,int generation){
         final float decay=(float)Math.pow(.95,elapsed/(double)N),confidenceDecay=(float)Math.pow(.97,elapsed/(double)N);
         double sum=0;for(float v:samples)sum+=(double)v*v;
         // Near-silence does not need a transform or new band/trace arrays.
@@ -56,7 +67,7 @@ public final class PcmSpectrum {
             // Silence between beats is normal; preserve tempo until the actual
             // no-onset timeout, then decay exactly as in the full FFT path.
             if(previousBeat>0&&frames-previousBeat>rate*2L)confidence*=confidenceDecay;
-            snapshot=new Frame(0,0,0,0,0,confidence>=.55f?tempo:0f,confidence,beatCount,SILENT_BANDS,SILENT_TRACE);return;}
+            publish(new Frame(0,0,0,0,0,confidence>=.55f?tempo:0f,confidence,beatCount,SILENT_BANDS,SILENT_TRACE),generation);return;}
         for(int i=0;i<N;i++){float v=samples[(write+i)&(N-1)];re[reverse[i]]=v*window[i];im[reverse[i]]=0;}
         for(int len=2;len<=N;len*=2){int half=len/2,step=N/len;for(int start=0;start<N;start+=len){for(int j=0;j<half;j++){
             int a=start+j,b=a+half,k=j*step;float tr=re[b]*cos[k]-im[b]*sin[k],ti=re[b]*sin[k]+im[b]*cos[k];
@@ -92,6 +103,6 @@ public final class PcmSpectrum {
         for(int i=0;i<BANDS;i++)bands[i]=unit((float)Math.sqrt(powers[i])*5f/N);
         // Signed representative sample in each segment; never synthesize waveform data.
         for(int i=0;i<TRACE;i++){int start=i*N/TRACE,end=(i+1)*N/TRACE;float peak=0;for(int q=start;q<end;q++)if(Math.abs(samples[(write+q)&(N-1)])>Math.abs(peak))peak=samples[(write+q)&(N-1)];trace[i]=Math.max(-1f,Math.min(1f,peak));}
-        snapshot=new Frame(bass,mid,treble,energy,hit,confidence>=.55f?tempo:0f,confidence,beatCount,bands,trace);
+        publish(new Frame(bass,mid,treble,energy,hit,confidence>=.55f?tempo:0f,confidence,beatCount,bands,trace),generation);
     }
 }

@@ -21,5 +21,13 @@ public class PcmSpectrumSmoke {
   }
   p.reset(48000);check(!p.frame().fresh(),"reset");for(int i=0;i<4096;i++)p.sample(0);check(p.frame().energy==0&&p.frame().onset==0,"silence");
   for(int i=0;i<4096;i++)p.sample(i%2==0?Float.NaN:.00001f);check(p.frame().energy==0&&p.frame().onset==0,"quiet / nonfinite input");
+  PcmSpectrum discontinuity=new PcmSpectrum();discontinuity.reset(48000);
+  for(int i=0;i<8192;i++)discontinuity.sample((float)(.7*Math.sin(2*Math.PI*100*i/48000)));
+  check(discontinuity.frame().fresh(),"pre-discontinuity frame");discontinuity.discontinuity();
+  check(!discontinuity.frame().fresh(),"stale frame invalidated");
+  for(int i=0;i<1024;i++)discontinuity.sample((float)(.7*Math.sin(2*Math.PI*100*i/48000)));
+  check(!discontinuity.frame().fresh(),"partial old FFT window rejected");
+  for(int i=1024;i<4096;i++)discontinuity.sample((float)(.7*Math.sin(2*Math.PI*100*i/48000)));
+  check(discontinuity.frame().fresh()&&discontinuity.frame().bass>0,"post-discontinuity frame");
  }
 }

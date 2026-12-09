@@ -2040,15 +2040,15 @@ public:
         std::string body="{\"cmd\":\"start\",\"id\":"+jsonQuoted(id)+",\"localPath\":"+jsonQuoted(localPath)+",\"volume\":"+std::to_string(vol)+",\"seek\":"+std::to_string(resume)+
             ",\"media3\":"+yes(media3)+",\"fade\":"+yes(fade)+",\"seconds\":"+std::to_string(sec)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+",\"environment\":"+std::to_string(env_)+",\"extensions\":"+extensionSlots+"}";
         if(cmd(body)!="ok")return false;
-        legacy_.release(e);embedded_=true;state_="loading";source_.clear();buffering_=false;playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
+        lm_world3d::invalidateSpectrum();legacy_.release(e);embedded_=true;state_="loading";source_.clear();buffering_=false;playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
     }
     bool startUrl(JNIEnv* e,const std::string& url,int vol,bool trusted=false){release(e);return legacy_.startUrl(e,url,vol,trusted);}
-    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");quality_=analysisHz_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
+    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");lm_world3d::invalidateSpectrum();quality_=analysisHz_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
     bool isPlaying(JNIEnv* e){return embedded_?playing_:legacy_.isPlaying(e);}
     int position(JNIEnv* e){return embedded_?pos_:legacy_.position(e);}
     int duration(JNIEnv* e){return embedded_?dur_:legacy_.duration(e);}
-    void toggle(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"toggle\"}");else legacy_.toggle(e);}
-    void seek(JNIEnv* e,int ms){if(embedded_)cmd("{\"cmd\":\"seek\",\"value\":"+std::to_string(std::max(0,ms))+"}");else legacy_.seek(e,ms);}
+    void toggle(JNIEnv* e){if(embedded_){lm_world3d::invalidateSpectrum();cmd("{\"cmd\":\"toggle\"}");}else legacy_.toggle(e);}
+    void seek(JNIEnv* e,int ms){if(embedded_){lm_world3d::invalidateSpectrum();cmd("{\"cmd\":\"seek\",\"value\":"+std::to_string(std::max(0,ms))+"}");}else legacy_.seek(e,ms);}
     void setVolume(JNIEnv* e,int vol){if(embedded_)cmd("{\"cmd\":\"volume\",\"value\":"+std::to_string(vol)+"}");else legacy_.setVolume(e,vol);}
     void setEnvironment(JNIEnv* e,int env){if(!embedded_)legacy_.setEnvironment(e,env);effects(env,norm_,meter_);}
     void effects(int env,bool norm,bool meter){

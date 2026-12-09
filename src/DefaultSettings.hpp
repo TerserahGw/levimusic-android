@@ -38,6 +38,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"ambientNebulaRadius","125"},
         {"ambientNebulaSize","299"},
         {"ambientReactive","true"},
+        {"ambientReactivity","false"},
         {"ambientStream","false"},
         {"ambientStreamHeight","4"},
         {"ambientStyle","7"},

@@ -45,7 +45,9 @@ jobs:
       - name: Verify native probe address guards
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/native_probe_guard_smoke.cpp -o /tmp/lyra-native-guard && /tmp/lyra-native-guard
       - name: Verify music reaction and safe candidate profile
-        run: g++ -std=c++20 -Wall -Wextra -Werror tests/music_reactivity_smoke.cpp -o /tmp/lyra-music && /tmp/lyra-music
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/music_reactivity_smoke.cpp -o /tmp/lyra-music && /tmp/lyra-music
+          python3 -m py_compile scripts/audit_native_26703.py
       - name: Verify vivid world palette and celestial budgets
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/celestial_visuals_smoke.cpp -o /tmp/lyra-celestial && /tmp/lyra-celestial
       - name: Verify ambient field budget, spawn and fade

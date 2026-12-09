@@ -108,7 +108,7 @@ inline std::atomic<int> ambientMusicMode{2},ambientMusicStrength{60},ambientMusi
 inline std::array<std::atomic<int>,7> ambientMusicEffect{{100,100,100,100,100,100,100}};
 inline std::atomic<int> candidate26703Matches{-1};
 inline std::atomic<float> audioEnergy{0.f};
-inline std::atomic<bool> ambientStars{true},ambientPetals{true},ambientFireflies{true},ambientAurora{true},ambientDust{true},ambientReactivity{true},ambientGlow{true};
+inline std::atomic<bool> ambientStars{true},ambientPetals{true},ambientFireflies{true},ambientAurora{true},ambientDust{true},ambientReactivity{false},ambientGlow{true};
 inline lyra_sky::Composition ambientComposition(){
  return {ambientStyle.load(),ambientIntensity.load(),ambientDensity.load(),int(ambientGround.load()),ambientGroundMix.load(),ambientAuroraBrightness.load(),
  int(ambientNebula.load()),int(ambientMeteor.load()),int(ambientConstellation.load()),int(ambientHalo.load()),int(ambientStream.load()),
@@ -239,6 +239,12 @@ inline std::atomic<int64_t> beatUpdated{0};
 inline std::atomic<uint64_t> beatPulseSerial{0};
 inline std::atomic<int64_t> beatPulseTime{0};
 inline std::atomic<int> beatState{0}; // 0 off, 1 needs permission, 2 waiting for audio, 3 receiving audio
+inline void invalidateSpectrum(){
+    audioSpectrumReady=false;beatState=2;beatUpdated=0;beatPulseTime=0;beatPulseSerial=0;
+    beatStrength=0.f;audioBass=0.f;audioMid=0.f;audioTreble=0.f;audioOnset=0.f;
+    audioBpm=0.f;audioConfidence=0.f;audioEnergy=0.f;
+    std::lock_guard lock(audioVisualMutex);audioVisualSignal={};
+}
 inline void publishSpectrum(float bass,float mid,float treble,float onset,float bpm,float confidence,uint64_t count,float energy=-1.f){
     audioEnergy=lyra_music::unit(energy<0.f?(.5f*bass+.3f*mid+.2f*treble):energy);
     audioBass=std::clamp(bass,0.f,1.f);audioMid=std::clamp(mid,0.f,1.f);audioTreble=std::clamp(treble,0.f,1.f);

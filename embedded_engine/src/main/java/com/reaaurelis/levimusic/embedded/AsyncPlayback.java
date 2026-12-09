@@ -24,6 +24,7 @@ final class AsyncPlayback {
         default PcmSpectrum.Frame spectrum(){return PcmSpectrum.Frame.EMPTY;}
         default void equalizer(String bands){}
         default void analysisRate(int hz){}
+        default void discontinuity(){}
     }
     private static final class Platform implements Backend {
         private final MediaPlayer p=new MediaPlayer();
@@ -298,9 +299,9 @@ final class AsyncPlayback {
 
         handler.post(()->{if(closed)return;try{
             switch(c){
-                case "toggle":stall.reset();wanted=!wanted;if(!wanted){finishFade();if(current!=null)current.pause();if(!state.equals("loading"))state="paused";}
+                case "toggle":stall.reset();wanted=!wanted;if(!wanted){finishFade();if(current!=null){current.pause();current.discontinuity();}if(!state.equals("loading"))state="paused";}
                     else if(current!=null&&!state.equals("loading")){current.play();state="ready";}break;
-                case "seek":stall.reset();seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading"))current.seek(seekAt);break;
+                case "seek":stall.reset();seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading")){current.discontinuity();current.seek(seekAt);}break;
                 case "volume":volume=Math.max(0,Math.min(100,j.optInt("value")));if(current!=null&&outgoing==null)current.volume(volume/100f);break;
                 case "tuning":bands=AudioTuning.sanitize(j.optString("bands"));if(current!=null)current.equalizer(bands);if(incoming!=null)incoming.equalizer(bands);if(outgoing!=null)outgoing.equalizer(bands);break;
                 case "analysisRate":analysisHz=Math.max(15,Math.min(60,j.optInt("hz",30)));if(current!=null)current.analysisRate(analysisHz);if(incoming!=null)incoming.analysisRate(analysisHz);if(outgoing!=null)outgoing.analysisRate(15);break;
