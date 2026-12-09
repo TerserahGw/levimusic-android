@@ -406,6 +406,17 @@ allSettings.set("ambientSpread",["ambientSpread","Vertical spread (%)",100,100,2
 allSettings.set("ambientSize",["ambientSize","Particle size (%)",100,200,50]);
 allSettings.set("ambientGroundRadius",["ambientGroundRadius","Ground radius (0.1 block)",24,60,10]);
 allSettings.set("ambientReactivity",["ambientReactivity","Music reactivity",true]);
+allSettings.set("ambientMusicMode",["ambientMusicMode","Music mode: Manual / Adaptive / Hybrid",2,2,0]);
+allSettings.set("ambientMusicStrength",["ambientMusicStrength","Music reaction strength (%)",60,100,0]);
+allSettings.set("ambientMusicSensitivity",["ambientMusicSensitivity","Beat sensitivity (%)",50,100,0]);
+allSettings.set("ambientMusicSmoothing",["ambientMusicSmoothing","Music smoothing (%)",75,100,0]);
+allSettings.set("ambientMusicAurora",["ambientMusicAurora","Aurora music response (%)",100,100,0]);
+allSettings.set("ambientMusicNebula",["ambientMusicNebula","Nebula music response (%)",100,100,0]);
+allSettings.set("ambientMusicMeteor",["ambientMusicMeteor","Meteor music response (%)",100,100,0]);
+allSettings.set("ambientMusicConstellation",["ambientMusicConstellation","Constellation music response (%)",100,100,0]);
+allSettings.set("ambientMusicHalo",["ambientMusicHalo","Halo music response (%)",100,100,0]);
+allSettings.set("ambientMusicStream",["ambientMusicStream","Stream music response (%)",100,100,0]);
+allSettings.set("ambientMusicGround",["ambientMusicGround","Ground music response (%)",100,100,0]);
 allSettings.set("ambientGlow",["ambientGlow","Soft glow",true]);
 allSettings.set("ambientStars",["ambientStars","Custom: stars",true]);
 allSettings.set("ambientPetals",["ambientPetals","Custom: petals",true]);
@@ -514,7 +525,8 @@ var categorized=[
 ['3D animation','Select a motion style. Speed, strength and transitions apply to new styles; Classic keeps its original behavior.',['lyricAnimationStyle','lyricAnimationSpeed','lyricMotionStrength','lyricIdleMotion','lyricExitAnimation','lyricSmoothTransition','lyricV2Motion','lyricV2Entrance','lyricV2Idle','lyricV2Exit','lyricV2EntranceMs','lyricV2IdleMs','lyricV2ExitMs','lyricV2EntranceStrength','lyricV2IdleStrength','lyricV2ExitStrength']],
 ['3D audio reactive','Real audio data from Embedded Media3. Auto Director adapts intensity smoothly; enable audio reactivity and the desired effects.',['lyricBeats','audioProfile','audioBassSensitivity','lyricV2Director','lyricDirectorMode','lyricVocalExpression','lyricExpressionStrength','lyricFrequencyWave','lyricReactiveGlow','lyricReactiveStardust','lyricReactiveTrail','audioMidSensitivity','audioTrebleSensitivity','audioBeatStrength','audioPulse','audioBounce','audioGlow','audioSplit','audioParticles','audioTrail','audioWave']],
 ['3D colors','Color modes, gradient and album palette.',['lyricTypography','lyricOutlineStrength','lyricPalette','lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
-["Ambient Environment","Local atmosphere. Default off. Global Visual Quality governs geometry.",["ambientEnvironment","ambientComposition","ambientStyle","ambientIntensity","ambientReactivity","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
+["Ambient Environment","Local atmosphere. Default off. Global Visual Quality governs geometry.",["ambientEnvironment","ambientComposition","ambientStyle","ambientIntensity","ambientReactivity","ambientMusicMode","ambientMusicStrength","ambientMusicSensitivity","ambientMusicSmoothing","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
+["Music response","Per-effect strength. Requires real PCM spectrum.",["ambientMusicAurora","ambientMusicNebula","ambientMusicMeteor","ambientMusicConstellation","ambientMusicHalo","ambientMusicStream","ambientMusicGround"]],
 ["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds"]],
 ["Aurora & sky","Independent altitude, radius and curtain size. Fixed world Y by default.",["ambientAuroraRadius","ambientAuroraAltitude","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientCelestialIntensity"]],
 ["Nebula","Adjust placement and size.",["ambientNebula","ambientNebulaMix","ambientNebulaSpeed","ambientNebulaDensity","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],

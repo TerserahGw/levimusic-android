@@ -92,7 +92,7 @@ final class AsyncPlayback {
                 .put("backend",backend).put("source",playbackSource).put("recovering",recovering)
                 .put("buffering",wanted&&p!=null&&state.equals("ready")&&p.buffering()).put("intensity",p==null?0:p.intensity())
                 .put("spectrumAvailable",reactive).put("bands",reactive?spectrum.bandsCsv():"").put("trace",reactive?spectrum.traceCsv():"").put("bass",reactive?spectrum.bass:0).put("mid",reactive?spectrum.mid:0).put("treble",reactive?spectrum.treble:0)
-                .put("onset",reactive?spectrum.onset:0).put("beatCount",reactive?spectrum.beatCount:0).put("bpm",reactive?spectrum.bpm:0).put("confidence",reactive?spectrum.confidence:0)
+                .put("energy",reactive?spectrum.energy:0).put("onset",reactive?spectrum.onset:0).put("beatCount",reactive?spectrum.beatCount:0).put("bpm",reactive?spectrum.bpm:0).put("confidence",reactive?spectrum.confidence:0)
                 .put("dsp",p!=null&&"Media3".equals(p.name())).toString();
         }catch(Exception|LinkageError e){snapshot="{\"state\":\"error\"}";}
     }

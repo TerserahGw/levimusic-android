@@ -1,0 +1,20 @@
+#include "../src/MusicReactivity.hpp"
+#include "../src/NativeCandidate26703.hpp"
+#include <cassert>
+#include <limits>
+int main(){
+ lyra_music::Response r;lyra_music::Input s{.8f,.4f,.6f,.9f,.7f,1,true};
+ r.update(s,.1f,2,100,50,50);
+ assert(r.bass>0&&r.energy>0&&r.beat==0);
+ s.serial=2;r.update(s,.1f,2,100,50,50);assert(r.beat>.5f);
+ auto b=r.beat;r.update(s,.1f,2,100,50,50);assert(r.beat<b);
+ assert(r.effect(1,0,2)==0&&r.effect(1,100,0)==0);
+ assert(r.effect(1,100,1)>=r.effect(1,100,2));
+ s.fresh=false;for(int i=0;i<100;++i)r.update(s,.1f,2,100,50,50);
+ assert(r.bass<.001f&&r.beat<.001f&&r.energy<.001f);
+ s.fresh=true;s.bass=std::numeric_limits<float>::quiet_NaN();
+ r.update(s,.1f,0,100,50,50);assert(std::isfinite(r.bass)&&r.effect(0,100,0)==0);
+ assert(lyra_26703::bindings.size()==7&&lyra_26703::buildId.size()==40);
+ for(auto b:lyra_26703::bindings)assert(b.rva%4==0&&lm_world3d::patternBytes(b.pattern)>=32);
+ for(auto p:lm_world3d::profiles)assert(p.buildId!=lyra_26703::buildId);
+}
