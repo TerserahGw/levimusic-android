@@ -102,7 +102,7 @@ inline std::atomic<int> ambientCelestialIntensity{80};
 inline lyra_ambient::Palette ambientTargetPalette=lyra_sky::fallback;
 inline void publishAmbientPalette(const lyra_ambient::Palette& p){std::lock_guard lock(ambientPaletteMutex);ambientTargetPalette=p;}
 // -1 unknown, 0 instrumental/gap estimate, 1 active timed vocal.
-inline std::atomic<int> ambientVocal{-1};
+inline std::atomic<int> ambientVocal{-1},ambientSongPosition{-1},ambientSongDuration{0};
 inline std::atomic<int> ambientDensity{100},ambientRadius{100},ambientAuroraRadius{100},ambientSpread{100},ambientSize{100},ambientGroundRadius{24};
 inline std::atomic<int> ambientMusicMode{2},ambientMusicStrength{60},ambientMusicSensitivity{50},ambientMusicSmoothing{75};
 inline std::array<std::atomic<int>,7> ambientMusicEffect{{100,100,100,100,100,100,100}};
@@ -244,7 +244,7 @@ inline void publishSpectrum(float bass,float mid,float treble,float onset,float 
     audioBass=std::clamp(bass,0.f,1.f);audioMid=std::clamp(mid,0.f,1.f);audioTreble=std::clamp(treble,0.f,1.f);
     audioOnset=std::clamp(onset,0.f,1.f);audioBpm=std::clamp(bpm,0.f,240.f);audioConfidence=std::clamp(confidence,0.f,1.f);
     audioSpectrumReady=true;beatStrength=std::max({audioBass.load(),audioMid.load(),audioTreble.load(),audioOnset.load()});
-    if(count!=beatPulseSerial.load()){beatPulseSerial=count;beatPulseTime=nowMs();}
+    const auto previous=beatPulseSerial.exchange(count);if(count>previous)beatPulseTime=nowMs();else if(count<previous)beatPulseTime=0;
     beatUpdated=nowMs();beatState=3;
 }
 inline void publishAudioEnvelope(float level){
@@ -288,7 +288,7 @@ inline std::string motionDiagnostics(){
 }
 inline std::atomic<int64_t> ambientDiagnosticStamp{0};
 inline std::atomic<unsigned> ambientDiagnosticBudget{0};
-inline std::atomic<int> ambientDiagnosticSky{-1},ambientDiagnosticScene{0};
+inline std::atomic<int> ambientDiagnosticSky{-1},ambientDiagnosticScene{0},ambientDiagnosticPhase{0};
 inline std::string ambientDiagnostics(){
  if(!ambientEnvironment.load())return "Environment: disabled";
  const auto s=lm_immersive::snapshot();
@@ -297,7 +297,7 @@ inline std::string ambientDiagnostics(){
  const auto stamp=ambientDiagnosticStamp.load();
  if(stamp&&nowMs()-stamp<1500){const auto b=ambientDiagnosticBudget.load();out+=" | Sky "+std::to_string(ambientDiagnosticSky.load())+"% | "+std::to_string(b&65535U)+"/"+std::to_string(b>>16)+" quads";}
  else out+=" | Waiting for render";
- if(ambientReactivity.load()&&ambientMusicMode.load()!=0){const int scene=stamp&&nowMs()-stamp<1500?ambientDiagnosticScene.load():0;out+=std::string(" | PCM: ")+(scene==1?"Quiet":scene==2?"Steady":scene==3?"Peak":"waiting");}
+ if(ambientReactivity.load()&&ambientMusicMode.load()!=0){const int scene=stamp&&nowMs()-stamp<1500?ambientDiagnosticScene.load():0;out+=std::string(" | PCM: ")+(scene==1?"Quiet":scene==2?"Steady":scene==3?"Peak":"waiting");const int phase=stamp&&nowMs()-stamp<1500?ambientDiagnosticPhase.load():0;if(phase)out+=std::string(" | ")+(phase==1?"Intro estimate":phase==2?"Lyric cue":phase==3?"Lyric gap":"Outro estimate");}
  return out;
 }
 inline Pose pose;
@@ -1176,7 +1176,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const int selected=ambientStyle.load();
  const auto cover=f.colors[2];
  const int coverChoice=lyra_ambient::coverStyle(cover[0],cover[1],cover[2],.4f);
- if(f.autoStyle==3){if(f.energy>.34f)f.autoStyle=coverChoice;}else if(f.autoStyle==5){if(f.energy<.52f)f.autoStyle=coverChoice;}else if(f.energy>.68f)f.autoStyle=5;else if(f.energy<.20f&&fresh)f.autoStyle=3;else f.autoStyle=coverChoice;
+ if(!fresh||ambientMusicStrength.load()==0)f.autoStyle=coverChoice;else if(f.autoStyle==3){if(f.energy>.34f)f.autoStyle=coverChoice;}else if(f.autoStyle==5){if(f.energy<.52f)f.autoStyle=coverChoice;}else if(f.energy>.68f)f.autoStyle=5;else if(f.energy<.20f&&fresh)f.autoStyle=3;else f.autoStyle=coverChoice;
  // Auto needs a sustained choice before changing, not one frame of color/beat noise.
  if(reset){f.pendingAuto=f.autoStyle;f.autoDwell=.4f;}
  if(f.pendingAuto!=f.autoStyle){f.pendingAuto=f.autoStyle;f.autoDwell=0.f;}else f.autoDwell=std::min(.4f,f.autoDwell+dt);
@@ -1246,7 +1246,9 @@ inline void renderAmbient(void* renderer,void* ctx){
  auto emit=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,float alpha){emitGradient(a,b,c,d,rgb,{alpha,alpha,alpha,alpha});};
  auto billboard=[&](Vec3 pos,float size,float aspect,lm_lyrics_fx::Color rgb,float a){const Vec3 r=basis.right*size,u=basis.up*(size*aspect);emit(pos-r-u,pos+r-u,pos+r+u,pos-r+u,rgb,a);};
  const int vocal=ambientVocal.load();
- f.vocalGain+=((vocal==1?.76f:1.f)-f.vocalGain)*lyra_ambient::response(dt,.45f);
+ const auto phase=lyra_music::songPhase(ambientSongPosition.load(),ambientSongDuration.load(),vocal,ambientPlaying.load());
+ const float phaseTarget=lyra_music::phaseGain(phase,fresh?musicMode:0,ambientMusicStrength.load());
+ f.vocalGain+=((vocal==1?.76f:phaseTarget)-f.vocalGain)*lyra_ambient::response(dt,.65f);
  const float playbackGain=lyra_ambient::fade(f.alpha);
  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain;
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
@@ -1469,7 +1471,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    emit(v(a,rr),v(z,rr),v(z,rr+width),v(a,rr+width),f.effectPalettes[6][size_t(j)%3],groundOpacity*fadeRing);
   }
  }
- ambientDiagnosticBudget=(unsigned(cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticScene=int(f.musicDirector.current);ambientDiagnosticStamp=now;
+ ambientDiagnosticBudget=(unsigned(cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticScene=int(f.musicDirector.current);ambientDiagnosticPhase=int(phase);ambientDiagnosticStamp=now;
  if(!count)return;
  ColorGuard guard(colors);
  tessBegin(tess,nullptr,1,int(count*4),0);

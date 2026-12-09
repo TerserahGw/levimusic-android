@@ -29,6 +29,21 @@ struct SceneDirector {
   gain=approach(gain,1.f+strength*delta,dt,.65f);
  }
 };
+enum class SongPhase { Unknown, Intro, VocalCue, InstrumentalGap, Outro };
+// Timing/lyric evidence only; a gap does not prove absence of vocals.
+inline SongPhase songPhase(int position,int duration,int cue,bool playing){
+ if(!playing||position<0)return SongPhase::Unknown;
+ if(cue==1)return SongPhase::VocalCue;
+ if(cue<0)return SongPhase::Unknown;
+ const int edge=duration>0?std::clamp(duration/20,1500,8000):3000;
+ if(position<edge)return SongPhase::Intro;
+ if(duration>0&&position>=duration-edge)return SongPhase::Outro;
+ return SongPhase::InstrumentalGap;
+}
+inline float phaseGain(SongPhase phase,int mode,int strength){
+ const float delta=phase==SongPhase::Intro?-.18f:phase==SongPhase::Outro?-.24f:phase==SongPhase::InstrumentalGap?.10f:0.f;
+ return 1.f+delta*(mode==1?1.f:mode==2?.55f:0.f)*std::clamp(strength,0,100)*.01f;
+}
 struct Response{
  float bass=0,mid=0,treble=0,onset=0,energy=0,beat=0,slowEnergy=0,analysisEnergy=0;
  uint64_t serial=0;bool active=false;

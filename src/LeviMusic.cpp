@@ -6187,7 +6187,7 @@ private:
                     const int end=line.endMs>line.ms?std::min(line.endMs,next):std::min(next,line.ms+6000);
                     if(elapsed<end&&!line.line.empty())vocal=1;break;}
             }
-            lm_world3d::ambientVocal=vocal;
+            lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
         }
         const uint32_t ambientPrimary=paletteColor(ambientPalette[0]);
         const uint32_t ambientSecondary=paletteColor(ambientPalette[1]);

@@ -18,6 +18,13 @@ int main(){
  s.fresh=true;s.energy=.95f;s.serial=10;
  for(int i=0;i<50;++i)lowStrength.update(s,.1f,1,20,50,50);
  assert(lowStrength.energy<.21f&&lowStrength.analysisEnergy>.9f);
+ using Phase=lyra_music::SongPhase;
+ assert(lyra_music::songPhase(1000,180000,0,true)==Phase::Intro);
+ assert(lyra_music::songPhase(50000,180000,1,true)==Phase::VocalCue);
+ assert(lyra_music::songPhase(50000,180000,0,true)==Phase::InstrumentalGap);
+ assert(lyra_music::songPhase(178000,180000,0,true)==Phase::Outro);
+ assert(lyra_music::songPhase(1000,180000,-1,true)==Phase::Unknown);
+ assert(lyra_music::phaseGain(Phase::Intro,0,100)==1.f);
  lyra_music::SceneDirector director;
  for(int i=0;i<20;++i)director.update(true,.05f,.1f,1);
  assert(director.current==lyra_music::EnergyScene::Quiet&&director.gain<1.f);
