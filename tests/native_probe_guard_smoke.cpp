@@ -15,6 +15,10 @@ int main(){
     int out=0;assert(m.read(address,out)&&out==123);
     assert(!m.contains(address+page,1)&&!m.contains(address+page-1,2));
     assert(!m.contains(address,4,true)&&m.contains(reinterpret_cast<uintptr_t>(&fixture),4,true));
+    assert(m.contains(address,4,false,true));
+    assert(!m.contains(reinterpret_cast<uintptr_t>(&fixture),4,false,true));
+    assert(mprotect(p,page,PROT_READ)==0);
+    assert(m.refresh(1300)&&m.contains(address,4)&&!m.contains(address,4,false,true));
     assert(!m.contains(0,4)&&!m.contains(UINTPTR_MAX,4));
     assert(munmap(p,page*2)==0);
     assert(m.refresh(1600)&&!m.contains(address,4));
