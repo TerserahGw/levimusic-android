@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include "LyricsMotionTracking.hpp"
 namespace lyra_ambient {
 struct Budget{int count;float radius,height;int segments;};
 inline Budget budget(int quality,int pressure,float frameMs){
@@ -50,15 +51,21 @@ struct FramePressure {
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
 template<class V> struct SpatialMotion{
  V center{},velocity{},sample{},target{};int64_t stamp=0;bool ready=false;
+ lm_lyrics_motion::RenderPosition<V> render;
  void update(V p,int64_t sampleAt,int64_t now,float dt,bool reset){
-  if(reset||!ready){center=sample=p;velocity=target={};stamp=sampleAt;ready=true;return;}
-  if(sampleAt>stamp){target=(p-sample)*(1.f/std::clamp(float(sampleAt-stamp)*.001f,.01f,.25f));sample=p;stamp=sampleAt;}
-  if(now-stamp>250)target={};
+  if(!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z))return;
+  if(reset||!ready){center=sample=p;velocity=target={};stamp=sampleAt;ready=true;render={};render.update(p,velocity,0.f,true);return;}
+  if(sampleAt>stamp){
+   const float elapsed=float(sampleAt-stamp)*.001f;
+   const V delta=p-sample;
+   if(lm_lyrics_motion::length(delta)>std::max(8.f,elapsed*150.f)){center=sample=p;velocity=target={};stamp=sampleAt;render.update(p,velocity,0.f,true);return;}
+   target=elapsed>.35f?V{}:delta*(1.f/std::max(elapsed,.01f));sample=p;stamp=sampleAt;
+  }
+  if(now-stamp>150)target=target*std::clamp(1.f-float(now-stamp-150)/150.f,0.f,1.f);
   const float speed=std::sqrt(target.x*target.x+target.y*target.y+target.z*target.z);if(speed>150.f)target=target*(150.f/speed);
   velocity.x+=(target.x-velocity.x)*response(dt,.12f);velocity.z+=(target.z-velocity.z)*response(dt,.12f);velocity.y+=(target.y-velocity.y)*response(dt,.20f);
   const V predicted=sample+velocity*std::clamp(float(now-stamp)*.001f,0.f,.075f);
-  center=center+velocity*std::clamp(dt,0.f,.1f);const V err=predicted-center;
-  center.x+=err.x*response(dt,.18f);center.z+=err.z*response(dt,.18f);center.y+=err.y*response(dt,.25f);
+  center=render.update(predicted,velocity,dt*1000.f,false,.85f);
  }
 };
 inline float approach(float v,float target,float dt,float duration){const float step=std::clamp(dt,0.f,.2f)/std::max(duration,.01f);return v+std::clamp(target-v,-step,step);}

@@ -21,6 +21,12 @@ int main(){
  assert(!m.observe({0,0,40},2000)&&m.speed==speed);
  assert(!m.observe({0,std::numeric_limits<float>::quiet_NaN(),40},2025)&&m.time==2000&&m.speed==speed);
  assert(m.freshSpeed(1999)==speed&&length(m.renderPrediction(1999,45))==0.f);
+ assert(!m.observe({0,0,38},1950)&&m.time==2000);
+ // 20 Hz samples against uneven 60/30 Hz render cadence and vertical flight.
+ RenderPosition<V> continuous;V prior{};int elapsed=0;float maxCorrection=0.f;
+ for(int i=0;i<240;++i){const int dt=i%3==0?33:16;elapsed+=dt;const float tick=float(elapsed/50*50)*.001f;const V target{0,15.f*tick,40.f*tick};const V v{0,15,40};const auto next=continuous.update(target,v,float(dt),i==0);if(i>0){maxCorrection=std::max(maxCorrection,length(next-prior-v*(float(dt)*.001f)));assert(length(next-target)<4.f);}prior=next;}
+ assert(maxCorrection<.7f);
+ assert(continuous.update({500,100,0},{},16,true).x==500.f);
  assert(length(m.prediction(2045,45))<=.651f);
  assert(length(m.renderPrediction(2045,45))>1.6f&&length(m.renderPrediction(2045,45))<1.9f);
  assert(m.freshSpeed(2500)==0&&length(m.prediction(2500,45))==0);

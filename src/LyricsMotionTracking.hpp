@@ -12,7 +12,7 @@ template<class V> struct MotionState{
     // divide by frame time or decay velocity on duplicate samples.
     bool observe(V p,int64_t stamp){
         discontinuity=false;teleport=false;
-        if(stamp<=0||!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||stamp==time)return false;
+        if(stamp<=0||!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||stamp<=time)return false;
         const auto elapsed=stamp-time;
         if(!time||elapsed<=0||elapsed>350){teleport=time&&length(p-sample)>std::max(8.f,float(std::max<int64_t>(elapsed,0))*.10f);sample=p;time=stamp;velocity={};speed=0;discontinuity=elapsed>350;return true;}
         const float dt=float(elapsed)*.001f;
@@ -42,6 +42,27 @@ template<class V> struct MotionState{
         if(!time||now<time||now-time>150||discontinuity)return {};
         const float ms=float(std::clamp<int64_t>(now-time,0,std::clamp(lead,0,75)));
         return limit(velocity*(ms*.001f),.65f);
+    }
+};
+// Continuous render-space player estimate. Tick corrections must not be
+// applied as instantaneous displacements, especially during Elytra pitch changes.
+// Integrate measured velocity once per frame; bound measurement correction
+// separately from real travel. The caller resets only on identity/teleport.
+template<class V> struct RenderPosition {
+    V value{};bool known=false;
+    V update(V target,V velocity,float dt,bool reset,float strength=.7f){
+        if(!std::isfinite(target.x)||!std::isfinite(target.y)||!std::isfinite(target.z))return value;
+        if(!known||reset){value=target;known=true;return value;}
+        const float seconds=std::clamp(dt,0.f,100.f)*.001f;
+        const float speed=length(velocity);
+        const V integrated=value+velocity*seconds;
+        const V error=target-integrated;
+        const float distance=length(error);
+        const float tau=(95.f+85.f*std::clamp(strength,0.f,1.f))/(1.f+std::min(2.f,distance*.23f));
+        const float gain=1.f-std::exp(-seconds*1000.f/tau);
+        const float cap=(1.6f+std::min(32.f,speed*.22f+distance*1.8f))*seconds;
+        value=integrated+limit(error*gain,cap);
+        return value;
     }
 };
 inline bool supportedLayout(int mode){return mode>=1&&mode<=8&&mode!=5;}

@@ -889,6 +889,8 @@ struct Scene{
     lm_lyrics_motion::Spring<Vec3> trajectoryShift;
     int previousTracking=-1;
     lm_lyrics_motion::VisualPlayer<Vec3> visualPlayer;
+    lm_lyrics_motion::RenderPosition<Vec3> continuousPlayer;
+    float continuousWeight=0.f;
     Vec3 flightForward{0,0,1},smoothGaze{0,0,1};
     lm_lyrics_motion::CameraMotion<Vec3> cameraMotion;
     int cameraMotionView=-1;
@@ -1350,10 +1352,8 @@ struct ColorGuard{
     ~ColorGuard(){std::memcpy(holder,saved.data(),16);}
 };
 // Separate local-only pass: no entities, block lookups, shader or world writes.
-inline void renderAmbient(void* renderer,void* ctx){
+inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now){
  if(!ambientEnvironment.load()||!installed.load(std::memory_order_acquire)||!profile||!valid(renderer)||!valid(ctx))return;
- const int64_t now=nowMs();
- Pose view;{std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
  if(!view.world||!view.time||now-view.time>1500)return;
  if(native26703Active.load(std::memory_order_relaxed)&&!currentPose26703(view,now))return;
  auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
@@ -1470,7 +1470,8 @@ inline void renderAmbient(void* renderer,void* ctx){
  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain;
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
  const float speed=std::sqrt(magnitude2(f.velocity));
- const float entry=std::clamp(.65f-speed*.016f,.14f,.65f);
+ // A minimum fade avoids popping on fast particle recycling during glide.
+ const float entry=std::clamp(.65f-speed*.009f,.28f,.65f);
  const unsigned custom=(ambientStars.load()?1U:0U)|(ambientPetals.load()?2U:0U)|(ambientFireflies.load()?4U:0U)|(ambientAurora.load()?8U:0U)|(ambientDust.load()?16U:0U);
  const float sizeScale=std::clamp(ambientSize.load(),50,200)*.01f;
  for(int i=0;i<budget.count;++i){
@@ -1700,9 +1701,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool exact26703=native26703Active.load(std::memory_order_relaxed);
     if(exact26703)nativeTrace26703(12,"original render begin");
     if(originalRender)originalRender(renderer,ctx,arg);
+    const int64_t now=nowMs();
     if(exact26703){
         nativeTrace26703(13,"original render returned");
-        const auto now=nowMs();
         const auto tick=lastPlayerTick.load();
         if(!installed.load(std::memory_order_acquire)||!lastPlayerWorld.load()||
            !tick||now<tick||now-tick>1000)return;
@@ -1710,23 +1711,24 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Do not resolve materials just because a loading/world frame ran.
         if(!material&&!cuePlaying.load()&&!ambientPlaying.load())return;
         if(!valid(renderer)||!valid(ctx)||!nativeRenderContext26703(renderer,ctx))return;
-        // Check the published pose against the live identity before either
-        // visual pass. No stage control or legacy material fallback.
-        Pose view;
-        {std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
-        if(!currentPose26703(view,now))return;
-        nativeTrace26703(14,"render context accepted");
     }
-    renderAmbient(renderer,ctx);
+    // Both render passes consume one coherent pose. For the exact native
+    // profile a briefly contended pose lock may reuse only a recent snapshot
+    // whose actor/world are still validated by the original identity guard.
+    static thread_local Pose cachedPose{};
+    Pose view;
+    {std::unique_lock lock(poseMutex,std::try_to_lock);
+     if(lock){view=pose;cachedPose=view;}
+     else if(exact26703&&now>=cachedPose.time&&now-cachedPose.time<=100&&currentPose26703(cachedPose,now))view=cachedPose;
+     else return;}
+    if(!view.world||!view.time||now-view.time>1500)return;
+    if(exact26703){if(!currentPose26703(view,now))return;nativeTrace26703(14,"render context accepted");}
+    renderAmbient(renderer,ctx,view,now);
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;
     const auto cpuStart=Clock::now();
     renderStage=1;
-    const int64_t now=nowMs();
-    Pose view;
-    {std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
-    if(!view.world||!view.time||now-view.time>1500)return;
-    if(exact26703&&!currentPose26703(view,now))return;
+    if(exact26703&&!currentPose26703(view,nowMs()))return;
     // Immutable cue payload is copied only when publish changes its serial.
     // Clock/playing/preview state is still sampled under the lock every frame.
     struct CueSnapshot {uint64_t serial=0;bool known=false;std::string text,reading;std::vector<lm_timing::WordCue> words;};
@@ -1755,7 +1757,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const uint64_t gen=generation.load();
     const bool identityReset=scene.generation!=gen||scene.world!=view.world||scene.player!=view.player
         ||scene.renderer!=reinterpret_cast<uintptr_t>(rp)||now-scene.lastFrame>1500;
-    if(identityReset){scene.nativeGlide={};scene.movement={};scene.movementBlend=0.f;scene.movementLatched=false;scene.visualPlayer={};scene.flightKnown=false;scene.perspective=-1;scene.perspectiveHold=0.f;scene.forwardSpan=0.f;scene.lowPosture=0.f;scene.verticalFlight=false;scene.flightComposition={};scene.flightCenterAnchor={};scene.flightCenterView=-1;scene.flightVerticalBias=0.f;scene.flightVerticalWeight=0.f;scene.flightQuality=1.f;}
+    if(identityReset){scene.nativeGlide={};scene.movement={};scene.movementBlend=0.f;scene.movementLatched=false;scene.visualPlayer={};scene.continuousPlayer={};scene.continuousWeight=0.f;scene.flightKnown=false;scene.perspective=-1;scene.perspectiveHold=0.f;scene.forwardSpan=0.f;scene.lowPosture=0.f;scene.verticalFlight=false;scene.flightComposition={};scene.flightCenterAnchor={};scene.flightCenterView=-1;scene.flightVerticalBias=0.f;scene.flightVerticalWeight=0.f;scene.flightQuality=1.f;}
     scene.movement.observe(view.position,view.time);
     const float speed=scene.movement.freshSpeed(now);
     const int selectedTracking=lyricTrackingMode.load();
@@ -1779,8 +1781,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float readability=lyricV3Readability.load()?adaptive:0.f;
     const float fxAdapt=lyricV3Budget.load()?adaptive:0.f;
     const float stability=float(lyricV4Stability.load())*.01f;
-    const Vec3 predicted=adaptiveAllowed&&lyricV3Prediction.load()?
+    const Vec3 rawPrediction=adaptiveAllowed&&lyricV3Prediction.load()?
         scene.movement.renderPrediction(now,lyricV3Lead.load()):Vec3{};
+    const bool continuousReset=identityReset||scene.movement.teleport;
+    const Vec3 continuous=scene.continuousPlayer.update(view.position+rawPrediction,velocity,frameDelta,continuousReset,.85f);
+    const float continuousTarget=adaptiveAllowed&&lyricV3Prediction.load()&&lyricUniversalStabilizer.load()?std::clamp((speed-6.f)/16.f,0.f,1.f):0.f;
+    if(continuousReset)scene.continuousWeight=continuousTarget;
+    else scene.continuousWeight+=(continuousTarget-scene.continuousWeight)*lm_lyrics_motion::response(frameDelta,180.f);
+    // Never hard-switch between sampled and continuous player origin.
+    const Vec3 predicted=lm_lyrics_motion::mix(rawPrediction,continuous-view.position,scene.continuousWeight);
     const Vec3 visualPlayer=scene.visualPlayer.update(cam,view.position,predicted,frameDelta,
         identityReset||scene.movement.teleport,stability);
     Pose visualView=view;visualView.position=visualPlayer;
@@ -2348,7 +2357,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(adaptive>.012f&&forwardEnabled&&flightStyle!=1&&!frontView&&!verticalPlacement&&alignment>.35f){
         const Vec3 desired=cam+cameraWorld(rawBasis,{angularX*desiredDepth,angularY*desiredDepth,desiredDepth});
         const Vec3 world=scene.flightCenterAnchor.update(cam,desired,rawBasis.forward,nearFlight,dt,true,reseed);
-        desiredDepth=std::clamp(dot(world-cam,rawBasis.forward),nearFlight,std::max(nearFlight,forwardDistance));
+        const float approachDepth=std::clamp(dot(world-cam,rawBasis.forward),nearFlight,std::max(nearFlight,forwardDistance));
+        // High-speed approach repeatedly hits its near plane. Blend toward a
+        // stable depth during fast glide while retaining approach at walking speed.
+        const float glideDepth=lyricUniversalStabilizer.load()?smoothstep(std::clamp((speed-10.f)/22.f,0.f,1.f)):.0f;
+        desiredDepth=approachDepth+(desiredDepth-approachDepth)*glideDepth;
         if(thirdView)desiredDepth=std::max(desiredDepth,forwardDistance*.76f);
     }else scene.flightCenterAnchor={};
     const Vec3 composedCenter=scene.flightComposition.update({angularX,angularY,desiredDepth},dt,cameraReset||!scene.flightComposition.known,stability);
