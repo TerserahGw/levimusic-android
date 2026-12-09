@@ -3445,8 +3445,11 @@ public:
             std::filesystem::create_directories(self_.getConfigDir()/"music");
             {std::ifstream counts(self_.getConfigDir()/"play-counts.dat");std::string id;int count;while(localPlayCounts_.size()<5000&&counts>>std::quoted(id)>>count)if(id.size()<351&&count>0)localPlayCounts_[id]=std::min(count,1000000);}
             {std::ifstream data(self_.getConfigDir()/"listening-v1.dat");long long day=0,ms=0;data>>listeningTotal_;listeningTotal_=std::max(0LL,listeningTotal_);while(listeningDays_.size()<32&&data>>day>>ms)if(day>0&&ms>=0&&ms<=86400000LL)listeningDays_[day]=ms;}
+            int diagnostic=1;
+            try{diagnostic=std::clamp(std::stoi(remembered("native26703Stage","1")),0,5);}catch(...){}
+            lm_world3d::configureNative26703(self_.getConfigDir().string(),diagnostic);
             auto image=lm_world3d::findImage();
-            const bool modernGame=image.selected&&(image.selected->name=="1.26.66.1"||image.selected->name=="1.26.70.3");
+            const bool modernGame=image.selected&&image.selected->name=="1.26.66.1";
             autoModernDefault_=lyra_device::modernDefault(deviceTier_,modernGame);
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
         }catch(...){}
@@ -3573,6 +3576,7 @@ public:
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
+            .config("native26703Stage","26.70.3 Recovery Stage (restart; 0 safe / 1 pose / 2 environment / 3 render / 4 material / 5 experimental 3D)",pl::modmenu::ConfigType::SliderInt,remembered("native26703Stage","1"),"0","5")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
             .config("crossfade","Experimental Crossfade [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
             .config("audioQuality","Audio quality: 0 Auto / 1 Low / 2 Normal / 3 High",pl::modmenu::ConfigType::SliderInt,remembered("audioQuality","0"),"0","3")
@@ -4297,6 +4301,8 @@ private:
             romanizeLyrics_=v=="true"||v=="1";
             lyricsRebuild_=true;
             cv_.notify_all();
+        } else if(k=="native26703Stage"){
+            // Persisted above; apply only on the next process start.
         } else if(k=="worldLyrics3D") {
             worldLyrics3D_=v=="true"||v=="1";
             lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
