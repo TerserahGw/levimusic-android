@@ -278,6 +278,7 @@ struct Pose{float pitch=0,yaw=0;uintptr_t player=0,world=0;int64_t time=0;Vec3 p
 using FlightFlagFn=bool(*)(const void*);
 inline FlightFlagFn nativeIsGliding=nullptr,nativeOnGround=nullptr;
 inline bool nativeCameraVerified=false;
+inline size_t nativeCameraForwardOffset=0x1178,nativeCameraUpOffset=0x1184;
 inline std::atomic<int64_t> motionDiagnosticStamp{0};
 inline std::atomic<int> motionDiagnosticView{-1},motionDiagnosticCamera{0},motionDiagnosticGlide{-1};
 inline std::atomic<float> motionDiagnosticSpeed{0.f},motionDiagnosticFrame{0.f};
@@ -1070,7 +1071,8 @@ inline CameraBasis cameraBasis(Pose view,Vec3 cam,int forceThird=-1){
 inline CameraBasis checkedCameraBasis(void* rendererPlayer,CameraBasis fallback,bool& used){
     used=false;
     if(!nativeCameraVerified||!valid(rendererPlayer))return fallback;
-    const auto f=read<Vec3>(rendererPlayer,0x1178),u=read<Vec3>(rendererPlayer,0x1184);
+    const auto f=read<Vec3>(rendererPlayer,nativeCameraForwardOffset),
+               u=read<Vec3>(rendererPlayer,nativeCameraUpOffset);
     CameraBasis result{};
     used=lm_native_camera::basis(f,u,fallback.forward,result.forward,result.right,result.up);
     return used?result:fallback;
@@ -3075,7 +3077,10 @@ inline Image findImage(){
         for(size_t i=0;i<image.count;++i){const auto& h=image.headers[i];
             auto start=image.base+h.p_vaddr;
             if(h.p_type!=PT_NOTE||!image.contains(start,h.p_memsz,PF_R))continue;
-            image.candidate26703=image.candidate26703||matchesBuildId({reinterpret_cast<const uint8_t*>(start),size_t(h.p_memsz)},lyra_26703::buildId);
+            if(matchesBuildId({reinterpret_cast<const uint8_t*>(start),size_t(h.p_memsz)},lyra_26703::buildId)){
+                image.candidate26703=true;
+                if(lyra_26703::hookReady)image.selected=&lyra_26703::profile;
+            }
             for(const auto& prof:profiles)
                 if(matchesBuildId({reinterpret_cast<const uint8_t*>(start),size_t(h.p_memsz)},prof.buildId))
                     image.selected=&prof;
@@ -3091,7 +3096,7 @@ inline void prepare(){
         state=State::Unsupported;return;
     }
     candidate26703Matches=-1;
-    if(image.candidate26703){
+    if(image.candidate26703&&!lyra_26703::hookReady){
         int verified=0;
         for(const auto& b:lyra_26703::bindings){
             const auto at=image.base+b.rva;const auto n=patternBytes(b.pattern);
@@ -3102,8 +3107,9 @@ inline void prepare(){
         state=State::Unsupported;return;
     }
     const bool exact26661=image.selected&&image.selected->name=="1.26.66.1";
+    const bool exact26703=image.selected==&lyra_26703::profile;
 #if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
-    lm_immersive::prepare(image.base,exact26661);
+    lm_immersive::prepare(image.base,exact26661,exact26703);
 #endif
     std::array<uintptr_t,BindingCount> addresses{};
     auto exact=[&](const Profile& candidate){
@@ -3181,6 +3187,7 @@ inline void prepare(){
     if(!image.contains(group,sizeof(void*),PF_R)){state=State::BindingMismatch;return;}
     profile=selected;materialGroup=reinterpret_cast<void*>(group);
     nativeIsGliding=nullptr;nativeOnGround=nullptr;nativeCameraVerified=false;
+    nativeCameraForwardOffset=0x1178;nativeCameraUpOffset=0x1184;
     // Exact ELF identity and exact function-entry bytes are required. Do not
     // carry these bindings to a signature-compatible hotfix automatically.
     if(exact26661&&selected==image.selected){
@@ -3200,6 +3207,28 @@ inline void prepare(){
         nativeCameraVerified=verified(0xb7d02a8,"75 7A 11 BD 72 12 43 FD 10 2A 33 1E 76 7E 11 BD")&&
             verified(0xb7d02bc,"77 82 11 BD 67 86 11 BD 70 8A 11 BD")&&verified(0xb7d02cc,"71 8E 11 BD");
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","Native camera reader binding=%d",int(nativeCameraVerified));
+    }
+    if(exact26703&&selected==image.selected){
+        auto verified=[&](uintptr_t rva,std::string_view pattern){
+            const auto addr=image.base+rva;const auto size=patternBytes(pattern);
+            return image.contains(addr,size,PF_R|PF_X)&&
+                matchesPattern({reinterpret_cast<const uint8_t*>(addr),size},pattern);
+        };
+        if(verified(lyra_26703::isGlidingRva,"01 04 80 52 79 EA 0A 14")&&
+           verified(lyra_26703::onGroundRva,"09 04 40 F9 0A 14 8F 52 0A 52 B8 72 2B A1 43 A9")){
+            nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+lyra_26703::isGlidingRva);
+            nativeOnGround=reinterpret_cast<FlightFlagFn>(image.base+lyra_26703::onGroundRva);
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","Exact 1.26.70.3 read-only native flight bindings enabled");
+        }else __android_log_print(ANDROID_LOG_WARN,"LeviMusicFlight","1.26.70.3 native flight bindings rejected");
+        nativeCameraVerified=
+            verified(lyra_26703::cameraEvidenceRva,"75 82 11 BD 72 16 43 FD 10 2A 33 1E 76 86 11 BD")&&
+            verified(lyra_26703::cameraEvidenceRva+0x14,"77 8A 11 BD 67 8E 11 BD 70 92 11 BD")&&
+            verified(lyra_26703::cameraEvidenceRva+0x24,"71 96 11 BD");
+        if(nativeCameraVerified){
+            nativeCameraForwardOffset=lyra_26703::cameraForward;
+            nativeCameraUpOffset=lyra_26703::cameraUp;
+        }
+        __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","1.26.70.3 native camera reader binding=%d",int(nativeCameraVerified));
     }
     tessBegin=reinterpret_cast<TessBegin>(addresses[Begin]);
     tessColor=reinterpret_cast<TessColor>(addresses[Color]);

@@ -1,8 +1,10 @@
 #pragma once
 #include "WorldLyricsBindings.hpp"
 namespace lyra_26703 {
-// Static candidates from the user-provided ARM64 ELF. Never install hooks
-// from these entries until the Actor and render-context ABI is audited.
+// Exact bindings from the user-provided 1.26.70.3 ARM64 ELF.  Every object
+// offset below is backed by a second, independently matched 1.26.66.1 code
+// path; scripts/audit_native_26703.py asserts the actual AArch64 loads and
+// branch targets before this profile is accepted by CI.
 inline constexpr std::string_view buildId="c49cfa3e05869104c8915406b8865945b9d9c8a7";
 inline constexpr std::string_view sha256="0ce861be6f1cee8b7d401c858bdbe5c76b0a35c72f1186d2e794e6c4b5cbae3d";
 inline constexpr std::array<lm_world3d::Binding,7> bindings{{
@@ -14,9 +16,15 @@ inline constexpr std::array<lm_world3d::Binding,7> bindings{{
  {0xad0bca8,"FD 7B BC A9 FC 5F 01 A9 F6 57 02 A9 F4 4F 03 A9 FD 03 00 91 FF C3 09 D1 57 D0 3B D5 F6 03 00 AA E0 03 01 AA E8 16 40 F9 F4 03 03 AA F5 03 02 AA"},
  {0x900662c,"80 8C 05 B0 00 20 2C 91 A1 83 00 D1 A2 43 01 D1 E4 83 01 91 E3 03 14 AA 25 00 80 52 22 D1 46 94 F4 37 40 F9 FF 7F 06 A9 F4 06 00 B4 81 22 00 91"}
 }};
-inline constexpr size_t rendererPlayerCandidate=0x440,cameraCandidate=0x61c;
-// Function calling conventions and the renderer/camera reads have static
-// instruction evidence. Actor component, level, tessellator ownership,
-// BlockSource and flight/water layouts do not, so this must stay disabled.
-inline constexpr bool hookReady=false;
+inline constexpr size_t rendererPlayer=0x440,camera=0x61c,tessellator=0xb0;
+inline constexpr size_t stateVector=0x230,rotation=0x240,level=0x1f0;
+inline constexpr size_t dimension=0x1e0,blockSource=0xd0,solidVtableSlot=0x1c0;
+inline constexpr size_t cameraForward=0x1180,cameraUp=0x118c;
+inline constexpr uintptr_t isGlidingRva=0xf2ae3a0,onGroundRva=0xface91c;
+inline constexpr uintptr_t waterRva=0xf5691e4,solidRva=0xfca1bf8;
+inline constexpr uintptr_t cameraEvidenceRva=0xad75088;
+inline constexpr lm_world3d::Profile profile{
+ "1.26.70.3",buildId,rendererPlayer,camera,tessellator,rotation,level,bindings
+};
+inline constexpr bool hookReady=true;
 }

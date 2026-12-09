@@ -33,7 +33,10 @@ int main(){
  for(int i=0;i<30;++i)director.update(false,.9f,.1f,1);
  assert(director.current==lyra_music::EnergyScene::Unknown&&std::abs(director.gain-1.f)<.01f);
  assert(lyra_26703::bindings.size()==7&&lyra_26703::buildId.size()==40&&lyra_26703::sha256.size()==64);
- assert(!lyra_26703::hookReady);
+ assert(lyra_26703::hookReady);
+ assert(lyra_26703::profile.rendererPlayer==0x440&&lyra_26703::profile.camera==0x61c);
+ assert(lyra_26703::profile.tessellator==0xb0&&lyra_26703::profile.rotation==0x240&&lyra_26703::profile.level==0x1f0);
+ assert(lyra_26703::stateVector==0x230&&lyra_26703::solidVtableSlot==0x1c0);
  for(auto b:lyra_26703::bindings)assert(b.rva%4==0&&lm_world3d::patternBytes(b.pattern)>=32);
  for(auto p:lm_world3d::profiles)assert(p.buildId!=lyra_26703::buildId);
 }

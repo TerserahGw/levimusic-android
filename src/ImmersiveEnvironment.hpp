@@ -21,6 +21,7 @@ inline std::atomic<bool> enabled{false},supported{false};
 inline std::atomic<IsInWaterFn> isInWater{nullptr};
 inline std::atomic<IsSolidFn> isSolid{nullptr};
 inline uintptr_t imageBase=0;
+inline size_t dimensionOffset=0x1e0,blockSourceOffset=0xd0,solidVtableSlot=0x1b8;
 inline int64_t nowMs(){
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -33,37 +34,43 @@ inline void* playerRegion(void* player){
     if(!maps.ensure(nowMs()))return nullptr;
     const auto actor=reinterpret_cast<uintptr_t>(player);
     uintptr_t dimension=0,source=0,vtable=0,target=0;
-    if(!plausible(actor)||!maps.read(actor+0x1E0,dimension)||!plausible(dimension))return nullptr;
-    // Only use existing exact-profile fields. The dispatch slot is decoded
-    // from the already audited isSolid instruction (ldr x4,[x9,#0x1b8]).
-    if(!maps.read(dimension+0xD0,source)||!plausible(source)||
+    if(!plausible(actor)||!maps.read(actor+dimensionOffset,dimension)||!plausible(dimension))return nullptr;
+    // Only use exact-profile fields. The dispatch slot is decoded from the
+    // selected build's audited isSolid instruction (0x1b8 or 0x1c0).
+    if(!maps.read(dimension+blockSourceOffset,source)||!plausible(source)||
        !maps.read(source,vtable)||!plausible(vtable)||
-       !maps.read(vtable+0x1B8,target)||!target||!maps.contains(target,4,true))return nullptr;
+       !maps.read(vtable+solidVtableSlot,target)||!target||!maps.contains(target,4,true))return nullptr;
     return reinterpret_cast<void*>(source);
 }
-inline void prepare(uintptr_t base,bool exact26661){
+inline void prepare(uintptr_t base,bool exact26661,bool exact26703=false){
     supported=false;isInWater=nullptr;isSolid=nullptr;imageBase=base;
-    if(!base||!exact26661)return;
+    dimensionOffset=0x1e0;blockSourceOffset=0xd0;solidVtableSlot=0x1b8;
+    if(!base||(!exact26661&&!exact26703))return;
     // This full query checks both the live actor state and the block at the
     // actor's current position. The old +0xFD8DB60 entry only checked an ECS
     // component and could remain true after the player left water.
-    constexpr uintptr_t waterRva=0xFD8DB68;
-    constexpr uintptr_t solidRva=0x10374160;
+    const uintptr_t waterRva=exact26703?0xF5691E4:0xFD8DB68;
+    const uintptr_t solidRva=exact26703?0xFCA1BF8:0x10374160;
+    if(exact26703)solidVtableSlot=0x1c0;
     constexpr uint8_t waterSignature[]{0xff,0x43,0x01,0xd1,0xfd,0x7b,0x02,0xa9,
         0xf6,0x57,0x03,0xa9,0xf4,0x4f,0x04,0xa9,0xfd,0x83,0x00,0x91};
-    constexpr uint8_t solidSignature[]{0x09,0x00,0x40,0xf9,0x23,0x08,0x40,0xb9,
+    constexpr uint8_t solid26661[]{0x09,0x00,0x40,0xf9,0x23,0x08,0x40,0xb9,
         0x28,0x08,0x40,0x29,0x24,0xdd,0x40,0xf9,0xe1,0x03,0x08,0x2a,0x80,0x00,0x1f,0xd6};
+    constexpr uint8_t solid26703[]{0x09,0x00,0x40,0xf9,0x23,0x08,0x40,0xb9,
+        0x28,0x08,0x40,0x29,0x24,0xe1,0x40,0xf9,0xe1,0x03,0x08,0x2a,0x80,0x00,0x1f,0xd6};
     const auto* water=reinterpret_cast<const uint8_t*>(base+waterRva);
     const auto* solid=reinterpret_cast<const uint8_t*>(base+solidRva);
     lyra_probe::ReadableMaps maps;
     if(!maps.refresh(nowMs()))return;
     const bool waterOk=maps.contains(base+waterRva,sizeof(waterSignature),true)&&std::memcmp(water,waterSignature,sizeof(waterSignature))==0;
-    const bool solidOk=maps.contains(base+solidRva,sizeof(solidSignature),true)&&std::memcmp(solid,solidSignature,sizeof(solidSignature))==0;
+    const uint8_t* solidSignature=exact26703?solid26703:solid26661;
+    const bool solidOk=maps.contains(base+solidRva,sizeof(solid26661),true)&&std::memcmp(solid,solidSignature,sizeof(solid26661))==0;
     if(waterOk)isInWater=reinterpret_cast<IsInWaterFn>(base+waterRva);
     if(solidOk)isSolid=reinterpret_cast<IsSolidFn>(base+solidRva);
     supported=solidOk;
     __android_log_print(solidOk&&waterOk?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"LeviMusicImmersive",
-        "environment bindings water=%d solid=%d",int(waterOk),int(solidOk));
+        "environment bindings build=%s water=%d solid=%d slot=0x%zx",
+        exact26703?"1.26.70.3":"1.26.66.1",int(waterOk),int(solidOk),solidVtableSlot);
 }
 
 struct Snapshot {
