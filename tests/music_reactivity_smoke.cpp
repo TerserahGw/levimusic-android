@@ -14,6 +14,13 @@ int main(){
  assert(r.bass<.001f&&r.beat<.001f&&r.energy<.001f);
  s.fresh=true;s.bass=std::numeric_limits<float>::quiet_NaN();
  r.update(s,.1f,0,100,50,50);assert(std::isfinite(r.bass)&&r.effect(0,100,0)==0);
+ lyra_music::SceneDirector director;
+ for(int i=0;i<20;++i)director.update(true,.05f,.1f,1);
+ assert(director.current==lyra_music::EnergyScene::Quiet&&director.gain<1.f);
+ for(int i=0;i<20;++i)director.update(true,.9f,.1f,1);
+ assert(director.current==lyra_music::EnergyScene::Peak&&director.gain>1.f);
+ for(int i=0;i<30;++i)director.update(false,.9f,.1f,1);
+ assert(director.current==lyra_music::EnergyScene::Unknown&&std::abs(director.gain-1.f)<.01f);
  assert(lyra_26703::bindings.size()==7&&lyra_26703::buildId.size()==40);
  for(auto b:lyra_26703::bindings)assert(b.rva%4==0&&lm_world3d::patternBytes(b.pattern)>=32);
  for(auto p:lm_world3d::profiles)assert(p.buildId!=lyra_26703::buildId);

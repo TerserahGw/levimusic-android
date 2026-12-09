@@ -9,6 +9,26 @@ inline float approach(float old,float target,float dt,float seconds){
  return old+(target-old)*(1.f-std::exp(-dt/std::max(.01f,seconds)));
 }
 struct Input{float bass=0,mid=0,treble=0,onset=0,energy=0;uint64_t serial=0;bool fresh=false;};
+enum class EnergyScene { Unknown, Quiet, Steady, Peak };
+// Estimated dynamics only, not a claim to detect vocals or musical structure.
+struct SceneDirector {
+ EnergyScene current=EnergyScene::Unknown,pending=EnergyScene::Unknown;
+ float dwell=0.f,gain=1.f;
+ void update(bool fresh,float energy,float dt,int mode){
+  dt=std::isfinite(dt)?std::clamp(dt,0.f,.2f):0.f;
+  const float e=unit(energy);
+  auto next=(!fresh||mode==0)?EnergyScene::Unknown:
+   e>(current==EnergyScene::Peak?.55f:.70f)?EnergyScene::Peak:
+   e<(current==EnergyScene::Quiet?.24f:.13f)?EnergyScene::Quiet:EnergyScene::Steady;
+  if(next==EnergyScene::Unknown){current=pending=next;dwell=0;}
+  else if(next==current){pending=next;dwell=0;}
+  else {if(next!=pending){pending=next;dwell=0;}dwell+=dt;
+   if(dwell>=(next==EnergyScene::Peak?.65f:1.f)){current=pending;dwell=0;}}
+  const float strength=mode==1?1.f:mode==2?.55f:0.f;
+  const float delta=current==EnergyScene::Quiet?-.22f:current==EnergyScene::Peak?.18f:0.f;
+  gain=approach(gain,1.f+strength*delta,dt,.65f);
+ }
+};
 struct Response{
  float bass=0,mid=0,treble=0,onset=0,energy=0,beat=0,slowEnergy=0;
  uint64_t serial=0;bool active=false;
