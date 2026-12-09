@@ -12,7 +12,7 @@ template<class V> struct MotionState{
     // divide by frame time or decay velocity on duplicate samples.
     bool observe(V p,int64_t stamp){
         discontinuity=false;teleport=false;
-        if(stamp==time)return false;
+        if(stamp<=0||!std::isfinite(p.x)||!std::isfinite(p.y)||!std::isfinite(p.z)||stamp==time)return false;
         const auto elapsed=stamp-time;
         if(!time||elapsed<=0||elapsed>350){teleport=time&&length(p-sample)>std::max(8.f,float(std::max<int64_t>(elapsed,0))*.10f);sample=p;time=stamp;velocity={};speed=0;discontinuity=elapsed>350;return true;}
         const float dt=float(elapsed)*.001f;
@@ -28,16 +28,17 @@ template<class V> struct MotionState{
         return true;
     }
     float freshSpeed(int64_t now)const{
+        if(now<time)return 0.f;
         const auto age=std::max<int64_t>(0,now-time);
         return time?speed*std::clamp(1.f-float(std::max<int64_t>(0,age-100))/200.f,0.f,1.f):0.f;
     }
     V renderPrediction(int64_t now,int lead)const{
-        if(!time||now-time>150||discontinuity)return {};
+        if(!time||now<time||now-time>150||discontinuity)return {};
         const float ms=float(std::clamp<int64_t>(now-time,0,std::clamp(lead,0,75)));
         return limit(velocity*(ms*.001f),3.5f);
     }
     V prediction(int64_t now,int lead)const{
-        if(!time||now-time>150||discontinuity)return {};
+        if(!time||now<time||now-time>150||discontinuity)return {};
         const float ms=float(std::clamp<int64_t>(now-time,0,std::clamp(lead,0,75)));
         return limit(velocity*(ms*.001f),.65f);
     }

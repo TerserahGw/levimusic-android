@@ -5,6 +5,8 @@ import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.audio.BaseAudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Single PCM pass: adaptive RMS gain, smoothed environmental mix and optional meter. */
 @UnstableApi
@@ -17,7 +19,9 @@ final class EmbeddedAudioProcessor extends BaseAudioProcessor {
     void setReactive(boolean value){reactiveMeter=value;}
     PcmSpectrum.Frame spectrum(){return spectrum.frame();}
     void analysisRate(int hz){spectrum.setAnalysisHz(hz);}
-    void discontinuity(){spectrum.discontinuity();intensity=0f;}
+    private final AtomicInteger effectEpoch=new AtomicInteger();
+    private int appliedEffectEpoch;
+    void discontinuity(){spectrum.discontinuity();intensity=0f;effectEpoch.incrementAndGet();}
     private volatile String bands=AudioTuning.preset(0);
     private final AudioTuning tuning=new AudioTuning();
     private float waterCoefficient;
@@ -39,7 +43,7 @@ final class EmbeddedAudioProcessor extends BaseAudioProcessor {
         spectrum.reset(rate);tuning.reset(rate,channels);waterCoefficient=1f-(float)Math.exp(-2*Math.PI*850/rate);
         ring=Math.max(4096,(int)(rate*.58f));delay=new float[ring*channels];low=new float[channels];roomLow=new float[channels];
         d1=(int)(rate*.037f);d2=(int)(rate*.083f);d3=(int)(rate*.157f);d4=(int)(rate*.281f);d5=(int)(rate*.443f);
-        frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=targetGain=1;
+        frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=targetGain=1;appliedEffectEpoch=effectEpoch.get();
     }
     @Override protected void onReset(){spectrum.reset(rate);delay=low=roomLow=new float[0];frame=ch=count=0;cave=water=energy=intensity=0;sum=0;gain=targetGain=1;}
     private float tap(int n,int c){int at=frame-n;if(at<0)at+=ring;return delay[at*channels+c];}
@@ -47,6 +51,9 @@ final class EmbeddedAudioProcessor extends BaseAudioProcessor {
     @Override public void queueInput(ByteBuffer input){
         int bytes=input.remaining()&~1;ByteBuffer out=replaceOutputBuffer(bytes);
         if(ring==0||delay.length==0){while(input.remaining()>=2)out.putShort(input.getShort());out.flip();return;}
+        // Clear stale reverberation and meter state on the PCM thread after a seek/pause.
+        int epoch=effectEpoch.get();
+        if(epoch!=appliedEffectEpoch){Arrays.fill(delay,0f);Arrays.fill(low,0f);Arrays.fill(roomLow,0f);sum=0;count=0;energy=0;targetGain=1f;appliedEffectEpoch=epoch;}
         tuning.configure(bands);boolean eq=tuning.active();
         int mode=environment;boolean norm=normalize,measure=norm||meter,analyze=meter||reactiveMeter;
         // Time constants are independent of sample rate and channel count.
@@ -62,18 +69,19 @@ final class EmbeddedAudioProcessor extends BaseAudioProcessor {
             if(ch==0){cave+=(targetCave-cave)*smooth;water+=(targetWater-water)*smooth;
                 float wanted=norm?targetGain:1f;
                 gain+=(wanted-gain)*(wanted<gain?gainStep*4:gainStep);}
+            // Keep the low-pass history warm in open air for a smooth water entry.
+            low[ch]+=(dry-low[ch])*waterCoefficient;
             float v=dry;
             if(cave>.001f||water>.001f||mode!=0){
                 float early=tap(d1,ch),mid=tap(d2,ch),late=tap(d3,ch),tail=tap(d4,ch);
                 int opposite=(ch^1)<channels?ch^1:ch;
                 float reflection=early*.22f+mid*.34f+late*.29f+tail*.22f+tap(d2,opposite)*.17f+tap(d5,opposite)*.15f;
                 roomLow[ch]+=(reflection-roomLow[ch])*.31f;
-                low[ch]+=(dry-low[ch])*waterCoefficient;
                 float room=dry*.76f+(reflection*.56f+roomLow[ch]*.44f)*.83f;
                 float submerged=low[ch]*.78f+(early*.13f+mid*.07f)*.36f;
                 v=dry+(room-dry)*cave+(submerged-dry)*water;
                 delay[frame*channels+ch]=clamp(dry*.70f+(mid*.18f+late*.22f+tail*.17f)*cave+tail*.2f*water,-.98f,.98f);
-            }else delay[frame*channels+ch]=dry;
+            }else{delay[frame*channels+ch]=dry;roomLow[ch]=0f;}
             if(eq||norm||Math.abs(gain-1f)>.001f||cave>.001f||water>.001f){v*=gain;float abs=Math.abs(v);if(abs>.9f)v=Math.copySign(.9f+.099f*((abs-.9f)/(.099f+abs-.9f)),v);}
             out.putShort((short)Math.round(clamp(v,-.999f,.999f)*32767f));
             if(++ch==channels){ch=0;if(++frame==ring)frame=0;}

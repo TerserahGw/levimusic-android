@@ -1,5 +1,6 @@
 #include "../src/LyricsMotionTracking.hpp"
 #include <cassert>
+#include <limits>
 struct V{float x=0,y=0,z=0;};
 V operator+(V a,V b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 V operator-(V a,V b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
@@ -18,6 +19,8 @@ int main(){
  assert(m.speed>38.f&&m.speed<41.f);
  const float speed=m.speed;
  assert(!m.observe({0,0,40},2000)&&m.speed==speed);
+ assert(!m.observe({0,std::numeric_limits<float>::quiet_NaN(),40},2025)&&m.time==2000&&m.speed==speed);
+ assert(m.freshSpeed(1999)==0.f&&length(m.renderPrediction(1999,45))==0.f);
  assert(length(m.prediction(2045,45))<=.651f);
  assert(length(m.renderPrediction(2045,45))>1.6f&&length(m.renderPrediction(2045,45))<1.9f);
  assert(m.freshSpeed(2500)==0&&length(m.prediction(2500,45))==0);
