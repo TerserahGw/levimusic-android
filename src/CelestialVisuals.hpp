@@ -50,6 +50,19 @@ inline Palette grade(const Palette& in,int mode,float vibrancy,float saturation,
  }
  return out;
 }
+inline Palette effectPalette(const Palette& base,int mode){
+ if(mode==0)return base;
+ if(mode==1)return fallback;
+ constexpr std::array<float,6> hues{0.f,.11f,.33f,.50f,.63f,.78f};
+ auto p=base;const float h=hues[size_t(std::clamp(mode,2,7)-2)];
+ for(size_t i=0;i<p.size();++i)p[i]=rgb({wrap(h+float(i)*.045f),.72f,.75f+.10f*float(i)});
+ return p;
+}
+inline void smoothEffectPalette(Palette& current,const Palette& target,float dt,bool reset){
+ if(reset){current=target;return;}if(current==target)return;
+ const float k=1.f-std::exp(-std::clamp(dt,0.f,.2f)/.24f);
+ for(size_t i=0;i<current.size();++i)current[i]=blend(current[i],target[i],k);
+}
 inline float ease(float t){t=unit(t);return t*t*(3-2*t);}
 struct Transition{
  Palette current{},from{},target{};float elapsed=0;bool ready=false;

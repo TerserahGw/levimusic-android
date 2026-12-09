@@ -2433,6 +2433,13 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientAurora","Custom: aurora",17,0,1,true},
     {"ambientDust","Custom: stardust",17,0,1,true},
     {"ambientColorMode","Color mode",18,0,2,false},
+    {"ambientAuroraColor","Aurora color",18,0,7,false},
+    {"ambientNebulaColor","Nebula color",19,0,7,false},
+    {"ambientMeteorColor","Meteor color",19,0,7,false},
+    {"ambientConstellationColor","Constellation color",19,0,7,false},
+    {"ambientHaloColor","Halo color",19,0,7,false},
+    {"ambientStreamColor","Stream color",19,0,7,false},
+    {"ambientGroundColor","Ground color",17,0,7,false},
     {"ambientVibrancy","Color vibrancy (%)",18,50,150,false},
     {"ambientSaturation","Color saturation (%)",18,25,150,false},
     {"ambientBrightness","Color brightness (%)",18,40,150,false},
@@ -4593,6 +4600,20 @@ private:
             lm_world3d::ambientAurora=v=="true"||v=="1";
         } else if(k=="ambientDust") {
             lm_world3d::ambientDust=v=="true"||v=="1";
+        } else if(k=="ambientAuroraColor") {
+            try{lm_world3d::ambientEffectColor[0]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientNebulaColor") {
+            try{lm_world3d::ambientEffectColor[1]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientMeteorColor") {
+            try{lm_world3d::ambientEffectColor[2]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientConstellationColor") {
+            try{lm_world3d::ambientEffectColor[3]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientHaloColor") {
+            try{lm_world3d::ambientEffectColor[4]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientStreamColor") {
+            try{lm_world3d::ambientEffectColor[5]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientGroundColor") {
+            try{lm_world3d::ambientEffectColor[6]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
         } else if(k=="ambientColorMode") {
             try{lm_world3d::ambientColorMode=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
         } else if(k=="ambientVibrancy") {
@@ -5335,6 +5356,13 @@ private:
         if(k=="ambientFireflies")return lm_world3d::ambientFireflies;
         if(k=="ambientAurora")return lm_world3d::ambientAurora;
         if(k=="ambientDust")return lm_world3d::ambientDust;
+        if(k=="ambientAuroraColor")return lm_world3d::ambientEffectColor[0].load();
+        if(k=="ambientNebulaColor")return lm_world3d::ambientEffectColor[1].load();
+        if(k=="ambientMeteorColor")return lm_world3d::ambientEffectColor[2].load();
+        if(k=="ambientConstellationColor")return lm_world3d::ambientEffectColor[3].load();
+        if(k=="ambientHaloColor")return lm_world3d::ambientEffectColor[4].load();
+        if(k=="ambientStreamColor")return lm_world3d::ambientEffectColor[5].load();
+        if(k=="ambientGroundColor")return lm_world3d::ambientEffectColor[6].load();
         if(k=="ambientColorMode")return lm_world3d::ambientColorMode;
         if(k=="ambientVibrancy")return lm_world3d::ambientVibrancy;
         if(k=="ambientSaturation")return lm_world3d::ambientSaturation;
@@ -6473,6 +6501,7 @@ private:
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="ambientComposition")displayValue=std::array<const char*,5>{"Custom","Aurora Dream","Cosmic Dream","Silent Night","Celestial Symphony"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,9>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom"}[size_t(std::clamp(value,0,8))];
+                         else if(settingKey.starts_with("ambient")&&settingKey.ends_with("Color"))displayValue=std::array<const char*,8>{"Ambient","Astral","Red","Amber","Green","Cyan","Blue","Violet"}[size_t(std::clamp(value,0,7))];
                          else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,16>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom","Twin Spectrum","Energy Field","Pulse Wavefront"}[size_t(std::clamp(value,0,15))];
                          else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,5>{"Low","Medium","High","Custom","Ultra"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="uiQualityMode")displayValue=std::array<const char*,4>{"Auto","Full","Lite","Minimal"}[size_t(std::clamp(value,0,3))];

@@ -2,6 +2,9 @@
 #include "../src/OreUIPalette.hpp"
 #include <cassert>
 int main(){
+ assert(lyra_sky::effectPalette(lyra_sky::fallback,0)==lyra_sky::fallback);
+ assert(lyra_sky::effectPalette(lyra_sky::fallback,2)!=lyra_sky::effectPalette(lyra_sky::fallback,7));
+ auto colors=lyra_sky::fallback;auto target=lyra_sky::effectPalette(colors,5);lyra_sky::smoothEffectPalette(colors,target,0.f,true);assert(colors==target);
  using namespace lyra_sky;
  Palette gray{{{.2f,.2f,.2f},{.5f,.5f,.5f},{.8f,.8f,.8f}}};
  auto p=grade(gray,0,1,1,1);for(auto c:p)assert(hsv(c).s>.5f&&hsv(c).v>.7f);

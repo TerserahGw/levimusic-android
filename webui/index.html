@@ -366,6 +366,14 @@ allSettings.set("ambientGroundHideFlight",["ambientGroundHideFlight","Hide durin
 allSettings.set("ambientSmoothQuality",["ambientSmoothQuality","Smooth Quality Transition",true]);
 allSettings.set("ambientDensity",["ambientDensity","Particle density (%)",100,100,10]);
 allSettings.set("ambientRadius",["ambientRadius","Particle radius (%)",100,100,25]);
+var effectColorChoices=["Ambient","Astral","Red","Amber","Green","Cyan","Blue","Violet"];
+allSettings.set("ambientAuroraColor",["ambientAuroraColor","Aurora color",0,effectColorChoices]);
+allSettings.set("ambientNebulaColor",["ambientNebulaColor","Nebula color",0,effectColorChoices]);
+allSettings.set("ambientMeteorColor",["ambientMeteorColor","Meteor color",0,effectColorChoices]);
+allSettings.set("ambientConstellationColor",["ambientConstellationColor","Constellation color",0,effectColorChoices]);
+allSettings.set("ambientHaloColor",["ambientHaloColor","Halo color",0,effectColorChoices]);
+allSettings.set("ambientStreamColor",["ambientStreamColor","Stream color",0,effectColorChoices]);
+allSettings.set("ambientGroundColor",["ambientGroundColor","Ground color",0,effectColorChoices]);
 allSettings.set("ambientColorMode",["ambientColorMode","Color mode",1,["Vivid cover","Natural cover","Astral palette"]]);
 allSettings.set("ambientVibrancy",["ambientVibrancy","Color vibrancy (%)",100,150,50]);
 allSettings.set("ambientSaturation",["ambientSaturation","Color saturation (%)",110,150,25]);
@@ -528,7 +536,7 @@ var categorized=[
 ['3D colors','Color modes, gradient and album palette.',['lyricTypography','lyricOutlineStrength','lyricPalette','lyricFxColorMode','lyricFxDirection','lyricFxSpeed','lyricFxColorA','lyricFxColorB','lyricFxSmoothColor']],
 ["Ambient Environment","Local atmosphere. Default off. Global Visual Quality governs geometry.",["ambientEnvironment","ambientComposition","ambientStyle","ambientIntensity","ambientReactivity","ambientMusicMode","ambientMusicStrength","ambientMusicSensitivity","ambientMusicSmoothing","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
 ["Music response","Per-effect strength. Requires real PCM spectrum.",["ambientMusicAurora","ambientMusicNebula","ambientMusicMeteor","ambientMusicConstellation","ambientMusicHalo","ambientMusicStream","ambientMusicGround"]],
-["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds"]],
+["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds","ambientAuroraColor","ambientNebulaColor","ambientMeteorColor","ambientConstellationColor","ambientHaloColor","ambientStreamColor","ambientGroundColor"]],
 ["Aurora & sky","Independent altitude, radius and curtain size. Fixed world Y by default.",["ambientAuroraRadius","ambientAuroraAltitude","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientCelestialIntensity"]],
 ["Nebula","Adjust placement and size.",["ambientNebula","ambientNebulaMix","ambientNebulaSpeed","ambientNebulaDensity","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],
 ["Meteor shower","Adjust placement and size.",["ambientMeteor","ambientMeteorMix","ambientMeteorSpeed","ambientMeteorDensity","ambientMeteorHeight","ambientMeteorRadius","ambientMeteorSize"]],

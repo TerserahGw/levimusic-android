@@ -79,6 +79,7 @@ inline std::atomic<int> ambientStreamHeight{16};
 inline std::atomic<int> ambientStreamRadius{42};
 inline std::atomic<int> ambientStreamSize{140};
 inline std::atomic<int> ambientColorMode{0};
+inline std::array<std::atomic<int>,7> ambientEffectColor{};
 inline std::atomic<int> ambientVibrancy{100};
 inline std::atomic<int> ambientSaturation{110};
 inline std::atomic<int> ambientBrightness{115};
@@ -1143,7 +1144,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>std::pow(std::max(28.f,150.f*std::clamp(float(now-f.last)*.001f,0.f,.5f)),2.f);
@@ -1200,6 +1201,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  f.height=reset?budget.height:std::min(budget.height,f.height+(budget.height-f.height)*lyra_ambient::response(dt,.7f));
  budget.radius=std::max(.1f,f.radius);budget.height=std::max(.1f,f.height);
  {std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock){f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),dt,float(ambientColorSeconds.load()));f.colors=f.palette.current;}}
+ for(size_t i=0;i<f.effectPalettes.size();++i)lyra_sky::smoothEffectPalette(f.effectPalettes[i],lyra_sky::effectPalette(f.colors,ambientEffectColor[i].load()),dt,reset);
  bool native=false;const auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);(void)native;
  struct Quad{Vec3 a,b,c,d;lm_lyrics_fx::Color rgb,rgbTop;std::array<float,4> alpha;};
  static thread_local std::array<Quad,3600> quads{};size_t count=0;
@@ -1322,10 +1324,10 @@ inline void renderAmbient(void* renderer,void* ctx){
      for(int band=0;band<bands;++band){
       const float lo=float(band)/bands,hi=float(band+1)/bands;
       const float low=lyra_sky::auroraBand(lo),high=lyra_sky::auroraBand(hi);
-      auto shade=[&](float v){return lyra_sky::shade(f.colors,k,v);};
+      auto shade=[&](float v){return lyra_sky::shade(f.effectPalettes[0],k,v);};
       emitGradient(point(a,lo),point(b,lo),point(b,hi),point(a,hi),shade(lo),{a.alpha*low,b.alpha*low,b.alpha*high,a.alpha*high},shade(hi));
      }
-     if(curtain.glow)emitGradient(point(a,.12f),point(b,.12f),point(b,.85f),point(a,.85f),f.colors[size_t(k)%3],{a.alpha*.12f,b.alpha*.12f,0.f,0.f});
+     if(curtain.glow)emitGradient(point(a,.12f),point(b,.12f),point(b,.85f),point(a,.85f),f.effectPalettes[0][size_t(k)%3],{a.alpha*.12f,b.alpha*.12f,0.f,0.f});
     }
     a=b;
    }
@@ -1388,7 +1390,7 @@ inline void renderAmbient(void* renderer,void* ctx){
       const float q=usable==1?0.f:order*(1.f-2.f*layer/float(usable-1));
       const Vec3 center=p+depthAxis*(q*depth*.45f)+tangent*(std::sin(cl.angle*5+q*2.f)*sz*.24f)+Vec3{0,std::cos(cl.angle*3+q)*sz*.12f,0};
       const float extent=sz*(.78f+.22f*std::sqrt(std::max(0.f,1.f-q*q)))*(1.f+.055f*std::sin(clock*.21f+cl.angle*2.f+q*2.f));
-      const auto color=lyra_sky::blend(f.colors[0],f.colors[2],.5f+.45f*std::sin(cl.angle+q));
+      const auto color=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.45f*std::sin(cl.angle+q));
       const float alpha=lyra_sky::volumeAlpha(power*v*(.72f+.18f*reaction[1]),usable)*lyra_sky::nebulaDensity(0,q);
       for(int k=0;k<wedges;++k){
        const float x=lyra_sky::tau*k/wedges,y=lyra_sky::tau*(k+1)/wedges;
@@ -1401,15 +1403,15 @@ inline void renderAmbient(void* renderer,void* ctx){
     }
    }else if(effect==1){ // Deterministic repeating meteors with a tapered trail.
     const int meteors=std::max(1,int(std::ceil(f.celestialCount[effect])));
-    for(int j=0;j<meteors;++j){const float seed=lyra_ambient::rand01(991U+unsigned(j)*19U),phase=lyra_sky::periodic(clock+seed*23.f,9.f+seed*8.f);if(phase>.28f)continue;const float q=phase/.28f,ang=lyra_sky::tau*seed;const Vec3 p=polarSky(ang,radius,altitude)+Vec3{q*radius*.25f*size,-q*radius*.15f*size,q*radius*.13f*size};const Vec3 tail=p-Vec3{radius*.12f*size,-radius*.09f*size,radius*.06f*size};const float gain=power*lyra_sky::meteorEnvelope(q)*visibilityAt(p)*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);const auto rgb=lyra_sky::shade(f.colors,j%3,.7f);const Vec3 side=basis.up*(radius*.003f*size);emitGradient(tail,p-side,p+side,tail,rgb,{0.f,gain,gain,0.f});billboard(p,radius*.004f*size,1.f,rgb,gain);}
+    for(int j=0;j<meteors;++j){const float seed=lyra_ambient::rand01(991U+unsigned(j)*19U),phase=lyra_sky::periodic(clock+seed*23.f,9.f+seed*8.f);if(phase>.28f)continue;const float q=phase/.28f,ang=lyra_sky::tau*seed;const Vec3 p=polarSky(ang,radius,altitude)+Vec3{q*radius*.25f*size,-q*radius*.15f*size,q*radius*.13f*size};const Vec3 tail=p-Vec3{radius*.12f*size,-radius*.09f*size,radius*.06f*size};const float gain=power*lyra_sky::meteorEnvelope(q)*visibilityAt(p)*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);const auto rgb=lyra_sky::shade(f.effectPalettes[effect+1],j%3,.7f);const Vec3 side=basis.up*(radius*.003f*size);emitGradient(tail,p-side,p+side,tail,rgb,{0.f,gain,gain,0.f});billboard(p,radius*.004f*size,1.f,rgb,gain);}
    }else if(effect==2){ // Small linked star figures on a world-space arc.
     const int clusters=std::max(1,int(std::ceil(f.celestialCount[effect])));
-    for(int j=0;j<clusters;++j){const float a=lyra_sky::slotAngle(unsigned(j))+.01f*clock;const Vec3 center=polarSky(a,radius,altitude);std::array<Vec3,5> stars{};const Vec3 tangent{-std::sin(a),0,std::cos(a)};for(int k=0;k<5;++k){const float q=lyra_sky::tau*k/5.f+float(j)*.73f;const float r=(.075f+.025f*lyra_ambient::rand01(123U+unsigned(j)*11U+unsigned(k)))*radius*size;stars[k]=center+tangent*(std::cos(q)*r)+Vec3{0,std::sin(q)*r*.75f,0};}const auto rgb=lyra_sky::shade(f.colors,j%3,.6f);for(int k=0;k<5;++k){const float v=power*visibilityAt(stars[k])*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);billboard(stars[k],radius*.0035f*size,1.f,rgb,v*.85f);if(k<4)line(stars[k],stars[k+1],radius*.0009f*size,rgb,v*.32f);}}
+    for(int j=0;j<clusters;++j){const float a=lyra_sky::slotAngle(unsigned(j))+.01f*clock;const Vec3 center=polarSky(a,radius,altitude);std::array<Vec3,5> stars{};const Vec3 tangent{-std::sin(a),0,std::cos(a)};for(int k=0;k<5;++k){const float q=lyra_sky::tau*k/5.f+float(j)*.73f;const float r=(.075f+.025f*lyra_ambient::rand01(123U+unsigned(j)*11U+unsigned(k)))*radius*size;stars[k]=center+tangent*(std::cos(q)*r)+Vec3{0,std::sin(q)*r*.75f,0};}const auto rgb=lyra_sky::shade(f.effectPalettes[effect+1],j%3,.6f);for(int k=0;k<5;++k){const float v=power*visibilityAt(stars[k])*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);billboard(stars[k],radius*.0035f*size,1.f,rgb,v*.85f);if(k<4)line(stars[k],stars[k+1],radius*.0009f*size,rgb,v*.32f);}}
    }else if(effect==3){ // Tilted astral halo, sparse inner arc on higher tiers.
     const int segments=std::max(6,int(f.celestialCount[effect])/2);const float rot=clock*.035f;
-    for(int j=0;j<segments;++j){const float a=lyra_sky::tau*j/segments+rot,b=lyra_sky::tau*(j+1)/segments+rot;auto point=[&](float x){return polarSky(x,radius,altitude+std::sin(x)*std::min(12.f,radius*.13f)*size);};const Vec3 p=point(a),q=point(b);const float v=std::max(visibilityAt(p),visibilityAt(q));const auto rgb=lyra_sky::blend(f.colors[0],f.colors[2],.5f+.5f*std::sin(a));line(p,q,radius*(.0018f+.0012f*reaction[4])*size,rgb,power*v*.6f);}
+    for(int j=0;j<segments;++j){const float a=lyra_sky::tau*j/segments+rot,b=lyra_sky::tau*(j+1)/segments+rot;auto point=[&](float x){return polarSky(x,radius,altitude+std::sin(x)*std::min(12.f,radius*.13f)*size);};const Vec3 p=point(a),q=point(b);const float v=std::max(visibilityAt(p),visibilityAt(q));const auto rgb=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.5f*std::sin(a));line(p,q,radius*(.0018f+.0012f*reaction[4])*size,rgb,power*v*.6f);}
    }else{ // Celestial stream: coherent ribbon of travelling, tapered sparks.
-    for(int j=0;j<int(std::ceil(f.celestialCount[effect]));++j){const float q=lyra_sky::periodic(lyra_sky::slotAngle(unsigned(j))/lyra_sky::tau+clock*.035f,1.f),ang=q*lyra_sky::tau;const Vec3 p=polarSky(ang,radius+radius*.10f*size*std::sin(ang*3),altitude+std::min(10.f,radius*.12f)*size*std::sin(ang*2+clock*.1f));const auto rgb=lyra_sky::blend(f.colors[0],f.colors[2],.5f+.5f*std::sin(ang));const float v=visibilityAt(p)*(.45f+.45f*std::sin(ang*3+clock)*std::sin(ang*3+clock));billboard(p,radius*(.003f+.0015f*reaction[5])*size,.65f,rgb,power*v*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]));}
+    for(int j=0;j<int(std::ceil(f.celestialCount[effect]));++j){const float q=lyra_sky::periodic(lyra_sky::slotAngle(unsigned(j))/lyra_sky::tau+clock*.035f,1.f),ang=q*lyra_sky::tau;const Vec3 p=polarSky(ang,radius+radius*.10f*size*std::sin(ang*3),altitude+std::min(10.f,radius*.12f)*size*std::sin(ang*2+clock*.1f));const auto rgb=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.5f*std::sin(ang));const float v=visibilityAt(p)*(.45f+.45f*std::sin(ang*3+clock)*std::sin(ang*3+clock));billboard(p,radius*(.003f+.0015f*reaction[5])*size,.65f,rgb,power*v*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]));}
    }
   }
  }
@@ -1431,7 +1433,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    for(int j=0;j<n;++j){
     const float a=j*step+rot,z=a+step;
     const float band=lyra_ambient::band(f.bands,float(j)/std::max(1,n-1));
-    const auto rgb=f.colors[size_t(j*3/n)%3];
+    const auto rgb=f.effectPalettes[6][size_t(j*3/n)%3];
     const float width=std::max(.015f,thick*.065f);
     if(mode==13){
      for(int k=0;k<2;++k){const float radius=r*(k==0?.75f:1.f);
@@ -1450,7 +1452,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    }
   }else if(mode>=7){
    const int n=budget.segments;const float step=6.2831853f/n;
-   for(int j=0;j<n;++j){const float a=j*step+rot,z=a+step;const float band=lyra_ambient::band(f.bands,float(j)/std::max(1,n-1));const auto rgb=f.colors[size_t(j*3/n)%3];const float width=(.05f+.10f*beat)*thick;
+   for(int j=0;j<n;++j){const float a=j*step+rot,z=a+step;const float band=lyra_ambient::band(f.bands,float(j)/std::max(1,n-1));const auto rgb=f.effectPalettes[6][size_t(j*3/n)%3];const float width=(.05f+.10f*beat)*thick;
     if(mode==7||mode==8){if(mode==8&&j%4!=0)continue;const float hh=height*(mode==7?.10f+1.4f*band+.32f*beat:.22f+1.1f*beat+.7f*band);const float b=a+step*.6f;const Vec3 p=polar(a,r,0),q=polar(b,r,0),u=polar(a,r+width,0),v=polar(b,r+width,0),dy{0,hh,0};emit(p,q,q+dy,p+dy,rgb,groundOpacity);emit(u,u+dy,v+dy,v,rgb,groundOpacity*.65f);if(f.tier>0){emit(p,p+dy,u+dy,u,rgb,groundOpacity*.55f);emit(q,v,v+dy,q+dy,rgb,groundOpacity*.55f);emit(p+dy,q+dy,v+dy,u+dy,rgb,groundOpacity*.85f);}}
     else if(mode==9){const int levels=f.tier==0?2:4;for(int k=0;k<levels;++k){const float e=float(k)*1.5707963f/levels;const float rad=r*std::cos(e),hh=height*r*std::sin(e)*(.65f+.2f*beat);emit(polar(a,rad,hh),polar(z,rad,hh),polar(z,rad,hh+width),polar(a,rad,hh+width),rgb,groundOpacity*.45f);if(j%4==0){const float next=float(k+1)*1.5707963f/levels;emit(polar(a,rad,hh),polar(a+.025f,rad,hh),polar(a+.025f,r*std::cos(next),height*r*std::sin(next)*(.65f+.2f*beat)),polar(a,r*std::cos(next),height*r*std::sin(next)*(.65f+.2f*beat)),rgb,groundOpacity*.45f);}}}
     else {const int layers=mode==10?2:1;for(int k=0;k<layers;++k){auto point=[&](float x,float fraction){const float rr=mode==10?r*(.8f+.18f*fraction):mode==12?r*(.8f+.2f*std::cos(x*6.f)):r;const float hh=mode==10?height*(.1f+2.f*fraction+.2f*beat):mode==12?height*(.1f+.85f*std::pow(.5f+.5f*std::cos(x*6.f),2.f)*(1.f+beat)):height*(.35f+.25f*std::sin(x*4.f-f.t*2.f)+.6f*band+.25f*beat);return polar(x+k*3.14159265f,rr,hh);};const auto p=point(a,float(j)/n),q=point(z,float(j+1)/n);emit(p,q,q+Vec3{0,width*2.f,0},p+Vec3{0,width*2.f,0},rgb,groundOpacity);if(f.tier>0)emit(p,q,q+Vec3{width,0,0},p+Vec3{width,0,0},rgb,groundOpacity*.65f);}}
@@ -1464,7 +1466,7 @@ inline void renderAmbient(void* renderer,void* ctx){
    auto v=[&](float angle,float dist){return Vec3{f.fieldCenter.x+std::cos(angle)*dist,y+lift,f.fieldCenter.z+std::sin(angle)*dist};};
    if(mode==3&&j%4==3)continue;
    const float fadeRing=mode==5?1.f-std::fmod(f.t*.7f+ring*.45f,1.f):1.f;
-   emit(v(a,rr),v(z,rr),v(z,rr+width),v(a,rr+width),f.colors[size_t(j)%3],groundOpacity*fadeRing);
+   emit(v(a,rr),v(z,rr),v(z,rr+width),v(a,rr+width),f.effectPalettes[6][size_t(j)%3],groundOpacity*fadeRing);
   }
  }
  ambientDiagnosticBudget=(unsigned(cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticScene=int(f.musicDirector.current);ambientDiagnosticStamp=now;
