@@ -3399,6 +3399,7 @@ public:
                 }
             }
             const bool fresh=savedSettings_.empty();
+            savedSettings_.erase("native26703Stage"); // retired diagnostic selector
             lm_defaults::seedFresh(savedSettings_);
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
@@ -3445,9 +3446,7 @@ public:
             std::filesystem::create_directories(self_.getConfigDir()/"music");
             {std::ifstream counts(self_.getConfigDir()/"play-counts.dat");std::string id;int count;while(localPlayCounts_.size()<5000&&counts>>std::quoted(id)>>count)if(id.size()<351&&count>0)localPlayCounts_[id]=std::min(count,1000000);}
             {std::ifstream data(self_.getConfigDir()/"listening-v1.dat");long long day=0,ms=0;data>>listeningTotal_;listeningTotal_=std::max(0LL,listeningTotal_);while(listeningDays_.size()<32&&data>>day>>ms)if(day>0&&ms>=0&&ms<=86400000LL)listeningDays_[day]=ms;}
-            int diagnostic=1;
-            try{diagnostic=std::clamp(std::stoi(remembered("native26703Stage","1")),0,5);}catch(...){}
-            lm_world3d::configureNative26703(self_.getConfigDir().string(),diagnostic);
+            lm_world3d::configureNative26703(self_.getConfigDir().string());
             auto image=lm_world3d::findImage();
             const bool modernGame=image.selected&&(image.selected->name=="1.26.66.1"||image.selected->name=="1.26.70.3");
             autoModernDefault_=lyra_device::modernDefault(deviceTier_,modernGame);
@@ -3576,7 +3575,6 @@ public:
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
-            .config("native26703Stage","26.70.3 Recovery Stage (restart; 0 safe / 1 pose / 2 environment / 3 render / 4 material / 5 experimental 3D)",pl::modmenu::ConfigType::SliderInt,remembered("native26703Stage","1"),"0","5")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
             .config("crossfade","Experimental Crossfade [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
             .config("audioQuality","Audio quality: 0 Auto / 1 Low / 2 Normal / 3 High",pl::modmenu::ConfigType::SliderInt,remembered("audioQuality","0"),"0","3")
@@ -3597,7 +3595,7 @@ public:
             .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
                 instance().setConfig(k,v);
             }).registerModule();
-        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (118 launcher configs)");return false;}
+        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (117 launcher configs)");return false;}
         __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " module registered; restoring settings");
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
         lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
@@ -4080,6 +4078,7 @@ private:
         lyricCv_.notify_one();
     }
     void setConfig(std::string_view k,std::string_view v){
+        if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches
         const int qualityIndex=lyra_quality::index(k);
         if(k=="globalVisualQuality"||qualityIndex>=0){
             if(restoringSettings_){
@@ -4301,8 +4300,6 @@ private:
             romanizeLyrics_=v=="true"||v=="1";
             lyricsRebuild_=true;
             cv_.notify_all();
-        } else if(k=="native26703Stage"){
-            // Persisted above; apply only on the next process start.
         } else if(k=="worldLyrics3D") {
             worldLyrics3D_=v=="true"||v=="1";
             lm_world3d::request(worldLyrics3D_||immersiveSound_,true);

@@ -313,6 +313,16 @@ inline std::string ambientDiagnostics(){
 inline Pose pose;
 inline std::atomic<int64_t> lastPlayerTick{0};
 inline std::atomic<uintptr_t> lastPlayerWorld{0};
+// The render thread may outlive a world. Publish a new identity only
+// after the corresponding stable pose is available.
+inline std::atomic<uintptr_t> lastPlayerActor26703{0};
+inline void invalidatePlayer26703(){
+    lastPlayerTick=0;lastPlayerWorld=0;lastPlayerActor26703=0;lastDraw=0;
+}
+inline bool currentPose26703(const Pose& view,int64_t now){
+    if(!view.world||!view.player||view.time<=0||now<view.time||now-view.time>1000)return false;
+    return view.world==lastPlayerWorld.load()&&view.player==lastPlayerActor26703.load();
+}
 inline std::string currentLine,currentReading;
 struct Pixel{float x,y;uint8_t word=0,coverage=255,group=0;};
 struct GlyphMesh{std::vector<Pixel> pixels,outline;float width=0,scale=.011f;int firstWord=-1,wordCount=0;};
@@ -360,25 +370,33 @@ inline void* tickTarget=nullptr;
 inline void* renderTarget=nullptr;
 inline void* materialGroup=nullptr;
 inline bool tickHooked=false,renderHooked=false;
-// Exact 26.70.3 recovery stages. 0 no world hooks; 1 pose; 2 environment;
-// 3 original render passthrough; 4 material; 5 experimental full renderer.
-inline std::atomic<int> native26703RequestedStage{1},native26703Stage{1};
+// Exact 26.70.3 full renderer. Keep bounded native breadcrumbs and
+// fail-closed ABI checks; there is no user-selected recovery stage.
 inline std::atomic<bool> native26703Active{false};
 inline std::atomic<uint64_t> native26703TraceSeen{0};
 inline std::string native26703TracePath;
-inline void configureNative26703(std::string dir,int stage){
+inline void configureNative26703(std::string dir){
     native26703TracePath=std::move(dir)+"/native-26703-trace.txt";
-    native26703RequestedStage=std::clamp(stage,0,5);
 }
 inline void nativeTrace26703(unsigned event,const char* label){
     if(!native26703Active.load(std::memory_order_relaxed)||event>=64)return;
     const uint64_t bit=uint64_t(1)<<event;
     if(native26703TraceSeen.fetch_or(bit,std::memory_order_relaxed)&bit)return;
-    const int stage=native26703Stage.load();
-    __android_log_print(ANDROID_LOG_INFO,"LyraNative26703","stage=%d event=%s",stage,label);
+    __android_log_print(ANDROID_LOG_INFO,"LyraNative26703","event=%s",label);
     if(native26703TracePath.empty())return;
+    // Rotate once at exact-profile startup, preserving the preceding trace.
+    if(event==0){
+        if(auto* old=std::fopen(native26703TracePath.c_str(),"rb")){
+            const bool rotate=std::fseek(old,0,SEEK_END)==0&&std::ftell(old)>131072;
+            std::fclose(old);
+            if(rotate){
+                const auto previous=native26703TracePath+".previous";
+                std::rename(native26703TracePath.c_str(),previous.c_str());
+            }
+        }
+    }
     if(auto* file=std::fopen(native26703TracePath.c_str(),"a")){
-        std::fprintf(file,"pid=%d stage=%d t=%lld %s\n",int(getpid()),stage,
+        std::fprintf(file,"pid=%d t=%lld %s\n",int(getpid()),
                      static_cast<long long>(nowMs()),label);
         std::fflush(file);fsync(fileno(file));std::fclose(file);
     }
@@ -705,7 +723,7 @@ inline void tickHook(void* player){
     if(exact26703)nativeTrace26703(4,"original tick begin");
     if(originalTick)originalTick(player);
     if(exact26703)nativeTrace26703(5,"original tick returned");
-    if(!profile||!valid(player))return;
+    if(!profile||!valid(player)){if(exact26703)invalidatePlayer26703();return;}
     float pitch=0,yaw=0;Vec3 position{};
     uintptr_t world=0,ecs=0;
     if(exact26703){
@@ -718,7 +736,9 @@ inline void tickHook(void* player){
            !maps.read(stateVector,position)||!maps.read(actor+lyra_26703::level,world)||
            !maps.read(actor+0x10,ecs)||!lm_immersive::plausible(world)||
            !maps.contains(world,sizeof(void*))||!lm_immersive::plausible(ecs)||
-           !maps.contains(ecs,sizeof(void*))||std::abs(position.y)>4096.f)return;
+           !maps.contains(ecs,sizeof(void*))||std::abs(position.y)>4096.f){
+            invalidatePlayer26703();return;
+        }
     }else{
         auto* rotation=read<void*>(player,profile->rotation);
         if(!valid(rotation))return;
@@ -728,23 +748,27 @@ inline void tickHook(void* player){
         position=read<Vec3>(stateVector,0);
         world=read<uintptr_t>(player,profile->level);ecs=read<uintptr_t>(player,0x10);
     }
-    if(!std::isfinite(pitch)||!std::isfinite(yaw)||std::abs(pitch)>180.f)return;
-    if(!std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)
-       ||magnitude2(position)>1.e14f)return;
+    if(!std::isfinite(pitch)||!std::isfinite(yaw)||std::abs(pitch)>180.f||
+       !std::isfinite(position.x)||!std::isfinite(position.y)||!std::isfinite(position.z)||
+       magnitude2(position)>1.e14f){if(exact26703)invalidatePlayer26703();return;}
     if(exact26703){
         static thread_local uintptr_t stableActor=0,stableWorld=0;
         static thread_local int stableTicks=0;
+        static thread_local bool accepted=false;
         static thread_local int64_t stableSince=0,lastStableTick=0;
         const auto stamp=nowMs();const auto actor=reinterpret_cast<uintptr_t>(player);
-        if(actor!=stableActor||world!=stableWorld||stamp-lastStableTick>1000){
-            stableActor=actor;stableWorld=world;stableTicks=0;stableSince=stamp;
+        if(actor!=stableActor||world!=stableWorld||stamp-lastStableTick>1000||
+           (accepted&&!lastPlayerWorld.load())){
+            stableActor=actor;stableWorld=world;stableTicks=0;stableSince=stamp;accepted=false;
         }
         lastStableTick=stamp;stableTicks=std::min(100,stableTicks+1);
-        if(stableTicks<4||stamp-stableSince<750)return;
+        if(stableTicks<4||stamp-stableSince<750){invalidatePlayer26703();return;}
+        accepted=true;
         nativeTrace26703(6,"stable player pose accepted");
     }
     const float normalizedYaw=std::remainder(yaw,360.f);
-    lastPlayerTick=nowMs();lastPlayerWorld=world;
+    // The original profiles keep their prior monitor behavior.
+    if(!exact26703){lastPlayerTick=nowMs();lastPlayerWorld=world;}
     const bool actorReady=world&&valid(reinterpret_cast<void*>(ecs));
     const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||ambientGround.load());
     // A tick-local sample controls query radius; never carry motion across actors/worlds.
@@ -755,18 +779,18 @@ inline void tickHook(void* player){
     const bool terrainMoving=terrainActor==reinterpret_cast<uintptr_t>(player)&&terrainWorld==world&&terrainDelta>0&&terrainDelta<500&&magnitude2(position-terrainPosition)>std::pow(float(terrainDelta)*.008f,2.f);
     terrainActor=reinterpret_cast<uintptr_t>(player);terrainWorld=world;terrainPosition=position;terrainTime=terrainNow;
     const bool adaptive=globalAdaptivePerformance.load();
-    if(!exact26703||native26703Stage.load()>=2){
-        if(exact26703)nativeTrace26703(7,"terrain/water sample begin");
-        lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load());
-        if(exact26703)nativeTrace26703(8,"terrain/water sample returned");
+    if(exact26703)nativeTrace26703(7,"terrain/water sample begin");
+    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load());
+    if(exact26703)nativeTrace26703(8,"terrain/water sample returned");
+    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed)){
+        if(exact26703){lastPlayerActor26703=reinterpret_cast<uintptr_t>(player);lastPlayerWorld=world;lastPlayerTick=nowMs();}
+        return;
     }
-    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
     Pose next{pitch,normalizedYaw,reinterpret_cast<uintptr_t>(player),
               world,nowMs(),position};
     // The duration getter terminates if its ECS component is missing.
     // Use only flag/ground getters in the audited tick context.
-    if(world&&nativeIsGliding&&nativeOnGround&&valid(reinterpret_cast<void*>(ecs))&&
-       (!exact26703||native26703Stage.load()>=2)){
+    if(world&&nativeIsGliding&&nativeOnGround&&valid(reinterpret_cast<void*>(ecs))){
         next.nativeFlight=true;
         if(exact26703)nativeTrace26703(9,"gliding query begin");
         next.gliding=nativeIsGliding(player);
@@ -778,7 +802,10 @@ inline void tickHook(void* player){
         const auto env=lm_immersive::snapshot(next.player,world);next.waterKnown=env.waterKnown;next.inWater=env.inWater;
     }
     std::unique_lock lock(poseMutex,std::try_to_lock);
-    if(lock)pose=next;
+    if(lock){
+        pose=next;
+        if(exact26703){lastPlayerActor26703=next.player;lastPlayerWorld=next.world;lastPlayerTick=next.time;}
+    }
 }
 struct Panel{
     Vec3 anchor{},right{},facing{};
@@ -1241,8 +1268,16 @@ inline CameraBasis cameraBasis(Pose view,Vec3 cam,int forceThird=-1){
 inline CameraBasis checkedCameraBasis(void* rendererPlayer,CameraBasis fallback,bool& used){
     used=false;
     if(!nativeCameraVerified||!valid(rendererPlayer))return fallback;
-    const auto f=read<Vec3>(rendererPlayer,nativeCameraForwardOffset),
-               u=read<Vec3>(rendererPlayer,nativeCameraUpOffset);
+    Vec3 f{},u{};
+    if(native26703Active.load(std::memory_order_relaxed)){
+        static thread_local lyra_probe::ReadableMaps maps;
+        const auto rp=reinterpret_cast<uintptr_t>(rendererPlayer);
+        if(!maps.ensure(nowMs())||!maps.read(rp+nativeCameraForwardOffset,f)||
+           !maps.read(rp+nativeCameraUpOffset,u))return fallback;
+    }else{
+        f=read<Vec3>(rendererPlayer,nativeCameraForwardOffset);
+        u=read<Vec3>(rendererPlayer,nativeCameraUpOffset);
+    }
     CameraBasis result{};
     used=lm_native_camera::basis(f,u,fallback.forward,result.forward,result.right,result.up);
     return used?result:fallback;
@@ -1317,6 +1352,7 @@ inline void renderAmbient(void* renderer,void* ctx){
  const int64_t now=nowMs();
  Pose view;{std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
  if(!view.world||!view.time||now-view.time>1500)return;
+ if(native26703Active.load(std::memory_order_relaxed)&&!currentPose26703(view,now))return;
  auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
  if(!valid(rp)||!valid(tess)||!valid(colors))return;
  const Vec3 cam=read<Vec3>(rp,profile->camera);
@@ -1663,14 +1699,19 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(originalRender)originalRender(renderer,ctx,arg);
     if(exact26703){
         nativeTrace26703(13,"original render returned");
-        const int stage=native26703Stage.load();
-        if(stage<4||!installed.load(std::memory_order_acquire)||
-           !lastPlayerWorld.load()||nowMs()-lastPlayerTick.load()>1000)return;
+        const auto now=nowMs();
+        const auto tick=lastPlayerTick.load();
+        if(!installed.load(std::memory_order_acquire)||!lastPlayerWorld.load()||
+           !tick||now<tick||now-tick>1000)return;
         if(!enabled.load()&&!ambientEnvironment.load())return;
         // Do not resolve materials just because a loading/world frame ran.
         if(!material&&!cuePlaying.load()&&!ambientPlaying.load())return;
-        if(stage==4){resolveMaterial(nowMs());return;}
         if(!valid(renderer)||!valid(ctx)||!nativeRenderContext26703(renderer,ctx))return;
+        // Check the published pose against the live identity before either
+        // visual pass. No stage control or legacy material fallback.
+        Pose view;
+        {std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
+        if(!currentPose26703(view,now))return;
         nativeTrace26703(14,"render context accepted");
     }
     renderAmbient(renderer,ctx);
@@ -1682,6 +1723,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     Pose view;
     {std::unique_lock lock(poseMutex,std::try_to_lock);if(!lock)return;view=pose;}
     if(!view.world||!view.time||now-view.time>1500)return;
+    if(exact26703&&!currentPose26703(view,now))return;
     // Immutable cue payload is copied only when publish changes its serial.
     // Clock/playing/preview state is still sampled under the lock every frame.
     struct CueSnapshot {uint64_t serial=0;bool known=false;std::string text,reading;std::vector<lm_timing::WordCue> words;};
@@ -3212,8 +3254,6 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
 inline bool active(){int64_t n=lastDraw.load();return enabled.load()&&n>0&&nowMs()-n<500;}
 inline const char* status(){
     if(!enabled.load())return "3D off";
-    if(native26703Active.load()&&native26703Stage.load()<5)
-        return "3D: 26.70 recovery mode (restart to change stage)";
     switch(state.load()){
         case State::Idle:case State::Preparing:return "Preparing 3D renderer";
         case State::Unsupported:return candidate26703Matches.load()>=0?"3D: 1.26.70.3 ABI audit pending (safe fallback)":"3D: game renderer signatures unavailable";
@@ -3294,20 +3334,16 @@ inline void prepare(){
     }
     const bool exact26661=image.selected&&image.selected->name=="1.26.66.1";
     const bool exact26703=image.selected==&lyra_26703::profile;
-    const int diagnostic=exact26703?native26703RequestedStage.load():5;
     if(exact26703){
-        native26703Stage=diagnostic;native26703Active=true;
-        nativeTrace26703(0,"exact profile selected");
-        if(diagnostic==0){state=State::Unsupported;nativeTrace26703(1,"safe mode: no world hooks");return;}
+        native26703Active=true;
+        nativeTrace26703(0,"exact profile selected; full renderer");
     }
 #if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
-    lm_immersive::prepare(image.base,exact26661,exact26703&&diagnostic>=2);
+    lm_immersive::prepare(image.base,exact26661,exact26703);
 #endif
     std::array<uintptr_t,BindingCount> addresses{};
     auto exact=[&](const Profile& candidate){
         for(size_t i=0;i<addresses.size();++i){
-            if(exact26703&&diagnostic<5&&i!=Tick&&
-               !(diagnostic>=3&&i==Render)&&!(diagnostic>=4&&i==MaterialGroup))continue;
             const auto& binding=candidate.bindings[i];auto at=image.base+binding.rva;
             if(!image.contains(at,patternBytes(binding.pattern),PF_R|PF_X)){
                 __android_log_print(ANDROID_LOG_WARN,"LeviMusicWorld3D","exact binding %zu address outside executable image",i);
@@ -3373,17 +3409,14 @@ inline void prepare(){
     }
     // World Analysis resolves the material group from ADRP x0 / ADD x0
     // at the verified common-material function, then skips 32 bytes.
-    uintptr_t group=0;
-    if(!exact26703||diagnostic>=4){
     auto at=addresses[MaterialGroup];uint32_t a=0,b=0;
     std::memcpy(&a,reinterpret_cast<void*>(at),4);std::memcpy(&b,reinterpret_cast<void*>(at+4),4);
     if((a&0x9F00001F)!=0x90000000||(b&0xFF8003FF)!=0x91000000){state=State::BindingMismatch;return;}
     int64_t imm=((a>>5)&0x7FFFF)*4+((a>>29)&3);
     if(imm&(1<<20))imm-=(1<<21);
-    group=uintptr_t(int64_t(at&~uintptr_t(0xfff))+imm*4096)
+    auto group=uintptr_t(int64_t(at&~uintptr_t(0xfff))+imm*4096)
         +(((b>>10)&0xfff)<<((b&0x400000)?12:0))+32;
     if(!image.contains(group,sizeof(void*),PF_R)){state=State::BindingMismatch;return;}
-    }
     profile=selected;materialGroup=reinterpret_cast<void*>(group);
     nativeMaterialCtor26703=nullptr;nativeMaterialDelete26703=nullptr;nativeMaterialTarget26703=0;
     nativeIsGliding=nullptr;nativeOnGround=nullptr;nativeCameraVerified=false;
@@ -3418,7 +3451,7 @@ inline void prepare(){
         // from the similarly sized ResourceLocation-like key. Check both
         // constructor stores, discriminator dispatch, hash getter, map
         // node layout, mutex acquisition and the shared_ptr return path.
-        const bool materialAbiOk=diagnostic>=4&&
+        const bool materialAbiOk=
             group==image.base+0x14197b28 &&
             verified(0x1362735c,"FF 03 01 D1 FD 7B 02 A9 F4 4F 03 A9 FD 83 00 91 54 D0 3B D5 F3 03 00 AA 88 16 40 F9 A8 83 1F F8 E2 01 00 B4") &&
             verified(0x136273bc,"E0 03 00 91 68 02 00 F9 E7 35 06 94 E0 03 C0 3D E8 0B 40 F9 7F 22 00 B9 7F 16 00 F9 60 82 80 3C 68 0E 00 F9") &&
@@ -3442,13 +3475,13 @@ inline void prepare(){
         }
         __android_log_print(materialAbiOk?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"LeviMusicWorld3D",
             "1.26.70.3 material ABI: %s",materialAbiOk?"verified HashedString variant key":"rejected; 3D material fallback");
-        if(diagnostic>=2&&verified(lyra_26703::isGlidingRva,"01 04 80 52 79 EA 0A 14")&&
+        if(verified(lyra_26703::isGlidingRva,"01 04 80 52 79 EA 0A 14")&&
            verified(lyra_26703::onGroundRva,"09 04 40 F9 0A 14 8F 52 0A 52 B8 72 2B A1 43 A9")){
             nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+lyra_26703::isGlidingRva);
             nativeOnGround=reinterpret_cast<FlightFlagFn>(image.base+lyra_26703::onGroundRva);
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","Exact 1.26.70.3 read-only native flight bindings enabled");
         }else __android_log_print(ANDROID_LOG_WARN,"LeviMusicFlight","1.26.70.3 native flight bindings rejected");
-        nativeCameraVerified=diagnostic>=5&&
+        nativeCameraVerified=
             verified(lyra_26703::cameraEvidenceRva,"75 82 11 BD 72 16 43 FD 10 2A 33 1E 76 86 11 BD")&&
             verified(lyra_26703::cameraEvidenceRva+0x14,"77 8A 11 BD 67 8E 11 BD 70 92 11 BD")&&
             verified(lyra_26703::cameraEvidenceRva+0x24,"71 96 11 BD");
@@ -3469,10 +3502,6 @@ inline void prepare(){
                         reinterpret_cast<void**>(&originalTick))!=0){state=State::HookFailed;return;}
     tickHooked=true;
     nativeTrace26703(15,"tick hook installed");
-    if(exact26703&&diagnostic<3){
-        installed.store(true,std::memory_order_release);state=State::Ready;
-        nativeTrace26703(16,"tick-only recovery ready");return;
-    }
     nativeTrace26703(17,"render hook install begin");
     if(pl::memory::hook(renderTarget,reinterpret_cast<void*>(&renderHook),
                         reinterpret_cast<void**>(&originalRender))!=0){state=State::HookFailed;return;}
@@ -3498,7 +3527,7 @@ inline bool inWorld(){
 inline void shutdown(){
     motionDiagnosticStamp=0;
     ambientEnvironment=false;ambientPlaying=false;ambientVocal=-1;++ambientEpoch;
-    request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;
+    request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;lastPlayerActor26703=0;
     lm_immersive::request(false);
     std::lock_guard lock(lifecycle);
     if(installer.joinable())installer.join();
