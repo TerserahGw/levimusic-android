@@ -49,6 +49,13 @@ struct FramePressure {
  }
 };
 inline float response(float dt,float s){return 1.f-std::exp(-std::clamp(dt,0.f,.2f)/std::max(s,.01f));}
+// Compare displacement against elapsed *pose* time, not render time.
+// A delayed tick at high speed is not necessarily a teleport.
+template<class V> inline bool poseJump(V delta,int64_t elapsed,float speedLimit=150.f){
+ if(elapsed<=0)return false;
+ return lm_lyrics_motion::length(delta)>std::max(8.f,float(elapsed)*.001f*speedLimit);
+}
+inline float sampleGain(int64_t age){return std::clamp(1.f-float(std::max<int64_t>(0,age-150))/150.f,0.f,1.f);}
 template<class V> struct SpatialMotion{
  V center{},velocity{},sample{},target{};int64_t stamp=0;bool ready=false;
  lm_lyrics_motion::RenderPosition<V> render;
@@ -58,12 +65,13 @@ template<class V> struct SpatialMotion{
   if(sampleAt>stamp){
    const float elapsed=float(sampleAt-stamp)*.001f;
    const V delta=p-sample;
-   if(lm_lyrics_motion::length(delta)>std::max(8.f,elapsed*150.f)){center=sample=p;velocity=target={};stamp=sampleAt;render.update(p,velocity,0.f,true);return;}
+   if(poseJump(delta,sampleAt-stamp)){center=sample=p;velocity=target={};stamp=sampleAt;render.update(p,velocity,0.f,true);return;}
    target=elapsed>.35f?V{}:delta*(1.f/std::max(elapsed,.01f));sample=p;stamp=sampleAt;
   }
-  if(now-stamp>150)target=target*std::clamp(1.f-float(now-stamp-150)/150.f,0.f,1.f);
-  const float speed=std::sqrt(target.x*target.x+target.y*target.y+target.z*target.z);if(speed>150.f)target=target*(150.f/speed);
-  velocity.x+=(target.x-velocity.x)*response(dt,.12f);velocity.z+=(target.z-velocity.z)*response(dt,.12f);velocity.y+=(target.y-velocity.y)*response(dt,.20f);
+  // Do not multiply the stored target repeatedly: stale decay must be
+  // independent of render cadence (30 vs 60 vs 120 FPS).
+  const V desired=lm_lyrics_motion::limit(target,150.f)*sampleGain(now-stamp);
+  velocity.x+=(desired.x-velocity.x)*response(dt,.12f);velocity.z+=(desired.z-velocity.z)*response(dt,.12f);velocity.y+=(desired.y-velocity.y)*response(dt,.20f);
   const V predicted=sample+velocity*std::clamp(float(now-stamp)*.001f,0.f,.075f);
   center=render.update(predicted,velocity,dt*1000.f,false,.85f);
  }
@@ -96,7 +104,19 @@ template<class V> struct AuroraFollow{
 };
 template<class V> struct RibbonAnchor{
  V current{},previous{};float blend=1;bool ready=false;
- void update(V p,float radius,float dt){if(!ready){current=previous=p;ready=true;return;}blend=approach(blend,1.f,dt,.65f);const V d=p-current;if(blend>=1.f&&(std::hypot(d.x,d.z)>radius*.28f||std::abs(d.y)>std::max(2.f,radius*.12f))){previous=current;current=p;blend=0;}}
+ void update(V p,float radius,float dt,float speed=0.f){
+  if(!ready){current=previous=p;ready=true;return;}
+  blend=approach(blend,1.f,dt,.65f);
+  // At high travel speed, move both existing anchors together. This avoids
+  // repeatedly duplicating the curtain mesh just to crossfade its position.
+  // Vertical placement retains its existing independent anchor policy.
+  const float travel=fade((speed-10.f)/22.f);
+  const V error=p-current;
+  const V shift=lm_lyrics_motion::limit(V{error.x,0.f,error.z}*response(dt,.22f),std::max(0.f,speed)*std::clamp(dt,0.f,.2f))*travel;
+  current=current+shift;previous=previous+shift;
+  const V d=p-current;
+  if(blend>=1.f&&(std::hypot(d.x,d.z)>radius*.28f||std::abs(d.y)>std::max(2.f,radius*.12f))){previous=current;current=p;blend=0;}
+ }
 };
 inline float softView(float z,float x,float y){return fade((z+.8f)/2.f)*fade((std::max(z,1.f)*2.8f-std::abs(x))/3.f)*fade((std::max(z,1.f)*2.1f-std::abs(y))/3.f);}
 inline float lyricClearance(float d,float r,float alpha=1.f){return 1.f-.77f*std::clamp(alpha,0.f,1.f)*(1.f-fade((d-r*.55f)/std::max(.035f,r)));}

@@ -38,6 +38,14 @@ int main(){
  SpatialMotion<V> glide;V last{};int elapsed=0;
  for(int i=0;i<360;++i){const int step=i%4==0?33:16;elapsed+=step;const int tick=elapsed/50*50;const float seconds=float(tick)*.001f;const V p{35.f*seconds,18.f*seconds,20.f*seconds};glide.update(p,tick,elapsed,float(step)*.001f,i==0);if(i>30){assert(lm_lyrics_motion::length(glide.center-last)<2.2f);assert(lm_lyrics_motion::length(glide.center-p)<12.f);}last=glide.center;}
  glide.update({1000,1000,1000},elapsed+50,elapsed+50,.016f,false);assert(glide.center.x==1000.f);
+ assert(!poseJump(V{20,0,0},250)&&poseJump(V{80,0,0},250));
+ assert(sampleGain(150)==1.f&&sampleGain(225)==.5f&&sampleGain(300)==0.f);
+ // Long fast-flight run: smooth horizontal anchor motion, no repeated
+ // curtain reseeds at 40 blocks/s, no vertical drift.
+ RibbonAnchor<V> fastRibbon;fastRibbon.update({0,64,0},150,0,40);
+ V lastRibbon=fastRibbon.current;
+ for(int i=1;i<=600;++i){fastRibbon.update({i*.64f,64.f,0},150,.016f,40);assert(fastRibbon.blend==1.f&&fastRibbon.current.y==64.f&&std::abs(fastRibbon.current.x-lastRibbon.x)<.65f);lastRibbon=fastRibbon.current;}
+ assert(std::abs(lastRibbon.x-384.f)<15.f);
  GroundGate gate;for(int i=0;i<10;++i)gate.update(true,false,false,true,0,0,true,true,true,false,.1f);assert(gate.alpha<.001f);for(int i=0;i<13;++i)gate.update(false,false,true,true,0,0,true,true,true,false,.1f);assert(gate.alpha>.999f);for(int i=0;i<8;++i)gate.update(false,false,false,true,2,2,true,true,true,false,.1f);assert(!gate.hidden);for(int i=0;i<10;++i)gate.update(false,true,false,true,10,25,true,true,true,false,.1f);assert(gate.alpha<.001f);
  RibbonAnchor<V> ribbon;ribbon.update({0,0,0},50,0);ribbon.update({20,0,0},50,.05f);assert(ribbon.blend==0&&ribbon.previous.x==0&&ribbon.current.x==20);ribbon.update({21,0,0},50,.1f);assert(ribbon.blend>0&&ribbon.blend<1&&ribbon.current.x==20);assert(softView(20,0,0)>.99f&&softView(-2,0,0)==0&&lyricClearance(0,.1f)<.3f);assert(lyricClearance(0,.1f,0.f)==1.f&&lyricClearance(0,.1f,.5f)>.6f&&lyricClearance(0,.1f,.5f)<.7f);
  assert(recoverCount(400,48,.02f,true)==48);assert(recoverCount(48,400,.02f,true)>48&&recoverCount(48,400,.02f,true)<400);assert(recoverCount(48,400,.02f,false)==400);

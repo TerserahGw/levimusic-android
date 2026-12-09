@@ -1364,12 +1364,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
- const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||magnitude2(view.position-f.prev)>std::pow(std::max(28.f,150.f*std::clamp(float(now-f.last)*.001f,0.f,.5f)),2.f);
+ const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||f.renderer!=reinterpret_cast<uintptr_t>(rp)||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime);
  const float dt=reset?0.f:std::clamp(float(now-f.last)*.001f,0.f,.2f);
  if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;{std::lock_guard lock(ambientPaletteMutex);f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),0.f,4.f);f.colors=f.palette.current;}}
  f.motion.update(view.position,view.time,now,dt,reset);
  f.velocity=f.motion.velocity;f.fieldCenter=ambientMotionStabilizer.load()?f.motion.center:view.position;
- f.last=now;f.prev=view.position;f.t+=dt;
+ f.last=now;f.prev=view.position;f.poseTime=view.time;f.t+=dt;
  if(dt>0)f.frame+=(dt*1000.f-f.frame)*lyra_ambient::response(dt,.5f);
  const bool glide=view.nativeFlight&&view.gliding;
  const bool water=view.waterKnown&&view.inWater;
@@ -1441,7 +1441,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.skyGain=f.director.update(int(environment.terrain.kind),water||(environment.waterKnown&&environment.inWater),ambientSkyEnvironment.load(),dt);
  const std::array<bool,5> enabledSky{ambientNebula.load(),ambientMeteor.load(),ambientConstellation.load(),ambientHalo.load(),ambientStream.load()};
  unsigned skyMask=0;for(size_t i=0;i<enabledSky.size();++i){f.celestialClock[i]=lyra_sky::advanceClock(f.celestialClock[i],dt*(1.f+.55f*reaction[i+1]),ambientEffectSpeed[i].load());f.celestialFade[i]=lyra_ambient::approach(f.celestialFade[i],enabledSky[i]?std::clamp(ambientEffectMix[i].load(),0,100)*.01f:0.f,dt,.8f);if(f.celestialFade[i]>.008f)skyMask|=1U<<i;}
- f.ribbon.update(skyCenter,f.auroraField*3.f,dt);
+ f.ribbon.update(skyCenter,f.auroraField*3.f,dt,horizontalSpeed);
  const float ribbonMix=continuity?lyra_ambient::fade(f.ribbon.blend):1.f;
  const auto curtain=lyra_ambient::curtainPlan(f.tier,continuity&&ribbonMix<.99f,ambientGlow.load());
  const size_t cap=curtain.cap;
@@ -1474,17 +1474,23 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float entry=std::clamp(.65f-speed*.009f,.28f,.65f);
  const unsigned custom=(ambientStars.load()?1U:0U)|(ambientPetals.load()?2U:0U)|(ambientFireflies.load()?4U:0U)|(ambientAurora.load()?8U:0U)|(ambientDust.load()?16U:0U);
  const float sizeScale=std::clamp(ambientSize.load(),50,200)*.01f;
+ const float particleSpeed=ambientParticleSpeed.load()*.01f,particleLifetime=ambientParticleLifetime.load()*.01f;
+ const bool particleTrails=ambientTrails.load(),particleGlow=ambientGlow.load();
+ const Vec3 particleTail=speed>4.f?normalized(f.velocity)*std::min(4.f,speed*.085f):Vec3{};
  for(int i=0;i<budget.count;++i){
   auto& p=f.p[size_t(i)];const float dx=p.x-f.fieldCenter.x,dz=p.z-f.fieldCenter.z;
   if(i>=f.count||p.age>=p.life||dx*dx+dz*dz>budget.radius*budget.radius*1.12f||std::abs(p.y-f.fieldCenter.y)>budget.height+2.f){
    lyra_ambient::spawn(p,uint32_t(i+1)*73471U,f.fieldCenter.x,f.fieldCenter.y,f.fieldCenter.z,budget);
-   p.life*=ambientParticleLifetime.load()*.01f;
-   if(ambientTrails.load())lyra_ambient::leadSpawn(p,f.fieldCenter.x,f.fieldCenter.z,f.velocity.x,f.velocity.z,budget.radius);
+   p.life*=particleLifetime;
+   if(particleTrails)lyra_ambient::leadSpawn(p,f.fieldCenter.x,f.fieldCenter.z,f.velocity.x,f.velocity.z,budget.radius);
   }
   p.age+=dt;const int s=style==8?lyra_ambient::mixedStyle(custom,unsigned(i)):style==7?lyra_ambient::mixedStyle(23U,unsigned(i)):style;
   if(!s)continue;
-  const float drift=(s==2?.27f:s==5?.17f:s==3?.16f:.08f)*ambientParticleSpeed.load()*.01f;
-  p.x+=std::cos(p.phase+f.t*(s==3?.55f:.21f))*dt*drift;p.z+=std::sin(p.phase+f.t*(s==3?.43f:.23f))*dt*drift;p.y+=dt*ambientParticleSpeed.load()*.01f*(s==2?-.12f:s==3?.07f*std::sin(f.t*.7f+p.phase):.035f);
+  const float drift=(s==2?.27f:s==5?.17f:s==3?.16f:.08f)*particleSpeed;
+  p.x+=std::cos(p.phase+f.t*(s==3?.55f:.21f))*dt*drift;p.z+=std::sin(p.phase+f.t*(s==3?.43f:.23f))*dt*drift;p.y+=dt*particleSpeed*(s==2?-.12f:s==3?.07f*std::sin(f.t*.7f+p.phase):.035f);
+  // Advance every particle's lifetime/position, but stop expensive geometry
+  // and visibility calculations when the pass has exhausted its quota.
+  if(count>=limit)continue;
   const Vec3 pos{p.x,p.y+.15f*std::sin(f.t*.8f+p.phase),p.z};
   const Vec3 rel=pos-cam;const float depth=dot(rel,basis.forward);
   const float visibility=lyra_ambient::softView(depth,dot(rel,basis.right),dot(rel,basis.up))*lyra_ambient::fade((std::sqrt(magnitude2(rel))-.65f)/.85f);
@@ -1497,16 +1503,16 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   // Distinct silhouettes; far particles stay single-quad for mobile fill-rate.
   const float nearGain=lyra_ambient::nearDetail(d,depth);
   const bool detail=f.tier>0&&nearGain>.01f;
-  if(count>=limit)continue;
+  if(a<=.008f)continue;
   if(s==2||s==5){const float angle=p.phase+f.t*(s==2?.7f:1.4f);const Vec3 u=Vec3{std::cos(angle),.28f*std::sin(f.t+p.phase),std::sin(angle)}*size*(s==2?1.8f:1.f),v=Vec3{-.25f*std::sin(angle),1.f,.25f*std::cos(angle)}*size*(s==2?.55f:1.f);emit(pos-u,pos-v,pos+u,pos+v,rgb,a);if(detail&&s==5){const Vec3 z=normalized(cross(u,v))*size;emit(pos-u,pos-z,pos+u,pos+z,rgb,a*.65f*nearGain);emit(pos-v,pos-z,pos+v,pos+z,rgb,a*.5f*nearGain);}}
   else if(s==4){billboard(pos,size*.45f,3.f,rgb,a*.65f);}
   else if(s==6){billboard(pos,size*.5f,1.f,rgb,a*.75f);}
   else {billboard(pos,size,1.f,rgb,a);if(detail&&(s==1||s==7)){billboard(pos,size*.25f,3.f,rgb,a*.65f*nearGain);billboard(pos,size*1.8f,.14f,rgb,a*.55f*nearGain);}}
-  if(detail&&ambientGlow.load()&&(s==1||s==3||s==7)){
+  if(detail&&particleGlow&&(s==1||s==3||s==7)){
    billboard(pos,size*1.8f,1.f,rgb,a*.14f*f.detailBlend*nearGain);
    if(f.tier==3)billboard(pos,size*2.7f,1.f,rgb,a*.06f*nearGain);
   }
-  if(detail&&ambientTrails.load()&&speed>4.f&&i%5==0){const Vec3 tail=normalized(f.velocity)*std::min(4.f,speed*.085f),side=basis.right*(size*.4f);emit(pos-side,pos+side,pos-tail+side*.2f,pos-tail-side*.2f,rgb,a*.4f*nearGain*lyra_ambient::fade((speed-4.f)/5.f));}
+  if(detail&&particleTrails&&speed>4.f&&i%5==0){const Vec3 tail=particleTail,side=basis.right*(size*.4f);emit(pos-side,pos+side,pos-tail+side*.2f,pos-tail-side*.2f,rgb,a*.4f*nearGain*lyra_ambient::fade((speed-4.f)/5.f));}
  }
  f.count=budget.count;
  // Exact quota preserves the ground pass; unused curtain capacity is harmless.
@@ -1701,12 +1707,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool exact26703=native26703Active.load(std::memory_order_relaxed);
     if(exact26703)nativeTrace26703(12,"original render begin");
     if(originalRender)originalRender(renderer,ctx,arg);
-    const int64_t now=nowMs();
+    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
     if(exact26703){
         nativeTrace26703(13,"original render returned");
         const auto tick=lastPlayerTick.load();
+        const auto guardNow=nowMs();
         if(!installed.load(std::memory_order_acquire)||!lastPlayerWorld.load()||
-           !tick||now<tick||now-tick>1000)return;
+           !tick||guardNow<tick||guardNow-tick>1000)return;
         if(!enabled.load()&&!ambientEnvironment.load())return;
         // Do not resolve materials just because a loading/world frame ran.
         if(!material&&!cuePlaying.load()&&!ambientPlaying.load())return;
@@ -1719,8 +1726,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     Pose view;
     {std::unique_lock lock(poseMutex,std::try_to_lock);
      if(lock){view=pose;cachedPose=view;}
-     else if(exact26703&&now>=cachedPose.time&&now-cachedPose.time<=100&&currentPose26703(cachedPose,now))view=cachedPose;
+     else if(exact26703){const auto cachedNow=nowMs();if(cachedNow<cachedPose.time||cachedNow-cachedPose.time>100||!currentPose26703(cachedPose,cachedNow))return;view=cachedPose;}
      else return;}
+    // Read render time after the snapshot; a tick published between the
+    // initial guard and this lock must not be treated as a future pose.
+    const int64_t now=nowMs();
     if(!view.world||!view.time||now-view.time>1500)return;
     if(exact26703){if(!currentPose26703(view,now))return;nativeTrace26703(14,"render context accepted");}
     renderAmbient(renderer,ctx,view,now);

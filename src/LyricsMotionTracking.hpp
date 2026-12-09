@@ -53,6 +53,8 @@ template<class V> struct RenderPosition {
     V update(V target,V velocity,float dt,bool reset,float strength=.7f){
         if(!std::isfinite(target.x)||!std::isfinite(target.y)||!std::isfinite(target.z))return value;
         if(!known||reset){value=target;known=true;return value;}
+        if(!std::isfinite(dt)||dt<=0.f)return value;
+        if(!std::isfinite(velocity.x)||!std::isfinite(velocity.y)||!std::isfinite(velocity.z))velocity={};
         const float seconds=std::clamp(dt,0.f,100.f)*.001f;
         const float speed=length(velocity);
         const V integrated=value+velocity*seconds;

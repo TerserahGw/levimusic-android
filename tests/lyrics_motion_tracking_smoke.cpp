@@ -27,6 +27,10 @@ int main(){
  for(int i=0;i<240;++i){const int dt=i%3==0?33:16;elapsed+=dt;const float tick=float(elapsed/50*50)*.001f;const V target{0,15.f*tick,40.f*tick};const V v{0,15,40};const auto next=continuous.update(target,v,float(dt),i==0);if(i>0){maxCorrection=std::max(maxCorrection,length(next-prior-v*(float(dt)*.001f)));assert(length(next-target)<4.f);}prior=next;}
  assert(maxCorrection<.7f);
  assert(continuous.update({500,100,0},{},16,true).x==500.f);
+ const V held=continuous.value;
+ assert(length(continuous.update({0,0,0},{},std::numeric_limits<float>::quiet_NaN(),false)-held)==0.f);
+ auto finite=continuous.update(held,{0,std::numeric_limits<float>::quiet_NaN(),0},16,false);
+ assert(std::isfinite(finite.y));
  assert(length(m.prediction(2045,45))<=.651f);
  assert(length(m.renderPrediction(2045,45))>1.6f&&length(m.renderPrediction(2045,45))<1.9f);
  assert(m.freshSpeed(2500)==0&&length(m.prediction(2500,45))==0);
