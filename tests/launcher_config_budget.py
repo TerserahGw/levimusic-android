@@ -16,6 +16,9 @@ assert 'if(k=="native26703Stage")return;' in source
 renderer = Path("src/WorldLyrics3D.hpp").read_text()
 assert "native26703RequestedStage" not in renderer and "native26703Stage" not in renderer
 assert "currentPose26703(view,now)" in renderer and "invalidatePlayer26703()" in renderer
+invalidator = renderer.split("inline void invalidatePlayer26703(){", 1)[1].split("}", 1)[0]
+assert "lastPlayerActor26703=0" in invalidator
+assert "lastPlayerTick=0" not in invalidator and "lastPlayerWorld=0" not in invalidator
 assert 'exact profile selected; full renderer' in renderer
 assert 'if(exact26703&&!selected)' in renderer
 assert '0xd9fd320' in renderer and 'lyra_material26703::constructed' in renderer

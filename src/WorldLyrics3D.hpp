@@ -317,7 +317,10 @@ inline std::atomic<uintptr_t> lastPlayerWorld{0};
 // after the corresponding stable pose is available.
 inline std::atomic<uintptr_t> lastPlayerActor26703{0};
 inline void invalidatePlayer26703(){
-    lastPlayerTick=0;lastPlayerWorld=0;lastPlayerActor26703=0;lastDraw=0;
+    // Reject drawing immediately, but let the existing 1800 ms world
+    // monitor timeout debounce loading ticks rather than pausing music
+    // because a single native sample was unavailable.
+    lastPlayerActor26703=0;lastDraw=0;
 }
 inline bool currentPose26703(const Pose& view,int64_t now){
     if(!view.world||!view.player||view.time<=0||now<view.time||now-view.time>1000)return false;
@@ -758,7 +761,7 @@ inline void tickHook(void* player){
         static thread_local int64_t stableSince=0,lastStableTick=0;
         const auto stamp=nowMs();const auto actor=reinterpret_cast<uintptr_t>(player);
         if(actor!=stableActor||world!=stableWorld||stamp-lastStableTick>1000||
-           (accepted&&!lastPlayerWorld.load())){
+           (accepted&&!lastPlayerActor26703.load())){
             stableActor=actor;stableWorld=world;stableTicks=0;stableSince=stamp;accepted=false;
         }
         lastStableTick=stamp;stableTicks=std::min(100,stableTicks+1);
