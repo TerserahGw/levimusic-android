@@ -25,7 +25,7 @@
 #include "NativeProbeGuard.hpp"
 
 // Assembly probes preserve AAPCS64 arguments and tail-call the original;
-// no guessed C++ prototype. Dev10 combines audited native quaternion and caller-owned matrix translation, never renderer positions.
+// no guessed C++ prototype. Dev11 adds a player-centered custom camera with temporary perspective override.
 extern "C" {
 __attribute__((visibility("hidden"))) void* finder_setup_origin=nullptr;
 __attribute__((visibility("hidden"))) void* finder_transform_origin=nullptr;
@@ -107,7 +107,7 @@ std::atomic<uint64_t> setupTransformA{0},setupTransformB{0};
 
 struct Vec {float x,y,z;};
 template<class T> bool readAt(uintptr_t at,T& val){
-    // Called only from the render thread with the exact audited renderer ABI.
+    // Called only on native tick/render threads with exact audited bindings.
     // Readable maps reject unmapped ranges; they are not a lifetime guarantee.
     static thread_local lyra_probe::ReadableMaps maps;
     const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -119,6 +119,65 @@ bool finite(Vec a){return std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(
 bool sane(Vec a){return finite(a)&&std::abs(a.x)<4.e7f&&std::abs(a.y)<4.e7f&&std::abs(a.z)<4.e7f;}
 bool unit(Vec a){float n=a.x*a.x+a.y*a.y+a.z*a.z;return finite(a)&&n>.5f&&n<1.5f;}
 uint64_t millis(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();}
+// LocalPlayer tick binding is from the exact 26.70.3 native audit.
+using TickFn=void(*)(void*);
+using PerspectiveFn=int(*)(void*);
+using HandFn=void(*)(void*,void*,void*,int);
+TickFn originalTick=nullptr;
+PerspectiveFn originalPerspective=nullptr;
+HandFn originalHand=nullptr;
+void* tickTarget=nullptr;
+void* perspectiveTarget=nullptr;
+void* handTarget=nullptr;
+struct PlayerPose { Vec pos{}; float yaw=0,pitch=0; uintptr_t actor=0,world=0; uint64_t stamp=0,since=0; unsigned ticks=0; };
+std::mutex poseMutex;
+PlayerPose pose{};
+std::atomic<uint64_t> playerHeartbeat{0},renderHeartbeat{0},perspectiveAt{0},forcedCalls{0},handSkipped{0};
+std::atomic<uintptr_t> perspectiveOwner{0};
+std::atomic<int> nativePerspective{-1};
+std::atomic<bool> forceThird{false};
+bool fresh(uint64_t stamp,uint64_t now,uint64_t limit){return stamp&&now>=stamp&&now-stamp<=limit;}
+bool forceAllowed(){
+    const auto now=millis();
+    return active.load()&&armed.load()&&!testFinished.load()&&forceThird.load()
+        &&fresh(playerHeartbeat.load(),now,750)&&fresh(renderHeartbeat.load(),now,250);
+}
+void playerTick(void* player){
+    if(originalTick)originalTick(player);
+    if(!active.load()||!armed.load()||!player)return;
+    const auto actor=reinterpret_cast<uintptr_t>(player);const auto now=millis();
+    uintptr_t state=0,rotation=0,world=0,ecs=0;Vec p{};float pitch=0,yaw=0;
+    const bool valid=readAt(actor+lyra_26703::stateVector,state)&&readAt(state,p)&&sane(p)&&std::abs(p.y)<4096.f
+        &&readAt(actor+lyra_26703::rotation,rotation)&&readAt(rotation,pitch)&&readAt(rotation+4,yaw)
+        &&std::isfinite(pitch)&&std::abs(pitch)<=180.f&&std::isfinite(yaw)
+        &&readAt(actor+lyra_26703::level,world)&&world>0x10000&&readAt(actor+0x10,ecs)&&ecs>0x10000;
+    std::lock_guard lock(poseMutex);
+    if(!valid){pose={};playerHeartbeat=0;return;}
+    if(pose.actor!=actor||pose.world!=world||!fresh(pose.stamp,now,1000)){
+        pose={};pose.actor=actor;pose.world=world;pose.since=now;
+    }
+    pose.pos=p;pose.yaw=std::remainder(yaw,360.f);pose.pitch=pitch;pose.stamp=now;
+    pose.ticks=std::min(100u,pose.ticks+1);
+    playerHeartbeat=(pose.ticks>=4&&now-pose.since>=750)?now:0;
+}
+int perspective(void* self){
+    const int mode=originalPerspective?originalPerspective(self):-1;
+    if(!active.load()||!armed.load()||testFinished.load()||mode<0||mode>2||!self)return mode;
+    const auto owner=reinterpret_cast<uintptr_t>(self);
+    if(!forceThird.load()){
+        perspectiveOwner=owner;nativePerspective=mode;perspectiveAt=millis();
+    }else if(owner==perspectiveOwner.load()&&forceAllowed()){
+        nativePerspective=mode;perspectiveAt=millis();++forcedCalls;
+        return 1; // BedrockTools Freelook uses this same getter to select third person.
+    }
+    return mode;
+}
+void firstPersonHand(void* self,void* ctx,void* projection,int flags){
+    // Suppress only the exact first-person item/hand pass during an active,
+    // fresh, opted-in external camera session. Never suppress other actor rendering.
+    if(forceAllowed()&&forcedCalls.load()>0){++handSkipped;return;}
+    if(originalHand)originalHand(self,ctx,projection,flags);
+}
 struct Sample{Vec pos{},f{},u{};uintptr_t rp=0;bool ok=false,basis=false;};
 Sample sample(void* owner){
     Sample s;uintptr_t rp=0;
@@ -136,7 +195,7 @@ Sample sample(void* owner){
 using Mat=std::array<float,16>;
 using Input=std::array<float,8>;
 constexpr uint64_t RoundMs=55000,RoundCount=3;
-constexpr float OrbitRadius=2.f, Tau=6.28318530718f;
+constexpr float OrbitRadius=3.5f, Tau=6.28318530718f;
 struct InputTest {
     uintptr_t owner=0;
     uint64_t start=0,lastRender=0,validFrames=0,lastSetup=0,pairSetup=0,lastReject=0;
@@ -146,6 +205,11 @@ struct InputTest {
     uint64_t pendingEpoch=0,matrixEpoch=0,matrixApplied=0,matrixRejected=0;
     Vec matrixShift{}, requestedShift{}, anchorPos{}, anchorForward{}, anchorUp{};
     bool anchorValid=false;
+    PlayerPose player{};
+    Vec orbitAnchor{},orbitDesired{};
+    float orbitAngle=0,orbitBlend=0;
+    uint64_t forcedStart=0;
+    int originalMode=-1;
     Vec lastPos{},expectedForward{},originalForward{},expectedUp{},originalUp{},expectedPos{};
     uint64_t expectedSetup=0;
     unsigned pauses=0;
@@ -190,18 +254,39 @@ Input rotated(Input q,float yaw,float pitch,float roll){
     if(n>.01f)for(size_t k=0;k<4;++k)q[k]/=n;
     return q;
 }
+Input blendQuat(Input native,const Input& target,float weight){
+    float d=0;for(size_t i=0;i<4;++i)d+=native[i]*target[i];
+    const float sign=d<0?-1.f:1.f;
+    float n=0;for(size_t i=0;i<4;++i){native[i]=(1.f-weight)*native[i]+weight*target[i]*sign;n+=native[i]*native[i];}
+    if(n>.0001f){n=std::sqrt(n);for(size_t i=0;i<4;++i)native[i]/=n;}
+    return native;
+}
+Input lookAt(Input native,Vec direction){
+    const float n=std::sqrt(dot(direction,direction));
+    if(n<.01f)return native;
+    native[0]=native[1]=native[2]=0;native[3]=1;
+    return rotated(native,std::atan2(-direction.x,-direction.z),std::asin(std::clamp(direction.y/n,-1.f,1.f)),0);
+}
 void clearAngles(){test.yaw=0;test.pitch=0;test.roll=0;test.shift=0;test.requestedShift={};test.pairOk=false;test.pendingOutput=0;}
 void stopTest(const char* why){
-    testFinished=true;test.stage=4;clearAngles();
+    forceThird=false;testFinished=true;test.stage=4;clearAngles();
     log("Cinematic PoC stopped: %s A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu input_rejects=%llu pauses=%u; renderer position writes=0",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected,(unsigned long long)test.rejected,test.pauses);
 }
 void advanceTest(const Sample& s,uint64_t now){
     if(!armed.load()||testFinished.load()||!inputCodeVerified||!setupTarget||!transformTarget||!profile||profile->name!="1.26.70.3")return;
     if(test.start&&now-test.start>=RoundMs*RoundCount){stopTest("three rounds completed");return;}
-    const bool valid=s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+0x9287794&&trace.setup!=test.lastSetup;
+    {
+        std::lock_guard lock(poseMutex);test.player=pose;
+    }
+    renderHeartbeat=now;
+    const bool playerOk=fresh(playerHeartbeat.load(),now,750)&&fresh(test.player.stamp,now,750)
+        &&test.player.actor&&test.player.world&&dist(s.pos,test.player.pos)<12.f;
+    const bool valid=playerOk&&tickTarget&&perspectiveTarget&&handTarget&&s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+0x9287794&&trace.setup!=test.lastSetup;
     test.lastSetup=trace.setup;
     if(!valid||(test.owner&&test.owner!=s.rp)){
         if(test.validFrames&&test.start){++test.pauses;log("Cinematic PoC paused: owner/frame guard changed; native input restored");}
+        forceThird=false;
+        if(test.start&&test.stage==3){stopTest("player/camera identity or freshness lost");return;}
         test.validFrames=0;test.owner=0;test.lastRender=0;test.expectedAt=0;test.anchorValid=false;clearAngles();
         return;
     }
@@ -214,30 +299,39 @@ void advanceTest(const Sample& s,uint64_t now){
     }
     if(!test.start){
         test.start=now;
-        log("Cinematic PoC armed: 3 rounds of 55s; baseline 5s, combined 8s, neutral 3s, focus orbit 25s, switch break 14s");
+        log("Custom Camera PoC armed: three 55s rounds; baseline 5s, third-person settle 3s, entry/orbit/exit 33s, switch break 14s");
     }
     const auto elapsed=now-test.start;
     const int round=int(elapsed/RoundMs);
     const auto phase=elapsed%RoundMs;
-    const int stage=phase<5000?0:phase<13000?1:phase<16000?2:phase<41000?3:4;
+    const int stage=phase<5000?0:phase<8000?1:phase<41000?3:4;
     if(round!=test.round||stage!=test.stage){
         test.round=round;test.stage=stage;test.anchorValid=false;
         log("Cinematic PoC round=%d stage=%d phase_ms=%llu A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu",round+1,stage,(unsigned long long)phase,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected);
-        if(stage==4)log("Cinematic PoC switch break: change perspective now; native input unmodified");
+        if(stage==1){
+            const int mode=nativePerspective.load();
+            if(mode<0||mode>2||!perspectiveOwner.load()||!fresh(perspectiveAt.load(),now,2000)){
+                stopTest("perspective getter not observed or stale");return;
+            }
+            test.originalMode=mode;test.forcedStart=forcedCalls.load();forceThird=true;
+            log("custom perspective enter round=%d original=%d forced=1 actor=%p player=%.3f,%.3f,%.3f",round+1,mode,reinterpret_cast<void*>(test.player.actor),test.player.pos.x,test.player.pos.y,test.player.pos.z);
+        }
+        if(stage==3&&(!forceThird.load()||forcedCalls.load()==test.forcedStart)){
+            stopTest("third-person getter override not observed");return;
+        }
+        if(stage==4){
+            forceThird=false;
+            log("custom perspective restored round=%d original=%d forced_calls=%llu hand_skipped=%llu; change perspective now",round+1,test.originalMode,(unsigned long long)forcedCalls.load(),(unsigned long long)handSkipped.load());
+        }
     }
     clearAngles();
-    if(stage%2==0)return;
-    if(stage==1){
-        const float t=float(phase-5000)*.001f;
-        const float gain=smooth01(std::min(t,8.f-t)/2.f);
-        test.yaw=.34906585f*gain;test.pitch=.174532925f*gain;
-        test.roll=.08726646f*gain;test.shift=.65f*gain;
-    }else if(stage==3){
-        // Smooth full circle with zero velocity at the endpoints.
-        test.yaw=Tau*smooth01(float(phase-16000)/25000.f);
-    }
+    if(stage!=3)return;
+    const float t=float(phase-8000)*.001f;
+    test.orbitBlend=smooth01(std::min(t,33.f-t)/4.f);
+    test.orbitAngle=Tau*smooth01((t-4.f)/25.f);
+    test.yaw=test.orbitAngle;
 }
-bool translationStage(){return test.stage==1||test.stage==3;}
+bool translationStage(){return test.stage==3&&forceAllowed();}
 void afterNativeTransform(uintptr_t output){
     const bool pending=test.pendingOutput==output&&test.pendingEpoch==trace.setup;
     test.pendingOutput=0;
@@ -256,7 +350,7 @@ void afterNativeTransform(uintptr_t output){
     if(!good){++test.matrixRejected;stopTest("native matrix layout not verified");return;}
     const Vec delta=test.requestedShift;
     // Combined stage <= 1 block, orbit displacement <= 2*radius.
-    const float maxShift=test.stage==1?1.f:2.f*OrbitRadius+.01f;
+    const float maxShift=10.f;
     if(!finite(delta)||dot(delta,delta)>maxShift*maxShift){++test.matrixRejected;stopTest("translation bounds");return;}
     // This is the original function's caller-owned stack output, not a renderer
     // position field or the ECS camera source. The native caller copies it next.
@@ -291,7 +385,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     if(!eligible)return b;
     const auto now=millis();
     if(now<test.lastRender||now-test.lastRender>250||now<trace.setupAt||now-trace.setupAt>150){test.pairOk=false;return b;}
-    if(test.validFrames<30||test.stage<1||test.stage>3||test.stage%2==0){test.pairOk=false;return b;}
+    if(test.validFrames<30||test.stage!=3||!forceAllowed()){test.pairOk=false;return b;}
     // Both calls must share the same setup epoch. No generic model transforms.
     // Validate the original output buffer without writing it ourselves.
     static thread_local lyra_probe::ReadableMaps maps;
@@ -307,21 +401,22 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     const Vec p{input[4],input[5],input[6]}, f0=forward(input), u0=up(input);
     if(siteA){
         if(!test.anchorValid){
-            test.anchorPos=p;test.anchorForward=f0;test.anchorUp=u0;test.anchorValid=true;
-        }else if(dist(p,test.anchorPos)>.35f||dot(f0,test.anchorForward)<.995f||dot(u0,test.anchorUp)<.995f){
-            stopTest("native camera moved during active cinematic stage");return b;
+            test.anchorPos=p;test.anchorForward=f0;test.anchorUp=u0;
+            test.orbitAnchor={test.player.pos.x,test.player.pos.y+1.25f,test.player.pos.z};
+            test.anchorValid=true;
+        }else if(dist(p,test.anchorPos)>.35f||dot(f0,test.anchorForward)<.995f||dot(u0,test.anchorUp)<.995f||
+            dist(test.orbitAnchor,{test.player.pos.x,test.player.pos.y+1.25f,test.player.pos.z})>.35f){
+            stopTest("native player/camera moved during active custom camera");return b;
         }
-        scratch=rotated(input,test.yaw,test.pitch,test.roll);
+        const Vec focus=test.orbitAnchor;
+        // Identical world-space path for all entry perspectives. Transition
+        // from/to the settled native third-person pose, no actor or renderer writes.
+        const Vec desired{focus.x+OrbitRadius*std::sin(test.orbitAngle),focus.y+1.1f,focus.z+OrbitRadius*std::cos(test.orbitAngle)};
+        const Vec aim{focus.x-desired.x,focus.y-desired.y,focus.z-desired.z};
+        scratch=blendQuat(input,lookAt(input,aim),test.orbitBlend);
         if(!validQuat(scratch)){++test.rejected;stopTest("invalid cinematic quaternion");return b;}
-        const Vec f1=forward(scratch);
-        if(test.stage==1){
-            const Vec right=cross(f0,u0);
-            test.requestedShift={test.shift*(right.x-.5f*f0.x),test.shift*(right.y-.5f*f0.y+.25f),test.shift*(right.z-.5f*f0.z)};
-        }else{
-            // P' = P + radius*(F0 - F1). The fixed focus P+radius*F0
-            // remains on the optical axis. This is NOT a verified player anchor.
-            test.requestedShift={OrbitRadius*(f0.x-f1.x),OrbitRadius*(f0.y-f1.y),OrbitRadius*(f0.z-f1.z)};
-        }
+        test.requestedShift={(desired.x-p.x)*test.orbitBlend,(desired.y-p.y)*test.orbitBlend,(desired.z-p.z)*test.orbitBlend};
+        test.orbitDesired={p.x+test.requestedShift.x,p.y+test.requestedShift.y,p.z+test.requestedShift.z};
         test.pendingOutput=a;test.pendingEpoch=trace.setup;post=true;++test.appliedA;
     }else{
         // Use identical quaternion for both native calls in the same epoch.
@@ -365,6 +460,11 @@ void render(void* owner,void* ctx,void* arg){
             positionInput.x,positionInput.y,positionInput.z,dist(positionInput,before.pos),int(ok),secondary.x,secondary.y,secondary.z,ok?dist(secondary,before.pos):-1.f);
     }
     if(testing)advanceTest(before,now);
+    if(take&&testing){
+        log("custom camera round=%d stage=%d original_mode=%d native_mode=%d force=%d forced_calls=%llu hand_skipped=%llu player=%.3f,%.3f,%.3f focus=%.3f,%.3f,%.3f desired=%.3f,%.3f,%.3f blend=%.3f",
+            test.round+1,test.stage,test.originalMode,nativePerspective.load(),int(forceAllowed()),(unsigned long long)forcedCalls.load(),(unsigned long long)handSkipped.load(),
+            test.player.pos.x,test.player.pos.y,test.player.pos.z,test.orbitAnchor.x,test.orbitAnchor.y,test.orbitAnchor.z,test.orbitDesired.x,test.orbitDesired.y,test.orbitDesired.z,test.orbitBlend);
+    }
     orig(owner,ctx,arg);
     if(take&&active.load()){
         const auto after=sample(owner);
@@ -528,12 +628,13 @@ public:
         std::filesystem::create_directories(c.resourceDir(),ec);
         auto path=c.dataDir()/"CameraDebug.txt";
         {std::lock_guard lock(logMutex);report=fopen(path.c_str(),"w");}
-        log("Camera Finder Dev10 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
+        log("Camera Finder Dev11 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
         return true;
     }
     bool enable(){
         if(active.exchange(true))return true;
-        armed=false;testFinished=false;
+        armed=false;testFinished=false;forceThird=false;perspectiveOwner=0;nativePerspective=-1;perspectiveAt=0;forcedCalls=0;handSkipped=0;playerHeartbeat=0;renderHeartbeat=0;
+        {std::lock_guard lock(poseMutex);pose={};}
         // Explicit one-shot opt in, consumed before hooks start.
         if(auto* f=fopen(testFile.c_str(),"r")){
             char b[32]{};if(fgets(b,sizeof(b),f)&&std::string_view(b).substr(0,3)=="ON\n")armed=true;fclose(f);
@@ -588,6 +689,23 @@ public:
             if(rc==0&&original)log("RenderLevel observation hook installed; no camera writes");
             else {if(rc==0)pl::memory::unhook(target,reinterpret_cast<void*>(&render));target=nullptr;log("RenderLevel hook failed rc=%d original=%d; scanner only",rc,int(original!=nullptr));}
         }else log("RenderLevel not installed: %s; scanner independent",!mapsOk?"readable maps unavailable":"entry signature mismatch");
+        // These two signatures were independently located uniquely in the user's
+        // SHA-256-pinned 26.70.3 ELF from BedrockTools MIT signature candidates.
+        // Match full concrete entry bytes, not a wildcard at runtime.
+        if(!v66&&mapsOk&&armed.load()){
+            const auto& tick=profile->bindings[lm_world3d::Tick];
+            auto installExact=[&](uintptr_t rva,std::string_view sig,void* detour,void** slot,void*& dst,const char* name){
+                if(!verify(im,rva,sig)){log("custom hook %s rejected: exact signature",name);return;}
+                auto* at=reinterpret_cast<void*>(im.base+rva);
+                const int rc=pl::memory::hook(at,detour,slot);
+                if(rc==0&&*slot){dst=at;log("custom hook %s installed rva=0x%llx",name,(unsigned long long)rva);}
+                else {if(rc==0)pl::memory::unhook(at,detour);log("custom hook %s failed rc=%d",name,rc);}
+            };
+            installExact(tick.rva,tick.pattern,reinterpret_cast<void*>(&playerTick),reinterpret_cast<void**>(&originalTick),tickTarget,"local player tick");
+            installExact(0x7d4004c,"FD 7B BF A9 FD 03 00 91 00 04 40 F9 08 00 40 F9 08 55 42 F9 00 01 3F D6 08 00 40 F9 01 DD 41 F9 FD 7B C1 A8 20 00 1F D6",reinterpret_cast<void*>(&perspective),reinterpret_cast<void**>(&originalPerspective),perspectiveTarget,"GetPerspective");
+            installExact(0xadb9f2c,"FF C3 07 D1 EF 3B 15 6D ED 33 16 6D EB 2B 17 6D E9 23 18 6D FD 7B 19 A9 FC 6F 1A A9 FA 67 1B A9 F8 5F 1C A9 F6 57 1D A9 F4 4F 1E A9 FD 43 06 91 56 D0 3B D5 F7 03 03 2A F3 03 02 AA C8 16 40 F9",reinterpret_cast<void*>(&firstPersonHand),reinterpret_cast<void**>(&originalHand),handTarget,"FirstPersonHand");
+            if(!tickTarget||!perspectiveTarget||!handTarget||!target){armed=false;log("custom camera unavailable: required hooks not ready");}
+        }
         // Capture original instructions before installing a probe.
         if(!v66&&mapsOk&&basisVerified){
             cameraEvidence(im,false);
@@ -616,8 +734,14 @@ public:
         return true;
     }
     bool disable(){
-        active=false;armed=false;testFinished=true;
+        forceThird=false;active=false;armed=false;testFinished=true;
         if(worker.joinable())worker.join();
+        if(handTarget&&!pl::memory::unhook(handTarget,reinterpret_cast<void*>(&firstPersonHand)))return false;
+        handTarget=nullptr;
+        if(perspectiveTarget&&!pl::memory::unhook(perspectiveTarget,reinterpret_cast<void*>(&perspective)))return false;
+        perspectiveTarget=nullptr;
+        if(tickTarget&&!pl::memory::unhook(tickTarget,reinterpret_cast<void*>(&playerTick)))return false;
+        tickTarget=nullptr;
         if(transformTarget&&!pl::memory::unhook(transformTarget,reinterpret_cast<void*>(&finder_transform_probe))){log("transform unhook failed; restart");return false;}
         transformTarget=nullptr;
         if(setupTarget&&!pl::memory::unhook(setupTarget,reinterpret_cast<void*>(&finder_setup_probe))){log("setup unhook failed; restart");return false;}
