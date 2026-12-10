@@ -25,7 +25,7 @@
 #include "NativeProbeGuard.hpp"
 
 // Assembly probes preserve AAPCS64 arguments and tail-call the original;
-// no guessed C++ prototype. Dev9 tests native transform output translation, not renderer position fields.
+// no guessed C++ prototype. Dev10 combines audited native quaternion and caller-owned matrix translation, never renderer positions.
 extern "C" {
 __attribute__((visibility("hidden"))) void* finder_setup_origin=nullptr;
 __attribute__((visibility("hidden"))) void* finder_transform_origin=nullptr;
@@ -135,7 +135,8 @@ Sample sample(void* owner){
 // the dumped transform reads quaternion but position may be consumed elsewhere.
 using Mat=std::array<float,16>;
 using Input=std::array<float,8>;
-constexpr uint64_t RoundMs=52000,RoundCount=3;
+constexpr uint64_t RoundMs=55000,RoundCount=3;
+constexpr float OrbitRadius=2.f, Tau=6.28318530718f;
 struct InputTest {
     uintptr_t owner=0;
     uint64_t start=0,lastRender=0,validFrames=0,lastSetup=0,pairSetup=0,lastReject=0;
@@ -143,7 +144,8 @@ struct InputTest {
     float yaw=0,pitch=0,roll=0,shift=0,appliedYaw=0,appliedPitch=0,appliedRoll=0;
     uintptr_t pendingOutput=0;
     uint64_t pendingEpoch=0,matrixEpoch=0,matrixApplied=0,matrixRejected=0;
-    Vec matrixShift{};
+    Vec matrixShift{}, requestedShift{}, anchorPos{}, anchorForward{}, anchorUp{};
+    bool anchorValid=false;
     Vec lastPos{},expectedForward{},originalForward{},expectedUp{},originalUp{},expectedPos{};
     uint64_t expectedSetup=0;
     unsigned pauses=0;
@@ -157,6 +159,8 @@ bool inputCodeVerified=false,positionCodeVerified=false,leafVerified=false;
 thread_local Vec positionInput{};
 thread_local uint64_t positionInputSetup=0;
 float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+Vec cross(Vec a,Vec b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+float smooth01(float t){t=std::clamp(t,0.f,1.f);return t*t*(3.f-2.f*t);}
 float dist(Vec a,Vec b){Vec d{a.x-b.x,a.y-b.y,a.z-b.z};return std::sqrt(dot(d,d));}
 bool validQuat(const Input& i){
     float norm=0;for(size_t k=0;k<4;++k){if(!std::isfinite(i[k]))return false;norm+=i[k]*i[k];}
@@ -186,10 +190,10 @@ Input rotated(Input q,float yaw,float pitch,float roll){
     if(n>.01f)for(size_t k=0;k<4;++k)q[k]/=n;
     return q;
 }
-void clearAngles(){test.yaw=0;test.pitch=0;test.roll=0;test.shift=0;test.pairOk=false;test.pendingOutput=0;}
+void clearAngles(){test.yaw=0;test.pitch=0;test.roll=0;test.shift=0;test.requestedShift={};test.pairOk=false;test.pendingOutput=0;}
 void stopTest(const char* why){
-    testFinished=true;test.stage=10;clearAngles();
-    log("Translation PoC stopped: %s A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu input_rejects=%llu pauses=%u; renderer position writes=0",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected,(unsigned long long)test.rejected,test.pauses);
+    testFinished=true;test.stage=4;clearAngles();
+    log("Cinematic PoC stopped: %s A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu input_rejects=%llu pauses=%u; renderer position writes=0",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected,(unsigned long long)test.rejected,test.pauses);
 }
 void advanceTest(const Sample& s,uint64_t now){
     if(!armed.load()||testFinished.load()||!inputCodeVerified||!setupTarget||!transformTarget||!profile||profile->name!="1.26.70.3")return;
@@ -197,8 +201,8 @@ void advanceTest(const Sample& s,uint64_t now){
     const bool valid=s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+0x9287794&&trace.setup!=test.lastSetup;
     test.lastSetup=trace.setup;
     if(!valid||(test.owner&&test.owner!=s.rp)){
-        if(test.validFrames&&test.start){++test.pauses;log("Rotation PoC paused: owner/frame guard changed; native input restored");}
-        test.validFrames=0;test.owner=0;test.lastRender=0;test.expectedAt=0;clearAngles();
+        if(test.validFrames&&test.start){++test.pauses;log("Cinematic PoC paused: owner/frame guard changed; native input restored");}
+        test.validFrames=0;test.owner=0;test.lastRender=0;test.expectedAt=0;test.anchorValid=false;clearAngles();
         return;
     }
     test.owner=s.rp;test.lastRender=now;test.lastPos=s.pos;
@@ -206,38 +210,41 @@ void advanceTest(const Sample& s,uint64_t now){
     if(test.validFrames<warmup){
         ++test.validFrames;
         if(test.validFrames<warmup)return;
-        if(test.start)log("Rotation PoC guard reacquired");
+        if(test.start)log("Cinematic PoC guard reacquired");
     }
     if(!test.start){
         test.start=now;
-        log("Translation PoC armed: 3 rounds of 52s; baseline 5s, X 5s, neutral 2s, Y 5s, neutral 2s, Z 5s, neutral 2s, backward 5s, neutral 2s, rotation reference 5s, switch break 14s");
+        log("Cinematic PoC armed: 3 rounds of 55s; baseline 5s, combined 8s, neutral 3s, focus orbit 25s, switch break 14s");
     }
     const auto elapsed=now-test.start;
     const int round=int(elapsed/RoundMs);
     const auto phase=elapsed%RoundMs;
-    const int stage=phase<5000?0:phase<10000?1:phase<12000?2:phase<17000?3:phase<19000?4:phase<24000?5:phase<26000?6:phase<31000?7:phase<33000?8:phase<38000?9:10;
+    const int stage=phase<5000?0:phase<13000?1:phase<16000?2:phase<41000?3:4;
     if(round!=test.round||stage!=test.stage){
-        test.round=round;test.stage=stage;
-        log("Translation PoC round=%d stage=%d phase_ms=%llu A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu",round+1,stage,(unsigned long long)phase,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected);
-        if(stage==10)log("Translation PoC switch break: change perspective now; native input unmodified");
+        test.round=round;test.stage=stage;test.anchorValid=false;
+        log("Cinematic PoC round=%d stage=%d phase_ms=%llu A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu",round+1,stage,(unsigned long long)phase,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected);
+        if(stage==4)log("Cinematic PoC switch break: change perspective now; native input unmodified");
     }
     clearAngles();
     if(stage%2==0)return;
-    const uint64_t start=stage==1?5000:stage==3?12000:stage==5?19000:stage==7?26000:33000;
-    const float t=float(phase-start)*.001f;
-    const float g=std::clamp(std::min(t,5.f-t),0.f,1.f);
-    const float gain=g*g*(3.f-2.f*g);
-    if(stage==9){test.yaw=.34906585f*gain;test.pitch=.174532925f*gain;test.roll=.174532925f*gain;}
-    else test.shift=.75f*gain;
+    if(stage==1){
+        const float t=float(phase-5000)*.001f;
+        const float gain=smooth01(std::min(t,8.f-t)/2.f);
+        test.yaw=.34906585f*gain;test.pitch=.174532925f*gain;
+        test.roll=.08726646f*gain;test.shift=.65f*gain;
+    }else if(stage==3){
+        // Smooth full circle with zero velocity at the endpoints.
+        test.yaw=Tau*smooth01(float(phase-16000)/25000.f);
+    }
 }
-bool translationStage(){return test.stage==1||test.stage==3||test.stage==5||test.stage==7;}
+bool translationStage(){return test.stage==1||test.stage==3;}
 void afterNativeTransform(uintptr_t output){
     const bool pending=test.pendingOutput==output&&test.pendingEpoch==trace.setup;
     test.pendingOutput=0;
     if(!pending||!active.load()||!armed.load()||testFinished.load()||!leafVerified||!translationStage())return;
     const auto now=millis();
     if(trace.setupOwner!=test.owner||trace.setupCaller!=gameBase+0x9287794||now<test.lastRender||now-test.lastRender>250)return;
-    const auto& input=test.pairOriginal;
+    const auto& input=test.scratchA;
     static thread_local lyra_probe::ReadableMaps maps;
     Mat m{};
     const auto f=forward(input),upv=up(input);
@@ -247,12 +254,10 @@ void afterNativeTransform(uintptr_t output){
         &&std::abs(m[12])<.001f&&std::abs(m[13])<.001f&&std::abs(m[14])<.001f&&std::abs(m[15]-1.f)<.001f
         &&dot({m[4],m[5],m[6]},upv)>.995f&&dot({-m[8],-m[9],-m[10]},f)>.995f;
     if(!good){++test.matrixRejected;stopTest("native matrix layout not verified");return;}
-    Vec delta{};
-    if(test.stage==1)delta.x=test.shift;
-    else if(test.stage==3)delta.y=test.shift;
-    else if(test.stage==5)delta.z=test.shift;
-    else delta={-f.x*test.shift,-f.y*test.shift,-f.z*test.shift};
-    if(!finite(delta)||dot(delta,delta)>1.f){++test.matrixRejected;stopTest("translation bounds");return;}
+    const Vec delta=test.requestedShift;
+    // Combined stage <= 1 block, orbit displacement <= 2*radius.
+    const float maxShift=test.stage==1?1.f:2.f*OrbitRadius+.01f;
+    if(!finite(delta)||dot(delta,delta)>maxShift*maxShift){++test.matrixRejected;stopTest("translation bounds");return;}
     // This is the original function's caller-owned stack output, not a renderer
     // position field or the ECS camera source. The native caller copies it next.
     const std::array<float,3> shift{delta.x,delta.y,delta.z};
@@ -286,7 +291,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     if(!eligible)return b;
     const auto now=millis();
     if(now<test.lastRender||now-test.lastRender>250||now<trace.setupAt||now-trace.setupAt>150){test.pairOk=false;return b;}
-    if(test.validFrames<30||test.stage<1||test.stage>9||test.stage%2==0){test.pairOk=false;return b;}
+    if(test.validFrames<30||test.stage<1||test.stage>3||test.stage%2==0){test.pairOk=false;return b;}
     // Both calls must share the same setup epoch. No generic model transforms.
     // Validate the original output buffer without writing it ourselves.
     static thread_local lyra_probe::ReadableMaps maps;
@@ -297,34 +302,37 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         if(!test.pairOk||test.pairSetup!=trace.setup||std::memcmp(input.data(),test.pairOriginal.data(),7*sizeof(float))!=0){++test.rejected;test.pairOk=false;return b;}
         test.pairOk=false;
     }
-    if(translationStage()){
-        if(siteA){
-            // Original leaf writes exactly a 64-byte matrix to the caller stack.
-            if(!leafVerified){stopTest("leaf verification unavailable");return b;}
-            test.pendingOutput=a;test.pendingEpoch=trace.setup;post=true;++test.appliedA;
-        }else{
-            ++test.appliedB;
-            if(test.matrixEpoch==trace.setup){
-                test.expectedAt=now;test.expectedSetup=trace.setup;
-                test.originalForward=test.expectedForward=forward(input);
-                test.originalUp=test.expectedUp=up(input);
-                test.expectedPos={input[4],input[5],input[6]};
-                test.appliedStage=test.stage;test.appliedRound=test.round;
-                test.appliedYaw=test.appliedPitch=test.appliedRoll=0;
-            }
-        }
-        return b;
-    }
+    if(!translationStage()||!leafVerified)return b;
     auto& scratch=siteA?test.scratchA:test.scratchB;
-    scratch=rotated(input,test.yaw,test.pitch,test.roll);
-    if(!validQuat(scratch)){test.pairOk=false;++test.rejected;return b;}
-    if(siteA)++test.appliedA;
-    else {
+    const Vec p{input[4],input[5],input[6]}, f0=forward(input), u0=up(input);
+    if(siteA){
+        if(!test.anchorValid){
+            test.anchorPos=p;test.anchorForward=f0;test.anchorUp=u0;test.anchorValid=true;
+        }else if(dist(p,test.anchorPos)>.35f||dot(f0,test.anchorForward)<.995f||dot(u0,test.anchorUp)<.995f){
+            stopTest("native camera moved during active cinematic stage");return b;
+        }
+        scratch=rotated(input,test.yaw,test.pitch,test.roll);
+        if(!validQuat(scratch)){++test.rejected;stopTest("invalid cinematic quaternion");return b;}
+        const Vec f1=forward(scratch);
+        if(test.stage==1){
+            const Vec right=cross(f0,u0);
+            test.requestedShift={test.shift*(right.x-.5f*f0.x),test.shift*(right.y-.5f*f0.y+.25f),test.shift*(right.z-.5f*f0.z)};
+        }else{
+            // P' = P + radius*(F0 - F1). The fixed focus P+radius*F0
+            // remains on the optical axis. This is NOT a verified player anchor.
+            test.requestedShift={OrbitRadius*(f0.x-f1.x),OrbitRadius*(f0.y-f1.y),OrbitRadius*(f0.z-f1.z)};
+        }
+        test.pendingOutput=a;test.pendingEpoch=trace.setup;post=true;++test.appliedA;
+    }else{
+        // Use identical quaternion for both native calls in the same epoch.
+        if(test.matrixEpoch!=trace.setup){++test.rejected;stopTest("combined output epoch mismatch");return b;}
+        scratch=test.scratchA;
         ++test.appliedB;test.expectedAt=now;
-        test.originalForward=forward(input);test.expectedForward=forward(scratch);
-        test.originalUp=up(input);test.expectedUp=up(scratch);test.expectedSetup=trace.setup;
-        test.appliedStage=test.stage;test.appliedRound=test.round;test.appliedYaw=test.yaw;test.appliedPitch=test.pitch;test.appliedRoll=test.roll;
-        test.expectedPos={scratch[4],scratch[5],scratch[6]};
+        test.originalForward=f0;test.expectedForward=forward(scratch);
+        test.originalUp=u0;test.expectedUp=up(scratch);test.expectedSetup=trace.setup;
+        test.appliedStage=test.stage;test.appliedRound=test.round;
+        test.appliedYaw=test.yaw;test.appliedPitch=test.pitch;test.appliedRoll=test.roll;
+        test.expectedPos=p;
     }
     return reinterpret_cast<uintptr_t>(scratch.data());
 }
@@ -337,15 +345,18 @@ void render(void* owner,void* ctx,void* arg){
     const bool testing=active.load()&&armed.load()&&!testFinished.load();
     if(take||testing)before=sample(owner);
     if(take&&test.expectedAt&&test.expectedSetup==trace.setup&&now>=test.expectedAt&&now-test.expectedAt<250&&before.basis){
-        log("Translation PoC readback round=%d stage=%d A=%llu B=%llu yaw=%.2f pitch=%.2f roll=%.2f forward_dot_original=%.5f forward_dot_expected=%.5f up_dot_original=%.5f up_dot_expected=%.5f pos_error=%.3f",
+        log("Cinematic PoC readback round=%d stage=%d A=%llu B=%llu yaw=%.2f pitch=%.2f roll=%.2f forward_dot_original=%.5f forward_dot_expected=%.5f up_dot_original=%.5f up_dot_expected=%.5f pos_error=%.3f",
             test.appliedRound+1,test.appliedStage,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,test.appliedYaw*57.2957795f,test.appliedPitch*57.2957795f,test.appliedRoll*57.2957795f,dot(before.f,test.originalForward),dot(before.f,test.expectedForward),dot(before.u,test.originalUp),dot(before.u,test.expectedUp),dist(before.pos,test.expectedPos));
     }
     if(take&&before.ok&&test.matrixEpoch==trace.setup&&test.expectedSetup==trace.setup){
         Mat view{};Vec secondary{};
         const bool viewOk=readAt(before.rp+0xeb8,view)&&std::all_of(view.begin(),view.end(),[](float x){return std::isfinite(x);});
         const bool second=readAt(before.rp+0x628,secondary)&&sane(secondary);
-        log("Translation PoC matrix readback round=%d stage=%d applied=%llu injected=%.4f,%.4f,%.4f view_valid=%d view_translation=%.4f,%.4f,%.4f primary_source_error=%.5f secondary_source_error=%.5f",
-            test.appliedRound+1,test.appliedStage,(unsigned long long)test.matrixApplied,test.matrixShift.x,test.matrixShift.y,test.matrixShift.z,int(viewOk),view[12],view[13],view[14],dist(before.pos,test.expectedPos),second?dist(secondary,test.expectedPos):-1.f);
+        const Vec right=cross(test.expectedForward,test.expectedUp);
+        const Vec expectedView{-dot(right,test.matrixShift),-dot(test.expectedUp,test.matrixShift),dot(test.expectedForward,test.matrixShift)};
+        const float viewError=viewOk?dist({view[12],view[13],view[14]},expectedView):-1.f;
+        log("Cinematic PoC matrix readback round=%d stage=%d applied=%llu injected=%.4f,%.4f,%.4f view_valid=%d view_translation=%.4f,%.4f,%.4f primary_source_error=%.5f secondary_source_error=%.5f view_translation_error=%.5f",
+            test.appliedRound+1,test.appliedStage,(unsigned long long)test.matrixApplied,test.matrixShift.x,test.matrixShift.y,test.matrixShift.z,int(viewOk),view[12],view[13],view[14],dist(before.pos,test.expectedPos),second?dist(secondary,test.expectedPos):-1.f,viewError);
     }
     if(take&&positionCodeVerified&&before.ok&&positionInputSetup==trace.setup&&trace.setupOwner==before.rp){
         Vec secondary{};
@@ -517,7 +528,7 @@ public:
         std::filesystem::create_directories(c.resourceDir(),ec);
         auto path=c.dataDir()/"CameraDebug.txt";
         {std::lock_guard lock(logMutex);report=fopen(path.c_str(),"w");}
-        log("Camera Finder Dev9 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
+        log("Camera Finder Dev10 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
         return true;
     }
     bool enable(){
@@ -561,7 +572,7 @@ public:
         // only for this exact leaf and the audited A caller.
         leafVerified=inputCodeVerified&&verify(im,Transform70Rva,"28 00 80 52 E0 03 22 1E E1 03 22 1E 02 01 22 1E E3 03 22 1E 49 00 80 52 E4 03 22 1E 00 04 01 2D 00 01 22 1E E1 03 22 1E 02 0C 00 2D E2 03 22 1E E3 03 22 1E 04 00 02 2D E0 03 22 1E 04 01 22 1E 01 08 03 2D E1 03 22 1E E2 03 22 1E 03 00 04 2D E3 03 22 1E E0 03 22 1E 04 04 05 2D 04 01 22 1E 21 01 22 1E 02 0C 06 2D 00 10 07 2D 04 01 22 1E 20 88 40 2D 23 08 20 1E 21 08 22 1E 60 08 20 1E 21 08 22 1E 80 38 20 1E 00 38 21 1E 21 01 22 1E 00 00 00 BD 24 00 41 2D 22 0C 40 2D 20 08 20 1E 22 08 22 1E 00 08 24 1E 41 08 23 1E 20 28 20 1E 21 01 22 1E 00 04 00 BD 22 0C 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 1F 0C 00 B9 00 08 23 1E 41 08 21 1E 20 38 20 1E 21 01 22 1E 00 08 00 BD 24 00 41 2D 22 0C 40 2D 20 08 20 1E 22 08 22 1E 00 08 24 1E 41 08 23 1E 20 38 20 1E 21 01 22 1E 00 10 00 BD 20 00 40 BD 23 08 40 BD 22 08 20 1E 21 08 23 1E 40 08 20 1E 02 01 22 1E 21 08 23 1E 40 38 20 1E 00 38 21 1E 21 01 22 1E 00 14 00 BD 23 08 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 1F 1C 00 B9 00 08 23 1E 41 08 21 1E 20 28 20 1E 21 01 22 1E 00 18 00 BD 22 0C 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 00 08 23 1E 41 08 21 1E 20 28 20 1E 21 01 22 1E 00 20 00 BD 23 08 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 00 08 23 1E 41 08 21 1E 20 38 20 1E 21 01 22 1E 00 24 00 BD 20 08 40 2D 1F 40 03 F8 1F C0 02 F8 23 08 20 1E 21 08 22 1E 60 08 20 1E 03 01 22 1E 21 08 22 1E 08 F0 A7 52 08 3C 00 B9 60 38 20 1E 00 38 21 1E 00 28 00 BD C0 03 5F D6");
         log("full transform leaf fingerprint=%d instructions=122",int(leafVerified));
-        if(armed.load()&&!leafVerified){armed=false;log("Translation PoC unavailable: full leaf fingerprint mismatch");}
+        if(armed.load()&&!leafVerified){armed=false;log("Cinematic PoC unavailable: full leaf fingerprint mismatch");}
         // Dev6 dump: LDR D0,[X22,#0x40]; LDR S1,[X22,#0x48];
         // STR D0,[X26]; STR S1,[X19,#0x624]; X26=X19+0x61c.
         positionCodeVerified=inputCodeVerified&&verify(im,0xad74e88,"C0 22 40 FD C1 4A 40 BD 40 03 00 FD 61 26 06 BD")&&verify(im,0xad74c88,"7A 72 18 91")&&verify(im,0xad74d3c,"36 21 AA 9B");
@@ -600,7 +611,7 @@ public:
             // Dev3 already completed full executable coverage. Skip repeated large scans on exact 26.70.3.
             if(v66)scan(im,"CameraBasis",Basis66);
             if(active.load())minsa(im,path,v66);
-            log("initial diagnostics finished; three 52s rounds if armed; switch only during 14s breaks");
+            log("initial diagnostics finished; three 55s rounds if armed; switch only during 14s breaks");
         });
         return true;
     }

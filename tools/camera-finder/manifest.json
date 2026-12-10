@@ -2,7 +2,7 @@
   "type": "preload-native",
   "name": "Aurelis Camera Finder",
   "author": "Liliyana Rea de Aurelis",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "entry": "libaureliscamerafinder.so",
   "minecraft_versions": []
 }
