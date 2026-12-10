@@ -3,7 +3,7 @@
 // Android's reserved x18 is never modified.
 .text
 .p2align 2
-.macro FINDER_PROBE name, record, original
+.macro FINDER_PROBE name, record, original, substitute=0
 .global \name
 .hidden \name
 .type \name,%function
@@ -26,6 +26,10 @@
     stp q6, q7, [sp, #256]
     mov x2, x30
     bl \record
+    .if \substitute
+    // The callback returns the unchanged or temporary x1 input pointer.
+    str x0, [sp, #8]
+    .endif
     ldp q6, q7, [sp, #256]
     ldp q4, q5, [sp, #224]
     ldp q2, q3, [sp, #192]
@@ -48,5 +52,5 @@
 .size \name, .-\name
 .endm
 FINDER_PROBE finder_setup_probe, finder_record_setup, finder_setup_origin
-FINDER_PROBE finder_transform_probe, finder_record_transform, finder_transform_origin
+FINDER_PROBE finder_transform_probe, finder_record_transform, finder_transform_origin, 1
 .section .note.GNU-stack,"",%progbits
