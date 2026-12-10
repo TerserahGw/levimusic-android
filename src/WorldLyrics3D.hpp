@@ -14,6 +14,9 @@
 #include "LyricsFlightDynamics.hpp"
 #include "NativeFlightState.hpp"
 #include "NativeCameraBasis.hpp"
+#if defined(LYRA_CAMERA_DEV)
+#include "CameraDevResearch.hpp"
+#endif
 #include "LyricsExperience.hpp"
 #include "LyricsVisualizer.hpp"
 #include "AmbientEnvironment.hpp"
@@ -3350,6 +3353,9 @@ inline void prepare(){
         __android_log_print(ANDROID_LOG_WARN,"LeviMusicWorld3D","libminecraftpe.so not loaded; renderer cannot bind");
         state=State::Unsupported;return;
     }
+    #if defined(LYRA_CAMERA_DEV)
+    lyra_camera_dev::run(image);
+    #endif
     candidate26703Matches=-1;
     if(image.candidate26703&&!lyra_26703::hookReady){
         int verified=0;
