@@ -25,7 +25,7 @@
 #include "NativeProbeGuard.hpp"
 
 // Assembly probes preserve AAPCS64 arguments and tail-call the original;
-// no guessed C++ prototype or camera-field mutation.
+// no guessed C++ prototype. Dev4 changes only validated render fields in opt-in tests.
 extern "C" {
 __attribute__((visibility("hidden"))) void* finder_setup_origin=nullptr;
 __attribute__((visibility("hidden"))) void* finder_transform_origin=nullptr;
@@ -88,6 +88,7 @@ void log(const char* fmt,...){
     if(report){fprintf(report,"%s\n",buf);fflush(report);}
 }
 std::atomic<bool> active{false};
+std::atomic<bool> armed{false},testFinished{false};
 std::atomic<uint64_t> lastSample{0},frames{0};
 using Render=void(*)(void*,void*,void*);
 Render original=nullptr;
@@ -125,6 +126,102 @@ Sample sample(void* owner){
     s.basis=s.ok&&basisVerified&&readAt(rp+forwardOffset,s.f)&&readAt(rp+upOffset,s.u)&&unit(s.f)&&unit(s.u);
     return s;
 }
+
+// One-shot, opt-in render-scoped experiment. No ECS / player / network writes.
+// Known renderer fields only. Basis changes may not affect the actual view matrix.
+struct Poc {
+    uintptr_t rp=0;
+    uint64_t start=0,validFrames=0,lastSetup=0;
+    int lastStage=-1;
+    bool blocked=false;
+    unsigned applied=0,restored=0;
+};
+thread_local Poc poc{};
+Vec add(Vec a,Vec b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+Vec sub(Vec a,Vec b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+Vec mul(Vec a,float b){return {a.x*b,a.y*b,a.z*b};}
+float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+Vec cross(Vec a,Vec b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+bool near(Vec a,Vec b,float e=.001f){auto d=sub(a,b);return dot(d,d)<e*e;}
+Vec normalize(Vec a){float n=std::sqrt(dot(a,a));return n>.001f?mul(a,1.f/n):Vec{};}
+Vec rotateY(Vec a,float rad){float c=std::cos(rad),s=std::sin(rad);return {a.x*c+a.z*s,a.y,-a.x*s+a.z*c};}
+bool strictBasis(Vec f,Vec u){return unit(f)&&unit(u)&&std::abs(dot(f,u))<.035f;}
+struct Change {uintptr_t at=0;Vec saved{},test{};};
+struct Scope {
+    std::array<Change,3> changes{};
+    size_t n=0;
+    bool restored=true;
+    bool addChange(const lyra_probe::ReadableMaps& maps,uintptr_t at,Vec expected,Vec value){
+        Vec live{};
+        if(n>=changes.size()||!sane(value)||!maps.contains(at,sizeof(Vec),false,true)||!maps.read(at,live)||!near(live,expected))return false;
+        changes[n++]={at,live,value};return true;
+    }
+    void apply(){for(size_t i=0;i<n;++i)std::memcpy(reinterpret_cast<void*>(changes[i].at),&changes[i].test,sizeof(Vec));}
+    bool restore(){
+        lyra_probe::ReadableMaps maps;
+        if(!maps.refresh(0)){restored=false;return false;}
+        for(size_t i=n;i>0;--i){
+            auto& c=changes[i-1];Vec live{};
+            if(!maps.contains(c.at,sizeof(Vec),false,true)||!maps.read(c.at,live)){restored=false;continue;}
+            // Never overwrite a native update made during RenderLevel.
+            if(std::memcmp(&live,&c.test,sizeof(Vec))==0)std::memcpy(reinterpret_cast<void*>(c.at),&c.saved,sizeof(Vec));
+            else if(std::memcmp(&live,&c.saved,sizeof(Vec))!=0)restored=false;
+        }
+        n=0;return restored;
+    }
+};
+void matrixEvidence(uintptr_t rp){
+    // Two 4x4 regions written by the Setup code (Dev2 instruction dump).
+    // No assumption about layout, handedness or use as final view matrix.
+    for(auto off:{uintptr_t(0xeb8),uintptr_t(0xef8)}){
+        std::array<float,16> a{};
+        if(!readAt(rp+off,a)||!std::all_of(a.begin(),a.end(),[](float x){return std::isfinite(x)&&std::abs(x)<4.e7f;}))continue;
+        for(size_t i=0;i<16;i+=4)log("matrix candidate +0x%llx row=%zu %.5f %.5f %.5f %.5f",(unsigned long long)off,i/4,a[i],a[i+1],a[i+2],a[i+3]);
+    }
+}
+void beginTest(const Sample& s,uint64_t now,Scope& scope){
+    if(!armed.load(std::memory_order_relaxed)||testFinished.load()||!setupTarget||!profile||profile->name!="1.26.70.3")return;
+    const bool valid=s.ok&&s.basis&&strictBasis(s.f,s.u)&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<200&&trace.setupCaller==gameBase+0x9287794&&trace.setup!=poc.lastSetup;
+    poc.lastSetup=trace.setup;
+    if(!valid||(poc.rp&&poc.rp!=s.rp)){
+        if(poc.start){testFinished=true;log("PoC aborted: camera identity or frame guard changed; no further writes");}
+        else poc.validFrames=0;
+        return;
+    }
+    poc.rp=s.rp;
+    if(!poc.start){
+        if(++poc.validFrames<180)return;
+        poc.start=now;log("PoC armed: 5s baseline, 5s position, 3s normal, 5s orientation, 3s normal, 5s small orbit, then off");
+        matrixEvidence(s.rp);
+    }
+    const uint64_t elapsed=now-poc.start;
+    int stage=elapsed<5000?0:elapsed<10000?1:elapsed<13000?2:elapsed<18000?3:elapsed<21000?4:elapsed<26000?5:6;
+    if(stage!=poc.lastStage){poc.lastStage=stage;log("PoC stage=%d elapsed_ms=%llu applied=%u restored=%u",stage,(unsigned long long)elapsed,poc.applied,poc.restored);matrixEvidence(s.rp);}
+    if(stage==6){testFinished=true;log("PoC finished; normal camera restored");return;}
+    if(stage==0||stage==2||stage==4)return;
+    // A fresh map check before the first write, then the render-thread map cache.
+    static thread_local lyra_probe::ReadableMaps maps;
+    if(!maps.ensure(now)){testFinished=true;log("PoC aborted: maps unavailable");return;}
+    const uint64_t stageStart=stage==1?5000:stage==3?13000:21000;
+    const float t=float(elapsed-stageStart)*.001f;
+    const float gain=std::clamp(std::min(t,5.f-t),0.f,1.f);
+    Vec p=s.pos,f=s.f,u=s.u;
+    if(stage==1)p=add(p,Vec{0,.65f*gain,0});
+    if(stage==3){f=rotateY(f,.20943951f*gain);u=rotateY(u,.20943951f*gain);}
+    if(stage==5){
+        // Bounded camera-local arc, not a proven player-centered orbit.
+        const Vec right=normalize(cross(s.f,s.u));
+        p=add(p,add(mul(right,.65f*std::sin(t*1.256637f)*gain),Vec{0,.25f*gain,0}));
+        f=rotateY(f,.17453293f*std::sin(t*1.256637f)*gain);
+        u=rotateY(u,.17453293f*std::sin(t*1.256637f)*gain);
+    }
+    bool ok=true;
+    if(stage==1||stage==5)ok=scope.addChange(maps,s.rp+profile->camera,s.pos,p);
+    if(ok&&(stage==3||stage==5))ok=scope.addChange(maps,s.rp+forwardOffset,s.f,f)&&scope.addChange(maps,s.rp+upOffset,s.u,u);
+    if(!ok){scope.n=0;testFinished=true;log("PoC aborted: writable field or value validation failed");return;}
+    scope.apply();++poc.applied;
+}
+
 void render(void* owner,void* ctx,void* arg){
     auto orig=original;
     if(!orig)return;
@@ -133,8 +230,19 @@ void render(void* owner,void* ctx,void* arg){
     const bool take=active.load(std::memory_order_acquire)&&now-prev>=500&&lastSample.compare_exchange_strong(prev,now);
     Sample before;
     const auto beforeTrace=take?trace:Trace{};
-    if(take)before=sample(owner);
+    const bool test=active.load()&&armed.load()&&!testFinished.load();
+    if(take||test)before=sample(owner);
+    Scope scope;
+    if(test)beginTest(before,now,scope);
+    const bool changed=scope.n!=0;
+    Sample modified;
+    if(take&&changed)modified=sample(owner);
     orig(owner,ctx,arg);
+    if(changed){
+        if(scope.restore())++poc.restored;
+        else {testFinished=true;log("PoC aborted: native field changed or restore inaccessible; no further writes");}
+        if(take)log("PoC sample stage=%d write_ok=%d restore_ok=%d xyz_delta=%.3f,%.3f,%.3f forward_dot=%.5f",poc.lastStage,int(modified.ok&&modified.basis),int(scope.restored),modified.pos.x-before.pos.x,modified.pos.y-before.pos.y,modified.pos.z-before.pos.z,dot(modified.f,before.f));
+    }
     if(take&&active.load(std::memory_order_acquire)){
         auto after=sample(owner);
         if(after.ok)log("frame=%llu time_ms=%llu pre=%d pre_xyz=%.3f,%.3f,%.3f post_xyz=%.3f,%.3f,%.3f basis=%d forward=%.4f,%.4f,%.4f up=%.4f,%.4f,%.4f",
@@ -272,7 +380,13 @@ bool entryBoundary(const Image& im,uintptr_t rva){
     return w==0xd65f03c0u||(w&0xfc000000u)==0x14000000u||w==0xd503201fu;
 }
 bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detour,void** originalSlot,void*& targetSlot,const char* name){
-    const bool exact=verify(im,rva,sig),boundary=entryBoundary(im,rva);
+    const bool exact=verify(im,rva,sig);
+    // Dev3 found 15 direct BL references. Require the exact observed predecessor
+    // RET + BL and both known in-Setup call sites, not a broad boundary bypass.
+    const bool knownTransform=rva==Transform70Rva&&
+        verify(im,rva-8,"C0 03 5F D6 8E CD 29 95")&&
+        verify(im,0xad74d48,"76 97 87 97")&&verify(im,0xad74fb4,"DB 96 87 97");
+    const bool boundary=entryBoundary(im,rva)||knownTransform;
     log("probe %s rva=0x%llx exact=%d boundary=%d",name,(unsigned long long)rva,int(exact),int(boundary));
     if(!exact||!boundary)return false;
     auto* at=reinterpret_cast<void*>(im.base+rva);
@@ -284,19 +398,32 @@ bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detou
 }
 class Finder {
     std::thread worker;
-    std::filesystem::path resource;
+    std::filesystem::path resource,testFile;
 public:
     bool load(pl::mod::ModContext& c){
         std::error_code ec;std::filesystem::create_directories(c.dataDir(),ec);
         resource=c.resourceDir()/"libminsa.so";
+        std::filesystem::create_directories(c.configDir(),ec);
+        testFile=c.configDir()/"CameraTest.txt";
+        if(!std::filesystem::exists(testFile)){if(auto* f=fopen(testFile.c_str(),"w")){fputs("OFF\n",f);fclose(f);}}
         std::filesystem::create_directories(c.resourceDir(),ec);
         auto path=c.dataDir()/"CameraDebug.txt";
         {std::lock_guard lock(logMutex);report=fopen(path.c_str(),"w");}
-        log("Camera Finder Dev3 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
+        log("Camera Finder Dev4 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
         return true;
     }
     bool enable(){
         if(active.exchange(true))return true;
+        armed=false;testFinished=false;
+        // Explicit one-shot opt in, consumed before hooks start.
+        if(auto* f=fopen(testFile.c_str(),"r")){
+            char b[32]{};if(fgets(b,sizeof(b),f)&&std::string_view(b).substr(0,3)=="ON\n")armed=true;fclose(f);
+        }
+        if(armed.load()){
+            if(auto* f=fopen(testFile.c_str(),"w")){const bool ok=fputs("OFF\n",f)>=0;const bool closed=fclose(f)==0;if(!ok||!closed)armed=false;}
+            else armed=false;
+        }
+        log("PoC opt-in=%d config=%s; default OFF, one-shot",(int)armed.load(),testFile.c_str());
         lyra_probe::ReadableMaps maps;
         const bool mapsOk=maps.refresh(0);
         log("readable maps=%d ranges=%zu page_size=%ld; no /proc/self/mem dependency",int(mapsOk),maps.ranges.size(),sysconf(_SC_PAGESIZE));
@@ -322,13 +449,14 @@ public:
         }else log("RenderLevel not installed: %s; scanner independent",!mapsOk?"readable maps unavailable":"entry signature mismatch");
         // Capture original instructions before installing a probe.
         if(!v66&&mapsOk&&basisVerified){
+            cameraEvidence(im,false);
             dumpWindow(im,Setup70Rva,"setup70");
             dumpWindow(im,Transform70Rva,"transform70");
             installProbe(im,Setup70Rva,Setup70,reinterpret_cast<void*>(&finder_setup_probe),&finder_setup_origin,setupTarget,"setup70");
             installProbe(im,Transform70Rva,Transform66,reinterpret_cast<void*>(&finder_transform_probe),&finder_transform_origin,transformTarget,"transform70");
         }
         worker=std::thread([im,v66,path=resource]{
-            if(active.load())cameraEvidence(im,v66);
+            if(v66&&active.load())cameraEvidence(im,v66);
             scan(im,"SetupCamera-old",Setup66);scan(im,"CameraTransform-old",Transform66);
             scan(im,"CameraBasis",v66?Basis66:Basis70);
             if(!v66&&active.load())directCallers(im);
@@ -338,7 +466,7 @@ public:
         return true;
     }
     bool disable(){
-        active=false;
+        active=false;armed=false;testFinished=true;
         if(worker.joinable())worker.join();
         if(transformTarget&&!pl::memory::unhook(transformTarget,reinterpret_cast<void*>(&finder_transform_probe))){log("transform unhook failed; restart");return false;}
         transformTarget=nullptr;
