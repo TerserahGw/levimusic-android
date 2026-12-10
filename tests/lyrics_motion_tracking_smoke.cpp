@@ -7,6 +7,9 @@ V operator-(V a,V b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 V operator*(V a,float n){return {a.x*n,a.y*n,a.z*n};}
 int main(){
  using namespace lm_lyrics_motion;
+ assert(glideStability(0,1,6,16)==0.f&&glideStability(40,1,6,16)==1.f);
+ assert(glideStability(18,1,10,22)>glideStability(18,0,10,22));
+ for(int i=0;i<100;++i){const float v=float(i)*.5f;assert(glideStability(v+.5f,.8f,6,16)>=glideStability(v,.8f,6,16));assert(glideStability(v+.5f,.8f,6,16)-glideStability(v,.8f,6,16)<.05f);}
  FinalProjection<V> finalProjection;
  auto final=finalProjection.update({0,0,4},1.f,16.f,0.f,false);assert(final.z==4.f);
  final=finalProjection.update({.8f,.6f,20},.35f,16.f,0.f,false);

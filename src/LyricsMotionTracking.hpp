@@ -67,6 +67,12 @@ template<class V> struct RenderPosition {
         return value;
     }
 };
+// Smooth onset of render prediction and depth stabilization during glide.
+// Ground movement keeps the Beta6 thresholds; low posture only nudges them.
+inline float glideStability(float speed,float posture,float start,float span){
+    const float t=std::clamp((speed-start+2.f*std::clamp(posture,0.f,1.f))/std::max(1.f,span),0.f,1.f);
+    return t*t*(3.f-2.f*t);
+}
 inline bool supportedLayout(int mode){return mode>=1&&mode<=8&&mode!=5;}
 inline float blendTarget(float speed,int sensitivity,int mode,bool latched){
     if(mode==3)return 1.f;

@@ -1361,17 +1361,20 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
- const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||f.renderer!=reinterpret_cast<uintptr_t>(rp)||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime);
+ const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime);
  const float dt=reset?0.f:std::clamp(float(now-f.last)*.001f,0.f,.2f);
  if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;{std::lock_guard lock(ambientPaletteMutex);f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),0.f,4.f);f.colors=f.palette.current;}}
  f.motion.update(view.position,view.time,now,dt,reset);
  f.velocity=f.motion.velocity;f.fieldCenter=ambientMotionStabilizer.load()?f.motion.center:view.position;
  f.last=now;f.prev=view.position;f.poseTime=view.time;f.t+=dt;
  if(dt>0)f.frame+=(dt*1000.f-f.frame)*lyra_ambient::response(dt,.5f);
- const bool glide=view.nativeFlight&&view.gliding;
+ // Keep a brief confirmed glide through transient false ticks; landing
+ // and stale/unknown native state still release the latch immediately.
+ const bool flightKnown=view.nativeFlight&&now>=view.time&&now-view.time<=350;
+ const bool glide=f.glideLatch.update(flightKnown,view.gliding,view.onGround,view.time,now);
  const bool water=view.waterKnown&&view.inWater;
  if(reset&&((water&&ambientGroundHideWater.load())||(glide&&ambientGroundHideGlide.load()))){f.gate.hidden=true;f.gate.alpha=0.f;}
  f.groundAlpha=f.gate.update(water,glide,view.nativeFlight&&view.onGround,view.nativeFlight,f.velocity.y,std::sqrt(magnitude2(f.velocity)),ambientGroundHideWater.load(),ambientGroundHideGlide.load(),ambientGroundHideFlight.load(),ambientFlightAura.load(),dt);
@@ -1795,7 +1798,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         scene.movement.renderPrediction(now,lyricV3Lead.load()):Vec3{};
     const bool continuousReset=identityReset||scene.movement.teleport;
     const Vec3 continuous=scene.continuousPlayer.update(view.position+rawPrediction,velocity,frameDelta,continuousReset,.85f);
-    const float continuousTarget=adaptiveAllowed&&lyricV3Prediction.load()&&lyricUniversalStabilizer.load()?std::clamp((speed-6.f)/16.f,0.f,1.f):0.f;
+    const float continuousTarget=adaptiveAllowed&&lyricV3Prediction.load()&&lyricUniversalStabilizer.load()?lm_lyrics_motion::glideStability(speed,scene.lowPosture,6.f,16.f):0.f;
     if(continuousReset)scene.continuousWeight=continuousTarget;
     else scene.continuousWeight+=(continuousTarget-scene.continuousWeight)*lm_lyrics_motion::response(frameDelta,180.f);
     // Never hard-switch between sampled and continuous player origin.
@@ -2370,7 +2373,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float approachDepth=std::clamp(dot(world-cam,rawBasis.forward),nearFlight,std::max(nearFlight,forwardDistance));
         // High-speed approach repeatedly hits its near plane. Blend toward a
         // stable depth during fast glide while retaining approach at walking speed.
-        const float glideDepth=lyricUniversalStabilizer.load()?smoothstep(std::clamp((speed-10.f)/22.f,0.f,1.f)):.0f;
+        const float glideDepth=lyricUniversalStabilizer.load()?lm_lyrics_motion::glideStability(speed,scene.lowPosture,10.f,22.f):0.f;
         desiredDepth=approachDepth+(desiredDepth-approachDepth)*glideDepth;
         if(thirdView)desiredDepth=std::max(desiredDepth,forwardDistance*.76f);
     }else scene.flightCenterAnchor={};

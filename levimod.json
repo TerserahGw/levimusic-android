@@ -6,7 +6,8 @@
     "1.26.52",
     "1.26.60",
     "1.26.62.1",
-    "1.26.66.1"
+    "1.26.66.1",
+    "1.26.70.3"
   ],
   "info": {
     "name": "Aurelis Lyra",
@@ -26,7 +27,7 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.1-Beta6-arm64-v8a.levipack": "Beta6 — Test artifact"
+      "Aurelis-Lyra-1.9.1-arm64-v8a.levipack": "Stable — ARM64-v8a"
     }
   },
   "changelog": ""

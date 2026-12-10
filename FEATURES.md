@@ -1,6 +1,6 @@
-# Aurelis Lyra — Feature Guide (1.9.0 Stable)
+# Aurelis Lyra — Feature Guide (1.9.1 Stable)
 
-Lyra 1.9.0 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
+Lyra 1.9.1 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
 ## Library & discovery
 
@@ -32,7 +32,7 @@ Word timing is retained from supported provider data, including AMLL and native 
 ### 3D Lyrics Studio (v1.8.3 Stable)
 
 - Animation: Classic, Edit, Karaoke, Cinematic, Typewriter, Wave, Impact, Elastic and Drift. Independent entrance, idle and exit controls. Bitmap glyphs support character animation; shaped Unicode remains grouped to preserve text shaping.
-- Placement: Legacy, Scatter, Orbit, Arc, Vertical Stack, Ground, Cinematic, Front View and Spatial Flow; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground is feet-relative, not terrain-aware.
+- Placement: Legacy, Scatter, Orbit, Arc, Vertical Stack, Ground, Cinematic, Front View and Spatial Flow; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground lyric placement is feet-relative, not terrain-aware.
 - Tracking: Player, Camera, World Anchored, Elastic and Legacy; configurable spacing, depth, anti-overlap and smoothing.
 - Visual effects: simulated glow, RGB split, sparkle particles and motion trails; solid, gradient, rainbow, album, custom and three-stop Aurora gradient colors; timestamp-triggered lyric sparkles, refined soft glow and depth shadow; four typography treatments and selectable adaptive visual quality profiles.
 - Experience: optional intro, ending, instrumental styles, live preview, dynamic lyric focus and environmental response. Presets include six built-in intensity profiles and three reusable custom slots.
@@ -50,7 +50,7 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 - Flight Stabilizer presets: Custom, Responsive, Balanced and Cinematic. Custom strength is adjustable from 0–100% (default 80%).
 - Universal motion stabilization, speed-adaptive angular, vertical, turn and depth damping, render-frame prediction and smooth recovery help reduce movement-induced jitter. Packed-page reservation, third-person framing and bounded final projection correction reduce abrupt layout changes in supported tracking modes.
 - Independent depth, spacing and vertical spread controls refine the flight composition across first person and both third-person perspectives. Camera Follow uses camera-relative packing; Player and Elastic Follow retain world-relative motion with bounded trajectory lead. World Anchored retains its fixed positions.
-- Guarded read-only native camera and Elytra detection is limited to the verified Minecraft 1.26.66.1 binary. Other builds use existing estimates and fallback behavior. Diagnostic logging is available. No music-driven camera manipulation is included.
+- Guarded read-only native camera and Elytra detection uses the verified Minecraft 1.26.66.1 and 1.26.70.3 binaries. Other builds use existing estimates and fallback behavior. The synchronized render pose, continuous high-speed position estimate, glide-aware depth and recovery reduce tick-induced jitter without moving World Anchored lyrics. Diagnostic logging is available. No music-driven camera manipulation is included.
 
 ### HUD Karaoke & Capsule Highlight
 
@@ -74,17 +74,21 @@ On the supported Modern UI profile, fresh defaults depend on the device tier: Cl
 
 Settings, playlists and histories are stored locally. Keep backups before updating. For build and release history, see [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
 
-## Global Visual Quality and Ambient Environment (1.9.0)
+## Global Visual Quality and Ambient Environment (1.9.1)
 
 - Low, Medium, High, Ultra and persistent Custom presets. Ultra is manually selected; device detection never automatically selects Ultra. Quality selection does not change the chosen layout, colors, font size, tracking mode or placement.
 - Adaptive Performance uses measured frame time plus available Android thermal and memory signals, where supported. Optional geometry is reduced before core lyrics; recovery is hysteretic. No specific FPS or hardware benchmark is promised.
 - Experimental Ambient Environment is off by default. Aurora, stars, fireflies, petals, dust, mixed styles, audio-reactive ground effects and album-palette transitions are available.
-- Three world-anchored aurora curtains have a nominal radius three times the corresponding Beta8 radius, an independent radius setting (25–150%), flowing arcs, vertical opacity and color gradients, and altitude-smoothed anchor crossfades.
+- Up to three world-anchored Aurora curtains, independent radius and curtain size (25–400%), altitude, speed, brightness and palette controls. Horizontal travel is smoothed and sky Y remains anchored by default; optional player-relative altitude is available.
 - Ultra increases ambient particle capacity from 400 to 560, ground segments from 64 to 96, curtain segments from 48 to 64 and gradient bands from three to five. It enables budgeted secondary particle and 3D lyric halos where permitted by settings and frame pressure. These are ceilings, not guarantees of visible counts.
-- Ground visualizer fades for confirmed water/gliding and sustained airborne movement according to the hide settings. Native state availability depends on the game profile. Ground position is player-relative, not terrain-conforming. The default offset is -16 (0.1-block units); existing saved offsets are preserved.
+- Ground visualizer fades for confirmed water/gliding and sustained airborne movement according to the hide settings. Native state availability depends on the game profile. Ground position defaults to player-relative; optional adaptive ground height uses a cached center-column terrain sample when available. The default offset is -16 (0.1-block units); existing saved offsets are preserved.
+- Independently adjustable Nebula, Meteors, Constellations, Astral Halo and Celestial Stream: altitude (-20–160 blocks), radius (8–220 blocks), size (25–400%), speed, density, intensity and palette. Nebula uses layered soft geometry, not native raymarching. Composition presets restore Custom without changing global quality or the master enable.
+- Incremental terrain/water cache and atmosphere director fade for enclosure and underwater evidence; unknown or stale evidence falls back to neutral. Optional Manual / Adaptive / Hybrid PCM reaction with per-effect response, energy-based scene selection and lyric visibility protection. Energy/lyric timing are estimates, not source-separated vocal/chorus detection. Twin Spectrum, Energy Field and Pulse Wavefront ground styles; optional Capsule Music Glow.
 - The aurora is simulated geometry, not a true volumetric shader. Actual in-game rendering, depth behavior, frame pacing and native sky/time-of-day integration require separate verification; no time-of-day adaptation is claimed.
 - Capsule line splitting preserves UTF-8 offsets for karaoke and estimates untimed part transitions by codepoint count, rather than UTF-8 byte count.
 
 ## Compatibility and upgrade
+
+Exact audited ARM64 Minecraft 1.26.70.3 support joins the existing 1.26.52, 1.26.60, 1.26.62.1 and 1.26.66.1 native profiles. Native bindings fail closed on incompatible binaries. No game library is bundled.
 
 Keep a backup of settings, playlists and downloads before upgrading. LMPL3 reads older library formats, but older builds cannot read LMPL3. Bridge-private files and unsupported IDs are not automatically migrated. Live provider availability, Minecraft profile support and real-device performance are not guaranteed by host tests.
