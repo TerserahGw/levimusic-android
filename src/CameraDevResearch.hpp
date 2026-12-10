@@ -3,6 +3,7 @@
 #include "WorldLyricsBindings.hpp"
 #include "NativeCandidate26703.hpp"
 #include <android/log.h>
+#include <elf.h>
 #include <atomic>
 #include <cstdint>
 #include <string_view>
