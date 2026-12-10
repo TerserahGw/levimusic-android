@@ -237,7 +237,7 @@ void directCallers(const Image& im){
     for(size_t i=0;i<im.count&&active.load()&&bytes<limit;++i){
         const auto& p=im.ph[i];
         if(p.p_type!=PT_LOAD||(p.p_flags&(PF_R|PF_X))!=(PF_R|PF_X))continue;
-        const auto lo=im.base+p.p_vaddr,hi=lo+p.p_memsz;
+        const uintptr_t lo=im.base+uintptr_t(p.p_vaddr),hi=lo+uintptr_t(p.p_memsz);
         for(const auto& r:maps.ranges){
             if(!r.executable||r.end<=lo||r.begin>=hi)continue;
             const auto begin=(std::max(lo,r.begin)+3)&~uintptr_t(3),end=std::min(hi,r.end);
