@@ -25,7 +25,7 @@
 #include "NativeProbeGuard.hpp"
 
 // Assembly probes preserve AAPCS64 arguments and tail-call the original;
-// no guessed C++ prototype. Dev6 substitutes only the verified transform input pointer in opt-in tests.
+// no guessed C++ prototype. Dev7 repeats bounded yaw/pitch/roll tests with the verified input pointer.
 extern "C" {
 __attribute__((visibility("hidden"))) void* finder_setup_origin=nullptr;
 __attribute__((visibility("hidden"))) void* finder_transform_origin=nullptr;
@@ -135,19 +135,24 @@ Sample sample(void* owner){
 // the dumped transform reads quaternion but position may be consumed elsewhere.
 using Mat=std::array<float,16>;
 using Input=std::array<float,8>;
+constexpr uint64_t RoundMs=45000,RoundCount=3;
 struct InputTest {
     uintptr_t owner=0;
     uint64_t start=0,lastRender=0,validFrames=0,lastSetup=0,pairSetup=0,lastReject=0;
-    int stage=-1;
-    float yaw=0,dy=0;
-    Vec lastPos{},expectedForward{},originalForward{},expectedPos{};
+    int stage=-1,round=-1,appliedStage=-1,appliedRound=-1;
+    float yaw=0,pitch=0,roll=0,appliedYaw=0,appliedPitch=0,appliedRoll=0;
+    Vec lastPos{},expectedForward{},originalForward{},expectedUp{},originalUp{},expectedPos{};
+    uint64_t expectedSetup=0;
+    unsigned pauses=0;
     uint64_t appliedA=0,appliedB=0,rejected=0,expectedAt=0;
     bool pairOk=false;
     Input pairOriginal{};
     alignas(16) Input scratchA{},scratchB{};
 };
 thread_local InputTest test{};
-bool inputCodeVerified=false;
+bool inputCodeVerified=false,positionCodeVerified=false;
+thread_local Vec positionInput{};
+thread_local uint64_t positionInputSetup=0;
 float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 float dist(Vec a,Vec b){Vec d{a.x-b.x,a.y-b.y,a.z-b.z};return std::sqrt(dot(d,d));}
 bool validQuat(const Input& i){
@@ -158,48 +163,71 @@ Vec forward(const Input& q){
     const float x=q[0],y=q[1],z=q[2],w=q[3];
     return {-2.f*(x*z+y*w),-2.f*(y*z-x*w),-(1.f-2.f*(x*x+y*y))};
 }
-Input yawed(Input q,float rad,float dy){
-    const float s=std::sin(rad*.5f),c=std::cos(rad*.5f);
+Vec up(const Input& q){
     const float x=q[0],y=q[1],z=q[2],w=q[3];
+    return {2.f*(x*y-z*w),1.f-2.f*(x*x+z*z),2.f*(y*z+x*w)};
+}
+Input rotated(Input q,float yaw,float pitch,float roll){
+    // World-Y pre-multiply (Dev6 verified), then local X pitch and local Z roll.
+    // Keep position untouched: Dev6 proved this function ignores input XYZ.
+    float s=std::sin(yaw*.5f),c=std::cos(yaw*.5f);
+    float x=q[0],y=q[1],z=q[2],w=q[3];
     q[0]=c*x+s*z;q[1]=c*y+s*w;q[2]=c*z-s*x;q[3]=c*w-s*y;
+    s=std::sin(pitch*.5f);c=std::cos(pitch*.5f);
+    x=q[0];y=q[1];z=q[2];w=q[3];
+    q[0]=c*x+s*w;q[1]=c*y+s*z;q[2]=c*z-s*y;q[3]=c*w-s*x;
+    s=std::sin(roll*.5f);c=std::cos(roll*.5f);
+    x=q[0];y=q[1];z=q[2];w=q[3];
+    q[0]=c*x+s*y;q[1]=c*y-s*x;q[2]=c*z+s*w;q[3]=c*w-s*z;
     const float n=std::sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3]);
     if(n>.01f)for(size_t k=0;k<4;++k)q[k]/=n;
-    q[5]+=dy;return q;
+    return q;
 }
+void clearAngles(){test.yaw=0;test.pitch=0;test.roll=0;test.pairOk=false;}
 void stopTest(const char* why){
-    testFinished=true;test.stage=6;test.yaw=0;test.dy=0;test.pairOk=false;
-    log("Input PoC stopped: %s A=%llu B=%llu rejects=%llu; original component untouched",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.rejected);
+    testFinished=true;test.stage=8;clearAngles();
+    log("Rotation PoC stopped: %s A=%llu B=%llu rejects=%llu pauses=%u; original component untouched",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.rejected,test.pauses);
 }
 void advanceTest(const Sample& s,uint64_t now){
     if(!armed.load()||testFinished.load()||!inputCodeVerified||!setupTarget||!transformTarget||!profile||profile->name!="1.26.70.3")return;
+    if(test.start&&now-test.start>=RoundMs*RoundCount){stopTest("three rounds completed");return;}
     const bool valid=s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+0x9287794&&trace.setup!=test.lastSetup;
     test.lastSetup=trace.setup;
     if(!valid||(test.owner&&test.owner!=s.rp)){
-        if(test.start)stopTest("owner/frame guard changed");
-        else {test.validFrames=0;test.owner=0;}
+        if(test.validFrames&&test.start){++test.pauses;log("Rotation PoC paused: owner/frame guard changed; native input restored");}
+        test.validFrames=0;test.owner=0;test.lastRender=0;test.expectedAt=0;clearAngles();
         return;
     }
     test.owner=s.rp;test.lastRender=now;test.lastPos=s.pos;
+    const uint64_t warmup=test.start?30:120;
+    if(test.validFrames<warmup){
+        ++test.validFrames;
+        if(test.validFrames<warmup)return;
+        if(test.start)log("Rotation PoC guard reacquired");
+    }
     if(!test.start){
-        if(++test.validFrames<120)return;
         test.start=now;
-        log("Input PoC armed: 5s baseline, 6s yaw +25deg, 3s normal, 6s position input +2 blocks, 3s normal, 6s combined, then off");
+        log("Rotation PoC armed: 3 rounds of 45s; baseline 5s, yaw 5s, normal 2s, pitch 5s, normal 2s, roll 5s, normal 2s, combined 5s, switch break 14s");
     }
     const auto elapsed=now-test.start;
-    const int stage=elapsed<5000?0:elapsed<11000?1:elapsed<14000?2:elapsed<20000?3:elapsed<23000?4:elapsed<29000?5:6;
-    if(stage!=test.stage){
-        test.stage=stage;
-        log("Input PoC stage=%d elapsed_ms=%llu A=%llu B=%llu",stage,(unsigned long long)elapsed,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB);
+    const int round=int(elapsed/RoundMs);
+    const auto phase=elapsed%RoundMs;
+    const int stage=phase<5000?0:phase<10000?1:phase<12000?2:phase<17000?3:phase<19000?4:phase<24000?5:phase<26000?6:phase<31000?7:8;
+    if(round!=test.round||stage!=test.stage){
+        test.round=round;test.stage=stage;
+        log("Rotation PoC round=%d stage=%d phase_ms=%llu A=%llu B=%llu",round+1,stage,(unsigned long long)phase,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB);
+        if(stage==8)log("Rotation PoC switch break: change perspective now; native input unmodified");
     }
-    test.yaw=0;test.dy=0;
-    if(stage==6){stopTest("completed");return;}
-    if(stage==0||stage==2||stage==4)return;
-    const uint64_t stageStart=stage==1?5000:stage==3?14000:23000;
-    const float t=float(elapsed-stageStart)*.001f;
-    const float g=std::clamp(std::min(t,6.f-t),0.f,1.f);
+    clearAngles();
+    if(stage!=1&&stage!=3&&stage!=5&&stage!=7)return;
+    const uint64_t start=stage==1?5000:stage==3?12000:stage==5?19000:26000;
+    const float t=float(phase-start)*.001f;
+    const float g=std::clamp(std::min(t,5.f-t),0.f,1.f);
     const float gain=g*g*(3.f-2.f*g);
-    if(stage==1||stage==5)test.yaw=.436332313f*gain;
-    if(stage==3||stage==5)test.dy=2.f*gain;
+    if(stage==1)test.yaw=.436332313f*gain;
+    if(stage==3)test.pitch=.34906585f*gain;
+    if(stage==5)test.roll=.261799388f*gain;
+    if(stage==7){test.yaw=.34906585f*gain;test.pitch=.174532925f*gain;test.roll=.174532925f*gain;}
 }
 uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller){
     const bool siteA=caller==gameBase+0xad74d4c;
@@ -208,7 +236,8 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller){
     auto& counter=siteA?setupTransformA:setupTransformB;
     const auto count=counter.fetch_add(1,std::memory_order_relaxed)+1;
     const bool eligible=active.load()&&armed.load()&&!testFinished.load()&&inputCodeVerified&&test.start&&test.owner==trace.setupOwner&&trace.setupCaller==gameBase+0x9287794;
-    if(!eligible&&count!=1&&count%600!=0)return b;
+    if(!eligible&&count!=1&&count%600!=0&&siteA)return b;
+    if(!eligible&& !armed.load() && count!=1&&count%600!=0)return b;
     // Only seven known floats are read from game memory. The eighth in our
     // scratch buffer remains zero padding; the verified transform reads x1+0..12.
     std::array<float,7> raw{};
@@ -216,10 +245,11 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller){
     Input input{};if(readable)std::copy(raw.begin(),raw.end(),input.begin());
     const bool valid=readable&&validQuat(input);
     if(count==1||count%600==0)log("setup input site=%c calls=%llu valid=%d q=%.5f,%.5f,%.5f,%.5f xyz=%.3f,%.3f,%.3f",siteA?'A':'B',(unsigned long long)count,int(valid),input[0],input[1],input[2],input[3],input[4],input[5],input[6]);
+    if(siteB&&valid&&positionCodeVerified){positionInput={input[4],input[5],input[6]};positionInputSetup=trace.setup;}
     if(!eligible)return b;
     const auto now=millis();
     if(now<test.lastRender||now-test.lastRender>250||now<trace.setupAt||now-trace.setupAt>150){test.pairOk=false;return b;}
-    if(test.stage!=1&&test.stage!=3&&test.stage!=5){test.pairOk=false;return b;}
+    if(test.validFrames<30||(test.stage!=1&&test.stage!=3&&test.stage!=5&&test.stage!=7)){test.pairOk=false;return b;}
     // Both calls must share the same setup epoch. No generic model transforms.
     // Validate the original output buffer without writing it ourselves.
     static thread_local lyra_probe::ReadableMaps maps;
@@ -231,12 +261,14 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller){
         test.pairOk=false;
     }
     auto& scratch=siteA?test.scratchA:test.scratchB;
-    scratch=yawed(input,test.yaw,test.dy);
+    scratch=rotated(input,test.yaw,test.pitch,test.roll);
     if(!validQuat(scratch)){test.pairOk=false;++test.rejected;return b;}
     if(siteA)++test.appliedA;
     else {
         ++test.appliedB;test.expectedAt=now;
         test.originalForward=forward(input);test.expectedForward=forward(scratch);
+        test.originalUp=up(input);test.expectedUp=up(scratch);test.expectedSetup=trace.setup;
+        test.appliedStage=test.stage;test.appliedRound=test.round;test.appliedYaw=test.yaw;test.appliedPitch=test.pitch;test.appliedRoll=test.roll;
         test.expectedPos={scratch[4],scratch[5],scratch[6]};
     }
     return reinterpret_cast<uintptr_t>(scratch.data());
@@ -249,9 +281,15 @@ void render(void* owner,void* ctx,void* arg){
     Sample before;
     const bool testing=active.load()&&armed.load()&&!testFinished.load();
     if(take||testing)before=sample(owner);
-    if(take&&test.expectedAt&&now>=test.expectedAt&&now-test.expectedAt<250&&before.basis){
-        log("Input PoC readback stage=%d A=%llu B=%llu yaw_deg=%.2f dy=%.3f basis_dot_original=%.5f basis_dot_expected=%.5f pos_error=%.3f",
-            test.stage,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,test.yaw*57.2957795f,test.dy,dot(before.f,test.originalForward),dot(before.f,test.expectedForward),dist(before.pos,test.expectedPos));
+    if(take&&test.expectedAt&&test.expectedSetup==trace.setup&&now>=test.expectedAt&&now-test.expectedAt<250&&before.basis){
+        log("Rotation PoC readback round=%d stage=%d A=%llu B=%llu yaw=%.2f pitch=%.2f roll=%.2f forward_dot_original=%.5f forward_dot_expected=%.5f up_dot_original=%.5f up_dot_expected=%.5f pos_error=%.3f",
+            test.appliedRound+1,test.appliedStage,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,test.appliedYaw*57.2957795f,test.appliedPitch*57.2957795f,test.appliedRoll*57.2957795f,dot(before.f,test.originalForward),dot(before.f,test.expectedForward),dot(before.u,test.originalUp),dot(before.u,test.expectedUp),dist(before.pos,test.expectedPos));
+    }
+    if(take&&positionCodeVerified&&before.ok&&positionInputSetup==trace.setup&&trace.setupOwner==before.rp){
+        Vec secondary{};
+        const bool ok=readAt(before.rp+0x628,secondary)&&sane(secondary);
+        log("position evidence source_component+0x40=%.3f,%.3f,%.3f renderer+0x61c_error=%.5f secondary+0x628_valid=%d secondary=%.3f,%.3f,%.3f secondary_delta=%.5f",
+            positionInput.x,positionInput.y,positionInput.z,dist(positionInput,before.pos),int(ok),secondary.x,secondary.y,secondary.z,ok?dist(secondary,before.pos):-1.f);
     }
     if(testing)advanceTest(before,now);
     orig(owner,ctx,arg);
@@ -417,7 +455,7 @@ public:
         std::filesystem::create_directories(c.resourceDir(),ec);
         auto path=c.dataDir()/"CameraDebug.txt";
         {std::lock_guard lock(logMutex);report=fopen(path.c_str(),"w");}
-        log("Camera Finder Dev6 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
+        log("Camera Finder Dev7 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
         return true;
     }
     bool enable(){
@@ -431,7 +469,7 @@ public:
             if(auto* f=fopen(testFile.c_str(),"w")){const bool ok=fputs("OFF\n",f)>=0;const bool closed=fclose(f)==0;if(!ok||!closed)armed=false;}
             else armed=false;
         }
-        log("PoC opt-in=%d config=%s; default OFF, one-shot",(int)armed.load(),testFile.c_str());
+        log("PoC opt-in=%d config=%s; default OFF, one session / three rounds",(int)armed.load(),testFile.c_str());
         lyra_probe::ReadableMaps maps;
         const bool mapsOk=maps.refresh(0);
         log("readable maps=%d ranges=%zu page_size=%ld; no /proc/self/mem dependency",int(mapsOk),maps.ranges.size(),sysconf(_SC_PAGESIZE));
@@ -456,6 +494,10 @@ public:
             verify(im,0x8f5ab90,"20 88 40 2D 23 08 20 1E 21 08 22 1E 60 08 20 1E")&&
             verify(im,0x8f5ad00,"00 28 00 BD C0 03 5F D6");
         log("input caller and transform signature=%d",int(inputCodeVerified));
+        // Dev6 dump: LDR D0,[X22,#0x40]; LDR S1,[X22,#0x48];
+        // STR D0,[X26]; STR S1,[X19,#0x624]; X26=X19+0x61c.
+        positionCodeVerified=inputCodeVerified&&verify(im,0xad74e88,"C0 22 40 FD C1 4A 40 BD 40 03 00 FD 61 26 06 BD")&&verify(im,0xad74c88,"7A 72 18 91")&&verify(im,0xad74d3c,"36 21 AA 9B");
+        log("native position writer signature=%d; read-only",int(positionCodeVerified));
         if(armed.load()&&!inputCodeVerified){armed=false;log("Input PoC unavailable: exact input code not verified");}
         const auto& b=profile->bindings[lm_world3d::Render];
         // Refuse already patched or unverified entries; use standalone without Lyra.
@@ -474,6 +516,10 @@ public:
             dumpWindow(im,Transform70Rva,"transform70",32,512);
             dumpWindow(im,0xad74d48,"setup-transform-A",48,64);
             dumpWindow(im,0xad74fb4,"setup-transform-B",48,64);
+            dumpWindow(im,0xad74e88,"position-writer",96,192);
+            dumpWindow(im,0x9287790,"setup-runtime-caller",128,256);
+            dumpWindow(im,0x9285d00,"setup-other-caller",96,192);
+            dumpWindow(im,0xad75168,"setup-tail",32,384);
             installProbe(im,Setup70Rva,Setup70,reinterpret_cast<void*>(&finder_setup_probe),&finder_setup_origin,setupTarget,"setup70");
             installProbe(im,Transform70Rva,Transform66,reinterpret_cast<void*>(&finder_transform_probe),&finder_transform_origin,transformTarget,"transform70");
         }
@@ -482,7 +528,7 @@ public:
             // Dev3 already completed full executable coverage. Skip repeated large scans on exact 26.70.3.
             if(v66)scan(im,"CameraBasis",Basis66);
             if(active.load())minsa(im,path,v66);
-            log("initial scan finished; move view and switch perspectives");
+            log("initial diagnostics finished; three rounds if armed; switch only during 14s breaks");
         });
         return true;
     }
