@@ -132,9 +132,9 @@ void* handTarget=nullptr;
 struct PlayerPose { Vec pos{}; float yaw=0,pitch=0; uintptr_t actor=0,world=0; uint64_t stamp=0,since=0; unsigned ticks=0; };
 std::mutex poseMutex;
 PlayerPose pose{};
-std::atomic<uint64_t> playerHeartbeat{0},renderHeartbeat{0},perspectiveAt{0},forcedCalls{0},handSkipped{0};
+std::atomic<uint64_t> playerHeartbeat{0},renderHeartbeat{0},perspectiveAt{0},forcedCalls{0},handSkipped{0},lastForcedAt{0};
 std::atomic<uintptr_t> perspectiveOwner{0};
-std::atomic<int> nativePerspective{-1};
+std::atomic<int> nativePerspective{-1},expectedNativeMode{-1};
 std::atomic<bool> forceThird{false};
 bool fresh(uint64_t stamp,uint64_t now,uint64_t limit){return stamp&&now>=stamp&&now-stamp<=limit;}
 bool forceAllowed(){
@@ -167,7 +167,9 @@ int perspective(void* self){
     if(!forceThird.load()){
         perspectiveOwner=owner;nativePerspective=mode;perspectiveAt=millis();
     }else if(owner==perspectiveOwner.load()&&forceAllowed()){
-        nativePerspective=mode;perspectiveAt=millis();++forcedCalls;
+        nativePerspective=mode;perspectiveAt=millis();
+        if(mode!=expectedNativeMode.load()){forceThird=false;return mode;}
+        lastForcedAt=millis();++forcedCalls;
         return 1; // BedrockTools Freelook uses this same getter to select third person.
     }
     return mode;
@@ -175,7 +177,7 @@ int perspective(void* self){
 void firstPersonHand(void* self,void* ctx,void* projection,int flags){
     // Suppress only the exact first-person item/hand pass during an active,
     // fresh, opted-in external camera session. Never suppress other actor rendering.
-    if(forceAllowed()&&forcedCalls.load()>0){++handSkipped;return;}
+    if(forceAllowed()&&fresh(lastForcedAt.load(),millis(),2000)){++handSkipped;return;}
     if(originalHand)originalHand(self,ctx,projection,flags);
 }
 struct Sample{Vec pos{},f{},u{};uintptr_t rp=0;bool ok=false,basis=false;};
@@ -313,7 +315,7 @@ void advanceTest(const Sample& s,uint64_t now){
             if(mode<0||mode>2||!perspectiveOwner.load()||!fresh(perspectiveAt.load(),now,2000)){
                 stopTest("perspective getter not observed or stale");return;
             }
-            test.originalMode=mode;test.forcedStart=forcedCalls.load();forceThird=true;
+            test.originalMode=mode;test.forcedStart=forcedCalls.load();expectedNativeMode=mode;lastForcedAt=0;forceThird=true;
             log("custom perspective enter round=%d original=%d forced=1 actor=%p player=%.3f,%.3f,%.3f",round+1,mode,reinterpret_cast<void*>(test.player.actor),test.player.pos.x,test.player.pos.y,test.player.pos.z);
         }
         if(stage==3&&(!forceThird.load()||forcedCalls.load()==test.forcedStart)){
@@ -326,12 +328,13 @@ void advanceTest(const Sample& s,uint64_t now){
     }
     clearAngles();
     if(stage!=3)return;
+    if(!forceThird.load()){stopTest("native perspective changed or override lost");return;}
     const float t=float(phase-8000)*.001f;
     test.orbitBlend=smooth01(std::min(t,33.f-t)/4.f);
     test.orbitAngle=Tau*smooth01((t-4.f)/25.f);
     test.yaw=test.orbitAngle;
 }
-bool translationStage(){return test.stage==3&&forceAllowed();}
+bool translationStage(){return test.stage==3&&forceAllowed()&&fresh(lastForcedAt.load(),millis(),2000);}
 void afterNativeTransform(uintptr_t output){
     const bool pending=test.pendingOutput==output&&test.pendingEpoch==trace.setup;
     test.pendingOutput=0;
@@ -349,7 +352,7 @@ void afterNativeTransform(uintptr_t output){
         &&dot({m[4],m[5],m[6]},upv)>.995f&&dot({-m[8],-m[9],-m[10]},f)>.995f;
     if(!good){++test.matrixRejected;stopTest("native matrix layout not verified");return;}
     const Vec delta=test.requestedShift;
-    // Combined stage <= 1 block, orbit displacement <= 2*radius.
+    // Absolute custom camera displacement is capped at 10 blocks from native camera.
     const float maxShift=10.f;
     if(!finite(delta)||dot(delta,delta)>maxShift*maxShift){++test.matrixRejected;stopTest("translation bounds");return;}
     // This is the original function's caller-owned stack output, not a renderer
@@ -385,7 +388,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     if(!eligible)return b;
     const auto now=millis();
     if(now<test.lastRender||now-test.lastRender>250||now<trace.setupAt||now-trace.setupAt>150){test.pairOk=false;return b;}
-    if(test.validFrames<30||test.stage!=3||!forceAllowed()){test.pairOk=false;return b;}
+    if(test.validFrames<30||!translationStage()){test.pairOk=false;return b;}
     // Both calls must share the same setup epoch. No generic model transforms.
     // Validate the original output buffer without writing it ourselves.
     static thread_local lyra_probe::ReadableMaps maps;
@@ -633,7 +636,7 @@ public:
     }
     bool enable(){
         if(active.exchange(true))return true;
-        armed=false;testFinished=false;forceThird=false;perspectiveOwner=0;nativePerspective=-1;perspectiveAt=0;forcedCalls=0;handSkipped=0;playerHeartbeat=0;renderHeartbeat=0;
+        armed=false;testFinished=false;forceThird=false;perspectiveOwner=0;nativePerspective=-1;perspectiveAt=0;forcedCalls=0;handSkipped=0;lastForcedAt=0;expectedNativeMode=-1;playerHeartbeat=0;renderHeartbeat=0;
         {std::lock_guard lock(poseMutex);pose={};}
         // Explicit one-shot opt in, consumed before hooks start.
         if(auto* f=fopen(testFile.c_str(),"r")){
