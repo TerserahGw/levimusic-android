@@ -4,3 +4,5 @@ Continues the runtime-validated Dev9 path on Minecraft 1.26.70.3 ARM64. The two 
 **Experimental focus orbit, not a confirmed player-centered orbit.** The pivot is two blocks along the original optical axis. No FOV, collision, chunk/culling or AFK integration is claimed. Test in a disposable open world with other native mods disabled. Keep clear of nearby terrain; do not use multiplayer. Default OFF, one-shot opt-in using CameraTest.txt. Stay stationary during active stages.
 
 Three 55s rounds after 120 valid frames: baseline 5s; simultaneous yaw/pitch/roll and lateral/back/up translation 8s; neutral 3s; smooth 360-degree focus orbit 25s; neutral perspective switch break 14s. Third Person Back, then Front, then First Person. Stop immediately for player model displacement without world movement, visual corruption, clipping, crash, or unexpected movement. Send CameraDebug.txt and optionally a recording. Artifact only; no release/tag.
+
+To re-arm after installing, fully close Minecraft, write `ON` followed by a newline to `config/CameraTest.txt`, then relaunch. The file is consumed back to `OFF` on enable.
