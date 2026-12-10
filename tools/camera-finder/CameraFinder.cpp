@@ -6,6 +6,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <atomic>
+#include <array>
+#include <inttypes.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -22,12 +24,22 @@
 #include "NativeCandidate26703.hpp"
 #include "NativeProbeGuard.hpp"
 
+// Assembly probes preserve AAPCS64 arguments and tail-call the original;
+// no guessed C++ prototype or camera-field mutation.
+extern "C" {
+__attribute__((visibility("hidden"))) void* finder_setup_origin=nullptr;
+__attribute__((visibility("hidden"))) void* finder_transform_origin=nullptr;
+void finder_setup_probe();
+void finder_transform_probe();
+}
 namespace {
 constexpr char Tag[]="AurelisCameraFinder";
 constexpr std::string_view Setup66="FF 03 04 D1 EE 3B 00 FD ED 33 08 6D EB 2B 09 6D E9 23 0A 6D FD 7B 0B A9 FA 67 0C A9 F8 5F 0D A9 F6 57 0E A9 F4 4F 0F A9";
 constexpr std::string_view Transform66="28 00 80 52 E0 03 22 1E E1 03 22 1E 02 01 22 1E E3 03 22 1E 49 00 80 52";
 constexpr std::string_view Basis66="75 7A 11 BD 72 12 43 FD 10 2A 33 1E 76 7E 11 BD";
 constexpr std::string_view Basis70="75 82 11 BD 72 16 43 FD 10 2A 33 1E 76 86 11 BD";
+constexpr uintptr_t Setup70Rva=0xad74c0c,Transform70Rva=0x8f5ab20;
+constexpr std::string_view Setup70="FF 03 04 D1 EE 3B 00 FD ED 33 08 6D EB 2B 09 6D E9 23 0A 6D FD 7B 0B A9 FA 67 0C A9 F8 5F 0D A9 F6 57 0E A9 F4 4F 0F A9 FD C3 02 91 59 D0 3B D5 F3 03 00 AA E0 03 01 AA 28 17 40 F9 F7 03 01 AA";
 using lm_world3d::Profile;
 struct Image {
     uintptr_t base{};
@@ -80,6 +92,12 @@ std::atomic<uint64_t> lastSample{0},frames{0};
 using Render=void(*)(void*,void*,void*);
 Render original=nullptr;
 void* target=nullptr;
+void* setupTarget=nullptr;
+void* transformTarget=nullptr;
+std::atomic<uint64_t> setupTotal{0},transformTotal{0};
+struct Trace {uint64_t setup=0,transform=0,setupAt=0,transformAt=0; uintptr_t setupOwner=0,transformArg0=0,transformArg1=0,setupCaller=0,transformCaller=0;};
+thread_local Trace trace{};
+uintptr_t gameBase=0;
 const Profile* profile=nullptr;
 size_t forwardOffset=0,upOffset=0;
 bool basisVerified=false;
@@ -98,10 +116,11 @@ bool finite(Vec a){return std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(
 bool sane(Vec a){return finite(a)&&std::abs(a.x)<4.e7f&&std::abs(a.y)<4.e7f&&std::abs(a.z)<4.e7f;}
 bool unit(Vec a){float n=a.x*a.x+a.y*a.y+a.z*a.z;return finite(a)&&n>.5f&&n<1.5f;}
 uint64_t millis(){return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();}
-struct Sample{Vec pos{},f{},u{};bool ok=false,basis=false;};
+struct Sample{Vec pos{},f{},u{};uintptr_t rp=0;bool ok=false,basis=false;};
 Sample sample(void* owner){
     Sample s;uintptr_t rp=0;
     if(!profile||!readAt(reinterpret_cast<uintptr_t>(owner)+profile->rendererPlayer,rp)||!rp)return s;
+    s.rp=rp;
     s.ok=readAt(rp+profile->camera,s.pos)&&sane(s.pos);
     s.basis=s.ok&&basisVerified&&readAt(rp+forwardOffset,s.f)&&readAt(rp+upOffset,s.u)&&unit(s.f)&&unit(s.u);
     return s;
@@ -113,6 +132,7 @@ void render(void* owner,void* ctx,void* arg){
     auto now=millis(),prev=lastSample.load(std::memory_order_relaxed);
     const bool take=active.load(std::memory_order_acquire)&&now-prev>=500&&lastSample.compare_exchange_strong(prev,now);
     Sample before;
+    const auto beforeTrace=take?trace:Trace{};
     if(take)before=sample(owner);
     orig(owner,ctx,arg);
     if(take&&active.load(std::memory_order_acquire)){
@@ -120,6 +140,9 @@ void render(void* owner,void* ctx,void* arg){
         if(after.ok)log("frame=%llu time_ms=%llu pre=%d pre_xyz=%.3f,%.3f,%.3f post_xyz=%.3f,%.3f,%.3f basis=%d forward=%.4f,%.4f,%.4f up=%.4f,%.4f,%.4f",
             (unsigned long long)frame,(unsigned long long)now,int(before.ok),before.pos.x,before.pos.y,before.pos.z,after.pos.x,after.pos.y,after.pos.z,int(after.basis),after.f.x,after.f.y,after.f.z,after.u.x,after.u.y,after.u.z);
         else log("frame=%llu camera unreadable; skipped",(unsigned long long)frame);
+        const auto callerRva=[](uintptr_t p){return p>=gameBase&&p-gameBase<0x40000000?p-gameBase:0;};
+        log("trace frame=%llu setup_total=%llu transform_total=%llu setup_thread=%llu transform_thread=%llu setup_during_render=%llu transform_during_render=%llu setup_age_ms=%lld transform_age_ms=%lld setup_matches_renderer_player=%d setup_caller_rva=0x%llx transform_caller_rva=0x%llx",
+            (unsigned long long)frame,(unsigned long long)setupTotal.load(),(unsigned long long)transformTotal.load(),(unsigned long long)trace.setup,(unsigned long long)trace.transform,(unsigned long long)(trace.setup-beforeTrace.setup),(unsigned long long)(trace.transform-beforeTrace.transform),trace.setupAt?(long long)(millis()-trace.setupAt):-1LL,trace.transformAt?(long long)(millis()-trace.transformAt):-1LL,int(after.rp!=0&&trace.setupOwner==after.rp),(unsigned long long)callerRva(trace.setupCaller),(unsigned long long)callerRva(trace.transformCaller));
     }
 }
 // Read-only scan, 4-byte aligned AArch64 instructions; bounded and cancellable.
@@ -134,29 +157,38 @@ void scan(const Image& im,const char* name,std::string_view pattern){
     // All supplied research patterns begin with a fixed hex byte.
     unsigned first=0;auto h=[](char c){return c>='A'?unsigned(c-'A'+10):unsigned(c-'0');};
     first=h(pattern[0])*16+h(pattern[1]);
+    size_t expected=0,skipped=0;
     for(size_t i=0;i<im.count&&active.load();++i){
         const auto& p=im.ph[i];
         if(p.p_type!=PT_LOAD||(p.p_flags&(PF_R|PF_X))!=(PF_R|PF_X))continue;
-        for(size_t off=0;off<p.p_memsz&&active.load();off+=chunk){
-            if(scanned>=budget){complete=false;break;}
-            const size_t main=std::min({chunk,size_t(p.p_memsz-off),budget-scanned});
-            const size_t len=std::min(main+n-1,size_t(p.p_memsz-off));
-            const uintptr_t at=im.base+p.p_vaddr+off;
-            if(!im.contains(at,len,PF_R|PF_X)||!maps.contains(at,len,true)){complete=false;continue;}
-            std::memcpy(bytes.data(),reinterpret_cast<const void*>(at),len);
-            scanned+=main;
-            for(size_t j=0;j<main&&j+n<=len;){
-                const auto* hit=static_cast<const uint8_t*>(memchr(bytes.data()+j,int(first),main-j));
-                if(!hit)break;
-                j=size_t(hit-bytes.data());
-                if((at+j)%4==0&&j+n<=len&&lm_world3d::matchesPattern({hit,n},pattern)){
-                    ++hits;
-                    if(hits<=12)log("candidate %s rva=0x%llx",name,(unsigned long long)(at+j-im.base));
+        const uintptr_t lo=im.base+p.p_vaddr,hi=lo+p.p_memsz;
+        expected+=p.p_memsz;
+        for(const auto& range:maps.ranges){
+            if(!range.executable||range.end<=lo||range.begin>=hi)continue;
+            const auto begin=std::max(lo,range.begin),end=std::min(hi,range.end);
+            for(auto at=begin;at<end&&active.load();){
+                if(scanned>=budget){complete=false;break;}
+                const size_t main=std::min({chunk,size_t(end-at),budget-scanned});
+                const size_t len=std::min(main+n-1,size_t(end-at));
+                if(!im.contains(at,len,PF_R|PF_X)||!maps.contains(at,len,true)){complete=false;skipped+=main;at+=main;continue;}
+                std::memcpy(bytes.data(),reinterpret_cast<const void*>(at),len);
+                scanned+=main;
+                for(size_t j=0;j<main&&j+n<=len;){
+                    const auto* hit=static_cast<const uint8_t*>(memchr(bytes.data()+j,int(first),main-j));
+                    if(!hit)break;
+                    j=size_t(hit-bytes.data());
+                    if((at+j)%4==0&&j+n<=len&&lm_world3d::matchesPattern({hit,n},pattern)){
+                        ++hits;
+                        if(hits<=12)log("candidate %s rva=0x%llx",name,(unsigned long long)(at+j-im.base));
+                    }
+                    ++j;
                 }
-                ++j;
+                at+=main;
             }
         }
     }
+    complete=complete&&scanned==expected;
+    log("coverage %s expected=%zu scanned=%zu unmapped_or_budget=%zu skipped=%zu",name,expected,scanned,expected>=scanned?expected-scanned:0,skipped);
     log("scan %s hits=%zu bytes=%zu complete=%d; candidate only",name,hits,scanned,int(complete&&active.load()));
 }
 // Record bounded instructions around the already audited camera basis writer.
@@ -196,6 +228,60 @@ void minsa(const Image& im,const std::filesystem::path& path,bool v66){
     }else log("Minsa scanner export unavailable");
     dlclose(handle);
 }
+// Scan direct AArch64 BL call sites, without asserting the signature/ABI of the caller.
+void directCallers(const Image& im){
+    lyra_probe::ReadableMaps maps;
+    if(!maps.refresh(0))return;
+    size_t setupHits=0,transformHits=0,bytes=0;
+    constexpr size_t limit=384*1024*1024;
+    for(size_t i=0;i<im.count&&active.load()&&bytes<limit;++i){
+        const auto& p=im.ph[i];
+        if(p.p_type!=PT_LOAD||(p.p_flags&(PF_R|PF_X))!=(PF_R|PF_X))continue;
+        const auto lo=im.base+p.p_vaddr,hi=lo+p.p_memsz;
+        for(const auto& r:maps.ranges){
+            if(!r.executable||r.end<=lo||r.begin>=hi)continue;
+            const auto begin=(std::max(lo,r.begin)+3)&~uintptr_t(3),end=std::min(hi,r.end);
+            for(auto at=begin;at+4<=end&&bytes<limit&&active.load();at+=4){
+                uint32_t insn;std::memcpy(&insn,reinterpret_cast<const void*>(at),4);bytes+=4;
+                if((insn&0xfc000000u)!=0x94000000u)continue;
+                const int64_t delta=int64_t(int32_t(insn<<6)>>6)*4;
+                const auto dst=uintptr_t(int64_t(at)+delta);
+                const bool setup=dst==im.base+Setup70Rva,transform=dst==im.base+Transform70Rva;
+                if(setup&&++setupHits<=32)log("direct BL setup caller_rva=0x%llx",(unsigned long long)(at-im.base));
+                if(transform&&++transformHits<=32)log("direct BL transform caller_rva=0x%llx",(unsigned long long)(at-im.base));
+            }
+        }
+    }
+    log("direct BL summary setup=%zu transform=%zu scanned_bytes=%zu; indirect callers not included",setupHits,transformHits,bytes);
+}
+void dumpWindow(const Image& im,uintptr_t rva,const char* name,size_t before=32,size_t after=128){
+    lyra_probe::ReadableMaps maps;
+    auto start=im.base+rva-before;
+    if(!maps.refresh(0)||!im.contains(start,before+after,PF_R|PF_X)||!maps.contains(start,before+after,true))return;
+    log("window %s rva=0x%llx",name,(unsigned long long)rva);
+    for(size_t i=0;i+16<=before+after;i+=16){
+        uint32_t w[4];std::memcpy(w,reinterpret_cast<const void*>(start+i),sizeof(w));
+        log("window code +0x%llx %08x %08x %08x %08x",(unsigned long long)(start+i-im.base),w[0],w[1],w[2],w[3]);
+    }
+}
+bool entryBoundary(const Image& im,uintptr_t rva){
+    const auto at=im.base+rva-4;
+    if(!im.contains(at,4,PF_R|PF_X))return false;
+    uint32_t w;std::memcpy(&w,reinterpret_cast<const void*>(at),4);
+    // Previous instruction is RET, an unconditional B, or a padding NOP.
+    return w==0xd65f03c0u||(w&0xfc000000u)==0x14000000u||w==0xd503201fu;
+}
+bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detour,void** originalSlot,void*& targetSlot,const char* name){
+    const bool exact=verify(im,rva,sig),boundary=entryBoundary(im,rva);
+    log("probe %s rva=0x%llx exact=%d boundary=%d",name,(unsigned long long)rva,int(exact),int(boundary));
+    if(!exact||!boundary)return false;
+    auto* at=reinterpret_cast<void*>(im.base+rva);
+    int rc=pl::memory::hook(at,detour,originalSlot);
+    if(rc==0&&*originalSlot){targetSlot=at;log("probe %s installed; entry observation only",name);return true;}
+    if(rc==0)pl::memory::unhook(at,detour);
+    log("probe %s rejected rc=%d original=%d",name,rc,int(*originalSlot!=nullptr));
+    return false;
+}
 class Finder {
     std::thread worker;
     std::filesystem::path resource;
@@ -206,7 +292,7 @@ public:
         std::filesystem::create_directories(c.resourceDir(),ec);
         auto path=c.dataDir()/"CameraDebug.txt";
         {std::lock_guard lock(logMutex);report=fopen(path.c_str(),"w");}
-        log("Camera Finder Dev2 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
+        log("Camera Finder Dev3 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
         return true;
     }
     bool enable(){
@@ -218,7 +304,7 @@ public:
         if(!im.profile||(im.profile->name!="1.26.66.1"&&im.profile->name!="1.26.70.3")){
             log("unsupported or not loaded: exact 26.66.1 / 26.70.3 only; no hook");return true;
         }
-        profile=im.profile;bool v66=profile->name=="1.26.66.1";
+        profile=im.profile;gameBase=im.base;bool v66=profile->name=="1.26.66.1";
         forwardOffset=v66?0x1178:lyra_26703::cameraForward;
         upOffset=v66?0x1184:lyra_26703::cameraUp;
         basisVerified=v66?verify(im,0xb7d02a8,Basis66)&&verify(im,0xb7d02bc,"77 82 11 BD 67 86 11 BD 70 8A 11 BD")&&verify(im,0xb7d02cc,"71 8E 11 BD"):
@@ -234,10 +320,18 @@ public:
             if(rc==0&&original)log("RenderLevel observation hook installed; no camera writes");
             else {if(rc==0)pl::memory::unhook(target,reinterpret_cast<void*>(&render));target=nullptr;log("RenderLevel hook failed rc=%d original=%d; scanner only",rc,int(original!=nullptr));}
         }else log("RenderLevel not installed: %s; scanner independent",!mapsOk?"readable maps unavailable":"entry signature mismatch");
+        // Capture original instructions before installing a probe.
+        if(!v66&&mapsOk&&basisVerified){
+            dumpWindow(im,Setup70Rva,"setup70");
+            dumpWindow(im,Transform70Rva,"transform70");
+            installProbe(im,Setup70Rva,Setup70,reinterpret_cast<void*>(&finder_setup_probe),&finder_setup_origin,setupTarget,"setup70");
+            installProbe(im,Transform70Rva,Transform66,reinterpret_cast<void*>(&finder_transform_probe),&finder_transform_origin,transformTarget,"transform70");
+        }
         worker=std::thread([im,v66,path=resource]{
             if(active.load())cameraEvidence(im,v66);
             scan(im,"SetupCamera-old",Setup66);scan(im,"CameraTransform-old",Transform66);
             scan(im,"CameraBasis",v66?Basis66:Basis70);
+            if(!v66&&active.load())directCallers(im);
             if(active.load())minsa(im,path,v66);
             log("initial scan finished; move view and switch perspectives");
         });
@@ -246,6 +340,10 @@ public:
     bool disable(){
         active=false;
         if(worker.joinable())worker.join();
+        if(transformTarget&&!pl::memory::unhook(transformTarget,reinterpret_cast<void*>(&finder_transform_probe))){log("transform unhook failed; restart");return false;}
+        transformTarget=nullptr;
+        if(setupTarget&&!pl::memory::unhook(setupTarget,reinterpret_cast<void*>(&finder_setup_probe))){log("setup unhook failed; restart");return false;}
+        setupTarget=nullptr;
         if(target&&!pl::memory::unhook(target,reinterpret_cast<void*>(&render))){
             log("unhook failed; keep library loaded and restart game");return false;
         }
@@ -260,5 +358,15 @@ public:
     }
 };
 Finder finder;
+}
+extern "C" __attribute__((visibility("hidden"))) void finder_record_setup(uintptr_t a,uintptr_t,uintptr_t caller) noexcept {
+    if(!active.load(std::memory_order_relaxed))return;
+    ++trace.setup;trace.setupAt=millis();trace.setupOwner=a;trace.setupCaller=caller;
+    setupTotal.fetch_add(1,std::memory_order_relaxed);
+}
+extern "C" __attribute__((visibility("hidden"))) void finder_record_transform(uintptr_t a,uintptr_t b,uintptr_t caller) noexcept {
+    if(!active.load(std::memory_order_relaxed))return;
+    ++trace.transform;trace.transformAt=millis();trace.transformArg0=a;trace.transformArg1=b;trace.transformCaller=caller;
+    transformTotal.fetch_add(1,std::memory_order_relaxed);
 }
 PL_REGISTER_MOD(Finder,finder)
