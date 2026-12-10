@@ -1,0 +1,364 @@
+name: Aurelis Lyra 1.9.2 Dev1 artifact
+on:
+  push:
+    branches: ['work/1.9.2-dev1']
+permissions:
+  contents: read
+concurrency:
+  group: lyra192-dev1-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-artifacts:
+    if: github.ref == 'refs/heads/work/1.9.2-dev1'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code and version tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(cat VERSION)" == 1.9.2 && "$(cat RELEASE_CHANNEL)" == dev && "$(cat BETA_ITERATION)" == 0 && "$(cat DEV_ITERATION)" == 1 ]]
+          {
+            echo "version=1.9.2"
+            echo "display_version=1.9.2-Dev1"
+                        echo "channel=dev"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify embedded-only identity and migration boundaries
+        run: |
+          python3 tests/lyra_beta1_boundaries.py
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_migration_smoke.cpp -o /tmp/lyra-migration && /tmp/lyra-migration
+
+      - name: Verify collection storage round trip, bounds and migration
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_library_storage_smoke.cpp -o /tmp/lyra-library && /tmp/lyra-library
+
+      - name: Verify automatic device tier and quality defaults
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_device_profile_smoke.cpp -o /tmp/lyra-device-profile && /tmp/lyra-device-profile
+      - name: Verify incremental terrain sampling and conservative classification
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/terrain_sampler_smoke.cpp -o /tmp/lyra-terrain && /tmp/lyra-terrain
+      - name: Verify native probe address guards
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/native_probe_guard_smoke.cpp -o /tmp/lyra-native-guard && /tmp/lyra-native-guard
+      - name: Verify music reaction and safe candidate profile
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/music_reactivity_smoke.cpp -o /tmp/lyra-music && /tmp/lyra-music
+          python3 -m py_compile scripts/audit_native_26703.py
+      - name: Verify vivid world palette and celestial budgets
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/celestial_visuals_smoke.cpp -o /tmp/lyra-celestial && /tmp/lyra-celestial
+      - name: Verify ambient field budget, spawn and fade
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/ambient_environment_smoke.cpp -o /tmp/lyra-ambient && /tmp/lyra-ambient
+      - name: Verify global visual quality migration and Custom restore
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_visual_quality_smoke.cpp -o /tmp/lyra-visual-quality && /tmp/lyra-visual-quality
+      - name: Verify thermal and memory pressure hysteresis
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_runtime_pressure_smoke.cpp -o /tmp/lyra-pressure && /tmp/lyra-pressure
+      - name: Verify extension priority, deduplication and active limits
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_extension_priority_smoke.cpp -o /tmp/lyra-extensions && /tmp/lyra-extensions
+      - name: Verify library view sorting and bounded search
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_library_view_smoke.cpp -o /tmp/lyra-library-view && /tmp/lyra-library-view
+      - name: Verify recommendation ranking and replay exclusion
+        run: g++ -std=c++20 -Wall -Wextra -Werror tests/lyra_recommendation_smoke.cpp -o /tmp/lyra-recommend && /tmp/lyra-recommend
+
+      - name: Verify launcher module registration budget
+        run: python3 tests/launcher_config_budget.py
+
+      - name: Verify fresh-install default configuration
+        run: g++ -std=c++20 -O2 tests/default_settings_smoke.cpp -o /tmp/levimusic-defaults && /tmp/levimusic-defaults
+
+      - name: Verify HUD lyric layout
+        run: |
+          g++ -std=c++20 -Wall -Wextra tests/hud_lyric_layout_smoke.cpp -o /tmp/levimusic-hud-smoke
+          /tmp/levimusic-hud-smoke
+
+      - name: Verify adaptive movement tracking math
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_motion_tracking_smoke.cpp -o /tmp/levimusic-motion-smoke
+          /tmp/levimusic-motion-smoke
+
+      - name: Verify native camera basis rejection and roll
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/native_camera_basis_smoke.cpp -o /tmp/levimusic-camera-smoke
+          /tmp/levimusic-camera-smoke
+
+      - name: Verify native flight state fallback and grace period
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/native_flight_state_smoke.cpp -o /tmp/levimusic-native-flight-smoke
+          /tmp/levimusic-native-flight-smoke
+
+      - name: Verify flight dynamics, cone and visibility math
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_flight_dynamics_smoke.cpp -o /tmp/levimusic-flight-smoke
+          /tmp/levimusic-flight-smoke
+
+      - name: Replay recorded flight speed and frame-time samples
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_flight_device_replay.cpp -o /tmp/levimusic-flight-replay
+          /tmp/levimusic-flight-replay
+
+      - name: Verify camera screen packing
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_screen_layout_smoke.cpp -o /tmp/levimusic-screen-smoke
+          /tmp/levimusic-screen-smoke
+
+      - name: Verify PCM spectrum, bands and tempo
+        run: |
+          mkdir -p /tmp/levimusic-spectrum
+          javac -encoding UTF-8 -d /tmp/levimusic-spectrum shared/java/com/reaaurelis/levimusic/bridge/PcmSpectrum.java tests/PcmSpectrumSmoke.java
+          java -cp /tmp/levimusic-spectrum PcmSpectrumSmoke
+          diff <(tail -n +2 shared/java/com/reaaurelis/levimusic/bridge/PcmSpectrum.java) <(tail -n +2 embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/PcmSpectrum.java)
+
+      - name: Verify lyric experience timeline and motion
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_experience_smoke.cpp -o /tmp/levimusic-experience-smoke
+          /tmp/levimusic-experience-smoke
+
+      - name: Verify advanced placement and transition math
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_placement_smoke.cpp -o /tmp/levimusic-placement-smoke
+          /tmp/levimusic-placement-smoke
+
+      - name: Verify visual effect budget and colors
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_effects_smoke.cpp -o /tmp/levimusic-effects-smoke
+          /tmp/levimusic-effects-smoke
+
+      - name: Verify new lyric animation math
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/lyrics_animation_smoke.cpp -o /tmp/levimusic-animation-smoke
+          /tmp/levimusic-animation-smoke
+
+      - name: Verify world renderer behavior on host
+        run: |
+          g++ -std=c++20 -D_GNU_SOURCE -Wall -Wextra -Werror \
+            -Itests/stubs tests/world_lyrics_smoke.cpp -o /tmp/levimusic-world-smoke
+          /tmp/levimusic-world-smoke
+
+      - name: Verify independent Ore UI host
+        if: github.ref == 'refs/heads/beta/1.7.2-oreui'
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/oreui_palette_smoke.cpp -o /tmp/oreui-palette-smoke
+          /tmp/oreui-palette-smoke
+          node --check oreui/levimusic.js
+          python3 oreui/embed_bundle.py oreui/levimusic.js /tmp/OreUIBundle.hpp
+          grep -Fq 'LeviMusicCommand' src/OreUINativeProbe.hpp
+          grep -Fq '/hbui/index.html' src/OreUINativeProbe.hpp
+          python3 -m py_compile oreui/profile_26661.py oreui/create_route_probe.py
+
+      - name: Set Android versionCode and versionName
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DISPLAY_VERSION: ${{ steps.version.outputs.display_version }}
+        shell: bash
+        run: |
+          IFS='.' read -r major minor patch <<< "$VERSION"
+          code=$((major*10000 + minor*100 + patch))
+          # Same signed versionCode as Stable permits a normal in-place rollback.
+          if [[ "$DISPLAY_VERSION" == 1.8.2-Beta7 ]]; then code=10801; fi
+          # Match the briefly published 1.6.1 APK so an in-place reinstall is allowed.
+          if [[ "$VERSION" == 1.6.0 ]]; then code=10601; fi
+          # Keep 1.7.2 APK versionCode so the experiment can be reversed without uninstalling.
+          if [[ "$DISPLAY_VERSION" == 1.7.4-Beta7 ]]; then code=10703; fi
+          if [[ "$major" == 1 && "$minor" == 6 && "$patch" -ge 1 ]]; then code=$((code+1)); fi
+          [[ "$code" -gt 112 ]] || { echo 'Android versionCode must increase'; exit 1; }
+          echo "LEVIMUSIC_ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "LEVIMUSIC_ANDROID_VERSION_NAME=$DISPLAY_VERSION" >> "$GITHUB_ENV"
+          echo "APK versionName=$DISPLAY_VERSION versionCode=$code"
+      - name: Set package manifest version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path("manifest.json")
+          obj = json.loads(path.read_text(encoding="utf-8"))
+          obj["version"] = os.environ["VERSION"]
+          path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print("Packaging LeviMusic version", obj["version"])
+          PY
+
+      - name: Install Android tools
+        uses: android-actions/setup-android@v4
+
+      - name: Install NDK and build dependencies
+        run: |
+          sdkmanager --install "ndk;28.2.13676358" "platforms;android-28" "platforms;android-35" "build-tools;35.0.0"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+
+      - name: Set up Java 17 for embedded standalone WebView
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify Spotify link parser and recording matcher
+        run: |
+          mkdir -p build/spotify-test
+          javac -encoding UTF-8 -d build/spotify-test shared/java/com/reaaurelis/levimusic/bridge/SpotifyLink.java tests/SpotifyLinkSmoke.java
+          java -cp build/spotify-test SpotifyLinkSmoke
+          javac -encoding UTF-8 -d build/spotify-test shared/java/com/reaaurelis/levimusic/bridge/RecordingMatcher.java tests/RecordingMatcherSmoke.java
+          java -cp build/spotify-test RecordingMatcherSmoke
+
+      - name: Verify word-timed QRC conversion
+        run: |
+          mkdir -p build/qrc-test
+          javac -encoding UTF-8 -d build/qrc-test \
+            shared/java/com/reaaurelis/levimusic/bridge/WordTimedQrc.java \
+            shared/java/com/reaaurelis/levimusic/bridge/WordTimedTtml.java \
+            shared/java/com/reaaurelis/levimusic/bridge/LyricTitle.java \
+            tests/QrcParserSmoke.java tests/TtmlParserSmoke.java tests/LyricTitleSmoke.java
+          java -cp build/qrc-test com.reaaurelis.levimusic.bridge.QrcParserSmoke
+          java -cp build/qrc-test com.reaaurelis.levimusic.bridge.TtmlParserSmoke
+          java -cp build/qrc-test com.reaaurelis.levimusic.bridge.LyricTitleSmoke
+
+      - name: Verify native YRC parser
+        run: |
+          javac -encoding UTF-8 -d /tmp/yrc shared/java/com/reaaurelis/levimusic/bridge/WordTimedYrc.java tests/WordTimedYrcSmoke.java
+          java -cp /tmp/yrc com.reaaurelis.levimusic.bridge.WordTimedYrcSmoke
+
+      - name: Verify offline audio and LRC spacing
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/offline_audio_smoke.cpp -o /tmp/levimusic-offline-smoke
+          /tmp/levimusic-offline-smoke
+          mkdir -p build/offline-test
+          javac -encoding UTF-8 -d build/offline-test shared/java/com/reaaurelis/levimusic/bridge/AudioFormat.java shared/java/com/reaaurelis/levimusic/bridge/LyricText.java tests/LyricTextSmoke.java
+          java -cp build/offline-test com.reaaurelis.levimusic.bridge.LyricTextSmoke
+
+      - name: Verify equalizer and quality profiles
+        run: |
+          mkdir -p build/tuning-test
+          javac -encoding UTF-8 -d build/tuning-test shared/java/com/reaaurelis/levimusic/bridge/AudioTuning.java tests/AudioTuningSmoke.java
+          java -cp build/tuning-test com.reaaurelis.levimusic.bridge.AudioTuningSmoke
+
+      - name: Compile browser Java into self-contained DEX
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/browser-classes build/browser-dex build/webui-generated
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          html = Path("webui/index.html").read_text(encoding="utf-8")
+          js = html.split("<script>", 1)[1].split("</script>", 1)[0]
+          Path("build/webui-generated/panel.js").write_text(js, encoding="utf-8")
+          # Keep a bounded total UI budget; each Java literal remains limited to 6000 characters.
+          html_bytes = len(html.encode("utf-8"))
+          assert html_bytes < 149000, f"Modern UI size {html_bytes} exceeds 149000-byte budget"
+          print(f"Modern UI: {html_bytes:,} bytes")
+          chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
+          java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
+          java += "".join(".append(" + json.dumps(chunk,ensure_ascii=True) + ")" for chunk in chunks)
+          java += ".toString(); }"
+          Path("build/webui-generated/MusicPanelHtml.java").write_text(java,encoding="utf-8")
+          PY
+          node --check build/webui-generated/panel.js
+          node tests/SettingsSliderSmoke.js
+          javac -encoding UTF-8 --release 8 \
+            -classpath "$ANDROID_HOME/platforms/android-35/android.jar" \
+            -d build/browser-classes \
+            standalone_browser/src/com/reaaurelis/levimusic/standalone/NativeBrowser.java \
+            standalone_browser/src/com/reaaurelis/levimusic/standalone/MusicPanel.java \
+            build/webui-generated/MusicPanelHtml.java
+          "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 28 \
+            --lib "$ANDROID_HOME/platforms/android-35/android.jar" \
+            --output build/browser-dex \
+            $(find build/browser-classes -name '*.class' -type f)
+          test -s build/browser-dex/classes.dex
+      - name: Set up Gradle for local engine
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+          cache-read-only: false
+
+      - name: Build isolated embedded music engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Retry transient repository failures only. Never skip tests or accept a failed build.
+          for attempt in 1 2 3; do
+            if [[ "$attempt" == 1 ]]; then
+              unset LYRA_KOTLIN_CENTRAL_MIRROR
+            else
+              export LYRA_KOTLIN_CENTRAL_MIRROR=1
+            fi
+            if gradle -p embedded_engine testDebugUnitTest assembleRelease --no-daemon --console=plain 2>&1 | tee /tmp/lyra-gradle.log; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]] || ! grep -Eiq 'status code (429|502|503|504)|Read timed out|Connect timed out|Connection reset|Connection refused|Temporary failure in name resolution' /tmp/lyra-gradle.log; then
+              exit 1
+            fi
+            echo "::warning::Transient dependency repository failure; retrying with alternate Maven Central endpoint for affected Kotlin artifacts."
+            sleep "$((attempt * 30))"
+          done
+          mapfile -t packages < <(find embedded_engine/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f)
+          [[ "${#packages[@]}" == 1 ]]
+          python3 embedded_engine/repack_lossless.py "${packages[0]}" build/embedded-engine.jar
+          unzip -tq build/embedded-engine.jar
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          p=Path("build/embedded-engine.jar")
+          print(f'Embedded runtime: {p.stat().st_size:,} bytes')
+          assert 100000 < p.stat().st_size <= 64000000, 'Embedded runtime exceeds size budget'
+          with zipfile.ZipFile(p) as z:
+              dex=b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              assert b"Lcom/reaaurelis/levimusic/embedded/LocalEngine;" in dex
+              assert b"Lcom/reaaurelis/levimusic/embedded/Media3Backend;" in dex
+              assert b"Landroidx/media3/exoplayer/ExoPlayer;" in dex
+              assert b"Lcom/reaaurelis/levimusic/embedded/LyricsFinder;" in dex
+              assert b"Lcom/reaaurelis/levimusic/embedded/SpotifyConverter;" in dex
+              assert b"Lcom/reaaurelis/levimusic/embedded/WordTimedTtml;" in dex
+              assert b"Lcom/reaaurelis/levimusic/embedded/WordTimedYrc;" in dex
+              assert b"Lcom/reaaurelis/levimusic/embedded/EmbeddedDownloads;" in dex
+          PY
+
+      - name: Configure ARM64 Android
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile and package unified .levipack
+        run: cmake --build build --target levipack --parallel 2
+
+      - name: Name and verify the installable package
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.display_version }}
+          MANIFEST_VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_file="build/Aurelis-Lyra-${VERSION}-arm64-v8a.levipack"
+          source_file="$release_file"
+          if [[ ! -f "$source_file" ]]; then
+            mapfile -t candidates < <(find build -maxdepth 1 -type f -name 'LeviMusic-*-arm64-v8a.levipack' -print)
+            [[ "${#candidates[@]}" -eq 1 ]] || { printf 'Expected one unified LeviPack, found %s\n' "${#candidates[@]}"; exit 1; }
+            source_file="${candidates[0]}"
+          fi
+          if [[ "$source_file" != "$release_file" ]]; then
+            mv "$source_file" "$release_file"
+          fi
+          unzip -t "$release_file"
+          test -s build/generated/MusicPanelDex.hpp
+          unzip -p "$release_file" liblevimusic.so | python3 -c 'import sys; data=sys.stdin.buffer.read(); assert b"dex\n" in data and b"LeviMusicWebUI" in data, "Embedded WebView missing"'
+          unzip -p "$release_file" liblevimusic.so | python3 -c 'import sys,pathlib; assert pathlib.Path("build/embedded-engine.jar").read_bytes() in sys.stdin.buffer.read(), "Embedded engine archive missing from ELF"'
+          unzip -p "$release_file" LICENSE | grep -F 'GNU GENERAL PUBLIC LICENSE'
+          unzip -p "$release_file" manifest.json | python3 -c 'import json,os,sys; data=json.load(sys.stdin); assert data["version"]==os.environ["MANIFEST_VERSION"], data'
+          echo "file=$release_file" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact for every successful build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aurelis-Lyra-${{ steps.version.outputs.display_version }}-arm64-v8a
+          path: ${{ steps.package.outputs.file }}
+          if-no-files-found: error
+          retention-days: 30
+
