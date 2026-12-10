@@ -20,6 +20,7 @@
 #include <cstdarg>
 #include "WorldLyricsBindings.hpp"
 #include "NativeCandidate26703.hpp"
+#include "NativeProbeGuard.hpp"
 
 namespace {
 constexpr char Tag[]="AurelisCameraFinder";
@@ -82,11 +83,16 @@ void* target=nullptr;
 const Profile* profile=nullptr;
 size_t forwardOffset=0,upOffset=0;
 bool basisVerified=false;
-int memfd=-1;
+
 struct Vec {float x,y,z;};
 template<class T> bool readAt(uintptr_t at,T& val){
-    if(memfd<0||at<0x10000||at>0x0000ffffffffffffULL-sizeof(T))return false;
-    return pread(memfd,&val,sizeof(T),static_cast<off_t>(at))==ssize_t(sizeof(T));
+    // Called only from the render thread with the exact audited renderer ABI.
+    // Readable maps reject unmapped ranges; they are not a lifetime guarantee.
+    static thread_local lyra_probe::ReadableMaps maps;
+    const auto now=std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if(at<0x10000||at>0x0000ffffffffffffULL-sizeof(T)||!maps.ensure(now))return false;
+    return maps.read(at,val);
 }
 bool finite(Vec a){return std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(a.z);}
 bool sane(Vec a){return finite(a)&&std::abs(a.x)<4.e7f&&std::abs(a.y)<4.e7f&&std::abs(a.z)<4.e7f;}
@@ -121,7 +127,9 @@ void render(void* owner,void* ctx,void* arg){
 void scan(const Image& im,const char* name,std::string_view pattern){
     constexpr size_t chunk=1024*1024,budget=384*1024*1024;
     const size_t n=lm_world3d::patternBytes(pattern);
-    if(n<4||n>128||memfd<0)return;
+    if(n<4||n>128)return;
+    lyra_probe::ReadableMaps maps;
+    if(!maps.refresh(0)){log("scan %s skipped: /proc/self/maps unavailable",name);return;}
     std::vector<uint8_t> bytes(chunk+n);size_t scanned=0,hits=0;bool complete=true;
     // All supplied research patterns begin with a fixed hex byte.
     unsigned first=0;auto h=[](char c){return c>='A'?unsigned(c-'A'+10):unsigned(c-'0');};
@@ -134,8 +142,8 @@ void scan(const Image& im,const char* name,std::string_view pattern){
             const size_t main=std::min({chunk,size_t(p.p_memsz-off),budget-scanned});
             const size_t len=std::min(main+n-1,size_t(p.p_memsz-off));
             const uintptr_t at=im.base+p.p_vaddr+off;
-            auto got=pread(memfd,bytes.data(),len,static_cast<off_t>(at));
-            if(got!=ssize_t(len)){complete=false;continue;}
+            if(!im.contains(at,len,PF_R|PF_X)||!maps.contains(at,len,true)){complete=false;continue;}
+            std::memcpy(bytes.data(),reinterpret_cast<const void*>(at),len);
             scanned+=main;
             for(size_t j=0;j<main&&j+n<=len;){
                 const auto* hit=static_cast<const uint8_t*>(memchr(bytes.data()+j,int(first),main-j));
@@ -150,6 +158,27 @@ void scan(const Image& im,const char* name,std::string_view pattern){
         }
     }
     log("scan %s hits=%zu bytes=%zu complete=%d; candidate only",name,hits,scanned,int(complete&&active.load()));
+}
+// Record bounded instructions around the already audited camera basis writer.
+// The nearby code is evidence, not a verified function entry.
+void cameraEvidence(const Image& im,bool v66){
+    const auto rva=v66?uintptr_t(0xb7d02a8):lyra_26703::cameraEvidenceRva;
+    const auto pattern=v66?Basis66:Basis70;
+    if(!verify(im,rva,pattern)){log("camera evidence signature rejected");return;}
+    const auto start=im.base+rva-0x600;
+    constexpr size_t length=0x700;
+    lyra_probe::ReadableMaps maps;
+    if(!im.contains(start,length,PF_R|PF_X)||!maps.refresh(0)||!maps.contains(start,length,true)){
+        log("camera evidence window unavailable");return;
+    }
+    std::array<uint32_t,length/4> words{};
+    std::memcpy(words.data(),reinterpret_cast<const void*>(start),length);
+    log("camera evidence begin rva=0x%llx length=%zu; instructions only",(unsigned long long)(start-im.base),length);
+    for(size_t i=0;i<words.size();i+=8){
+        log("code +0x%llx %08x %08x %08x %08x %08x %08x %08x %08x",
+            (unsigned long long)(start-im.base+i*4),words[i],words[i+1],words[i+2],words[i+3],words[i+4],words[i+5],words[i+6],words[i+7]);
+    }
+    log("camera evidence end");
 }
 void minsa(const Image& im,const std::filesystem::path& path,bool v66){
     if(!std::filesystem::exists(path)){log("Minsa not installed in resources; using built-in scanner");return;}
@@ -177,13 +206,14 @@ public:
         std::filesystem::create_directories(c.resourceDir(),ec);
         auto path=c.dataDir()/"CameraDebug.txt";
         {std::lock_guard lock(logMutex);report=fopen(path.c_str(),"w");}
-        log("Camera Finder Dev1 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
+        log("Camera Finder Dev2 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
         return true;
     }
     bool enable(){
         if(active.exchange(true))return true;
-        memfd=open("/proc/self/mem",O_RDONLY|O_CLOEXEC);
-        if(memfd<0)log("self memory unavailable; runtime samples and built-in scans disabled");
+        lyra_probe::ReadableMaps maps;
+        const bool mapsOk=maps.refresh(0);
+        log("readable maps=%d ranges=%zu page_size=%ld; no /proc/self/mem dependency",int(mapsOk),maps.ranges.size(),sysconf(_SC_PAGESIZE));
         auto im=locate();
         if(!im.profile||(im.profile->name!="1.26.66.1"&&im.profile->name!="1.26.70.3")){
             log("unsupported or not loaded: exact 26.66.1 / 26.70.3 only; no hook");return true;
@@ -196,12 +226,16 @@ public:
         log("profile=%s basis_verified=%d old_setup_exact=%d old_transform_exact=%d",profile->name.data(),int(basisVerified),int(v66&&verify(im,0xB7CFDC8,Setup66)),int(v66&&verify(im,0x9C75AA8,Transform66)));
         const auto& b=profile->bindings[lm_world3d::Render];
         // Refuse already patched or unverified entries; use standalone without Lyra.
-        if(memfd>=0&&verify(im,b.rva,b.pattern)){
+        const bool entryOk=verify(im,b.rva,b.pattern);
+        log("RenderLevel rva=0x%llx entry_signature=%d maps=%d",(unsigned long long)b.rva,int(entryOk),int(mapsOk));
+        if(mapsOk&&entryOk){
             target=reinterpret_cast<void*>(im.base+b.rva);
-            if(pl::memory::hook(target,reinterpret_cast<void*>(&render),reinterpret_cast<void**>(&original))==0&&original)log("RenderLevel observation hook installed; no camera writes");
-            else {target=nullptr;log("RenderLevel hook failed; scanner only");}
-        }else log("RenderLevel unavailable or modified; scanner only");
+            const int rc=pl::memory::hook(target,reinterpret_cast<void*>(&render),reinterpret_cast<void**>(&original));
+            if(rc==0&&original)log("RenderLevel observation hook installed; no camera writes");
+            else {if(rc==0)pl::memory::unhook(target,reinterpret_cast<void*>(&render));target=nullptr;log("RenderLevel hook failed rc=%d original=%d; scanner only",rc,int(original!=nullptr));}
+        }else log("RenderLevel not installed: %s; scanner independent",!mapsOk?"readable maps unavailable":"entry signature mismatch");
         worker=std::thread([im,v66,path=resource]{
+            if(active.load())cameraEvidence(im,v66);
             scan(im,"SetupCamera-old",Setup66);scan(im,"CameraTransform-old",Transform66);
             scan(im,"CameraBasis",v66?Basis66:Basis70);
             if(active.load())minsa(im,path,v66);
@@ -216,7 +250,6 @@ public:
             log("unhook failed; keep library loaded and restart game");return false;
         }
         target=nullptr;
-        if(memfd>=0){close(memfd);memfd=-1;}
         log("capture stopped");return true;
     }
     bool unload(){
