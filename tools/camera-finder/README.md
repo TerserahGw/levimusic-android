@@ -1,14 +1,16 @@
-# Aurelis Camera Finder Dev11 (0.11.0)
+# Aurelis Camera Finder Dev12 (0.12.0)
 
-Experimental custom camera for pinned Minecraft 1.26.70.3 ARM64. Builds upon Dev10's paired quaternion and stack matrix transform. LocalPlayer tick reads the audited state-vector and rotation bindings; stable/fresh pose required. Orbit uses a fixed world-space path centered on player position + 1.25 blocks, radius 3.5, camera elevation +1.1 above focus. Entry/exit blend native camera to custom camera, then restore native perspective. No renderer position or actor position writes.
+Experimental automatic repeat AFK camera on exact Minecraft 1.26.70.3 ARM64. Enabled by installing/enabling this standalone research mod. No CameraTest.txt or activation command is used; disable the mod in LeviLauncher to turn it off. Other native mods disabled; use a disposable open flat local world.
 
-Perspective getter and first-person hand rendering are independently unique static matches in the supplied exact ELF (SHA-256 0ce861be6f1cee8b7d401c858bdbe5c76b0a35c72f1186d2e794e6c4b5cbae3d). Candidate signatures/ABIs researched from MIT-licensed QYCottage/BedrockTools (Copyright 2026 RadiantByte), src/modules/visual/freelook.cpp, viewmodel.cpp, src/sdk/memory/Signatures.cpp. Concrete exact entry RVAs 0x7d4004c and 0xadb9f2c. The native getter is temporarily overridden to return 1, only for observed receiver and fresh player/render heartbeat; first-person hand pass suppressed only while the override is active. Original option value is not written. Full body rendering is a runtime acceptance criterion, not independently proven; no general actor visibility hook, collision, FOV or AFK integration claimed.
+After validated tick/render warm-up and 10 seconds with stable player pose, raw camera quaternion/position and native perspective, a full-screen black overlay fades in over 800 ms. The Dev11 temporary perspective override and hand suppression settle under black, then a player-centered scene fades in. Eight shot paths (classic, elevated, low angle, spiral, dolly, arc, wide, crane), random nonconsecutive style, random azimuth/direction, 20–35 s per shot. Black fades across scene cuts; same player focus. Manual movement/rotation/perspective change immediately releases camera control, then a short 650 ms reveal, and idle detection restarts. World/frame/identity loss clears everything without fade. Fatal native validation errors stop for the process, not automatically retry.
 
-Default OFF; one-shot opt-in. Local disposable flat open world, other native mods OFF. Three 55s rounds: 5s baseline, 3s forced third-person settle, 4s blend in, 25s orbit, 4s blend out, 14s restored perspective switch break. Start Third Person Back, then Front, then First Person. Stay stationary during active phases. Observe full player body, no hands, center fixed on player, same orbit path and restored original camera. Stop if clipping, crash or unexpected visual movement. Send CameraDebug.txt and optional video.
+Overlay uses the pinned preloader ModMenu RectFilled HUD API. Its visibility and layer ordering still need device validation. Native full Hide UI (hotbar, touch controls, etc.) is NOT implemented; no verified binding. First-person hand suppression retained. Idle uses pose/angle and perspective changes, not every touch/button event; input with no pose change is not yet detected. No collision avoidance. Avoid walls, tunnels, combat, multiplayer or steep terrain. Do not rely on automatic AFK during normal gameplay yet. All transforms retain exact binary, owner, paired epoch and 10-block displacement guards. Original renderer/player positions are not written. 
 
-Close Minecraft before writing ON followed by newline to config/CameraTest.txt. Consumed to OFF on enable. No release/tag.
-
+Test: install, enter flat open world, idle, observe 2–3 scenes, move camera, idle again, repeat in other perspectives. Quit fully before copying data/CameraDebug.txt. No release/tag. Source build includes standalone scene math test.
+ 
+Dev11 reference: BedrockTools MIT, QYCottage/BedrockTools, perspective and hand rendering signatures; exact audited binary and existing local-player binding.
 ## Reference license notice
+
 
 MIT License
 
