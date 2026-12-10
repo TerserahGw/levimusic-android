@@ -1,0 +1,44 @@
+name: Aurelis Camera Finder Dev8
+on:
+  push:
+    branches: ['tools/camera-finder-dev8']
+permissions:
+  contents: read
+concurrency:
+  group: camera-finder-dev8
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v4
+      - name: Install tools
+        run: |
+          sdkmanager --install "ndk;28.2.13676358"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+      - name: Build
+        run: |
+          cmake -S tools/camera-finder -B build-finder -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-finder --target aureliscamerafinder --parallel 2
+      - name: Validate and package
+        run: |
+          readelf -h build-finder/libaureliscamerafinder.so | grep AArch64
+          readelf -Ws build-finder/libaureliscamerafinder.so | grep PLGetModRegistration
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          p=Path("Aurelis-Camera-Finder-0.8.0-Dev8-arm64-v8a.levipack")
+          with zipfile.ZipFile(p,"w",zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for src,name in [("tools/camera-finder/manifest.json","manifest.json"),("build-finder/libaureliscamerafinder.so","libaureliscamerafinder.so"),("LICENSE","LICENSE"),("tools/camera-finder/README.md","README.md")]:
+                  z.write(src,name)
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              assert "libminsa.so" not in z.namelist()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurelis-Camera-Finder-0.8.0-Dev8-arm64-v8a
+          path: Aurelis-Camera-Finder-0.8.0-Dev8-arm64-v8a.levipack
+          if-no-files-found: error
