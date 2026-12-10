@@ -7,3 +7,27 @@ Perspective getter and first-person hand rendering are independently unique stat
 Default OFF; one-shot opt-in. Local disposable flat open world, other native mods OFF. Three 55s rounds: 5s baseline, 3s forced third-person settle, 4s blend in, 25s orbit, 4s blend out, 14s restored perspective switch break. Start Third Person Back, then Front, then First Person. Stay stationary during active phases. Observe full player body, no hands, center fixed on player, same orbit path and restored original camera. Stop if clipping, crash or unexpected visual movement. Send CameraDebug.txt and optional video.
 
 Close Minecraft before writing ON followed by newline to config/CameraTest.txt. Consumed to OFF on enable. No release/tag.
+
+## Reference license notice
+
+MIT License
+
+Copyright (c) 2026 RadiantByte
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
