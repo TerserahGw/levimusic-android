@@ -143,5 +143,16 @@ generated = {"ambient"+r[0]+suffix for r in sky_placement for suffix in ("Height
 assert 'allSettings.set(k,[k,e[0]+" "+r[1],r[2],r[3],r[4]])' in ui
 for key in ambient:
     assert f'if(k=="{key}")' in source and (f'allSettings.set("{key}"' in ui or key in generated) and key not in keys
-assert '["ambientEnvironment","Ambient Environment (Experimental)",false]' in ui
-print("Ambient Environment: internal controls and default-off wiring verified")
+assert '["ambientEnvironment","Ambient Environment",true]' in ui
+print("Ambient Environment: internal controls and default-on wiring verified")
+
+# Beta1 camera settings remain internal and are gated on a verified native build.
+cine=set(re.findall(r'\{"(cine[^"]+)"\s*,',source))
+assert len(cine)==18 and cine.isdisjoint(keys)
+for k in cine: assert f'allSettings.set("{k}"' in ui
+assert 'lyra_camera::available()' in source and 'cineAvailable' in ui
+native=Path("src/LyraCinematic.cpp").read_text()
+assert 'im.profile->name!="1.26.70.3"' in native
+assert 'exactIdentity.load()&&value!=0' in native
+assert 'ready.load()&&requested.load()&&active.load()' in native
+print("Cinematic settings: 18 internal controls, exact profile and default-off gate")
