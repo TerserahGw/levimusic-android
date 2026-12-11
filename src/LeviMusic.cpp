@@ -2021,7 +2021,7 @@ public:
         if(!embedded_)return;
         const int tier=lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load());
         const int pressure=lm_world3d::globalAdaptivePerformance.load()?lm_world3d::runtimePressure.load():0;
-        const int hz=std::array<int,4>{15,30,45,60}[size_t(std::clamp(tier-pressure,0,3))];
+        const int hz=std::array<int,4>{15,20,30,45}[size_t(std::clamp(tier-pressure,0,3))];
         if(hz!=analysisHz_&&cmd("{\"cmd\":\"analysisRate\",\"hz\":"+std::to_string(hz)+"}")=="ok")analysisHz_=hz;
         spectrumAvailable_=false;
         auto body=cmd("{\"cmd\":\"status\"}");if(body.empty()){state_="error";playing_=false;return;}
@@ -2420,6 +2420,10 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineLetterKaraoke","Letterbox karaoke highlight",20,0,1,true},
     {"cineLetterOpacity","Letterbox lyrics opacity (%)",20,20,100,false},
     {"cineHideHud","Hide Music HUD",20,0,1,true},
+    {"cineTrackTransition","Track Transition",20,0,1,true},
+    {"cineTrackDuration","Track transition duration (ms)",20,1000,6000,false},
+    {"cineTrackCover","Track cover size (%)",20,50,150,false},
+    {"cineTrackAmbient","Track ambient intensity (%)",20,0,100,false},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,8,false},
     {"ambientComposition","Environment preset",17,0,4,false},
@@ -3480,6 +3484,10 @@ public:
             savedSettings_.try_emplace("cineLetterKaraoke","true");
             savedSettings_.try_emplace("cineLetterOpacity","100");
             savedSettings_.try_emplace("cineHideHud","false");
+            savedSettings_.try_emplace("cineTrackTransition","true");
+            savedSettings_.try_emplace("cineTrackDuration","3000");
+            savedSettings_.try_emplace("cineTrackCover","100");
+            savedSettings_.try_emplace("cineTrackAmbient","65");
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
             }
@@ -5157,7 +5165,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineLetterLyrics");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineLetterLyrics"||extKey=="cineTrackTransition");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
@@ -6203,7 +6211,7 @@ private:
             collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||lyra_camera::compatible()||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
+            if(worldLyrics3D_||lyra_camera::get("cineEnabled")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
@@ -6218,8 +6226,8 @@ private:
             }
             current=selected_;page=page_;lyricsAutoScroll=lyricsAutoScroll_;
             elapsed=elapsed_;total=total_;volume=volume_;
-            open=open_;showHud=hud_&&!lyra_camera::hideHud();playing=playing_;typing=typing_;
             lyra_camera::setPlayback(playing_,open_||settingsOpen_||webVisible_||typing_);
+            open=open_;showHud=hud_&&!lyra_camera::hideHud();playing=playing_;typing=typing_;
             repeatMode=repeatMode_;shuffle=shuffle_;bridgePlaylist=bridgePlaylistQueue_;
             playlistQueue=standalonePlaylistQueue_;
             keybinds=keybinds_;bindingAction=bindingAction_;
@@ -6237,7 +6245,6 @@ private:
         }
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(256);
-        out.reserve(110);
         const bool native=modernMenu_.load()||webVisible_.load()||webStopping_.load();
         // Native mode replaces only the large music menu. The proven legacy
         // compact HUD remains visible and is the launcher for the Ore UI.
@@ -6293,7 +6300,12 @@ private:
             }
             lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
         }
-        if(lyra_camera::compatible()){
+        if(lyra_camera::trackTransitionVisible()&&playing&&!worldTrack.empty()){
+            lyra_camera::TrackCard card{worldTrack,title,artist,coverImage,hudWidth(title,1.f),hudWidth(artist,1.f)};
+            for(size_t i=0;i<3;++i)card.palette[i]=paletteColor(ambientPalette[i]);
+            lyra_camera::updateTrackCard(std::move(card));
+        }
+        if(lyra_camera::get("cineEnabled")){
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
             cue.elapsed=elapsed;cue.timed=!timedLyrics.empty();cue.energy=playing&&lm_world3d::audioSpectrumReady.load()&&visualNow-lm_world3d::beatUpdated.load()<500?std::clamp(lm_world3d::audioEnergy.load(),0.f,1.f):0.f;
             const auto next=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int value,const Lyric& line){return value<line.ms;});
@@ -7635,6 +7647,7 @@ private:
             }
 
 #endif
+            lyra_camera::finishTrackChange();
             saveRecovery(player.position(env),player.duration(env));
         };
         auto playSelected=[&](Track requested=Track{}){
@@ -7655,7 +7668,15 @@ private:
                     queueTracks_.insert(queueTracks_.begin(),tr);
                 }
                 standaloneQueueSelection_=false;
-                vol=volume_;key=apiKey_;playing_=false;elapsed_=0;total_=0;
+                vol=volume_;key=apiKey_;
+                if(lyra_camera::get("cineEnabled")){
+                    lyra_camera::TrackCard card{tr.id.empty()?tr.title+"|"+tr.artist:tr.id,tr.title,tr.artist,tr.imageId,
+                        lm_hud_layout::fallbackWidth(tr.title),lm_hud_layout::fallbackWidth(tr.artist)};
+                    const auto palette=lm_oreui::paletteFor(tr.art);
+                    for(size_t i=0;i<3;++i)card.palette[i]=paletteColor(palette[i]);
+                    lyra_camera::beginTrackChange(std::move(card));
+                }
+                playing_=false;elapsed_=0;total_=0;
                 lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
             }
             const auto offlinePath=cachedAudioPath(self_.getConfigDir()/"music",tr);
@@ -7698,7 +7719,7 @@ private:
                     if(!mediaUrl.empty()&&player.startUrl(env,mediaUrl,vol,true)){ok=true;standaloneSource_=2;}
                 }
             }
-            if(!ok){player.release(env);update(tr.title,tr.artist,offline?"Local audio unavailable":"Audio unavailable - check engine/network and retry");return;}
+            if(!ok){lyra_camera::cancelTrackChange();player.release(env);update(tr.title,tr.artist,offline?"Local audio unavailable":"Audio unavailable - check engine/network and retry");return;}
 #else
             update(tr.title,tr.artist,"Opening Audius stream...");
             std::string base=std::string(API)+"/tracks/"+encode(env,tr.id)+"/stream?app_name="+APP_NAME;
@@ -7924,7 +7945,7 @@ private:
                     player.release(env);std::string server;int v;{std::lock_guard lock(mu_);server=chruBase_;v=volume_;}
                     bool ok=false;if(offline){if(!file.empty())ok=player.startUrl(env,file.string(),v,true);}
                     else if(enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");auto url=aurelisStream(env,server,tr.id);ok=!url.empty()&&player.startUrl(env,url,v,true);}
-                    if(ok){standaloneSource_=offline?3:2;finalizeTrack(tr,pendingResume,pendingKey,offline);}else{standaloneSource_=0;update(tr.title,tr.artist,"Embedded playback failed - retry");}
+                    if(ok){standaloneSource_=offline?3:2;finalizeTrack(tr,pendingResume,pendingKey,offline);}else{lyra_camera::cancelTrackChange();standaloneSource_=0;update(tr.title,tr.artist,"Embedded playback failed - retry");}
                 }
                 pendingResume=0;pendingKey.clear();
             }
@@ -8109,6 +8130,7 @@ private:
                     }
 #endif
                     case Action::PlayPause:
+                        lyra_camera::cancelTrackChange();
                         if(recoveryPending){
                             {std::lock_guard lock(mu_);results_=saved.playlistMode?saved.order:saved.queue;
                                 if(saved.playlistMode&&saved.shuffle){results_=saved.queue;for(const auto& t:saved.order)if(std::none_of(results_.begin(),results_.end(),[&](const Track& item){return item.id==t.id;}))results_.push_back(t);}
@@ -8166,6 +8188,7 @@ private:
                         if(!target.id.empty())playSelected(target);break;
                     }
                     case Action::Stop:
+                        lyra_camera::cancelTrackChange();
                         recoveryPending=false;playingTrack={};pendingTrack={};relatedTrack.clear();prefetchedTrack.clear();embeddedLoading_=false;
                         try{std::filesystem::remove(recoveryPath);}catch(...){}
                         player.release(env);
