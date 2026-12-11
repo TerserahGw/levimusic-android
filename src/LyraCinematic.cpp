@@ -156,7 +156,9 @@ std::atomic<int> cineHeight{10};
 std::atomic<int> cineRoll{1};
 std::atomic<int> cineComposition{0};
 std::atomic<int> cineLyrics{1};
-std::atomic<int> cineLyricSize{95};
+std::atomic<int> cineLyricSize{250};
+ std::atomic<int> cineLyricAdaptive{1};
+ std::atomic<int> cineLyricTarget{5};
 std::atomic<int> cineHideHud{0};
 uint64_t idleMs(){return uint64_t(cineDelay.load())*1000;}
 uint64_t fadeMs(){return uint64_t(cineFadeMs.load());}
@@ -633,7 +635,9 @@ bool set(std::string_view key,int value){
  if(key=="cineRoll"){cineRoll=std::clamp(value,0,1);return true;}
  if(key=="cineComposition"){cineComposition=std::clamp(value,0,3);return true;}
  if(key=="cineLyrics"){cineLyrics=std::clamp(value,0,1);return true;}
- if(key=="cineLyricSize"){cineLyricSize=std::clamp(value,60,130);return true;}
+ if(key=="cineLyricSize"){cineLyricSize=std::clamp(value,50,1000);return true;}
+ if(key=="cineLyricAdaptive"){cineLyricAdaptive=std::clamp(value,0,1);return true;}
+ if(key=="cineLyricTarget"){cineLyricTarget=std::clamp(value,2,12);return true;}
  if(key=="cineHideHud"){cineHideHud=std::clamp(value,0,1);return true;}
  return false;
 }
@@ -654,6 +658,8 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineComposition")return cineComposition.load();
  if(key=="cineLyrics")return cineLyrics.load();
  if(key=="cineLyricSize")return cineLyricSize.load();
+ if(key=="cineLyricAdaptive")return cineLyricAdaptive.load();
+ if(key=="cineLyricTarget")return cineLyricTarget.load();
  if(key=="cineHideHud")return cineHideHud.load();
  return 0;
 }
