@@ -249,7 +249,7 @@ final class AsyncPlayback {
                         if(wanted){
                             int remaining=old==null?0:old.duration()-old.position();
                             long duration=Math.min(fadeSeconds*1000L,Math.max(0,remaining-60));
-                            if(fadeEnabled&&old!=null&&old.playing()&&duration>150){outgoing=old;fadeStart=fadeTick=SystemClock.uptimeMillis();fadePlayed=0;fadeDuration=duration;p.volume(0);}
+                            if(fadeEnabled&&old!=null&&old.playing()&&duration>150){outgoing=old;outgoing.analysisRate(0);fadeStart=fadeTick=SystemClock.uptimeMillis();fadePlayed=0;fadeDuration=duration;p.volume(0);}
                             else{release(old);p.volume(volume/100f);}
                             p.play();
                         }else{release(old);p.volume(volume/100f);state="paused";}
@@ -308,7 +308,7 @@ final class AsyncPlayback {
                 case "seek":stall.reset();seekAt=Math.max(0,j.optInt("value"));finishFade();if(current!=null&&!state.equals("loading")){current.discontinuity();current.seek(seekAt);}break;
                 case "volume":volume=Math.max(0,Math.min(100,j.optInt("value")));if(current!=null&&outgoing==null)current.volume(volume/100f);break;
                 case "tuning":bands=AudioTuning.sanitize(j.optString("bands"));if(current!=null)current.equalizer(bands);if(incoming!=null)incoming.equalizer(bands);if(outgoing!=null)outgoing.equalizer(bands);break;
-                case "analysisRate":analysisHz=Math.max(15,Math.min(60,j.optInt("hz",30)));if(current!=null)current.analysisRate(analysisHz);if(incoming!=null)incoming.analysisRate(analysisHz);if(outgoing!=null)outgoing.analysisRate(15);break;
+                case "analysisRate":analysisHz=j.optInt("hz",30)<=0?0:Math.max(15,Math.min(60,j.optInt("hz",30)));if(current!=null)current.analysisRate(analysisHz);if(incoming!=null)incoming.analysisRate(analysisHz);if(outgoing!=null)outgoing.analysisRate(0);break;
                 case "effects":environment=j.optInt("env");normalize=j.optBoolean("normalize");meter=j.optBoolean("meter");
                     if(current!=null)current.effects(environment,normalize,meter);if(incoming!=null)incoming.effects(environment,normalize,meter);if(outgoing!=null)outgoing.effects(environment,normalize,false);break;
             }
