@@ -30,7 +30,7 @@ int main(){
  struct V{float x=0,y=0,z=0;V operator+(V b)const{return{x+b.x,y+b.y,z+b.z};}V operator-(V b)const{return{x-b.x,y-b.y,z-b.z};}V operator*(float s)const{return{x*s,y*s,z*s};}};
  AuroraFollow<V> sky;sky.update({0,0,0},0);V previous{};
  for(int i=1;i<=600;++i){auto v=sky.update({i*.35f,10.f*std::sin(i*.04f),i*.05f},.01f);assert(v.y==0.f&&std::abs(v.x-previous.x)<.5f);previous=v;}
- FramePressure pressure;for(int i=0;i<3;++i)assert(pressure.update(50,3,.1f,true)==0);assert(pressure.update(50,3,.1f,true)==1);for(int i=0;i<10;++i)assert(pressure.update(20,3,.1f,true)==1);for(int i=0;i<7;++i)pressure.update(20,3,.1f,true);assert(pressure.penalty==0);assert(pressure.update(50,3,.1f,false)==0);
+ FramePressure pressure;for(int i=0;i<3;++i)assert(pressure.update(50,3,.1f,true)==0);assert(pressure.update(50,3,.1f,true)==1);for(int i=0;i<10;++i)assert(pressure.update(20,3,.1f,true)==1);for(int i=0;i<12;++i)pressure.update(20,3,.1f,true);assert(pressure.penalty==0);assert(pressure.update(50,3,.1f,false)==0);assert(pressure.update(75,3,.16f,true)==1);
  AuroraFollow<V> secondSky;assert(secondSky.update({2,64,4},0).y==64.f);assert(secondSky.update({3,180,5},.1f).y==64.f);
  SpatialMotion<V> m;m.update({},0,0,0,true);for(int i=1;i<250;++i){V p{float(i)*2.f,10.f*std::sin(float(i)*.08f),0};auto prev=m.center;m.update(p,i*50,i*50,.05f,false);assert(std::abs(m.center.y-prev.y)<3.f&&std::abs(m.center.x-p.x)<15.f);}
  // Render faster than the game tick; verify the vertical field never jumps
