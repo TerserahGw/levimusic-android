@@ -105,11 +105,12 @@ inline void resetLocked(){
     cache={};scan={};enclosure={};scanSource=0;lastSample=lastComplete=lastWater=lastLog=0;haveLatest=false;waterTrue=waterFalse=0;completeOrigin={};
 }
 inline void request(bool value){
-    if(enabled.exchange(value)==value)return;
-    if(!value){std::lock_guard lock(cacheMutex);resetLocked();publishCache();}
+    // This switch controls the audio/lyric consumer, not the shared terrain
+    // producer. The tick retires the cache only when every consumer is gone.
+    enabled.store(value);
 }
 inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,int pressure=0,bool visualConsumer=false,bool moving=false,bool actorReady=true,int64_t now=nowMs(),bool groundConsumer=false,bool cameraConsumer=false){
-    if(!enabled&&!visualConsumer){
+    if(!enabled&&!visualConsumer&&!groundConsumer&&!cameraConsumer){
         if(!haveConsumers.exchange(false))return;
         std::lock_guard lock(cacheMutex);resetLocked();publishCache();return;
     }
