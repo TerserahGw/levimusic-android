@@ -3907,9 +3907,10 @@ private:
             }
             try{tickWebPanel();}catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel unavailable; classic retained");}
             paint();
-            // 60 Hz animation clock keeps panel morphs and list transitions
-            // continuous on high-refresh Android devices.
-            const int interval=!animation_?250:(adaptivePerformance_&&lm_world3d::runtimePressure.load()>=2?50:adaptivePerformance_&&webVisible_?33:16);
+            bool idle=false;{std::lock_guard lock(mu_);idle=!open_&&!settingsOpen_&&!typing_&&!playing_&&!embeddedLoading_.load();}
+            // Avoid a 60 Hz UI worker when idle, while active lyrics and
+            // cinematic transitions continue to use their regular cadence.
+            const int interval=idle?100:!animation_?250:(adaptivePerformance_&&lm_world3d::runtimePressure.load()>=2?50:adaptivePerformance_&&webVisible_?33:16);
             next+=std::chrono::milliseconds(interval);
             if(next<std::chrono::steady_clock::now())next=std::chrono::steady_clock::now();
             std::this_thread::sleep_until(next);
