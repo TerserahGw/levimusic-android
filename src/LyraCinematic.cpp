@@ -350,11 +350,11 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
 lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0;{std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load())c.energy=0;return c;}
-void selectScene(uint64_t now){
+void selectScene(uint64_t now,bool entry=false){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
     test.scene=test.director.next(test.randomState,group,lyra_cine_smart::preferredFamily(cue));
-    test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&test.shotSerial==0;++test.shotSerial;
+    test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%7)-3,8,60);
     const int speed=std::clamp(int(std::lround(cineSpeed.load()/lyra_cine_smart::durationFactor(cue,cineDynamics.load()))),50,200);
     test.sceneMs=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
@@ -416,7 +416,7 @@ void advanceTest(const Sample& s,uint64_t now){
                 if(!forceThird.load()||forcedCalls.load()==test.forcedStart||!fresh(lastForcedAt.load(),now,2000)){
                     leaveCinematic("perspective override not observed",now);return;
                 }
-                test.stage=3;test.anchorValid=false;test.orbitBlend=1;selectScene(now);
+                test.stage=3;test.anchorValid=false;test.orbitBlend=1;selectScene(now,true);
             }else{if(age>=fadeMs()+1800)leaveCinematic("perspective override timeout",now);return;}
         }
         if(!forceThird.load()||!fresh(lastForcedAt.load(),now,2000)){
