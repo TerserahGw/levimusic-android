@@ -7,6 +7,10 @@ int main(){
  Cue c;c.timed=true;c.vocal=true;c.words=16;c.duration=2000;c.elapsed=1000;c.end=2000;
  assert(density(c)==8&&preferredFamily(c)==1&&durationFactor(c,100)>1);
  assert(holdForPhrase(c,200)&&!holdForPhrase(c,2200));
+ assert(phraseExtension(c,0,2200)==1000);
+ assert(phraseExtension(c,400,300)==300);
+ assert(phraseExtension(c,1200,2200)==0);
+ assert(phraseExtension(c,0,0)==0);
  assert(placement(0,2,100,3,5,false)==1);
  assert(placement(2,1,0,0,8,false)==2);
  assert(placement(0,2,100,1,0,false)==3);
