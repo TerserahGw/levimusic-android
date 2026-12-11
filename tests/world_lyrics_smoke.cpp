@@ -97,8 +97,14 @@ int main(){
     assert(lm_immersive::currentProbeState()==lm_immersive::ProbeState::Valid);
     assert(lm_immersive::current()==lm_immersive::Environment::Cave);
     environmentFixture=2;
-    lm_immersive::observePlayer(actorFixture.data(),0,64,0,1,0,false,false,true,probeTime+900);
-    assert(lm_immersive::current()==lm_immersive::Environment::Underwater);
+    // A one-tick contact must not activate underwater visuals. Confirm
+    // sustained contact using three independent water samples.
+    for(int i=0;i<2;++i){
+        lm_immersive::observePlayer(actorFixture.data(),0,64,0,1,0,false,false,true,probeTime+800+i*100);
+        assert(!lm_immersive::snapshot(0,1,probeTime+800+i*100).inWater);
+    }
+    lm_immersive::observePlayer(actorFixture.data(),0,64,0,1,0,false,false,true,probeTime+1000);
+    assert(lm_immersive::snapshot(0,1,probeTime+1000).inWater);
     environmentFixture=0;
     for(int i=0;i<10;++i)lm_immersive::observePlayer(actorFixture.data(),0,64,0,2,0,false,false,true,probeTime+1000+i*100);
     const auto empty=lm_immersive::snapshot(0,2,probeTime+1900);
