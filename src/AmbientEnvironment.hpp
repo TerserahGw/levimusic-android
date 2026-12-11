@@ -8,7 +8,10 @@ namespace lyra_ambient {
 struct Budget{int count;float radius,height;int segments;};
 inline Budget budget(int quality,int pressure,float frameMs){
  constexpr std::array<Budget,4> tiers{{{48,16.f,6.f,24},{160,32.f,12.f,40},{400,50.f,20.f,64},{560,50.f,20.f,96}}};
- return tiers[std::max(0,std::clamp(quality,0,3)-std::clamp(pressure,0,2)-(frameMs>42.f?1:0))];
+ // Global pressure already incorporates sustained render load. Combine the
+ // local signal by maximum rather than counting the same slow frame twice.
+ const int penalty=std::max(std::clamp(pressure,0,2),frameMs>42.f?1:0);
+ return tiers[std::max(0,std::clamp(quality,0,3)-penalty)];
 }
 inline float rand01(uint32_t x){x^=x>>16;x*=0x7feb352dU;x^=x>>15;x*=0x846ca68bU;x^=x>>16;return float(x&0xffffffU)/16777216.f;}
 inline float fade(float x){x=std::clamp(x,0.f,1.f);return x*x*(3.f-2.f*x);}
