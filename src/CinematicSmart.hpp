@@ -9,6 +9,7 @@ struct Cue {
  float energy=0;
  int phraseEnd=-1;float localDensity=-1.f;
  bool timed=false,vocal=false;
+ int trackDuration=0;float onset=0;bool audioValid=false;
 };
 inline float density(const Cue& c){return c.localDensity>=0.f?std::clamp(c.localDensity,0.f,8.f):c.words>0&&c.duration>0?std::min(8.f,1000.f*c.words/c.duration):0.f;}
 struct Phrase{int end=-1;float density=-1.f;};
@@ -35,6 +36,37 @@ inline int preferredFamily(const Cue& c){
  if(density(c)>3.5f)return 1;
  if(c.energy>.65f)return 3;
  return c.timed?0:-1;
+}
+// Heuristic musical phases, not claimed chorus/verse recognition.
+// Timing is absolute track time, unlike Cue::duration (current lyric line).
+enum class Phase {Neutral,Intro,Quiet,Vocal,Dense,Build,Climax,Instrumental,Outro};
+inline Phase phase(const Cue& c){
+ const float e=c.audioValid&&std::isfinite(c.energy)?std::clamp(c.energy,0.f,1.f):0.f;
+ if(c.trackDuration>0&&c.elapsed>=std::max(c.trackDuration-12000,int(c.trackDuration*.9f)))return Phase::Outro;
+ if(c.elapsed>=0&&c.elapsed<10000&&c.trackDuration>20000&&!c.vocal)return Phase::Intro;
+ if(c.timed&&c.vocal&&density(c)>3.5f)return Phase::Dense;
+ if(c.audioValid&&e>.72f)return Phase::Climax;
+ if(c.audioValid&&e>.48f&&c.onset>.35f)return Phase::Build;
+ if(c.timed&&!c.vocal)return Phase::Instrumental;
+ if(c.timed&&c.vocal)return Phase::Vocal;
+ if(c.audioValid&&e<.25f)return Phase::Quiet;
+ return Phase::Neutral;
+}
+inline int directedFamily(const Cue& c){
+ switch(phase(c)){
+ case Phase::Intro:case Phase::Outro:case Phase::Instrumental:return 2;
+ case Phase::Dense:case Phase::Quiet:return 1;
+ case Phase::Build:case Phase::Climax:return 3;
+ case Phase::Vocal:return 0;
+ default:return preferredFamily(c);
+ }
+}
+inline float phasePace(const Cue& c){
+ switch(phase(c)){case Phase::Intro:case Phase::Outro:return 1.20f;case Phase::Dense:return 1.15f;case Phase::Quiet:return 1.12f;case Phase::Climax:return .93f;default:return 1.f;}
+}
+inline float beatDolly(const Cue& c,int intensity){
+ if(!c.audioValid||!std::isfinite(c.onset))return 0.f;
+ return .055f*std::clamp(c.onset,0.f,1.f)*std::clamp(intensity,0,100)*.01f;
 }
 // Positive terrain evidence only. Unknown does not imply a clear ray.
 inline bool restrictedTerrain(const lyra_terrain::Result& t,bool water){
