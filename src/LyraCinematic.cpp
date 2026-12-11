@@ -358,7 +358,7 @@ void selectScene(uint64_t now,bool entry=false){
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%7)-3,8,60);
     const int speed=std::clamp(int(std::lround(cineSpeed.load()/lyra_cine_smart::durationFactor(cue,cineDynamics.load()))),50,200);
     test.sceneMs=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
-    test.sceneAzimuth=Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
+    test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,test.director.count,test.variation.radius,test.variation.height);
 }
@@ -371,7 +371,11 @@ void advanceTest(const Sample& s,uint64_t now){
     {std::lock_guard lock(poseMutex);test.player=pose;}
     const bool playerOk=fresh(playerHeartbeat.load(),now,750)&&fresh(test.player.stamp,now,750)
         &&test.player.actor&&test.player.world&&dist(s.pos,test.player.pos)<12.f;
-    const bool valid=playerOk&&perspectiveTarget&&handTarget&&s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+0x9287794&&trace.setup!=test.lastSetup;
+    const bool valid=playerOk&&perspectiveTarget&&handTarget&&s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+0x9287794;
+    // Multiple render callbacks can observe the same verified setup epoch.
+    // Do not advance the state machine or refresh its heartbeat twice, and do
+    // not treat a duplicate callback as a world change. All native guards stay.
+    if(valid&&test.owner==s.rp&&trace.setup==test.lastSetup)return;
     test.lastSetup=trace.setup;
     if(!valid||(test.owner&&test.owner!=s.rp)){
         if(test.stage==1||test.stage==3)++test.pauses;
@@ -423,7 +427,7 @@ void advanceTest(const Sample& s,uint64_t now){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
         auto age=now-test.sceneSince;
-        const uint64_t overhead=test.shotFade?2*test.sceneFade+2*lyra_cine::blackHoldMs:0;
+        const uint64_t overhead=test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0;
         const uint64_t travelEnd=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
         // Once the path has almost completed, hold its endpoint rather than
         // rescale the running progress (which would rewind the camera).
@@ -436,7 +440,7 @@ void advanceTest(const Sample& s,uint64_t now){
         }
         const uint64_t end=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
         const uint64_t visualAge=age<=end?age:std::max(end,age-std::min(age-end,test.phraseExtra));
-        const auto scene=test.shotFade?lyra_cine::timeline(visualAge,test.sceneMs,test.sceneFade):lyra_cine::Timeline{lyra_cine::cinemaEase(float(visualAge)/float(test.sceneMs)),0.f};
+        const auto scene=test.shotFade?lyra_cine::timeline(std::min(visualAge,end),test.sceneMs,test.sceneFade):lyra_cine::Timeline{lyra_cine::cinemaEase(float(visualAge)/float(test.sceneMs)),0.f};
         test.sceneProgress=scene.progress;
         test.orbitBlend=1.f;
         test.orbitAngle=test.sceneAzimuth+test.sceneDirection*Tau*scene.progress;
