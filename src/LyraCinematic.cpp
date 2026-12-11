@@ -146,6 +146,21 @@ std::atomic<int> cineDelay{30};
 std::atomic<int> cineStyle{0};
 std::atomic<int> cineSpeed{100};
 std::atomic<int> cineSmoothing{85};
+std::atomic<int> cinePlacement{0};
+std::atomic<int> cineWorldChance{50};
+std::atomic<int> cineSpatialSpread{100};
+std::atomic<int> cineComposeSmooth{85};
+std::atomic<int> cineAware{1};
+std::atomic<int> cineAudioAware{1};
+std::atomic<int> cineSmartTiming{1};
+std::atomic<int> cineDynamics{50};
+std::atomic<int> cineRollStrength{25};
+std::atomic<int> cineLetterLyrics{1};
+std::atomic<int> cineLetterSize{100};
+std::atomic<int> cineLetterRoman{75};
+std::atomic<int> cineLetterKaraoke{1};
+std::atomic<int> cineLetterOpacity{100};
+std::mutex cueMutex;lyra_cine_smart::Cue songCue;lyra_camera::LetterCue letterCue;uint64_t cueAt=0;std::atomic<bool> letterboxVisible{false};
 std::atomic<int> cineTransitionMs{1800};
 std::atomic<int> cineDuration{25};
 std::atomic<int> cineMusicOnly{1};
@@ -330,12 +345,15 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 }
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
+lyra_cine_smart::Cue currentCue(uint64_t now){std::lock_guard lock(cueMutex);if(!cueAt||now<cueAt||now-cueAt>750||!playingMusic.load())return {};auto c=songCue;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;}if(!cineAudioAware.load())c.energy=0;return c;}
 void selectScene(uint64_t now){
     const int group=cineStyle.load();
-    test.scene=test.director.next(test.randomState,group);
+    const auto cue=currentCue(now);
+    test.scene=test.director.next(test.randomState,group,lyra_cine_smart::preferredFamily(cue));
     test.sceneSince=now;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%11)-5,15,60);
     test.sceneMs=lyra_cine::shotDuration(duration,cineSpeed.load(),lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
+    test.sceneMs=uint64_t(std::clamp(double(test.sceneMs)*lyra_cine_smart::durationFactor(cue,cineDynamics.load()),7500.0,140000.0));
     test.sceneAzimuth=Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,test.director.count,test.variation.radius,test.variation.height);
@@ -402,7 +420,7 @@ void advanceTest(const Sample& s,uint64_t now){
         }
         auto age=now-test.sceneSince;
         const uint64_t overhead=test.shotFade?2*test.sceneFade+2*lyra_cine::blackHoldMs:0;
-        if(age>=test.sceneMs+overhead){
+        if(age>=test.sceneMs+overhead&&!(cineSmartTiming.load()&&!test.shotFade&&lyra_cine_smart::holdForPhrase(currentCue(now),age-test.sceneMs-overhead))){
             selectScene(now);age=0;
         }
         const auto scene=test.shotFade?lyra_cine::timeline(age,test.sceneMs,test.sceneFade):lyra_cine::Timeline{lyra_cine::cinemaEase(float(age)/float(test.sceneMs)),0.f};
@@ -519,7 +537,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const float radius=std::hypot(shot.x,shot.z);if(radius>5.f){shot.x*=5.f/radius;shot.z*=5.f/radius;}
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
- if(!cineRoll.load())shot.roll=0;
+ shot.roll*=cineRoll.load()?cineRollStrength.load()*.01f:0.f;
         const auto stampUs=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
         const bool hadMotion=test.motion.ready;
         const auto priorQ=test.scratchA;
@@ -637,6 +655,20 @@ bool set(std::string_view key,int value){
  if(key=="cineStyle"){cineStyle=std::clamp(value,0,4);return true;}
  if(key=="cineSpeed"){cineSpeed=std::clamp(value,50,200);return true;}
  if(key=="cineSmoothing"){cineSmoothing=std::clamp(value,0,100);return true;}
+ if(key=="cinePlacement"){cinePlacement=std::clamp(value,0,4);return true;}
+ if(key=="cineWorldChance"){cineWorldChance=std::clamp(value,0,100);return true;}
+ if(key=="cineSpatialSpread"){cineSpatialSpread=std::clamp(value,50,150);return true;}
+ if(key=="cineComposeSmooth"){cineComposeSmooth=std::clamp(value,0,100);return true;}
+ if(key=="cineAware"){cineAware=std::clamp(value,0,1);return true;}
+ if(key=="cineAudioAware"){cineAudioAware=std::clamp(value,0,1);return true;}
+ if(key=="cineSmartTiming"){cineSmartTiming=std::clamp(value,0,1);return true;}
+ if(key=="cineDynamics"){cineDynamics=std::clamp(value,0,100);return true;}
+ if(key=="cineRollStrength"){cineRollStrength=std::clamp(value,0,100);return true;}
+ if(key=="cineLetterLyrics"){cineLetterLyrics=std::clamp(value,0,1);return true;}
+ if(key=="cineLetterSize"){cineLetterSize=std::clamp(value,50,150);return true;}
+ if(key=="cineLetterRoman"){cineLetterRoman=std::clamp(value,40,100);return true;}
+ if(key=="cineLetterKaraoke"){cineLetterKaraoke=std::clamp(value,0,1);return true;}
+ if(key=="cineLetterOpacity"){cineLetterOpacity=std::clamp(value,20,100);return true;}
  if(key=="cineTransitionMs"){cineTransitionMs=std::clamp(value,400,5000);return true;}
  if(key=="cineDuration"){cineDuration=std::clamp(value,15,60);return true;}
  if(key=="cineMusicOnly"){cineMusicOnly=std::clamp(value,0,1);return true;}
@@ -662,6 +694,20 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineStyle")return cineStyle.load();
  if(key=="cineSpeed")return cineSpeed.load();
  if(key=="cineSmoothing")return cineSmoothing.load();
+ if(key=="cinePlacement")return cinePlacement.load();
+ if(key=="cineWorldChance")return cineWorldChance.load();
+ if(key=="cineSpatialSpread")return cineSpatialSpread.load();
+ if(key=="cineComposeSmooth")return cineComposeSmooth.load();
+ if(key=="cineAware")return cineAware.load();
+ if(key=="cineAudioAware")return cineAudioAware.load();
+ if(key=="cineSmartTiming")return cineSmartTiming.load();
+ if(key=="cineDynamics")return cineDynamics.load();
+ if(key=="cineRollStrength")return cineRollStrength.load();
+ if(key=="cineLetterLyrics")return cineLetterLyrics.load();
+ if(key=="cineLetterSize")return cineLetterSize.load();
+ if(key=="cineLetterRoman")return cineLetterRoman.load();
+ if(key=="cineLetterKaraoke")return cineLetterKaraoke.load();
+ if(key=="cineLetterOpacity")return cineLetterOpacity.load();
  if(key=="cineTransitionMs")return cineTransitionMs.load();
  if(key=="cineDuration")return cineDuration.load();
  if(key=="cineMusicOnly")return cineMusicOnly.load();
@@ -697,21 +743,34 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const bool live=armed.load()&&!testFinished.load()&&fresh(renderHeartbeat.load(),now,250)&&overlayReady.load();
                         const int alpha=live&&cineFade.load()?std::clamp(fadeAlpha.load(),0,255):0;
                         const int bars=live&&cineBars.load()?int(std::round(size.height*float(cineBarSize.load())*.01f*letterboxAmount.load()*.001f)):0;
-                        if(alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH){
-                            std::array<pl::modmenu::DrawCommand,3> commands{};
+                        const bool lyrics=bars>=8&&cineLetterLyrics.load()&&live;
+                        const bool wasLyrics=letterboxVisible.exchange(lyrics);
+                        if(alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics||wasLyrics){
+                            std::array<pl::modmenu::DrawCommand,6> commands{};
                             size_t n=0;
                             auto rect=[&](float y,float height,uint32_t color){
                                 auto& command=commands[n++];command.type=pl::modmenu::DrawCommandType::RectFilled;
                                 command.y=y;command.w=size.width;command.h=height;command.color=color;
                             };
                             if(bars>0){rect(0,float(bars),0xff000000u);rect(size.height-float(bars),float(bars),0xff000000u);}
+                            if(lyrics){
+                                lyra_camera::LetterCue cue;{std::lock_guard lock(cueMutex);if(cueAt&&now>=cueAt&&now-cueAt<750)cue=letterCue;}
+                                const float opacity=std::clamp(cue.alpha,0.f,1.f)*cineLetterOpacity.load()*.01f;
+                                auto label=[&](const std::string& value,float width,float fs,float x,float y,uint32_t rgb){if(value.empty()||width<=0||n>=commands.size())return;auto& c=commands[n++];c.type=pl::modmenu::DrawCommandType::Text;c.x=x;c.y=y;c.size=fs;c.text=value;c.color=(uint32_t(opacity*255.f)<<24)|rgb;};
+                                const float font=std::min({float(bars)*.52f*cineLetterSize.load()*.01f,float(bars)*.70f,size.width*.90f/std::max(.1f,cue.width)});
+                                const float x=(size.width-cue.width*font)*.5f,y=(float(bars)+font*.65f)*.5f;
+                                label(cue.line,cue.width,font,x,y,cineLetterKaraoke.load()&&!cue.sung.empty()?0xAAAABBu:0xFFFFFFu);
+                                if(cineLetterKaraoke.load())label(cue.sung,cue.sungWidth,font,x,y,0xBCEFFFu);
+                                const float rf=std::min({font*cineLetterRoman.load()*.01f,float(bars)*.60f,size.width*.90f/std::max(.1f,cue.readingWidth)});
+                                label(cue.reading,cue.readingWidth,rf,(size.width-cue.readingWidth*rf)*.5f,size.height-float(bars)*.5f+rf*.325f,0xDDDDDDu);
+                            }
                             if(alpha>0)rect(0,size.height,uint32_t(alpha)<<24);
                             pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(commands.data(),n));
                             previous=alpha;previousBars=bars;oldW=size.width;oldH=size.height;
                         }
                         std::this_thread::sleep_for(std::chrono::milliseconds(armed.load()?25:100));
                     }
-                    overlayReady=false;pl::modmenu::submitDrawCommands(FadeModule,{});
+                    overlayReady=false;letterboxVisible=false;pl::modmenu::submitDrawCommands(FadeModule,{});
                 });
 
  }
@@ -775,6 +834,8 @@ void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
  const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true};}
 void setPlayback(bool playing,bool blocked){playingMusic=playing;uiBlocked=blocked;}
+void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);songCue=cue;letterCue=std::move(text);cueAt=millis();}
+bool letterboxLyrics(){return armed.load()&&cineBars.load()&&cineLetterLyrics.load()&&letterboxVisible.load()&&!uiBlocked.load();}
 void activity(){if(armed.load())lastInput=millis();}
 bool hideHud(){return cineHideHud.load()&&forceAllowed()&&fresh(lastForcedAt.load(),millis(),2000);}
 void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
