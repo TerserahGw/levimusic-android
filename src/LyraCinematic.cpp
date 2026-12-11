@@ -346,7 +346,7 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 }
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
-lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0;{std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;}if(!cineAudioAware.load())c.energy=0;return c;}
+lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0;{std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load())c.energy=0;return c;}
 void selectScene(uint64_t now){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
