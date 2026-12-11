@@ -891,9 +891,10 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 rect(0,size.height,dark(card.palette[0],.38f));
                                 // Soft layered ambient bands use only proven draw commands.
                                 for(int i=0;i<(cardStyle==2?0:4);++i){auto& b=commands[n++];b.type=pl::modmenu::DrawCommandType::RectFilled;b.x=0;b.y=size.height*(.45f+.14f*i);b.w=size.width;b.h=size.height*.55f;b.color=(uint32_t(cardAlpha*(.08f+.035f*i))<<24)|(dark(card.palette[1],.35f)&0xffffffu);}
-                                const float zoom=cardStyle==1?.90f+.10f*cardAlpha/255.f:1.f;
+                                const float envelope=float(cardAlpha)/255.f;
+                                const float zoom=cardStyle==2?1.f:(cardStyle==1?.90f+.10f*envelope:.96f+.04f*envelope);
                                 const float side=std::min(size.width*.34f,size.height*.38f)*cardCover*.01f*zoom;
-                                const float y=size.height*.43f-side*.5f;
+                                const float y=size.height*.43f-side*.5f+(1.f-envelope)*size.height*.018f;
                                 auto& backing=commands[n++];backing.type=pl::modmenu::DrawCommandType::RectFilled;backing.x=(size.width-side)*.5f-3;backing.y=y-3;backing.w=side+6;backing.h=side+6;backing.x3=side*.09f;backing.color=dark(card.palette[2],.65f);
                                 auto& image=commands[n++];image.type=pl::modmenu::DrawCommandType::Image;image.imageId=card.image.empty()?"levimusic.icon.disc-3":card.image;image.x=(size.width-side)*.5f;image.y=y;image.w=side;image.h=side;image.color=(uint32_t(cardAlpha)<<24)|0xffffffu;
                                 auto label=[&](const std::string& value,float width,float scale,float baseline,uint32_t rgb){if(value.empty())return;auto& t=commands[n++];t.type=pl::modmenu::DrawCommandType::Text;t.size=std::min(size.height*scale,size.width*.82f/std::max(1.f,width));t.x=(size.width-width*t.size)*.5f;t.y=baseline;t.text=value;t.color=(uint32_t(cardAlpha)<<24)|rgb;};
