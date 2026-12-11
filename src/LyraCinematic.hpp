@@ -24,6 +24,7 @@ void beforeRender(void*);
 View view();
 void setPlayback(bool,bool);
 void setCue(const lyra_cine_smart::Cue&,LetterCue);
+void targetLyrics(float,float,float,float);
 bool letterboxLyrics();
 void activity();
 bool hideHud();
@@ -45,6 +46,7 @@ inline void beforeRender(void*){}
 inline View view(){return {};}
 inline void setPlayback(bool,bool){}
 inline void setCue(const lyra_cine_smart::Cue&,LetterCue){}
+inline void targetLyrics(float,float,float,float){}
 inline bool letterboxLyrics(){return false;}
 inline void activity(){}
 inline bool hideHud(){return false;}
