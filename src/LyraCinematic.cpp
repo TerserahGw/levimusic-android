@@ -186,8 +186,8 @@ std::atomic<uint64_t> trackStart{0},trackReady{0},trackRevision{0},trackDeadline
 // Serialize track writers; a render-side cancellation cannot interleave with
 // publication of a new card. Readers retain cheap atomic timing checks.
 void clearTrack(){
-    if(!trackStart.load()&&!trackDeadline.load())return;
     std::lock_guard lock(trackMutex);
+    if(!trackStart.load()&&!trackDeadline.load())return;
     trackDeadline=0;const auto had=trackStart.exchange(0);trackReady=0;
     if(had){trackCard={};++trackRevision;}
 }
@@ -882,7 +882,13 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 label(card.title,card.titleWidth,.047f,y+side+size.height*.075f,0xffffffu);
                                 label(card.artist,card.artistWidth,.033f,y+side+size.height*.125f,0xccccddu);
                             }
-                            if(!cardAlpha&&previousTrack>0)cachedTrack={};
+                            if(!cardAlpha&&previousTrack>0){
+                                cachedTrack={};
+                                // Release finished metadata only if the same revision is still current.
+                                // Keep readiness timing for the director until the next track/session.
+                                std::lock_guard lock(trackMutex);
+                                if(trackRevision.load()==cardRevision&&transitionAlpha(now)<=0.f&&trackReady.load())trackCard={};
+                            }
                             if(!cueFresh&&previousFresh)cachedLetter={};
                             previousTrack=cardAlpha;previousTrackRevision=cardRevision;previousTrackStyle=cardStyle;previousTrackCover=cardCover;previousTrackAmbient=cardAmbient;
                             pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(commands.data(),n));
