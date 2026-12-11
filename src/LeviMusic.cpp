@@ -2019,6 +2019,7 @@ public:
     bool externalAudio()const{return embedded_&&source_=="Extension";}
     void poll(JNIEnv* e){
         if(!embedded_)return;
+        lyra_perf::Scope timing(lyra_perf::Audio);
         const int tier=lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load());
         const int pressure=lm_world3d::globalAdaptivePerformance.load()?lm_world3d::runtimePressure.load():0;
         const int hz=std::array<int,4>{15,20,30,45}[size_t(std::clamp(tier-pressure,0,3))];
@@ -2554,6 +2555,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
     {"menuRenderer","Menu renderer: Classic / Modern",3,0,1,false},
     {"performanceMode","Adaptive performance",6,0,1,true},
+    {"performanceDiagnostics","Performance diagnostics",6,0,1,true},
+    {"performanceReport","Export performance report",6,0,1,true},
     {"globalVisualQuality","Global Visual Quality",6,0,4,false},
     {"uiQualityMode","Modern quality: Auto / Full / Lite / Minimal",6,0,3,false},
     {"engineProfile","Engine: Efficiency / Balanced / Performance",6,0,2,false},
@@ -3120,7 +3123,7 @@ public:
         if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::runtimePressure.load());
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
-        if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics());
+        if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics())+",\"performanceDiagnostics\":"+jsonQuoted(lyra_perf::summary());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
         out+="]";
@@ -4171,6 +4174,8 @@ private:
         lyricCv_.notify_one();
     }
     void setConfig(std::string_view k,std::string_view v){
+        if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
+        if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra 1.9.2 Beta5\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::runtimePressure.load()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
         if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches
         const int qualityIndex=lyra_quality::index(k);
         if(k=="globalVisualQuality"||qualityIndex>=0){
@@ -5230,6 +5235,8 @@ private:
         if(k=="engineProfile")return engineProfile_;
         if(k=="discoveryMode")return discoveryMode_;
         if(k=="performanceMode")return adaptivePerformance_;
+        if(k=="performanceDiagnostics")return lyra_perf::enabled.load();
+        if(k=="performanceReport")return 0;
         if(k=="globalVisualQuality")return globalVisualQuality_;
         if(k=="uiQualityMode")return uiQualityMode_;
         if(k=="crossfade")return crossfade_;
@@ -6175,6 +6182,7 @@ private:
     FadeCue fadeCue_;
     std::string palettePendingKey_;int64_t palettePendingSince_=0;
     void paint(){
+        lyra_perf::Scope timing(lyra_perf::Hud);
         std::lock_guard paintLock(paintMu_);
         if(!enabled_)return;
         UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
