@@ -48,7 +48,7 @@ struct Director {
    for(int i=cursor;i<count;++i)if(bag[i]!=last&&(group!=0||family(bag[i])!=family(last))){choice=i;break;}
    if(bag[choice]==last)for(int i=cursor+1;i<count;++i)if(bag[i]!=last){choice=i;break;}
   }
-  if(group==0&&preferred>=0)for(int i=cursor;i<count;++i)if(bag[i]!=last&&family(bag[i])==preferred){choice=i;break;}
+  if(group==0&&preferred>=0&&(last<0||family(last)!=preferred))for(int i=cursor;i<count;++i)if(bag[i]!=last&&family(bag[i])==preferred){choice=i;break;}
   std::swap(bag[cursor],bag[choice]);last=bag[cursor++];return last;
  }
 };
@@ -65,7 +65,7 @@ inline Shot path(int style,float p,float base,int direction,Variation v={}){
  case 4: radius=4.1f;xScale=1.12f;zScale=.78f;height=1.2f;break;
  case 5: radius=3.2f+1.05f*t;height=.2f+2.5f*t;break;
  case 6: radius=4.5f-1.35f*t;height=-.2f+1.15f*t;angle=base+d*.65f*pi*t;aimY=.18f;break;
- case 7: radius=4.8f-1.9f*t;height=.8f;angle=base+d*.22f*pi*t;framing=.12f;break;
+ case 7: radius=3.9f-1.15f*t;height=.45f;angle=base+d*.22f*pi*t;framing=.12f;break;
  case 8: radius=2.9f+1.9f*t;height=1.05f+.55f*t;angle=base+d*.3f*pi*t;framing=.28f*t;break;
  case 9: radius=3.8f;height=.65f;angle=base+d*1.4f*pi*t;roll=.067f*w*v.side;framing=.15f;break;
  case 10: radius=3.9f;height=-.35f+1.6f*t;angle=base+d*.55f*pi*t;aimY=.15f;break;
@@ -77,14 +77,14 @@ inline Shot path(int style,float p,float base,int direction,Variation v={}){
  case 16: radius=4.3f;height=.7f+2.4f*t;angle=base+d*1.3f*pi*t;framing=.32f;aimY=.12f;break;
  case 17: radius=4.05f+.4f*w;height=.5f+2.2f*t;angle=base+d*1.55f*pi*t;framing=.16f;break;
  case 18: radius=3.8f+.55f*std::sin(2*pi*t);height=.9f+.65f*std::sin(2*pi*t);angle=base+d*(2*pi*t+.32f*std::sin(4*pi*t));break;
- case 19: radius=3.2f+.25f*std::sin(2*pi*t);height=.9f+.25f*w;angle=base+d*.35f*pi*t;framing=.22f;break;
+ case 19: radius=2.9f+.15f*std::sin(2*pi*t);height=.35f+.2f*w;angle=base+d*.35f*pi*t;framing=.22f;break;
  case 20: radius=3.9f;height=1.2f+.4f*w;angle=base+d*.7f*pi*std::sin(2*pi*t);framing=.18f;break;
  case 21: radius=3.1f+1.3f*t;height=1.15f+.65f*t;angle=base+d*.6f*pi*t;framing=.4f*(1-.4f*t);break;
  case 22: radius=3.5f+.65f*w;height=.25f+2.7f*t;angle=base+d*.4f*pi*t;framing=.21f;break;
  case 23: radius=4.f+.5f*std::sin(2*pi*t);height=1.3f+.6f*w;angle=base+d*(1.7f*pi*t+.2f*std::sin(2*pi*t));framing=.28f;roll=.035f*w*v.side;break;
  case 24: radius=4.1f;height=.3f+2.3f*t;angle=base+d*.85f*pi*t;framing=.30f;break;
  case 25: radius=3.7f;height=.95f+.12f*w;angle=base+d*.5f*pi*t;framing=.38f;break;
- case 26: radius=3.4f;height=2.2f+.5f*w;angle=base+d*.5f*pi*t;aimY=.12f;break;
+ case 26: radius=2.85f;height=1.15f+.45f*w;angle=base+d*.5f*pi*t;aimY=.12f;break;
  case 27: radius=3.1f+1.75f*t;height=1.1f+.4f*t;angle=base+d*1.3f*pi*t;break;
  case 28: radius=4.5f;height=.45f+2.6f*t;angle=base+d*.32f*pi*t;framing=.42f;aimY=.24f*t;break;
  case 29: radius=3.45f;height=-.25f+.3f*w;angle=base+d*.8f*pi*t;aimY=.12f;break;
