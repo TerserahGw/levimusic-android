@@ -2884,6 +2884,8 @@ class LeviMusic {
     std::string renameTarget_,pendingDelete_;
     int libraryMode_=0; // 0 Search, 1 saved playlists, 2 saved tracks, 3 Up Next radio/playlist queue
     std::vector<Lyric> lyrics_, lyricsSource_,lyricsDisplayBase_;
+    uint64_t lyricPaintRevision_=1,paintedLyricRevision_=0;
+    std::vector<Lyric> paintLyricsCache_;
     std::string lyricTrackKey_;
     std::atomic<int> songLyricOffset_{0},lyricsPreset_{5},lyricPreferred_{0},audioQuality_{0},eqPreset_{0};
     std::array<std::atomic<int>,10> eqBands_{};
@@ -4138,7 +4140,7 @@ private:
         try{std::ifstream f(offsetPathLocked());int v=0;if(f>>v)songLyricOffset_=std::clamp(v,-3000,3000);auto path=offsetPathLocked();path+=".source";std::ifstream source(path);if(source>>v)lyricPreferred_=std::clamp(v,0,8);}catch(...){}
     }
     void applyLyricOffsetLocked(){
-        lyrics_=lyricsDisplayBase_;const int offset=songLyricOffset_.load();
+        ++lyricPaintRevision_;lyrics_=lyricsDisplayBase_;const int offset=songLyricOffset_.load();
         auto shift=[&](int t){return int(std::clamp<int64_t>(int64_t(t)+offset,0,INT32_MAX));};
         for(auto& line:lyrics_){line.ms=shift(line.ms);if(line.endMs>0)line.endMs=shift(line.endMs);
             for(auto& w:line.words){w.startMs=shift(w.startMs);w.endMs=shift(w.endMs);}}
@@ -6206,7 +6208,8 @@ private:
         std::vector<std::string> playlistNames;
         std::string localFolder,discoveryHeading,discoveryHint,discoveryError,collectionMenu;int extensionEditing=-1;bool browseOpen=false;bool librarySearchTyping=false,classicBulk=false;std::set<std::string> classicSelected;
         std::string activePlaylist;
-        std::vector<Lyric> timedLyrics;
+        const std::vector<Lyric> emptyLyrics;
+        const std::vector<Lyric>* timedSnapshot=&emptyLyrics;
         float lyricAge=100.f;
         int current,page,elapsed,total,volume,libraryMode,rightTab,settingsPage,settingsScroll,
             repeatMode,bindingAction;
@@ -6222,7 +6225,11 @@ private:
             collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||lyra_camera::get("cineEnabled")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
+            if(worldLyrics3D_||lyra_camera::get("cineEnabled")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_)){
+                if(paintedLyricRevision_!=lyricPaintRevision_){paintLyricsCache_=lyrics_;paintedLyricRevision_=lyricPaintRevision_;}
+                timedSnapshot=&paintLyricsCache_;
+            }else if(!paintLyricsCache_.empty()){std::vector<Lyric>().swap(paintLyricsCache_);paintedLyricRevision_=0;}
+            const auto& timedLyrics=*timedSnapshot;
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
@@ -6254,6 +6261,7 @@ private:
                     static_cast<int64_t>(elapsed)+std::clamp<int64_t>(age,0,30000)));
             }
         }
+        const auto& timedLyrics=*timedSnapshot;
         std::vector<pl::modmenu::DrawCommand> out;
         out.reserve(256);
         const bool native=modernMenu_.load()||webVisible_.load()||webStopping_.load();
@@ -7685,7 +7693,7 @@ private:
                     lyra_camera::beginTrackChange(std::move(card));
                 }
                 playing_=false;elapsed_=0;total_=0;
-                lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
+                ++lyricPaintRevision_;lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
             }
             const auto offlinePath=cachedAudioPath(self_.getConfigDir()/"music",tr);
             const bool offline=localTrack(tr)||!offlinePath.empty();
@@ -8201,7 +8209,7 @@ private:
                         try{std::filesystem::remove(recoveryPath);}catch(...){}
                         player.release(env);
                         {std::lock_guard lock(mu_);
-                            playing_=false;elapsed_=0;total_=0;lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
+                            playing_=false;elapsed_=0;total_=0;++lyricPaintRevision_;lyrics_.clear();lyricsSource_.clear();lyricsDisplayBase_.clear();lyric_.clear();++lyricSerial_;
                         }
                         update("Aurelis Lyra","Stopped","Choose a song to play");break;
                     case Action::SetVolume:{
