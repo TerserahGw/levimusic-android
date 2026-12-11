@@ -2383,24 +2383,24 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFocusMode","Lyrics focus",13,0,4,false},
     {"lyricFocusStrength","Focus strength (%)",13,0,100,false},
     {"lyricEnvironment","Environmental lyrics",13,0,1,true},
-    {"cineEnabled","Cinematic AFK View (Experimental)",6,0,1,true},
-    {"cineDelay","AFK delay (seconds)",6,10,180,false},
-    {"cineStyle","Shot family",6,0,4,false},
-    {"cineSpeed","Camera speed (%)",6,50,200,false},
-    {"cineDuration","Shot duration (seconds)",6,15,60,false},
-    {"cineMusicOnly","Only while playing music",6,0,1,true},
-    {"cineResume","Auto Resume",6,0,1,true},
-    {"cineFade","Black Fade",6,0,1,true},
-    {"cineBars","Cinematic Letterbox",6,0,1,true},
-    {"cineBarSize","Letterbox size per edge (%)",6,3,15,false},
-    {"cineFadeMs","Fade duration (ms)",6,300,2000,false},
-    {"cineRadius","Camera radius (0.1 block)",6,25,50,false},
-    {"cineHeight","Height offset (0.1 block)",6,-3,30,false},
-    {"cineRoll","Dynamic Camera Roll",6,0,1,true},
-    {"cineComposition","Camera composition",6,0,3,false},
-    {"cineLyrics","Cinematic 3D Lyrics",6,0,1,true},
-    {"cineLyricSize","Cinematic lyric size (%)",6,60,130,false},
-    {"cineHideHud","Hide Music HUD",6,0,1,true},
+    {"cineEnabled","Cinematic AFK View (Experimental)",20,0,1,true},
+    {"cineDelay","AFK delay (seconds)",20,10,180,false},
+    {"cineStyle","Shot family",20,0,4,false},
+    {"cineSpeed","Camera speed (%)",20,50,200,false},
+    {"cineDuration","Shot duration (seconds)",20,15,60,false},
+    {"cineMusicOnly","Only while playing music",20,0,1,true},
+    {"cineResume","Auto Resume",20,0,1,true},
+    {"cineFade","Black Fade",20,0,1,true},
+    {"cineBars","Cinematic Letterbox",20,0,1,true},
+    {"cineBarSize","Letterbox size per edge (%)",20,3,15,false},
+    {"cineFadeMs","Fade duration (ms)",20,300,2000,false},
+    {"cineRadius","Camera radius (0.1 block)",20,25,50,false},
+    {"cineHeight","Height offset (0.1 block)",20,-3,30,false},
+    {"cineRoll","Dynamic Camera Roll",20,0,1,true},
+    {"cineComposition","Camera composition",20,0,3,false},
+    {"cineLyrics","Cinematic 3D Lyrics",20,0,1,true},
+    {"cineLyricSize","Cinematic lyric size (%)",20,60,130,false},
+    {"cineHideHud","Hide Music HUD",20,0,1,true},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,8,false},
     {"ambientComposition","Environment preset",17,0,4,false},
@@ -2660,10 +2660,10 @@ inline Rect settingsSidebar(const UI& l){
     return {l.outer.x+20*u,l.outer.y+82*u,std::min(158*u,l.outer.w*.25f),l.outer.h-130*u};
 }
 inline constexpr const char* settingsTopNames[]={"PLAYBACK","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","VISUAL EFFECTS","MUSIC HUD","ADVANCED"};
-inline constexpr int settingsSubPages[7][6]={{4,7,-1,-1,-1,-1},{15,0,-1,-1,-1,-1},{8,12,1,2,9,13},{16,-1,-1,-1,-1,-1},{10,17,18,19,14,11},{3,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1}};
-inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY"};
+inline constexpr int settingsSubPages[7][6]={{4,7,-1,-1,-1,-1},{15,0,-1,-1,-1,-1},{8,12,1,2,9,13},{16,-1,-1,-1,-1,-1},{10,17,18,19,14,11},{3,-1,-1,-1,-1,-1},{6,5,20,-1,-1,-1}};
+inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY","CAMERA SETTINGS"};
 inline int settingsGroupFor(int page){for(int g=0;g<7;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
-inline int settingsSidebarPage(int current,int row){if(row<7)return settingsSubPages[row][0];if(row<13)return settingsSubPages[settingsGroupFor(current)][row-7];return -1;}
+inline int settingsSidebarPage(int current,int row){if(row<7)return settingsSubPages[row][0];if(row<13){const int p=settingsSubPages[settingsGroupFor(current)][row-7];return p==20&&!lyra_camera::compatible()?-1:p;}return -1;}
 inline Rect settingsCategoryRow(const UI& l,int index){
     const float u=l.m;const Rect side=settingsSidebar(l);
     // All current categories always fit; on shorter surfaces the rows compact
@@ -3129,9 +3129,9 @@ public:
             }
         }
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
-        out+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()));
+        out+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()))+",\"cineCompatible\":"+boolean(lyra_camera::compatible())+",\"cineStatus\":"+jsonQuoted(lyra_camera::status());
         for(const auto& row:quickSettings){
-            if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::available())continue;
+            if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::compatible())continue;
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
         }
@@ -3274,7 +3274,8 @@ public:
             }
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
             for(const auto& row:quickSettings)if(setting==row.key){
-                if(setting.starts_with("cine")&&!lyra_camera::available())return false;
+                if(setting.starts_with("cine")&&!lyra_camera::compatible())return false;
+                if(setting=="cineEnabled"&&value=="true"&&!lyra_camera::available())return false;
                 if(row.toggle){if(value!="true"&&value!="false")return false;}
                 else {try{size_t n=0;int v=std::stoi(value,&n);if(n!=value.size()||v<row.low||v>row.high)return false;}catch(...){return false;}}
                 setConfig(setting,value);return true;
@@ -3489,6 +3490,7 @@ public:
             auto image=lm_world3d::findImage();
             lyra_camera::configureIdentity(image.selected&&image.selected->name=="1.26.70.3");
             lyra_camera::configureLog((self_.getConfigDir()/"CameraDebug.txt").string());
+            lyra_camera::configureOwner(self_.getId());
             const bool modernGame=image.selected&&(image.selected->name=="1.26.66.1"||image.selected->name=="1.26.70.3");
             autoModernDefault_=lyra_device::modernDefault(deviceTier_,modernGame);
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
@@ -3617,7 +3619,7 @@ public:
             .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
-            .config("crossfade","Experimental Crossfade [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
+            .config("crossfade","Crossfade [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
             .config("audioQuality","Audio quality: 0 Auto / 1 Low / 2 Normal / 3 High",pl::modmenu::ConfigType::SliderInt,remembered("audioQuality","0"),"0","3")
             .config("eqPreset","Equalizer preset: Flat / Bass / Vocal / Rock / Pop",pl::modmenu::ConfigType::SliderInt,remembered("eqPreset","0"),"0","4")
             .config("eqBand0","EQ 31 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand0","0"),"-12","12")
@@ -3638,6 +3640,7 @@ public:
             }).registerModule();
         if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (117 launcher configs)");return false;}
         __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " module registered; restoring settings");
+        {auto image=lm_world3d::findImage();lyra_camera::configureIdentity(image.selected&&image.selected->name=="1.26.70.3");}
         lyra_camera::runtimeStart();
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
         lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
@@ -4336,6 +4339,7 @@ private:
         if(k.starts_with("cine")){
             const SettingRow* spec=nullptr;for(const auto& row:quickSettings)if(k==row.key){spec=&row;break;}if(!spec)return;
             int n=0;try{n=spec->toggle?int(v=="true"||v=="1"):std::clamp(std::stoi(std::string(v)),spec->low,spec->high);}catch(...){return;}
+            if(k=="cineEnabled"&&n&&!restoringSettings_&&!lyra_camera::available())return;
             lyra_camera::set(k,n);persistSetting(k,spec->toggle?(lyra_camera::get(k)?"true":"false"):std::to_string(lyra_camera::get(k)));return;
         }
         if(!restoringSettings_&&(k=="lyricAnimationStyle"||k=="lyricAnimationSpeed"||k=="lyricMotionStrength"||
@@ -5113,7 +5117,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::available()&&(extKey=="cineEnabled"||lyra_camera::get("cineEnabled"))&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
@@ -6443,6 +6447,7 @@ private:
             box(content,ambientPanel,14.f);
             text(sidebar.x+10*u,sidebar.y-9*u,"CATEGORY",8.8f*u,C_DIM,12);
             text(content.x+10*u,content.y-9*u,settingsPageNames[settingsPage],8.8f*u,C_MINT,22);
+            if(settingsPage==20)text(content.x+content.w*.44f,content.y-9*u,lyra_camera::status(),8.2f*u,C_DIM,32);
             for(int n=0;n<13;++n){
                 const int target=settingsSidebarPage(settingsPage,n);if(target<0)continue;
                 Rect tab=settingsCategoryRow(l,n);const bool active=n<7?settingsGroupFor(settingsPage)==n:target==settingsPage;

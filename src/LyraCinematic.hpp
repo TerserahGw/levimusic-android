@@ -8,6 +8,9 @@ struct View{float x=0,y=0,z=0,fx=0,fy=0,fz=0,ux=0,uy=1,uz=0;int shot=-1;bool val
 void configureIdentity(bool);
 void configureLog(std::string);
 bool available();
+bool compatible();
+const char* status();
+void configureOwner(std::string);
 bool set(std::string_view,int);
 int get(std::string_view);
 void runtimeStart();
@@ -24,6 +27,9 @@ bool hideHud();
 inline void configureIdentity(bool){}
 inline void configureLog(std::string){}
 inline bool available(){return false;}
+inline bool compatible(){return false;}
+inline const char* status(){return "Unsupported build";}
+inline void configureOwner(std::string){}
 inline bool set(std::string_view,int){return false;}
 inline int get(std::string_view){return 0;}
 inline void runtimeStart(){}

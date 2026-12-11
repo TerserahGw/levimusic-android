@@ -3402,6 +3402,7 @@ inline void prepare(){
     }
     const bool exact26661=image.selected&&image.selected->name=="1.26.66.1";
     const bool exact26703=image.selected==&lyra_26703::profile;
+    lyra_camera::configureIdentity(exact26703);
     if(exact26703){
         native26703Active=true;
         nativeTrace26703(0,"exact profile selected; full renderer");

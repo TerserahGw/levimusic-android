@@ -156,3 +156,10 @@ assert 'im.profile->name!="1.26.70.3"' in native
 assert 'exactIdentity.load()&&value!=0' in native
 assert 'ready.load()&&requested.load()&&active.load()' in native
 print("Cinematic settings: 18 internal controls, exact profile and default-off gate")
+
+assert '"CAMERA SETTINGS"' in source and 'Camera Settings' in ui
+assert '"cineEnabled","Cinematic AFK View (Experimental)",20,' in source
+assert 'cineCompatible' in ui and 'lyra_camera::compatible()' in source
+assert 'Experimental Crossfade' not in source and 'Experimental crossfade' not in ui
+assert 'bool compatible(){return exactIdentity.load();}' in native
+assert 'configureIdentity(exact26703)' in renderer

@@ -84,7 +84,8 @@ bool verify(const Image& im,uintptr_t rva,std::string_view pat){
 }
 std::mutex logMutex;
 FILE* report=nullptr;
-std::string reportPath;
+std::string reportPath,ownerModId;
+std::atomic<const char*> cameraStatus{"Waiting for native renderer"};
 void log(const char* fmt,...){
     char buf[1024];va_list args;va_start(args,fmt);vsnprintf(buf,sizeof(buf),fmt,args);va_end(args);
     __android_log_print(ANDROID_LOG_INFO,Tag,"%s",buf);
@@ -610,7 +611,10 @@ void syncArmed(){const bool on=runtime.load()&&ready.load()&&requested.load()&&a
 }
 namespace lyra_camera {
 void configureLog(std::string path){std::lock_guard lock(logMutex);reportPath=std::move(path);}
+void configureOwner(std::string id){std::lock_guard lock(lifecycleMutex);ownerModId=std::move(id);}
 void configureIdentity(bool exact){exactIdentity=exact;if(!exact){requested=false;syncArmed();}}
+bool compatible(){return exactIdentity.load();}
+const char* status(){return available()?"Ready":cameraStatus.load();}
 bool available(){return exactIdentity.load()&&ready.load()&&active.load();}
 bool set(std::string_view key,int value){
  if(key=="cineEnabled"){requested=exactIdentity.load()&&value!=0;syncArmed();return true;}
@@ -653,9 +657,11 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineHideHud")return cineHideHud.load();
  return 0;
 }
-void runtimeStart(){std::lock_guard lock(lifecycleMutex);if(runtime.exchange(true)||!exactIdentity.load())return;
- {std::lock_guard logs(logMutex);if(!reportPath.empty())report=fopen(reportPath.c_str(),"w");}
- fadeRegistered=pl::modmenu::ModuleBuilder(std::string(FadeModule),"Cinematic overlay").modId("levimusic").defaultEnabled(true).hideInHudEditor().registerModule();
+void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactIdentity.load()||fadeRegistered)return;
+ {std::lock_guard logs(logMutex);if(!reportPath.empty()&&!report)report=fopen(reportPath.c_str(),"w");}
+ fadeRegistered=pl::modmenu::ModuleBuilder(std::string(FadeModule),"Cinematic overlay").modId(ownerModId).defaultEnabled(true).hideInHudEditor().registerModule();
+ log("cinematic overlay registration=%d",int(fadeRegistered));
+ if(!fadeRegistered)cameraStatus="Overlay registration failed; restart game";
  if(fadeRegistered){
                 fadeWorker=std::thread([]{
                     int previous=-1,previousBars=-1;float oldW=0,oldH=0;
@@ -686,9 +692,13 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);if(runtime.exchange(tru
  }
  active=ready.load()&&fadeRegistered;syncArmed();
 }
-void prepare(){std::lock_guard lock(lifecycleMutex);if(ready.load()||!exactIdentity.load())return;
+void prepare(){
  auto im=locate();if(!im.profile||im.profile->name!="1.26.70.3")return;
- lyra_probe::ReadableMaps maps;const bool mapsOk=maps.refresh(0);if(!mapsOk)return;
+ configureIdentity(true);if(!runtime.load())return;
+ runtimeStart();
+ std::lock_guard lock(lifecycleMutex);if(ready.load()||!runtime.load())return;
+ cameraStatus="Validating native camera signatures";
+ lyra_probe::ReadableMaps maps;const bool mapsOk=maps.refresh(0);if(!mapsOk){cameraStatus="Readable maps unavailable";log("camera maps unavailable");return;}
         profile=im.profile;gameBase=im.base;bool v66=profile->name=="1.26.66.1";
         forwardOffset=v66?0x1178:lyra_26703::cameraForward;
         upOffset=v66?0x1184:lyra_26703::cameraUp;
@@ -718,7 +728,7 @@ void prepare(){std::lock_guard lock(lifecycleMutex);if(ready.load()||!exactIdent
         log("native position writer signature=%d; read-only",int(positionCodeVerified));
         if(!inputCodeVerified){armed=false;log("Input PoC unavailable: exact input code not verified");}
 
- if(!basisVerified||!inputCodeVerified||!leafVerified||!positionCodeVerified)return;
+ if(!basisVerified||!inputCodeVerified||!leafVerified||!positionCodeVerified){cameraStatus="Native camera signature rejected";log("camera fingerprints rejected");return;}
             auto installExact=[&](uintptr_t rva,std::string_view sig,void* detour,void** slot,void*& dst,const char* name){
                 if(!verify(im,rva,sig)){log("custom hook %s rejected: exact signature",name);return;}
                 auto* at=reinterpret_cast<void*>(im.base+rva);
@@ -729,11 +739,11 @@ void prepare(){std::lock_guard lock(lifecycleMutex);if(ready.load()||!exactIdent
             installExact(0x7d4004c,"FD 7B BF A9 FD 03 00 91 00 04 40 F9 08 00 40 F9 08 55 42 F9 00 01 3F D6 08 00 40 F9 01 DD 41 F9 FD 7B C1 A8 20 00 1F D6",reinterpret_cast<void*>(&perspective),reinterpret_cast<void**>(&originalPerspective),perspectiveTarget,"GetPerspective");
             installExact(0xadb9f2c,"FF C3 07 D1 EF 3B 15 6D ED 33 16 6D EB 2B 17 6D E9 23 18 6D FD 7B 19 A9 FC 6F 1A A9 FA 67 1B A9 F8 5F 1C A9 F6 57 1D A9 F4 4F 1E A9 FD 43 06 91 56 D0 3B D5 F7 03 03 2A F3 03 02 AA C8 16 40 F9",reinterpret_cast<void*>(&firstPersonHand),reinterpret_cast<void**>(&originalHand),handTarget,"FirstPersonHand");
 
- if(!perspectiveTarget||!handTarget)return;
+ if(!perspectiveTarget||!handTarget){cameraStatus="Perspective/hand hook unavailable";return;}
  installProbe(im,Setup70Rva,Setup70,reinterpret_cast<void*>(&finder_setup_probe),&finder_setup_origin,setupTarget,"setup70");
  installProbe(im,Transform70Rva,Transform66,reinterpret_cast<void*>(&finder_transform_probe),&finder_transform_origin,transformTarget,"transform70");
- if(!setupTarget||!transformTarget)return;
- ready=true;active=runtime.load()&&fadeRegistered;syncArmed();log("integrated exact 26.70.3 camera ready; default off");
+ if(!setupTarget||!transformTarget){cameraStatus="Camera transform hook unavailable";return;}
+ ready=true;active=runtime.load()&&fadeRegistered;cameraStatus=active.load()?"Ready":"Overlay unavailable";syncArmed();log("integrated exact 26.70.3 camera ready; default off");
 }
 void observe(void* p,float x,float y,float z,float pitch,float yaw,uintptr_t world){acceptPose(p,x,y,z,pitch,yaw,world);}
 void beforeRender(void* renderer){render(renderer);}
