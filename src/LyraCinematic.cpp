@@ -27,6 +27,7 @@
 #include "WorldLyricsBindings.hpp"
 #include "NativeCandidate26703.hpp"
 #include "NativeProbeGuard.hpp"
+#include "ImmersiveEnvironment.hpp"
 
 // Assembly probes preserve AAPCS64 arguments and tail-call the original;
 // no guessed C++ prototype. Dev13 retains the validated Dev12 AFK controller with a 24-shot director and letterbox.
@@ -263,7 +264,7 @@ struct InputTest {
     uint32_t randomState=0x7c39251du;
     lyra_cine::Director director{};
     lyra_cine::Motion motion{};
-    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0;
+    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0;bool terrainRestricted=false;
     int shotSerial=0;
     bool shotFade=true;
     lyra_cine::Variation variation{};
@@ -338,7 +339,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearAngles();test.motion.reset();test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearAngles();test.motion.reset();test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -385,6 +386,13 @@ void advanceTest(const Sample& s,uint64_t now){
         renderHeartbeat=0;letterboxAmount=0;return;
     }
     renderHeartbeat=now;test.owner=s.rp;test.lastRender=now;test.lastPos=s.pos;
+    if(!test.terrainChecked||now-test.terrainChecked>=200){
+        test.terrainChecked=now;
+        const auto terrain=lm_immersive::snapshot(test.player.actor,test.player.world);
+        test.terrainRestricted=lyra_cine_smart::restrictedTerrain(terrain.terrain,terrain.waterKnown&&terrain.inWater);
+    }
+    // Positive enclosure evidence: restore native camera rather than risk a shot through solid blocks.
+    if(test.terrainRestricted){if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction",now,false);test.idleValid=false;return;}
     const auto input=lastInput.load();
     if(input!=test.observedInput||uiBlocked.load()||(cineMusicOnly.load()&&!playingMusic.load())){test.observedInput=input;leaveCinematic("activity/menu/music condition",now,false);return;}
     if(test.validFrames<120){++test.validFrames;test.idleValid=false;return;}
@@ -559,7 +567,12 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         // Identical world-space path for all entry perspectives. Transition
         // from/to the settled native third-person pose, no actor or renderer writes.
         auto shot=lyra_cine::path(test.scene,test.sceneProgress,test.sceneAzimuth,test.sceneDirection,test.variation);
- const float radiusScale=float(cineRadius.load())/40.f;shot.x*=radiusScale;shot.z*=radiusScale;
+ const auto motionCue=currentCue(now);
+ const float radiusScale=float(cineRadius.load())/40.f;
+ const float desiredDolly=cineAudioAware.load()?lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load()):1.f;
+ const float dollyDt=test.aimAt?std::clamp(float(uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count())-test.aimAt)*.001f,0.f,100.f):0.f;
+ test.dolly=lyra_cine_smart::smooth(test.dolly,desiredDolly,dollyDt,100);
+ shot.x*=radiusScale*test.dolly;shot.z*=radiusScale*test.dolly;
  const float radius=std::hypot(shot.x,shot.z);if(radius>5.f){shot.x*=5.f/radius;shot.z*=5.f/radius;}
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
