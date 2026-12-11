@@ -21,7 +21,7 @@ inline PolarShot interpolate(PolarShot a,PolarShot b,float t){
 inline float motionResponse(float dt,float tau){return -std::expm1(-std::clamp(dt,0.f,.1f)/std::max(.001f,tau));}
 inline uint64_t shotDuration( int requestedSeconds,int speedPercent, float travelRadians, float meanRadius){
  // Limit the peak speed of the quintic timing curve; 1.875 is its peak derivative.
- const float base=float(std::clamp(requestedSeconds,15,60))*100.f/float(std::clamp(speedPercent,50,200));
+ const float base=float(std::clamp(requestedSeconds,8,60))*100.f/float(std::clamp(speedPercent,50,200));
  const float angular=std::abs(travelRadians)*1.875f/1.25f;
  const float linear=std::abs(travelRadians)*std::max(2.f,meanRadius)*1.875f/5.4f;
  return uint64_t(std::clamp(std::max({base,angular,linear}),7.5f,120.f)*1000.f);
