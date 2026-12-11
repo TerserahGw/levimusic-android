@@ -13,7 +13,14 @@ inline constexpr const char* names[shotCount]={
 inline constexpr float pi=3.14159265358979323846f;
 inline constexpr uint64_t fadeMs=800,blackHoldMs=160,transitionMs=2*fadeMs+2*blackHoldMs;
 inline float ease(float t){t=std::clamp(t,0.f,1.f);return t*t*(3.f-2.f*t);}
-inline float cinemaEase(float t){t=std::clamp(t,0.f,1.f);return t*t*t*(t*(6*t-15)+10);}
+inline float cinemaEase(float t){
+    const double x=std::clamp(double(t),0.0,1.0);
+    // Evaluate the small half of the polynomial and mirror it to avoid
+    // cancellation/overshoot near the endpoint, then round only once.
+    const double u=x<=0.5?x:1.0-x;
+    const double y=u*u*u*(u*(6.0*u-15.0)+10.0);
+    return float(std::clamp(x<=0.5?y:1.0-y,0.0,1.0));
+}
 struct Timeline{float progress,black;};
 inline Timeline timeline(uint64_t age,uint64_t duration){
  if(age<blackHoldMs)return {0,1};
