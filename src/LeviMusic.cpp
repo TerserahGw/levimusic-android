@@ -2414,6 +2414,14 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineAudioAware","Audio reactive camera",20,0,1,true},
     {"cineSmartTiming","Smart shot timing",20,0,1,true},
     {"cineDynamics","Camera dynamics (%)",20,0,100,false},
+    {"cineDirector","Intelligent director",20,0,1,true},
+    {"cineAdaptiveComposition","Adaptive composition",20,0,1,true},
+    {"cineFx","Cinematic lyric FX",20,0,1,true},
+    {"cineFxScale","Adaptive FX scale",20,0,1,true},
+    {"cineFxIntensity","Cinematic FX intensity (%)",20,0,200,false},
+    {"cineInstrumentIntensity","Instrumental FX intensity (%)",20,0,200,false},
+    {"cineBeatMotion","Beat camera motion (%)",20,0,100,false},
+    {"cineEnvironmentAware","Environment awareness",20,0,1,true},
     {"cineRollStrength","Roll strength (%)",20,0,100,false},
     {"cineLetterLyrics","Letterbox lyrics",20,0,1,true},
     {"cineLetterSize","Letterbox lyrics size (%)",20,50,150,false},
@@ -3483,6 +3491,14 @@ public:
             savedSettings_.try_emplace("cineAudioAware","true");
             savedSettings_.try_emplace("cineSmartTiming","true");
             savedSettings_.try_emplace("cineDynamics","50");
+            savedSettings_.try_emplace("cineDirector","true");
+            savedSettings_.try_emplace("cineAdaptiveComposition","true");
+            savedSettings_.try_emplace("cineFx","true");
+            savedSettings_.try_emplace("cineFxScale","true");
+            savedSettings_.try_emplace("cineFxIntensity","100");
+            savedSettings_.try_emplace("cineInstrumentIntensity","100");
+            savedSettings_.try_emplace("cineBeatMotion","35");
+            savedSettings_.try_emplace("cineEnvironmentAware","true");
             savedSettings_.try_emplace("cineRollStrength","25");
             savedSettings_.try_emplace("cineLetterLyrics","true");
             savedSettings_.try_emplace("cineLetterSize","100");
@@ -5182,7 +5198,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineLetterLyrics"||extKey=="cineTrackTransition");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineDirector"||extKey=="cineAdaptiveComposition"||extKey=="cineFx"||extKey=="cineLetterLyrics"||extKey=="cineTrackTransition");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
@@ -6331,7 +6347,11 @@ private:
         }
         if(lyra_camera::get("cineEnabled")){
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
-            cue.elapsed=elapsed;cue.timed=!timedLyrics.empty();cue.energy=playing&&lm_world3d::audioSpectrumReady.load()&&visualNow-lm_world3d::beatUpdated.load()<500?std::clamp(lm_world3d::audioEnergy.load(),0.f,1.f):0.f;
+            cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();
+            const auto audioStamp=lm_world3d::beatUpdated.load();
+            cue.audioValid=playing&&lm_world3d::audioSpectrumReady.load()&&visualNow>=audioStamp&&visualNow-audioStamp<500;
+            cue.energy=cue.audioValid?std::clamp(lm_world3d::audioEnergy.load(),0.f,1.f):0.f;
+            cue.onset=cue.audioValid?std::clamp(lm_world3d::audioOnset.load(),0.f,1.f):0.f;
             const auto next=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int value,const Lyric& line){return value<line.ms;});
             if(next!=timedLyrics.end())cue.next=next->ms;
             if(next!=timedLyrics.begin()){
