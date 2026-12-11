@@ -1770,7 +1770,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
 inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool exact26703=native26703Active.load(std::memory_order_relaxed);
     if(exact26703)nativeTrace26703(12,"original render begin");
-    if(exact26703)lyra_camera::beforeRender(renderer);
+    if(exact26703&&lyra_camera::get("cineEnabled")){lyra_perf::Scope timing(lyra_perf::Camera);lyra_camera::beforeRender(renderer);}
     if(originalRender)originalRender(renderer,ctx,arg);
     if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
     if(exact26703){
@@ -1798,9 +1798,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int64_t now=nowMs();
     if(!view.world||!view.time||now-view.time>1500)return;
     if(exact26703){if(!currentPose26703(view,now))return;nativeTrace26703(14,"render context accepted");}
-    renderAmbient(renderer,ctx,view,now);
+    {lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;
+    lyra_perf::Scope timing(lyra_perf::Lyrics);
     const auto cpuStart=Clock::now();
     renderStage=1;
     if(exact26703&&!currentPose26703(view,nowMs()))return;
