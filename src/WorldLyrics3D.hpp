@@ -3418,7 +3418,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         for(const auto& panel:scene.panels){
             if(panel.reading||!panel.drawSelected||!panel.cineWorldReady||panel.cineDrawStamp!=now||panel.experienceStage!=0)continue;
             const float w=panel.cineWorldBlend*panel.visibleAlpha*(panel.partIndex==currentPart?1.f:.25f);
-            if(w<.01f)continue;target=target+panel.cineWorldAnchor*w;sum+=w;
+            if(w<.01f)continue;
+            target=target+panel.cineWorldAnchor*w;
+            sum+=w;
         }
         if(sum>.01f){target=target*(1.f/sum);lyra_camera::targetLyrics(target.x,target.y,target.z,std::min(1.f,sum));}
     }
