@@ -2021,7 +2021,7 @@ public:
         if(!embedded_)return;
         lyra_perf::Scope timing(lyra_perf::Audio);
         const int tier=lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load());
-        const int pressure=lm_world3d::globalAdaptivePerformance.load()?lm_world3d::runtimePressure.load():0;
+        const int pressure=lm_world3d::effectivePressure();
         const int hz=meter_?std::array<int,4>{15,20,30,45}[size_t(std::clamp(tier-pressure,0,3))]:0;
         if(hz!=analysisHz_&&cmd("{\"cmd\":\"analysisRate\",\"hz\":"+std::to_string(hz)+"}")=="ok")analysisHz_=hz;
         spectrumAvailable_=false;
@@ -3123,7 +3123,7 @@ public:
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
-        if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::runtimePressure.load());
+        if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::effectivePressure());
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics())+",\"performanceDiagnostics\":"+jsonQuoted(lyra_perf::summary());
@@ -3919,7 +3919,7 @@ private:
             bool idle=false;{std::lock_guard lock(mu_);idle=!open_&&!settingsOpen_&&!typing_&&!playing_&&!embeddedLoading_.load();}
             // Avoid a 60 Hz UI worker when idle, while active lyrics and
             // cinematic transitions continue to use their regular cadence.
-            const int interval=idle?100:!animation_?250:(adaptivePerformance_&&lm_world3d::runtimePressure.load()>=2?50:adaptivePerformance_&&webVisible_?33:16);
+            const int interval=idle?100:!animation_?250:(adaptivePerformance_&&lm_world3d::effectivePressure()>=2?50:adaptivePerformance_&&webVisible_?33:16);
             next+=std::chrono::milliseconds(interval);
             if(next<std::chrono::steady_clock::now())next=std::chrono::steady_clock::now();
             std::this_thread::sleep_until(next);
@@ -4187,7 +4187,7 @@ private:
     }
     void setConfig(std::string_view k,std::string_view v){
         if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
-        if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra 1.9.2 Beta5\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::runtimePressure.load()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
+        if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra 1.9.2 Beta5\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::effectivePressure()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
         if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches
         const int qualityIndex=lyra_quality::index(k);
         if(k=="globalVisualQuality"||qualityIndex>=0){
@@ -8207,7 +8207,7 @@ private:
                                 if(recent!=localPlaylists_.end())for(const auto& t:recent->second)if(t.id!=playingTrack.id&&!catalogEntity(t.id)){target=t;break;}
                                 if(!target.id.empty()){std::erase_if(queueTracks_,[&](const Track& t){return t.id==target.id;});queueTracks_.insert(queueTracks_.begin(),target);standaloneQueueSelection_=true;}
                             }
-                            if(target.id.empty()){autoNextQueued=false;info_="No more songs in the queue";}
+                            if(target.id.empty()){lyra_camera::cancelTrackChange();autoNextQueued=false;info_="No more songs in the queue";}
                         }
                         if(!target.id.empty())playSelected(target);break;
                     }
