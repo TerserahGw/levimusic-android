@@ -789,7 +789,7 @@ inline void tickHook(void* player){
         nativeTrace26703(6,"stable player pose accepted");
     }
     const float normalizedYaw=std::remainder(yaw,360.f);
-    if(exact26703)lyra_camera::observe(player,position.x,position.y,position.z,pitch,normalizedYaw,world);
+    if(exact26703&&lyra_camera::get("cineEnabled"))lyra_camera::observe(player,position.x,position.y,position.z,pitch,normalizedYaw,world);
     // The original profiles keep their prior monitor behavior.
     if(!exact26703){lastPlayerTick=nowMs();lastPlayerWorld=world;}
     const bool actorReady=world&&valid(reinterpret_cast<void*>(ecs));
@@ -1465,9 +1465,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  if(ambientLyricsProtection.load()&&enabled.load()&&playbackVisualAlpha.load()>.05f&&scene.world==view.world&&scene.player==view.player&&now-lastDraw.load()<250){
   for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const bool cine=cinematic.valid&&lyra_camera::get("cineLyrics");if(cine&&(p.cineDrawShot!=cinematic.shot||now-p.cineDrawStamp>250||!p.cineDrawStamp))continue;const Vec3 rel=(cine?p.cineDrawAnchor:p.visualAnchor)-visualCam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp((cine?p.cineDrawWidth:p.width)/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
  }
- auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];gain=std::min(gain,lyra_ambient::lyricClearance(std::hypot(dot(rel,basis.right)/z-c.x,dot(rel,basis.up)/z-c.y),c.r,c.alpha));}return gain;};
+ auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;const float x=dot(rel,basis.right)/z,y=dot(rel,basis.up)/z;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];const float dx=x-c.x,dy=y-c.y;gain=std::min(gain,lyra_ambient::lyricClearance(std::sqrt(dx*dx+dy*dy),c.r,c.alpha));}return gain;};
  auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f}){
   if(count>=limit||*std::max_element(alpha.begin(),alpha.end())<=.008f)return;
+  // Reject only quads completely behind the known camera plane. Crossing
+  // geometry and the near plane remain for the native renderer to clip.
+  if(dot(a-visualCam,basis.forward)<-.25f&&dot(b-visualCam,basis.forward)<-.25f&&dot(c-visualCam,basis.forward)<-.25f&&dot(d-visualCam,basis.forward)<-.25f)return;
   for(auto& v:alpha)v=std::clamp(v,0.f,1.f);
   quads[count++]={a-cam,b-cam,c-cam,d-cam,rgb,rgbTop[0]<0.f?rgb:rgbTop,alpha};
  };
@@ -1829,6 +1832,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const uint64_t gen=generation.load();
     const auto cinematicView=lyra_camera::view();
     const bool cinematicLyrics=cinematicView.valid&&lyra_camera::get("cineLyrics");
+    if(lyra_camera::trackTransitionVisible())return; // keep track card unobstructed
     static thread_local bool lastCinematicLyrics=false;
     const bool cinematicChanged=cinematicLyrics!=lastCinematicLyrics;lastCinematicLyrics=cinematicLyrics;
     const bool identityReset=cinematicChanged||scene.generation!=gen||scene.world!=view.world||scene.player!=view.player
