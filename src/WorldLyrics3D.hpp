@@ -60,6 +60,13 @@ enum class State {Idle,Preparing,Ready,Unsupported,BindingMismatch,HookFailed};
 inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
 inline std::atomic<int> seasonalPreview{0};
+inline int activeSeason(){
+ const int preview=seasonalPreview.load();if(preview)return preview;
+ static thread_local int kind=0;static thread_local int64_t checked=0;
+ const auto now=nowMs();
+ if(!checked||now<checked||now-checked>=30000){checked=now;const std::time_t wall=std::time(nullptr);std::tm local{};kind=localtime_r(&wall,&local)?lyra_cine_lyrics::seasonalDate(local.tm_year+1900,local.tm_mon+1,local.tm_mday):0;}
+ return kind;
+}
 inline std::atomic<bool> ambientEnvironment{true},ambientGround{false},ambientPlaying{false},ambientTrails{true};
 inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{7},ambientGroundOffset{-16};
 inline std::atomic<uint64_t> ambientEpoch{0};
@@ -1429,13 +1436,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  budget.radius=std::max(.1f,f.radius);budget.height=std::max(.1f,f.height);
  {std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock){f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),dt,float(ambientColorSeconds.load()));f.colors=f.palette.current;}}
  // Calendar state is sampled infrequently and never persists user preferences.
- static thread_local int calendarSeason=0;
- static thread_local int64_t dateChecked=0;
- if(!dateChecked||now<dateChecked||now-dateChecked>=30000){
-  dateChecked=now;const std::time_t wall=std::time(nullptr);std::tm local{};
-  calendarSeason=localtime_r(&wall,&local)?lyra_cine_lyrics::seasonalDate(local.tm_year+1900,local.tm_mon+1,local.tm_mday):0;
- }
- const int preview=seasonalPreview.load(),requestedSeason=preview?preview:calendarSeason;
+ const int requestedSeason=activeSeason();
  if(requestedSeason)f.seasonKind=requestedSeason;
  f.seasonMix=lyra_ambient::approach(f.seasonMix,requestedSeason?1.f:0.f,dt,1.2f);
  const int seasonal=f.seasonKind;
