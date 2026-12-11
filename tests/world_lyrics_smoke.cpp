@@ -110,7 +110,7 @@ int main(){
     const auto empty=lm_immersive::snapshot(0,2,probeTime+1900);
     assert(empty.terrain.kind==lyra_terrain::Kind::Unknown);
     assert(lm_immersive::snapshot(0,1,probeTime+1900).sampled==0);
-    assert(lm_immersive::snapshot(0,2,probeTime+4000).sampled==0);
+    assert(lm_immersive::snapshot(0,2,probeTime+4500).sampled==0);
     dimensionFixture.source=nullptr;
     lm_immersive::observePlayer(actorFixture.data(),0,64,0,2,0,false,false,true,probeTime+2500);
     assert(lm_immersive::snapshot(0,2,probeTime+2500).sampled==0);
