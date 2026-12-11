@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <cmath>
 
 namespace lyra_terrain {
 struct BlockPos { int x=0,y=0,z=0; };
@@ -30,7 +31,30 @@ struct Result {
     int groundY=0; // upper surface of center-column solid; never inferred from nearby columns
     std::array<int,5> surface{};
     std::array<bool,5> surfaceKnown{};
+    // Exact positive block samples, indexed by ray. Negative results are not proof of air.
+    std::array<BlockPos,18> hitBlocks{};
+    std::array<bool,18> hitKnown{};
 };
+// Intersect a bounded camera segment with known solid voxel boxes. This is a
+// conservative positive-evidence guard, not a full raycast or proof of clearance.
+inline bool cameraObstructed(const Result& r,float ax,float ay,float az,float bx,float by,float bz){
+    const std::array<float,3> a{ax,ay,az},b{bx,by,bz};
+    for(int k=0;k<3;++k)if(!std::isfinite(a[k])||!std::isfinite(b[k]))return true;
+    constexpr double margin=.15;
+    for(size_t i=0;i<r.hitKnown.size();++i){
+        if(!r.hitKnown[i])continue;
+        const auto p=r.hitBlocks[i];const std::array<int,3> block{p.x,p.y,p.z};
+        double enter=0.,exit=1.;bool intersects=true;
+        for(int k=0;k<3;++k){
+            const double start=a[k],delta=double(b[k])-start,lo=double(block[k])-margin,hi=double(block[k])+1.+margin;
+            if(std::abs(delta)<1e-8){if(start<lo||start>hi){intersects=false;break;}continue;}
+            double t0=(lo-start)/delta,t1=(hi-start)/delta;if(t0>t1)std::swap(t0,t1);
+            enter=std::max(enter,t0);exit=std::min(exit,t1);if(enter>exit){intersects=false;break;}
+        }
+        if(intersects)return true;
+    }
+    return false;
+}
 // Enter on a completed positive enclosure scan. Require two consecutive
 // non-enclosed known scans to leave; unknown is immediately neutral.
 struct EnclosureLatch {
@@ -70,7 +94,7 @@ struct Scan {
             }
             const bool hit=query(p);++calls;++result.queries;
             if(hit){
-                ++result.positives;
+                ++result.positives;result.hitBlocks[ray]=p;result.hitKnown[ray]=true;
                 if(ray<5){++result.groundHits;result.surfaceKnown[ray]=true;result.surface[ray]=p.y+1;if(ray==0){result.groundKnown=true;result.groundY=p.y+1;}}
                 else if(ray<10)++result.roof;
                 else ++result.walls;
