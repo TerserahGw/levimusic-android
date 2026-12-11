@@ -12,6 +12,11 @@ int main(){
  auto x=fxEnvelope(a,20,10),y=fxEnvelope(b,20,10);
  assert(y.particleSize>x.particleSize&&y.particleX>x.particleX&&y.particleY>x.particleY&&y.trail>x.trail&&y.split>x.split&&y.lift>x.lift);
  assert(instrumentalSize(large,true)>instrumentalSize(small,true));
+ assert(compositionLane(.34f,.5f,4.f,1.f)==.34f);
+ assert(compositionLane(.34f,5.f,4.f,1.f)<.34f);
+ assert(compositionLane(.34f,10.f,4.f,1.f)==0.f);
+ Controls capped; capped.update(4,1000,12,70,1,16,true);
+ assert(instrumentalSize(capped,true)<=capped.depth*.48f*capped.lens);
  assert(fxGain(.5f,0,1,1)==0.f&&fxGain(.5f,1,1,1)>fxGain(.5f,1,0,0));
  assert(std::isfinite(fxEnvelope(NAN,NAN,NAN).particleSize));
  using namespace lyra_cine_smart;
