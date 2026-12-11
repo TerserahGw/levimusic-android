@@ -95,11 +95,13 @@ inline uintptr_t scanSource=0;
 inline int64_t lastSample=0,lastComplete=0,lastLog=0,lastWater=0;
 inline BlockPos latest{};
 inline bool haveLatest=false;
+inline unsigned waterTrue=0,waterFalse=0;
+inline BlockPos completeOrigin{};
 inline std::atomic<bool> haveConsumers{false};
 inline bool waterKnown(){return isInWater!=nullptr;}
 inline bool waterAtPlayer(void* player){const auto fn=isInWater.load();return player&&fn&&fn(player);}
 inline void resetLocked(){
-    cache={};scan={};enclosure={};scanSource=0;lastSample=lastComplete=lastWater=lastLog=0;haveLatest=false;
+    cache={};scan={};enclosure={};scanSource=0;lastSample=lastComplete=lastWater=lastLog=0;haveLatest=false;waterTrue=waterFalse=0;completeOrigin={};
 }
 inline void request(bool value){
     if(enabled.exchange(value)==value)return;
@@ -127,7 +129,10 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
     if(scan.active&&!lyra_terrain::nearby(feet,scan.result.feet))scan={};
     // Water is sampled independently and shared by visual/audio consumers.
     if(!lastWater||now-lastWater>=100){
-        lastWater=now;cache.waterKnown=waterKnown();cache.inWater=cache.waterKnown&&waterAtPlayer(player);cache.waterSampled=cache.waterKnown?now:0;
+        lastWater=now;cache.waterKnown=waterKnown();const bool raw=cache.waterKnown&&waterAtPlayer(player);
+        waterTrue=raw?std::min(3U,waterTrue+1):0;waterFalse=!raw?std::min(3U,waterFalse+1):0;
+        if(!cache.waterKnown||waterFalse>=2)cache.inWater=false;else if(waterTrue>=3)cache.inWater=true;
+        cache.waterSampled=cache.waterKnown?now:0;
     }
     if(cache.inWater){scan={};enclosure={};cache.enclosed=false;cache.groundKnown=false;cache.groundSampled=0;cache.terrain={};cache.terrain.feet=feet;cache.terrain.kind=lyra_terrain::Kind::Underwater;cache.sampled=now;return;}
     if(cache.terrain.kind==lyra_terrain::Kind::Underwater){cache.terrain={};cache.sampled=0;lastComplete=0;}
@@ -156,7 +161,7 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
             if(solid(source,p)){cache.groundKnown=true;cache.groundY=p.y+1;break;}
         }
     }
-    if(!scan.active&&lastComplete&&now-lastComplete<b.refreshMs)return;
+    if(!scan.active&&lastComplete&&now-lastComplete<lyra_terrain::refreshInterval(b,lyra_terrain::nearby(feet,completeOrigin,0,0)))return;
     if(!scan.active)scan.begin(feet,b);
     const bool hadGround=scan.ray>=1;
     scan.advance([&](const BlockPos& p){return solid(source,p);},remaining,[&]{return std::chrono::steady_clock::now()>=deadline;});
@@ -165,7 +170,7 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
         cache.groundY=scan.result.groundY;cache.groundSampled=now;
     }
     if(!scan.done)return;
-    cache.terrain=scan.result;cache.enclosed=enclosure.update(scan.result.kind);cache.sampled=now;lastComplete=now;
+    cache.terrain=scan.result;cache.enclosed=enclosure.update(scan.result.kind);cache.sampled=now;lastComplete=now;completeOrigin=scan.result.feet;
     if(!lastLog||now-lastLog>=3000){
         lastLog=now;const auto& r=cache.terrain;
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicImmersive","probe=%s pos=%d,%d,%d groundKnown=%d groundY=%d roof=%d walls=%d solids=%d queries=%d budget=%d radius=%d interval=%d",
@@ -176,7 +181,7 @@ inline Snapshot snapshot(uintptr_t actor=0,uintptr_t world=0,int64_t now=nowMs()
     Snapshot s;
     {std::lock_guard lock(publishedMutex);s=published;}
     if((actor&&s.actor!=actor)||(world&&s.world!=world))return {};
-    if(!s.sampled||now<s.sampled||now-s.sampled>1500){s.terrain={};s.sampled=0;s.enclosed=false;}
+    if(!s.sampled||now<s.sampled||now-s.sampled>2500){s.terrain={};s.sampled=0;s.enclosed=false;}
     if(!s.groundSampled||now<s.groundSampled||now-s.groundSampled>350){s.groundKnown=false;s.groundSampled=0;}
     if(!s.waterSampled||now<s.waterSampled||now-s.waterSampled>350){s.waterKnown=false;s.inWater=false;s.waterSampled=0;if(s.terrain.kind==lyra_terrain::Kind::Underwater){s.terrain={};s.sampled=0;}}
     return s;
