@@ -800,7 +800,8 @@ inline void tickHook(void* player){
     static thread_local Vec3 terrainPosition{};
     static thread_local int64_t terrainTime=0;
     const auto terrainNow=nowMs();const auto terrainDelta=terrainNow-terrainTime;
-    const bool terrainMoving=terrainActor==reinterpret_cast<uintptr_t>(player)&&terrainWorld==world&&terrainDelta>0&&terrainDelta<500&&magnitude2(position-terrainPosition)>std::pow(float(terrainDelta)*.008f,2.f);
+    const float motionThreshold=float(terrainDelta)*.008f;
+    const bool terrainMoving=terrainActor==reinterpret_cast<uintptr_t>(player)&&terrainWorld==world&&terrainDelta>0&&terrainDelta<500&&magnitude2(position-terrainPosition)>motionThreshold*motionThreshold;
     terrainActor=reinterpret_cast<uintptr_t>(player);terrainWorld=world;terrainPosition=position;terrainTime=terrainNow;
     const bool adaptive=globalAdaptivePerformance.load();
     if(exact26703)nativeTrace26703(7,"terrain/water sample begin");
@@ -814,7 +815,7 @@ inline void tickHook(void* player){
               world,nowMs(),position};
     // The duration getter terminates if its ECS component is missing.
     // Use only flag/ground getters in the audited tick context.
-    if(world&&nativeIsGliding&&nativeOnGround&&valid(reinterpret_cast<void*>(ecs))){
+    if((enabled.load()||ambientPlaying.load())&&world&&nativeIsGliding&&nativeOnGround&&valid(reinterpret_cast<void*>(ecs))){
         next.nativeFlight=true;
         if(exact26703)nativeTrace26703(9,"gliding query begin");
         next.gliding=nativeIsGliding(player);
@@ -1798,9 +1799,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int64_t now=nowMs();
     if(!view.world||!view.time||now-view.time>1500)return;
     if(exact26703){if(!currentPose26703(view,now))return;nativeTrace26703(14,"render context accepted");}
-    {lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
+    if(ambientEnvironment.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;
+    if(lyra_camera::trackTransitionVisible())return;
     lyra_perf::Scope timing(lyra_perf::Lyrics);
     const auto cpuStart=Clock::now();
     renderStage=1;
@@ -1833,7 +1835,6 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const uint64_t gen=generation.load();
     const auto cinematicView=lyra_camera::view();
     const bool cinematicLyrics=cinematicView.valid&&lyra_camera::get("cineLyrics");
-    if(lyra_camera::trackTransitionVisible())return; // keep track card unobstructed
     static thread_local bool lastCinematicLyrics=false;
     const bool cinematicChanged=cinematicLyrics!=lastCinematicLyrics;lastCinematicLyrics=cinematicLyrics;
     const bool identityReset=cinematicChanged||scene.generation!=gen||scene.world!=view.world||scene.player!=view.player
