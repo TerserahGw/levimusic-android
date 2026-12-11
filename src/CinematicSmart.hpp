@@ -37,6 +37,16 @@ inline float visibleWeight(float z,float x,float y,float lens){
  const float u=std::clamp((1.f-edge)/.30f,0.f,1.f);
  return u*u*(3.f-2.f*u);
 }
+// Bounded player-first target: offset cannot exceed 0.38 blocks or pull aim
+// toward a distant/stale lyric. Position paths remain independently guarded.
+struct AimOffset{float x=0,y=0,z=0;};
+inline AimOffset targetOffset(float x,float y,float z,float visibility,int priority){
+ const float d=std::sqrt(x*x+y*y+z*z);
+ if(!std::isfinite(d)||d<.001f||d>3.5f||!std::isfinite(visibility))return {};
+ const float gain=std::clamp(visibility,0.f,1.f)*std::clamp(priority,0,100)*.01f;
+ const float k=std::min(.20f,.38f/d)*gain;
+ return {x*k,y*k,z*k};
+}
 inline float smooth(float old,float target,float ms,int strength){
  const float tau=90.f+std::clamp(strength,0,100)*3.f;
  return old+(target-old)*(1.f-std::exp(-std::clamp(ms,0.f,100.f)/tau));
