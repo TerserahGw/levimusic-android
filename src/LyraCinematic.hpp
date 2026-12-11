@@ -2,7 +2,9 @@
 #include <string_view>
 #include <string>
 #include <cstdint>
+#include "CinematicSmart.hpp"
 namespace lyra_camera {
+struct LetterCue {std::string line,reading,sung;float width=0,readingWidth=0,sungWidth=0,alpha=1;};
 struct View{float x=0,y=0,z=0,fx=0,fy=0,fz=0,ux=0,uy=1,uz=0;int shot=-1;bool valid=false;};
 #if defined(__ANDROID__)
 void configureIdentity(bool);
@@ -21,6 +23,8 @@ void observe(void*,float,float,float,float,float,uintptr_t);
 void beforeRender(void*);
 View view();
 void setPlayback(bool,bool);
+void setCue(const lyra_cine_smart::Cue&,LetterCue);
+bool letterboxLyrics();
 void activity();
 bool hideHud();
 #else
@@ -40,6 +44,8 @@ inline void observe(void*,float,float,float,float,float,uintptr_t){}
 inline void beforeRender(void*){}
 inline View view(){return {};}
 inline void setPlayback(bool,bool){}
+inline void setCue(const lyra_cine_smart::Cue&,LetterCue){}
+inline bool letterboxLyrics(){return false;}
 inline void activity(){}
 inline bool hideHud(){return false;}
 #endif
