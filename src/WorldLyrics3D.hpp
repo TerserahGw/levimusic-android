@@ -61,13 +61,20 @@ enum class State {Idle,Preparing,Ready,Unsupported,BindingMismatch,HookFailed};
 inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
 inline std::atomic<int> seasonalPreview{0};
-inline int activeSeason(){
- const int preview=seasonalPreview.load();if(preview)return preview;
- static thread_local int kind=0;static thread_local int64_t checked=0;
+struct SeasonClock{int kind=0;bool midnight=false;int64_t checked=0;};
+inline SeasonClock seasonClock(){
+ static thread_local SeasonClock state;
  const auto now=nowMs();
- if(!checked||now<checked||now-checked>=30000){checked=now;const std::time_t wall=std::time(nullptr);std::tm local{};kind=localtime_r(&wall,&local)?lyra_cine_lyrics::seasonalDate(local.tm_year+1900,local.tm_mon+1,local.tm_mday):0;}
- return kind;
+ if(!state.checked||now<state.checked||now-state.checked>=2000){
+  state.checked=now;const std::time_t wall=std::time(nullptr);std::tm local{};
+  if(localtime_r(&wall,&local)){
+   state.kind=lyra_cine_lyrics::seasonalDate(local.tm_year+1900,local.tm_mon+1,local.tm_mday);
+   state.midnight=lyra_cine_lyrics::midnightCelebration(local.tm_year+1900,local.tm_mon+1,local.tm_mday,local.tm_hour,local.tm_min);
+  }else{state.kind=0;state.midnight=false;}
+ }
+ auto result=state;const int preview=seasonalPreview.load();if(preview){result.kind=preview;result.midnight=false;}return result;
 }
+inline int activeSeason(){return seasonClock().kind;}
 inline std::atomic<bool> ambientEnvironment{true},ambientGround{false},ambientPlaying{false},ambientTrails{true};
 inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{7},ambientGroundOffset{-16};
 inline std::atomic<uint64_t> ambientEpoch{0};
@@ -1346,7 +1353,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f,seasonMix=0.f;int seasonKind=0;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime);
@@ -1407,15 +1414,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  budget.radius=std::max(.1f,f.radius);budget.height=std::max(.1f,f.height);
  {std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock){f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),dt,float(ambientColorSeconds.load()));f.colors=f.palette.current;}}
  // Calendar state is sampled infrequently and never persists user preferences.
- const int requestedSeason=activeSeason();
- if(requestedSeason)f.seasonKind=requestedSeason;
- f.seasonMix=lyra_ambient::approach(f.seasonMix,requestedSeason?1.f:0.f,dt,1.2f);
- const int seasonal=f.seasonKind;
+ const auto calendar=seasonClock();
+ f.seasonFade.update(calendar.kind,dt);
+ const int seasonal=f.seasonFade.kind;
  constexpr lyra_sky::Palette winter{{{.16f,.79f,.47f},{1.f,.31f,.24f},{.84f,.95f,1.f}}};
  constexpr lyra_sky::Palette celebration{{{1.f,.68f,.18f},{.42f,.68f,1.f},{.90f,.52f,.85f}}};
  for(size_t i=0;i<f.effectPalettes.size();++i){
   auto palette=lyra_sky::effectPalette(f.colors,ambientEffectColor[i].load());
-  if(i==0&&seasonal)for(size_t k=0;k<palette.size();++k)palette[k]=lyra_sky::blend(palette[k],(seasonal==1?winter:celebration)[k],.72f*f.seasonMix);
+  if(i==0&&seasonal)for(size_t k=0;k<palette.size();++k)palette[k]=lyra_sky::blend(palette[k],(seasonal==1?winter:celebration)[k],.72f*f.seasonFade.mix);
   lyra_sky::smoothEffectPalette(f.effectPalettes[i],palette,dt,reset);
  }
  bool native=false;auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);(void)native;
@@ -1448,7 +1454,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.ribbon.update(skyCenter,f.auroraField*3.f,dt,horizontalSpeed);
  const float ribbonMix=continuity?lyra_ambient::fade(f.ribbon.blend):1.f;
  const auto curtain=lyra_ambient::curtainPlan(f.tier,continuity&&ribbonMix<.99f,ambientGlow.load());
- const size_t seasonReserve=f.seasonMix>.008f?std::min(curtain.cap/4,size_t(24+f.tier*24)):0;
+ const size_t seasonReserve=f.seasonFade.mix>.008f?std::min(curtain.cap/4,size_t(24+f.tier*24)):0;
  const size_t cap=curtain.cap-seasonReserve;
  const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
  const size_t ribbonReserve=auraStyle&&f.skyGain>.008f?curtain.reserve*size_t(std::clamp(ambientAuroraLayers.load(),1,3))/3:0;
@@ -1702,7 +1708,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
  if(seasonal&&seasonReserve&&baseIntensity>.008f){
   limit=std::min(curtain.cap,count+seasonReserve);
-  const float opacity=baseIntensity*f.skyGain*f.seasonMix;
+  const float opacity=baseIntensity*f.skyGain*f.seasonFade.mix;
   const Vec3 center=f.fieldCenter;
   auto unit=[](uint32_t seed){return lyra_ambient::rand01(seed);};
   if(seasonal==1){
@@ -1718,15 +1724,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   }else{
    constexpr std::array<lm_lyrics_fx::Color,4> colors{{{1.f,.72f,.22f},{.45f,.81f,1.f},{1.f,.42f,.65f},{.88f,.84f,1.f}}};
    const int bursts=1+f.tier, sparks=16;
+   const float celebrationGain=calendar.midnight?1.f:.75f;
+   const float period=calendar.midnight?3.2f:4.8f;
    for(int j=0;j<bursts;++j){
-    const float cycle=f.t/4.8f+float(j)/bursts;
+    const float cycle=f.t/period+float(j)/bursts;
     const float age=lyra_sky::periodic(cycle,1.f);
     const uint32_t seed=uint32_t(std::floor(cycle))*977U+uint32_t(j)*101U+31U;
     const float a=unit(seed)*lyra_sky::tau;
     const Vec3 origin=center+Vec3{std::cos(a)*18.f,13.f+unit(seed+1)*10.f,std::sin(a)*18.f};
     const float progress=std::clamp((age-.18f)/.72f,0.f,1.f);
     const float radius=(2.1f+1.4f*unit(seed+2))*progress;
-    const float alpha=opacity*lyra_ambient::fade(progress*8.f)*lyra_ambient::fade((1.f-progress)*3.f);
+    const float alpha=opacity*celebrationGain*lyra_ambient::fade(progress*8.f)*lyra_ambient::fade((1.f-progress)*3.f);
     for(int k=0;k<sparks;++k){
      const float y=1.f-2.f*(float(k)+.5f)/sparks,ring=std::sqrt(std::max(0.f,1.f-y*y)),phi=float(k)*2.3999632f;
      const float shape=seed%3U==0?1.f:seed%3U==1?.50f:1.25f;
