@@ -1,0 +1,37 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+namespace lyra_cine_lyrics {
+inline float finite(float x,float fallback){return std::isfinite(x)?x:fallback;}
+inline float response(float dtMs,float timeMs){return 1.f-std::exp(-std::clamp(finite(dtMs,16.f),0.f,100.f)/std::max(1.f,timeMs));}
+inline float lensScale(float fov){
+ constexpr float rad=.017453292519943295f;
+ return std::tan(std::clamp(finite(fov,70.f),45.f,110.f)*rad*.5f)/std::tan(70.f*rad*.5f);
+}
+struct Controls{
+ float depth=4.f,multiplier=2.5f,target=.05f,lens=1.f,side=1.f;
+ bool ready=false;
+ void update(float d,int size,int height,int fov,float nextSide,float dt,bool reset){
+  d=std::clamp(finite(d,4.f),2.5f,6.f);
+  const float m=std::clamp(size,50,1000)*.01f,h=std::clamp(height,2,12)*.01f,l=lensScale(float(fov));
+  nextSide=nextSide<0?-1.f:1.f;
+  if(reset||!ready){depth=d;multiplier=m;target=h;lens=l;side=nextSide;ready=true;return;}
+  const float g=response(dt,125.f);
+  depth+=(d-depth)*g;multiplier+=(m-multiplier)*g;target+=(h-target)*g;lens+=(l-lens)*g;
+  side+=(nextSide-side)*response(dt,210.f);
+ }
+};
+inline float glyphScale(const Controls& c,float width,float height,bool reading,bool adaptive,float animation){
+ width=std::max(1.f,finite(width,1.f));height=std::max(1.f,finite(height,1.f));
+ const float depth=std::clamp(c.depth,2.5f,6.f),ref=adaptive?depth:4.f;
+ const float target=ref*c.target*c.multiplier*c.lens*(reading?.50f:1.f);
+ const float limitWidth=depth*.58f*c.lens/width;
+ const float limitHeight=depth*(reading?.065f:.135f)*c.lens/height;
+ return std::min({target/height*std::clamp(finite(animation,1.f),.5f,1.3f),limitWidth,limitHeight});
+}
+inline int seasonalDate(int year,int month,int day){
+ if(year==2026&&month==12&&day>=24&&day<=26)return 1;
+ if((year==2026&&month==12&&day==31)||(year==2027&&month==1&&day==1))return 2;
+ return 0;
+}
+}
