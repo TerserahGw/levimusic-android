@@ -352,8 +352,8 @@ void selectScene(uint64_t now){
     test.scene=test.director.next(test.randomState,group,lyra_cine_smart::preferredFamily(cue));
     test.sceneSince=now;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%11)-5,15,60);
-    test.sceneMs=lyra_cine::shotDuration(duration,cineSpeed.load(),lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
-    test.sceneMs=uint64_t(std::clamp(double(test.sceneMs)*lyra_cine_smart::durationFactor(cue,cineDynamics.load()),7500.0,140000.0));
+    const int speed=std::clamp(int(std::lround(cineSpeed.load()/lyra_cine_smart::durationFactor(cue,cineDynamics.load()))),50,200);
+    test.sceneMs=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
     test.sceneAzimuth=Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,test.director.count,test.variation.radius,test.variation.height);
