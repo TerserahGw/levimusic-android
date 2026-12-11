@@ -155,6 +155,7 @@ std::atomic<int> cineAware{1};
 std::atomic<int> cineAudioAware{1};
 std::atomic<int> cineSmartTiming{1};
 std::atomic<int> cineDynamics{50};
+std::atomic<int> cineDirector{1},cineAdaptiveComposition{1},cineFx{1},cineFxScale{1},cineFxIntensity{100},cineInstrumentIntensity{100},cineBeatMotion{35},cineEnvironmentAware{1};
 std::atomic<int> cineRollStrength{25};
 std::atomic<int> cineLetterLyrics{1};
 std::atomic<int> cineLetterSize{100};
@@ -367,14 +368,15 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 }
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
-lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0,lastRead=0;if(!lastRead||now<lastRead||now-lastRead>=33){std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load())c.energy=0;return c;}
+lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0,lastRead=0;if(!lastRead||now<lastRead||now-lastRead>=33){std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load()){c.energy=0;c.onset=0;c.audioValid=false;}return c;}
 void selectScene(uint64_t now,bool entry=false){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
-    test.scene=test.director.next(test.randomState,group,lyra_cine_smart::preferredFamily(cue));
+    test.scene=test.director.next(test.randomState,group,cineDirector.load()?lyra_cine_smart::directedFamily(cue):lyra_cine_smart::preferredFamily(cue));
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%7)-3,8,60);
-    const int speed=std::clamp(int(std::lround(cineSpeed.load()/lyra_cine_smart::durationFactor(cue,cineDynamics.load()))),50,200);
+    const float pace=lyra_cine_smart::durationFactor(cue,cineDynamics.load())*(cineDirector.load()?lyra_cine_smart::phasePace(cue):1.f);
+    const int speed=std::clamp(int(std::lround(cineSpeed.load()/pace)),50,200);
     test.sceneMs=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
     test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
@@ -589,7 +591,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         auto shot=lyra_cine::path(test.scene,test.sceneProgress,test.sceneAzimuth,test.sceneDirection,test.variation);
  const auto motionCue=currentCue(now);
  const float radiusScale=float(cineRadius.load())/40.f;
- const float desiredDolly=cineAudioAware.load()?lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load()):1.f;
+ const float desiredDolly=cineAudioAware.load()?std::clamp(lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load())-lyra_cine_smart::beatDolly(motionCue,cineBeatMotion.load()),.88f,1.12f):1.f;
  const auto motionStamp=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
  const float dollyDt=test.aimAt&&motionStamp>=test.aimAt?std::clamp(float(motionStamp-test.aimAt)*.001f,0.f,100.f):0.f;
  test.dolly=lyra_cine_smart::smooth(test.dolly,desiredDolly,dollyDt,100);
@@ -615,7 +617,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         const float frame=shot.framing*scale;
         const float aimDt=test.aimAt&&stampUs>=test.aimAt?std::clamp(float(stampUs-test.aimAt)*.001f,0.f,100.f):0.f;test.aimAt=stampUs;
         lyra_cine_smart::AimOffset offset{};
-        if(cineAware.load()&&cineLyrics.load()&&composition!=1&&fresh(test.lyricTargetAt,now,300)){
+        if(cineAware.load()&&cineAdaptiveComposition.load()&&cineLyrics.load()&&composition!=1&&fresh(test.lyricTargetAt,now,300)){
             offset=lyra_cine_smart::targetOffset(test.lyricTarget.x-focus.x,test.lyricTarget.y-focus.y,test.lyricTarget.z-focus.z,test.lyricVisibility,cineDynamics.load());
         }
         const int smoothing=cineComposeSmooth.load();
@@ -739,6 +741,14 @@ bool set(std::string_view key,int value){
  if(key=="cineAudioAware"){cineAudioAware=std::clamp(value,0,1);return true;}
  if(key=="cineSmartTiming"){cineSmartTiming=std::clamp(value,0,1);return true;}
  if(key=="cineDynamics"){cineDynamics=std::clamp(value,0,100);return true;}
+ if(key=="cineDirector"){cineDirector=std::clamp(value,0,1);return true;}
+ if(key=="cineAdaptiveComposition"){cineAdaptiveComposition=std::clamp(value,0,1);return true;}
+ if(key=="cineFx"){cineFx=std::clamp(value,0,1);return true;}
+ if(key=="cineFxScale"){cineFxScale=std::clamp(value,0,1);return true;}
+ if(key=="cineFxIntensity"){cineFxIntensity=std::clamp(value,0,200);return true;}
+ if(key=="cineInstrumentIntensity"){cineInstrumentIntensity=std::clamp(value,0,200);return true;}
+ if(key=="cineBeatMotion"){cineBeatMotion=std::clamp(value,0,100);return true;}
+ if(key=="cineEnvironmentAware"){cineEnvironmentAware=std::clamp(value,0,1);return true;}
  if(key=="cineRollStrength"){cineRollStrength=std::clamp(value,0,100);return true;}
  if(key=="cineLetterLyrics"){cineLetterLyrics=std::clamp(value,0,1);return true;}
  if(key=="cineLetterSize"){cineLetterSize=std::clamp(value,50,150);return true;}
@@ -783,6 +793,14 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineAudioAware")return cineAudioAware.load();
  if(key=="cineSmartTiming")return cineSmartTiming.load();
  if(key=="cineDynamics")return cineDynamics.load();
+ if(key=="cineDirector")return cineDirector.load();
+ if(key=="cineAdaptiveComposition")return cineAdaptiveComposition.load();
+ if(key=="cineFx")return cineFx.load();
+ if(key=="cineFxScale")return cineFxScale.load();
+ if(key=="cineFxIntensity")return cineFxIntensity.load();
+ if(key=="cineInstrumentIntensity")return cineInstrumentIntensity.load();
+ if(key=="cineBeatMotion")return cineBeatMotion.load();
+ if(key=="cineEnvironmentAware")return cineEnvironmentAware.load();
  if(key=="cineRollStrength")return cineRollStrength.load();
  if(key=="cineLetterLyrics")return cineLetterLyrics.load();
  if(key=="cineLetterSize")return cineLetterSize.load();
