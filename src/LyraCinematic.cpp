@@ -273,6 +273,7 @@ struct InputTest {
     lyra_cine::Director director{};
     lyra_cine::Motion motion{};
     Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
+    lyra_terrain::Result terrainSamples{};
     int shotSerial=0;
     bool shotFade=true;
     lyra_cine::Variation variation{};
@@ -399,7 +400,7 @@ void advanceTest(const Sample& s,uint64_t now){
         const auto terrain=lm_immersive::snapshot(test.player.actor,test.player.world);
         const bool restricted=lyra_cine_smart::cameraTerrainRestricted(terrain.terrain);
         if(restricted!=test.terrainRestricted||test.waterReported!=(terrain.waterKnown&&terrain.inWater))log("terrain gate=%d kind=%s water_known=%d water_report=%d",int(restricted),lyra_terrain::name(terrain.terrain.kind),int(terrain.waterKnown),int(terrain.inWater));
-        test.terrainRestricted=restricted;test.waterReported=terrain.waterKnown&&terrain.inWater;
+        test.terrainRestricted=restricted;test.waterReported=terrain.waterKnown&&terrain.inWater;test.terrainSamples=terrain.terrain;
     }
     // Positive enclosure evidence: restore native camera rather than risk a shot through solid blocks.
     if(test.terrainRestricted&&test.stage!=4){if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction (see terrain gate)",now,false);test.idleValid=false;return;}
@@ -598,6 +599,11 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         if(scale<=0){leaveCinematic("native camera too distant for safe cinematic",now);return b;}
         const Vec desired{focus.x+shot.x*scale,focus.y+shot.y*scale,focus.z+shot.z*scale};
         if(dist(p,desired)>9.8f){leaveCinematic("scene exceeds verified translation bounds",now);return b;}
+        // Consume only the existing tick-thread positive samples. Never invoke
+        // native block queries from the camera/render thread.
+        if(lyra_terrain::cameraObstructed(test.terrainSamples,focus.x,focus.y,focus.z,desired.x,desired.y,desired.z)){
+            leaveCinematic("sampled solid intersects camera path",now,false);return b;
+        }
         const float horizontal=std::max(.01f,std::hypot(shot.x,shot.z));
         const float frame=shot.framing*scale;
         const float aimDt=test.aimAt&&stampUs>=test.aimAt?std::clamp(float(stampUs-test.aimAt)*.001f,0.f,100.f):0.f;test.aimAt=stampUs;
