@@ -6,9 +6,29 @@ namespace lyra_cine_smart {
 struct Cue {
  int elapsed=0,next=-1,end=-1,words=0,duration=0;
  float energy=0;
+ int phraseEnd=-1;float localDensity=-1.f;
  bool timed=false,vocal=false;
 };
-inline float density(const Cue& c){return c.words>0&&c.duration>0?std::min(8.f,1000.f*c.words/c.duration):0.f;}
+inline float density(const Cue& c){return c.localDensity>=0.f?std::clamp(c.localDensity,0.f,8.f):c.words>0&&c.duration>0?std::min(8.f,1000.f*c.words/c.duration):0.f;}
+struct Phrase{int end=-1;float density=-1.f;};
+// A real word gap may be a useful transition boundary even within a long line.
+template<class Words> inline Phrase wordPhrase(const Words& words,int elapsed,int lineEnd){
+ if(words.empty())return {lineEnd,-1.f};
+ auto next=std::upper_bound(words.begin(),words.end(),elapsed,[](int t,const auto& w){return t<w.startMs;});
+ auto first=std::lower_bound(words.begin(),words.end(),elapsed-1000,[](const auto& w,int t){return w.startMs<t;});
+ auto last=std::upper_bound(words.begin(),words.end(),elapsed+1000,[](int t,const auto& w){return t<w.startMs;});
+ Phrase p{lineEnd,std::clamp(float(last-first)*.5f,0.f,8.f)};
+ if(next!=words.begin()){
+  auto it=next-1;
+  for(;it!=words.end()&&it->startMs<=elapsed+2200;++it){
+   const int end=it->endMs;
+   const auto after=it+1;
+   if(end<=elapsed||end>lineEnd)continue;
+   if(after==words.end()||after->startMs-end>=180){p.end=end;break;}
+  }
+ }
+ return p;
+}
 inline int preferredFamily(const Cue& c){
  if(c.timed&&!c.vocal)return 2;
  if(density(c)>3.5f)return 1;
@@ -25,8 +45,9 @@ inline bool holdForPhrase(const Cue& c,uint64_t overdue){
 }
 // Extend only before the fade begins, never shorten a validated path.
 inline uint64_t phraseExtension(const Cue& c,uint64_t remaining,uint64_t budget){
- if(!c.timed||!c.vocal||!budget||remaining>2200||c.end<=c.elapsed)return 0;
- const uint64_t until=uint64_t(c.end-c.elapsed);
+ const int boundary=c.phraseEnd>c.elapsed?std::min(c.phraseEnd,c.end):c.end;
+ if(!c.timed||!c.vocal||!budget||remaining>2200||boundary<=c.elapsed)return 0;
+ const uint64_t until=uint64_t(boundary-c.elapsed);
  if(until<=remaining||until>remaining+2200)return 0;
  return std::min(budget,until-remaining);
 }
@@ -38,9 +59,9 @@ inline int placement(int mode,int family,int chance,int part,float density,bool 
  if(int(seed%100)>=std::clamp(chance,0,100))return 1;
  return family==2?3:family==1?4:2;
 }
-inline float visibleWeight(float z,float x,float y,float lens){
+inline float visibleWeight(float z,float x,float y,float lens,float halfWidth=0.f,float halfHeight=0.f){
  if(!std::isfinite(z)||!std::isfinite(x)||!std::isfinite(y)||z<.65f)return 0;
- const float edge=std::max(std::abs(x)/(z*.9f*std::max(.5f,lens)),std::abs(y)/(z*.48f*std::max(.5f,lens)));
+ const float edge=std::max((std::abs(x)+std::max(0.f,halfWidth))/(z*.9f*std::max(.5f,lens)),(std::abs(y)+std::max(0.f,halfHeight))/(z*.48f*std::max(.5f,lens)));
  const float u=std::clamp((1.f-edge)/.30f,0.f,1.f);
  return u*u*(3.f-2.f*u);
 }
