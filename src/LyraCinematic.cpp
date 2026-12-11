@@ -249,7 +249,8 @@ struct InputTest {
     PlayerPose player{};
     Vec orbitAnchor{},orbitDesired{};
     float orbitAngle=0,orbitBlend=0;
-    uint64_t forcedStart=0;
+    uint64_t forcedStart=0,settledSince=0;
+    Vec settlePos{},settleForward{},settleUp{};
     int originalMode=-1;
     uint64_t idleSince=0,phaseSince=0,sceneSince=0,sceneMs=0;
     PlayerPose activityPose{};
@@ -414,14 +415,22 @@ void advanceTest(const Sample& s,uint64_t now){
                     leaveCinematic("perspective getter unavailable",now);return;
                 }
                 test.originalMode=mode;test.forcedStart=forcedCalls.load();expectedNativeMode=mode;lastForcedAt=0;
-                test.start=now;forceThird=true;
+                test.start=now;test.settledSince=0;forceThird=true;
             }
-            if(test.start&&age>=fadeMs()+160&&forcedCalls.load()!=test.forcedStart&&fresh(lastForcedAt.load(),now,2000)){
+            // Wait for the actual native third-person pose to settle rather than
+            // keeping a fixed black screen for every entry. Never enter on an
+            // unobserved perspective override or a moving native camera.
+            if(test.start&&test.rawValid&&forceThird.load()&&forcedCalls.load()!=test.forcedStart&&fresh(lastForcedAt.load(),now,2000)){
+                if(!test.settledSince||dist(test.settlePos,test.rawPos)>.012f||dot(test.settleForward,test.rawForward)<.99998f||dot(test.settleUp,test.rawUp)<.99998f){
+                    test.settledSince=now;test.settlePos=test.rawPos;test.settleForward=test.rawForward;test.settleUp=test.rawUp;
+                }
+            }else test.settledSince=0;
+            if(test.settledSince&&now-test.settledSince>=400&&now-test.start>=600){
                 if(!forceThird.load()||forcedCalls.load()==test.forcedStart||!fresh(lastForcedAt.load(),now,2000)){
                     leaveCinematic("perspective override not observed",now);return;
                 }
                 test.stage=3;test.anchorValid=false;test.orbitBlend=1;selectScene(now,true);
-            }else{if(age>=fadeMs()+1800)leaveCinematic("perspective override timeout",now);return;}
+            }else{if(age>=fadeMs()+2400)leaveCinematic("perspective override/settling timeout",now);return;}
         }
         if(!forceThird.load()||!fresh(lastForcedAt.load(),now,2000)){
             leaveCinematic("native perspective changed or override stale",now);return;
