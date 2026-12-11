@@ -32,8 +32,8 @@ struct Result {
     std::array<int,5> surface{};
     std::array<bool,5> surfaceKnown{};
     // Exact positive block samples, indexed by ray. Negative results are not proof of air.
-    std::array<BlockPos,18> hitBlocks{};
-    std::array<bool,18> hitKnown{};
+    std::array<BlockPos,26> hitBlocks{};
+    std::array<bool,26> hitKnown{};
 };
 // Intersect a bounded camera segment with known solid voxel boxes. This is a
 // conservative positive-evidence guard, not a full raycast or proof of clearance.
@@ -89,17 +89,19 @@ struct Scan {
             }else if(ray<10){
                 p.x+=columns[ray-5][0];p.z+=columns[ray-5][1];p.y+=step+2;length=limits.depth;
             }else{
-                const auto d=directions[ray-10];const int r=step/2+1;
-                p.x+=d[0]*r;p.z+=d[1]*r;p.y+=step%2;length=limits.radius*2;
+                // Independent lower/upper rays preserve evidence at both heights.
+                // Worst-case total query budget is unchanged from interleaved rays.
+                const int wallRay=ray-10;const auto d=directions[wallRay/2];const int r=step+1;
+                p.x+=d[0]*r;p.z+=d[1]*r;p.y+=wallRay%2;length=limits.radius;
             }
             const bool hit=query(p);++calls;++result.queries;
             if(hit){
                 ++result.positives;result.hitBlocks[ray]=p;result.hitKnown[ray]=true;
                 if(ray<5){++result.groundHits;result.surfaceKnown[ray]=true;result.surface[ray]=p.y+1;if(ray==0){result.groundKnown=true;result.groundY=p.y+1;}}
                 else if(ray<10)++result.roof;
-                else ++result.walls;
+                else if((ray-10)%2==0||!result.hitKnown[ray-1])++result.walls;
             }
-            if(hit||++step>=length){step=0;if(++ray==18){
+            if(hit||++step>=length){step=0;if(++ray==26){
                 active=false;done=true;
                 // Native isSolid returns only bool: all negatives may mean unavailable chunks.
                 // Positive evidence near the player is required before inferring openness.
