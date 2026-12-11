@@ -14,6 +14,21 @@ inline int requested(int thermal,uint64_t availableMiB,uint64_t totalMiB){
     }
     return level;
 }
+// Conservative render-callback pressure: a stable 30 FPS is not overload.
+// Ignore duplicate callbacks and world loading gaps. Escalate on sustained
+// slow frames and restore one tier only after stable recovery.
+struct RenderFilter {
+ int level=0;float slow=0,healthy=0;
+ int update(float ms,bool enabled){
+  if(!enabled||ms>250.f){*this={};return level;}
+  if(ms<5.f)return level;
+  const int wanted=ms>=75.f?2:ms>=44.f?1:0;
+  if(wanted>level){healthy=0;slow+=ms;if(slow>=350.f){++level;slow=0;}}
+  else if(ms<=36.f&&level){slow=0;healthy+=ms;if(healthy>=2500.f){--level;healthy=0;}}
+  else{slow=0;healthy=0;}
+  return level;
+ }
+};
 // Poll every five seconds. Escalate immediately; recover one tier only after
 // three consecutive lower-pressure samples. Disabled mode is always neutral.
 struct Filter {
