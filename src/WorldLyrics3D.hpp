@@ -879,7 +879,7 @@ struct Panel{
     size_t letters=0;
     float width=0;
     float cineGlyphHeight=0.f,cineGlyphWidth=0.f,cineGlyphCenterX=0.f,cineGlyphCenterY=0.f;
-    Vec3 cineDrawAnchor{};float cineDrawWidth=0.f;int cineDrawShot=-1;int64_t cineDrawStamp=0;
+    Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineWorldScale=0.f,cineWorldBlend=0.f;int cineDrawShot=-1,cinePlacement=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;
 };
 struct Scene{
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
@@ -2968,6 +2968,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     static thread_local lyra_cine_lyrics::Controls cineControls;
     static thread_local int cineLastShot=-1;
     static thread_local float cineWantedSide=1.f;
+    if(cinematicChanged)for(auto& panel:scene.panels){panel.cinePlacement=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;}
     if(cinematicLyrics){
         const Vec3 subject=view.position+Vec3{0,1.25f,0};
         const float measured=std::clamp(dot(subject-cineCam,cineForward),2.5f,6.f);
@@ -2981,7 +2982,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Three vertically stacked segments leave room for readable lyric glyphs.
         if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-2)))return;
-        if(cinematicLyrics&&leaving&&latestPart>=0)return;
+        if(cinematicLyrics&&leaving&&latestPart>=0&&panel.cinePlacement!=4)return;
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
         if(!cinematicLyrics&&panel.playerSpatial&&dot(panel.visualAnchor-cam,rawBasis.forward)<.10f)return;
@@ -3169,6 +3170,31 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float glyphHeight=panel.cineGlyphHeight>0.f?panel.cineGlyphHeight:std::max(4.f,glyphWidth/float(std::max<size_t>(1,panel.letters))*1.55f);
             const float animation=std::clamp(scale/std::max(.0001f,baseScale),.50f,1.30f);
             scale=lyra_cine_lyrics::glyphScale(cineControls,glyphWidth,glyphHeight,panel.reading,lyra_camera::get("cineLyricAdaptive")!=0,animation);
+            const int requestedMode=lyra_camera::get("cinePlacement");
+            if(panel.cinePlacement<0){
+                float density=0.f;
+                if(scene.words.size()>1){const int span=scene.words.back().endMs-scene.words.front().startMs;if(span>0)density=1000.f*float(scene.words.size())/span;}
+                panel.cinePlacement=lyra_cine_smart::placement(requestedMode,family,lyra_camera::get("cineWorldChance"),panel.partIndex,density,panel.experienceStage!=0);
+            }
+            const bool worldWanted=panel.cinePlacement==2||panel.cinePlacement==3||(panel.cinePlacement==4&&(leaving||panel.partIndex<latestPart));
+            if(worldWanted&&!panel.cineWorldReady){
+                const float spread=lyra_camera::get("cineSpatialSpread")*.01f;
+                const float side=(panel.partIndex%2?1.f:-1.f)*cineControls.side;
+                panel.cineWorldAnchor=panel.cinePlacement==3?anchor+cineRight*(side*.36f*spread)+cineForward*(float(panel.partIndex%3)*.26f*spread):anchor;
+                panel.cineWorldScale=scale/std::max(.5f,animation);
+                panel.cineWorldReady=true;
+                // First world frame starts exactly at screen position; only spatial offset eases in.
+                panel.cineWorldBlend=0.f;
+            }
+            if(panel.cineWorldReady){
+                const Vec3 rel=panel.cineWorldAnchor-cineCam;
+                const float visibility=lyra_cine_smart::visibleWeight(dot(rel,cineForward),dot(rel,cineRight),dot(rel,cineUp),cineControls.lens);
+                const float wanted=worldWanted?visibility:0.f;
+                panel.cineWorldBlend=lyra_cine_smart::smooth(panel.cineWorldBlend,wanted,scene.frameMs,lyra_camera::get("cineComposeSmooth"));
+                const float weight=std::clamp(panel.cineWorldBlend,0.f,1.f);
+                anchor=anchor+(panel.cineWorldAnchor-anchor)*weight;
+                scale=scale+(panel.cineWorldScale*animation-scale)*weight;
+            }
         }
         if(classic)
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
