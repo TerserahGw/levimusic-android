@@ -879,6 +879,7 @@ struct Panel{
     size_t letters=0;
     float width=0;
     float cineGlyphHeight=0.f,cineGlyphWidth=0.f,cineGlyphCenterX=0.f,cineGlyphCenterY=0.f;
+    Vec3 cineDrawAnchor{};float cineDrawWidth=0.f;int cineDrawShot=-1;int64_t cineDrawStamp=0;
 };
 struct Scene{
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
@@ -1367,7 +1368,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f,seasonMix=0.f;int seasonKind=0;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime);
@@ -1427,7 +1428,24 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.height=reset?budget.height:std::min(budget.height,f.height+(budget.height-f.height)*lyra_ambient::response(dt,.7f));
  budget.radius=std::max(.1f,f.radius);budget.height=std::max(.1f,f.height);
  {std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock){f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),dt,float(ambientColorSeconds.load()));f.colors=f.palette.current;}}
- for(size_t i=0;i<f.effectPalettes.size();++i)lyra_sky::smoothEffectPalette(f.effectPalettes[i],lyra_sky::effectPalette(f.colors,ambientEffectColor[i].load()),dt,reset);
+ // Calendar state is sampled infrequently and never persists user preferences.
+ static thread_local int calendarSeason=0;
+ static thread_local int64_t dateChecked=0;
+ if(!dateChecked||now<dateChecked||now-dateChecked>=30000){
+  dateChecked=now;const std::time_t wall=std::time(nullptr);std::tm local{};
+  calendarSeason=localtime_r(&wall,&local)?lyra_cine_lyrics::seasonalDate(local.tm_year+1900,local.tm_mon+1,local.tm_mday):0;
+ }
+ const int preview=seasonalPreview.load(),requestedSeason=preview?preview:calendarSeason;
+ if(requestedSeason)f.seasonKind=requestedSeason;
+ f.seasonMix=lyra_ambient::approach(f.seasonMix,requestedSeason?1.f:0.f,dt,1.2f);
+ const int seasonal=f.seasonKind;
+ constexpr lyra_sky::Palette winter{{{.16f,.79f,.47f},{1.f,.31f,.24f},{.84f,.95f,1.f}}};
+ constexpr lyra_sky::Palette celebration{{{1.f,.68f,.18f},{.42f,.68f,1.f},{.90f,.52f,.85f}}};
+ for(size_t i=0;i<f.effectPalettes.size();++i){
+  auto palette=lyra_sky::effectPalette(f.colors,ambientEffectColor[i].load());
+  if(i==0&&seasonal)for(size_t k=0;k<palette.size();++k)palette[k]=lyra_sky::blend(palette[k],(seasonal==1?winter:celebration)[k],.72f*f.seasonMix);
+  lyra_sky::smoothEffectPalette(f.effectPalettes[i],palette,dt,reset);
+ }
  bool native=false;auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);(void)native;
  Vec3 visualCam=cam;const auto cinematic=lyra_camera::view();
  if(cinematic.valid){
@@ -1458,19 +1476,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.ribbon.update(skyCenter,f.auroraField*3.f,dt,horizontalSpeed);
  const float ribbonMix=continuity?lyra_ambient::fade(f.ribbon.blend):1.f;
  const auto curtain=lyra_ambient::curtainPlan(f.tier,continuity&&ribbonMix<.99f,ambientGlow.load());
-  // Calendar overlay: no world mutation, network, or settings changes.
- static thread_local int seasonal=0;
- static thread_local int64_t dateChecked=0;
- if(!dateChecked||now<dateChecked||now-dateChecked>=30000){
-  dateChecked=now;const std::time_t wall=std::time(nullptr);std::tm local{};
-  seasonal=0;
-  if(localtime_r(&wall,&local)){
-   seasonal=lyra_cine_lyrics::seasonalDate(local.tm_year+1900,local.tm_mon+1,local.tm_mday);
-  }
- }
- const int preview=seasonalPreview.load();
- if(preview)seasonal=preview;
- const size_t seasonReserve=seasonal?size_t(24+f.tier*24):0;
+ const size_t seasonReserve=f.seasonMix>.008f?size_t(24+f.tier*24):0;
  const size_t cap=curtain.cap-seasonReserve;
  const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
  const size_t ribbonReserve=auraStyle&&f.skyGain>.008f?curtain.reserve*size_t(std::clamp(ambientAuroraLayers.load(),1,3))/3:0;
@@ -1479,7 +1485,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve);
  struct Cue{float x,y,r,alpha;};std::array<Cue,12> cues{};size_t nCues=0;float visibleCue=0.f;
  if(ambientLyricsProtection.load()&&enabled.load()&&playbackVisualAlpha.load()>.05f&&scene.world==view.world&&scene.player==view.player&&now-lastDraw.load()<250){
-  for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const Vec3 rel=p.visualAnchor-visualCam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp(p.width/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
+  for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const bool cine=cinematic.valid&&lyra_camera::get("cineLyrics");if(cine&&(p.cineDrawShot!=cinematic.shot||now-p.cineDrawStamp>250||!p.cineDrawStamp))continue;const Vec3 rel=(cine?p.cineDrawAnchor:p.visualAnchor)-visualCam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp((cine?p.cineDrawWidth:p.width)/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
  }
  auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];gain=std::min(gain,lyra_ambient::lyricClearance(std::hypot(dot(rel,basis.right)/z-c.x,dot(rel,basis.up)/z-c.y),c.r,c.alpha));}return gain;};
  auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f}){
@@ -1724,7 +1730,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
  if(seasonal&&seasonReserve&&baseIntensity>.008f){
   limit=std::min(curtain.cap,count+seasonReserve);
-  const float opacity=baseIntensity*f.skyGain;
+  const float opacity=baseIntensity*f.skyGain*f.seasonMix;
   const Vec3 center=f.fieldCenter;
   auto unit=[](uint32_t seed){return lyra_ambient::rand01(seed);};
   if(seasonal==1){
@@ -1739,7 +1745,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }
   }else{
    constexpr std::array<lm_lyrics_fx::Color,4> colors{{{1.f,.72f,.22f},{.45f,.81f,1.f},{1.f,.42f,.65f},{.88f,.84f,1.f}}};
-   const int bursts=1+f.tier, sparks=18;
+   const int bursts=1+f.tier, sparks=16;
    for(int j=0;j<bursts;++j){
     const float cycle=f.t/4.8f+float(j)/bursts;
     const float age=lyra_sky::periodic(cycle,1.f);
@@ -1754,6 +1760,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const Vec3 p=origin+Vec3{std::cos(phi)*ring*radius,y*radius-progress*progress*1.2f,std::sin(phi)*ring*radius};
      billboard(p,.075f*(1.f-.6f*progress),1.f,colors[(seed+uint32_t(k))%colors.size()],alpha*protect(p));
     }
+   }
+   // Use only the remaining seasonal quota for falling confetti.
+   const size_t confetti=std::min(seasonReserve-size_t(bursts*sparks),limit-count);
+   for(size_t i=0;i<confetti;++i){
+    const uint32_t seed=uint32_t(i)*13751U+501U;
+    const float a=unit(seed)*lyra_sky::tau,r=3.f+unit(seed+1)*std::min(15.f,budget.radius);
+    const float q=lyra_sky::periodic(unit(seed+2)+f.t*.09f,1.f);
+    const Vec3 p=center+Vec3{std::cos(a)*r,8.f-q*10.f,std::sin(a)*r};
+    const float spin=f.t*(1.f+unit(seed+3))+a;
+    const Vec3 u=(basis.right*std::cos(spin)+basis.up*std::sin(spin))*.06f,v=(basis.up*std::cos(spin)-basis.right*std::sin(spin))*.025f;
+    emit(p-u-v,p+u-v,p+u+v,p-u+v,colors[seed%colors.size()],opacity*.58f*lyra_ambient::fade(q*8.f)*lyra_ambient::fade((1.f-q)*8.f)*protect(p));
    }
   }
  }
@@ -3079,7 +3096,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     if(!count)return;
     nativeTrace26703(48,"tessellator begin");tessBegin(tess,nullptr,1,int(count*4),0);nativeTrace26703(49,"tessellator returned");
-    auto draw=[&](const Panel& panel,float alpha,float lift,bool leaving=false){
+    auto draw=[&](Panel& panel,float alpha,float lift,bool leaving=false){
         alpha*=playbackOpacity;
         if(alpha<=0.f)return;
         float baseScale=panel.pixelScale*float(panel.fontPercent)*.01f*panel.motionScale*panel.motionFit;
@@ -3212,6 +3229,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             lift=std::clamp(lift,-depth*.045f,depth*.045f);
             scale=std::clamp(scale,baseScale*.35f,baseScale*1.32f);
         }
+        if(cinematicLyrics&&!leaving){panel.cineDrawAnchor=anchor+up*lift;panel.cineDrawWidth=panel.cineGlyphWidth*scale;panel.cineDrawStamp=now;panel.cineDrawShot=cinematicView.shot;}
         auto quad=[&](Vec3 tl,float size=1.f){
             auto tr=tl+right*(scale*.98f*size),bl=tl-up*(scale*.98f*size),br=tr-up*(scale*.98f*size);
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
@@ -3349,7 +3367,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
     };
     if(fading){
-        for(const auto& panel:scene.previous)if(panel.drawSelected)
+        for(auto& panel:scene.previous)if(panel.drawSelected)
             draw(panel,panel.transitionAlpha*float(lyricV2PreviousOpacity.load())*.01f,0.f,true);
     }
     for(auto& panel:scene.panels)if(panel.appeared){
