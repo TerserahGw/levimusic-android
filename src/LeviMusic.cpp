@@ -6239,7 +6239,8 @@ private:
             const auto& timedLyrics=*timedSnapshot;
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
-                for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
+                const auto next=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed_,[](int time,const Lyric& line){return time<line.ms;});
+                active=std::max(0,int(next-timedLyrics.begin())-1);
                 page_=lm_hud_layout::followPage(active,timedLyrics.size(),l.rows.size());
             }
             panelAge=std::chrono::duration<float>(std::chrono::steady_clock::now()-panelToggled_).count();
@@ -8547,7 +8548,7 @@ private:
                     hasNext=standalonePlaylistQueue_||queueTracks_.size()>1;
                     repeatOne=repeatMode_==2;}
                 if(repeatOne&&!playingTrack.id.empty())playSelected(playingTrack);
-                else if(hasNext){autoNextQueued=true;addJob(Action::Next);}
+                else if(hasNext){lyra_camera::expectTrackChange();autoNextQueued=true;addJob(Action::Next);}
             }
             standaloneWasPlaying=playing;
 #endif
@@ -8557,13 +8558,9 @@ private:
                 playerPositionStamp_=std::chrono::steady_clock::now();
                 if(dur>0&&pendingTrack.id.empty())total_=dur;
                 if(playing&&pendingTrack.id.empty()&&!lyrics_.empty()){
-                    for(const auto& line:lyrics_){
-                        if(line.ms>pos)break;
-                        if(lyric_!=line.line) {
-                            lyric_=line.line;
-                            lyricChanged_=std::chrono::steady_clock::now();
-                        }
-                    }
+                    const auto next=std::upper_bound(lyrics_.begin(),lyrics_.end(),pos,[](int time,const Lyric& line){return time<line.ms;});
+                    const std::string current=next==lyrics_.begin()?std::string{}:(next-1)->line;
+                    if(lyric_!=current){lyric_=current;lyricChanged_=std::chrono::steady_clock::now();}
                 }
             }
             } // Native Standalone or legacy Audius mode.
