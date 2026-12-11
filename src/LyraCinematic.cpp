@@ -183,7 +183,7 @@ std::atomic<int> cineHideHud{0};
 std::atomic<int> cineTrackTransition{1},cineTrackDuration{3000},cineTrackCover{100},cineTrackAmbient{65};
 std::mutex trackMutex;lyra_camera::TrackCard trackCard;
 std::atomic<uint64_t> trackStart{0},trackReady{0},trackRevision{0},trackDeadline{0};
-void clearTrack(){trackDeadline=0;trackStart=0;trackReady=0;++trackRevision;}
+void clearTrack(){trackDeadline=0;const auto had=trackStart.exchange(0);trackReady=0;if(had)++trackRevision;}
 bool musicAllowed(uint64_t now){return playingMusic.load()||(trackDeadline.load()>now&&forceThird.load());}
 float transitionAlpha(uint64_t now){
  const auto start=trackStart.load(),readyAt=trackReady.load();
@@ -276,7 +276,7 @@ struct InputTest {
     uint32_t randomState=0x7c39251du;
     lyra_cine::Director director{};
     lyra_cine::Motion motion{};
-    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0;bool terrainRestricted=false;
+    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false;
     int shotSerial=0;
     bool shotFade=true;
     lyra_cine::Variation variation{};
@@ -363,7 +363,7 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 }
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
-lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0;{std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load())c.energy=0;return c;}
+lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0,lastRead=0;if(!lastRead||now<lastRead||now-lastRead>=33){std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load())c.energy=0;return c;}
 void selectScene(uint64_t now,bool entry=false){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
@@ -401,10 +401,12 @@ void advanceTest(const Sample& s,uint64_t now){
     if(!test.terrainChecked||now-test.terrainChecked>=200){
         test.terrainChecked=now;
         const auto terrain=lm_immersive::snapshot(test.player.actor,test.player.world);
-        test.terrainRestricted=lyra_cine_smart::restrictedTerrain(terrain.terrain,terrain.waterKnown&&terrain.inWater);
+        const bool restricted=lyra_cine_smart::restrictedTerrain(terrain.terrain,terrain.waterKnown&&terrain.inWater);
+        if(restricted!=test.terrainRestricted)log("terrain gate=%d kind=%s water_known=%d water_report=%d",int(restricted),lyra_terrain::name(terrain.terrain.kind),int(terrain.waterKnown),int(terrain.inWater));
+        test.terrainRestricted=restricted;
     }
     // Positive enclosure evidence: restore native camera rather than risk a shot through solid blocks.
-    if(test.terrainRestricted&&test.stage!=4){if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction",now,false);test.idleValid=false;return;}
+    if(test.terrainRestricted&&test.stage!=4){if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction (see terrain gate)",now,false);test.idleValid=false;return;}
     const auto input=lastInput.load();
     if(input!=test.observedInput||uiBlocked.load()||(cineMusicOnly.load()&&!musicAllowed(now))){test.observedInput=input;leaveCinematic("activity/menu/music condition",now,false);return;}
     if(test.validFrames<120){++test.validFrames;test.idleValid=false;return;}
@@ -455,6 +457,8 @@ void advanceTest(const Sample& s,uint64_t now){
         if(!forceThird.load()||!fresh(lastForcedAt.load(),now,2000)){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
+        const auto newTrack=trackReady.load();
+        if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;selectScene(now);}
         auto age=now-test.sceneSince;
         const uint64_t overhead=test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0;
         const uint64_t travelEnd=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
@@ -944,7 +948,7 @@ bool trackTransitionVisible(){return presentationLive(millis())&&transitionAlpha
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=millis();}
 void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}
-void activity(){if(armed.load())lastInput=millis();}
+void activity(){if(armed.load()){lastInput=millis();if(trackStart.load())clearTrack();}}
 bool hideHud(){return (cineHideHud.load()||cineBars.load()||trackTransitionVisible())&&presentationLive(millis());}
 void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
 bool unload(){shutdown();std::lock_guard lock(lifecycleMutex);bool ok=true;
