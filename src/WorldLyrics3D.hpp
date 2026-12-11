@@ -1754,16 +1754,18 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const float a=unit(seed)*lyra_sky::tau;
     const Vec3 origin=center+Vec3{std::cos(a)*18.f,13.f+unit(seed+1)*10.f,std::sin(a)*18.f};
     const float progress=std::clamp((age-.18f)/.72f,0.f,1.f);
-    const float radius=2.8f*progress;
+    const float radius=(2.1f+1.4f*unit(seed+2))*progress;
     const float alpha=opacity*lyra_ambient::fade(progress*8.f)*lyra_ambient::fade((1.f-progress)*3.f);
     for(int k=0;k<sparks;++k){
      const float y=1.f-2.f*(float(k)+.5f)/sparks,ring=std::sqrt(std::max(0.f,1.f-y*y)),phi=float(k)*2.3999632f;
-     const Vec3 p=origin+Vec3{std::cos(phi)*ring*radius,y*radius-progress*progress*1.2f,std::sin(phi)*ring*radius};
+     const float shape=seed%3U==0?1.f:seed%3U==1?.50f:1.25f;
+     const Vec3 p=origin+Vec3{std::cos(phi)*ring*radius,y*radius*shape-progress*progress*1.2f,std::sin(phi)*ring*radius};
      billboard(p,.075f*(1.f-.6f*progress),1.f,colors[(seed+uint32_t(k))%colors.size()],alpha*protect(p));
     }
    }
    // Use only the remaining seasonal quota for falling confetti.
-   const size_t confetti=std::min(seasonReserve-size_t(bursts*sparks),limit-count);
+   const size_t used=size_t(bursts*sparks);
+   const size_t confetti=std::min(seasonReserve>used?seasonReserve-used:0U,limit-count);
    for(size_t i=0;i<confetti;++i){
     const uint32_t seed=uint32_t(i)*13751U+501U;
     const float a=unit(seed)*lyra_sky::tau,r=3.f+unit(seed+1)*std::min(15.f,budget.radius);
