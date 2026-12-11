@@ -6293,7 +6293,7 @@ private:
         }
         if(lyra_camera::compatible()){
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
-            cue.elapsed=elapsed;cue.timed=!timedLyrics.empty();cue.energy=std::clamp(lm_world3d::audioEnergy.load(),0.f,1.f);
+            cue.elapsed=elapsed;cue.timed=!timedLyrics.empty();cue.energy=playing&&lm_world3d::audioSpectrumReady.load()&&visualNow-lm_world3d::beatUpdated.load()<500?std::clamp(lm_world3d::audioEnergy.load(),0.f,1.f):0.f;
             const auto next=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int value,const Lyric& line){return value<line.ms;});
             if(next!=timedLyrics.end())cue.next=next->ms;
             if(next!=timedLyrics.begin()){
@@ -6302,10 +6302,23 @@ private:
                 cue.end=item.endMs>item.ms?std::min(stop,item.endMs):stop;
                 if(!item.words.empty()&&item.words.back().endMs>item.ms)cue.end=std::min(cue.end,item.words.back().endMs+250);
                 cue.vocal=elapsed<cue.end&&!item.line.empty();cue.words=int(item.words.size());cue.duration=std::max(1,cue.end-item.ms);
-                if(playing&&cue.vocal&&lyricsOn_&&hudLyrics_&&lyra_camera::get("cineLetterLyrics")){
+                if(playing&&cue.vocal&&lyricsOn_&&hudLyrics_&&lyra_camera::get("cineEnabled")&&lyra_camera::get("cineBars")&&lyra_camera::get("cineLetterLyrics")){
                     letter.line=item.line;letter.reading=romanizeLyrics_&&hudLyricRomanized_?item.romanized:"";
-                    if(!item.words.empty()&&lyra_camera::get("cineLetterKaraoke"))letter.sung=lm_timing::revealedText(item.line,item.words,elapsed);
+                    letter.timed=!item.words.empty();
+                    if(letter.timed&&lyra_camera::get("cineLetterKaraoke"))letter.sung=lm_timing::revealedText(item.line,item.words,elapsed);
                     letter.width=hudWidth(letter.line,1.f);letter.readingWidth=hudWidth(letter.reading,1.f);letter.sungWidth=hudWidth(letter.sung,1.f);
+                    const float bar=l.h*lyra_camera::get("cineBarSize")*.01f;
+                    const float em=l.w*.90f/std::max(1.f,bar*.52f*lyra_camera::get("cineLetterSize")*.01f);
+                    if(bar>=24.f&&letter.width>em*1.55f){
+                        const auto rows=lm_hud_layout::wrap(item.line,std::max(em,letter.width*.54f),2,[&](const std::string& value){return hudWidth(value,1.f);});
+                        if(rows.size()==2){
+                            const auto sungSize=letter.sung.size();
+                            auto prefix=[&](const auto& row){return row.text.substr(0,lm_hud_layout::safePrefix(row.text,sungSize>row.offset?sungSize-row.offset:0));};
+                            letter.line=rows[0].text;letter.line2=rows[1].text;letter.sung=prefix(rows[0]);letter.sung2=prefix(rows[1]);
+                            letter.width=hudWidth(letter.line,1.f);letter.width2=hudWidth(letter.line2,1.f);
+                            letter.sungWidth=hudWidth(letter.sung,1.f);letter.sungWidth2=hudWidth(letter.sung2,1.f);
+                        }
+                    }
                     letter.alpha=std::clamp(float(elapsed-item.ms)/180.f,0.f,1.f)*std::clamp(float(cue.end-elapsed)/180.f,0.f,1.f)*hudVisibility;
                 }
             }
