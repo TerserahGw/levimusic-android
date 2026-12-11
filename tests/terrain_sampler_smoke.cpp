@@ -17,7 +17,11 @@ int main(){
     assert(!cameraObstructed(empty,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
     assert(!cameraObstructed(open,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
     assert(cameraObstructed(room,0.5f,64.5f,0.5f,5.5f,64.5f,0.5f));
-    assert(!cameraObstructed(room,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f)); // no sampled solid at this height
+    assert(cameraObstructed(room,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
+    assert(!cameraObstructed(room,0.5f,66.5f,0.5f,5.5f,66.5f,0.5f)); // no sampled solid at this height
+    auto upperWall=run([](BlockPos p){return p.y<=63||(p.y==65&&p.x==3&&p.z==0);});
+    assert(upperWall.walls==1&&cameraObstructed(upperWall,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
+    assert(!cameraObstructed(upperWall,0.5f,64.5f,0.5f,5.5f,64.5f,0.5f));
     assert(!cameraObstructed(room,0.5f,65.5f,0.5f,1.5f,65.5f,0.5f));
     assert(cameraObstructed(covered,0.5f,65.5f,0.5f,0.5f,69.5f,0.5f));
     assert(cameraObstructed(open,0.5f,65.5f,0.5f,0.5f,63.5f,0.5f));
