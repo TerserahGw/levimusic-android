@@ -10,4 +10,9 @@ int main(){
  assert(f.update(0,true)==2&&f.update(0,true)==2&&f.update(0,true)==1);
  assert(f.update(0,true)==1&&f.update(0,true)==1&&f.update(0,true)==0);
  assert(f.update(1,true)==1&&f.update(2,true)==2&&f.update(0,false)==0);
+ RenderFilter frames;for(int i=0;i<100;++i)assert(frames.update(33.3f,true)==0);
+ for(int i=0;i<8;++i){frames.update(50.f,true);}assert(frames.level==1);
+ for(int i=0;i<5;++i){frames.update(80.f,true);}assert(frames.level==2);
+ for(int i=0;i<155;++i){frames.update(16.7f,true);}assert(frames.level==1);
+ assert(frames.update(300.f,true)==0&&frames.update(80.f,false)==0);
 }
