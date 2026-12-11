@@ -107,7 +107,7 @@ inline void request(bool value){
     if(enabled.exchange(value)==value)return;
     if(!value){std::lock_guard lock(cacheMutex);resetLocked();publishCache();}
 }
-inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,int pressure=0,bool visualConsumer=false,bool moving=false,bool actorReady=true,int64_t now=nowMs(),bool groundConsumer=false){
+inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,int pressure=0,bool visualConsumer=false,bool moving=false,bool actorReady=true,int64_t now=nowMs(),bool groundConsumer=false,bool cameraConsumer=false){
     if(!enabled&&!visualConsumer){
         if(!haveConsumers.exchange(false))return;
         std::lock_guard lock(cacheMutex);resetLocked();publishCache();return;
@@ -134,7 +134,7 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
         if(!cache.waterKnown||waterFalse>=2)cache.inWater=false;else if(waterTrue>=3)cache.inWater=true;
         cache.waterSampled=cache.waterKnown?now:0;
     }
-    if(cache.inWater){scan={};enclosure={};cache.enclosed=false;cache.groundKnown=false;cache.groundSampled=0;cache.terrain={};cache.terrain.feet=feet;cache.terrain.kind=lyra_terrain::Kind::Underwater;cache.sampled=now;return;}
+    if(cache.inWater&&!cameraConsumer){scan={};enclosure={};cache.enclosed=false;cache.groundKnown=false;cache.groundSampled=0;cache.terrain={};cache.terrain.feet=feet;cache.terrain.kind=lyra_terrain::Kind::Underwater;cache.sampled=now;return;}
     if(cache.terrain.kind==lyra_terrain::Kind::Underwater){cache.terrain={};cache.sampled=0;lastComplete=0;}
     const auto b=lyra_terrain::budget(pressure,moving);
     if(lastSample&&now-lastSample<b.intervalMs)return;
