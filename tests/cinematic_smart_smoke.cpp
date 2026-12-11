@@ -1,0 +1,19 @@
+#include "../src/CinematicSmart.hpp"
+#include "../src/CinematicScenes.hpp"
+#include <cassert>
+#include <cmath>
+int main(){
+ using namespace lyra_cine_smart;
+ Cue c;c.timed=true;c.vocal=true;c.words=16;c.duration=2000;c.elapsed=1000;c.end=2000;
+ assert(density(c)==8&&preferredFamily(c)==1&&durationFactor(c,100)>1);
+ assert(holdForPhrase(c,200)&&!holdForPhrase(c,2200));
+ assert(placement(0,2,100,3,5,false)==1);
+ assert(placement(2,1,0,0,8,false)==2);
+ assert(placement(0,2,100,1,0,false)==3);
+ assert(placement(0,0,0,0,0,false)==1);
+ assert(visibleWeight(-1,0,0,1)==0&&visibleWeight(4,0,0,1)==1);
+ assert(visibleWeight(4,12,0,1)==0);
+ float a=0,b=0;for(int i=0;i<30;++i)a=smooth(a,1,1000.f/30,85);for(int i=0;i<60;++i)b=smooth(b,1,1000.f/60,85);assert(std::abs(a-b)<.0001f);
+ lyra_cine::Director d;uint32_t seed=73;bool seen[32]={};int first=d.next(seed,0,2);assert(lyra_cine::family(first)==2);seen[first]=true;
+ for(int i=1;i<32;++i){int shot=d.next(seed,0,2);assert(!seen[shot]);seen[shot]=true;}
+}
