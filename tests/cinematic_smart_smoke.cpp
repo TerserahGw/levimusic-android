@@ -2,6 +2,7 @@
 #include "../src/CinematicScenes.hpp"
 #include <cassert>
 #include <cmath>
+#include <vector>
 int main(){
  using namespace lyra_cine_smart;
  Cue c;c.timed=true;c.vocal=true;c.words=16;c.duration=2000;c.elapsed=1000;c.end=2000;
@@ -11,12 +12,21 @@ int main(){
  assert(phraseExtension(c,400,300)==300);
  assert(phraseExtension(c,1200,2200)==0);
  assert(phraseExtension(c,0,0)==0);
+ struct Word{int startMs,endMs;};
+ const std::vector<Word> words{{0,400},{420,850},{900,1200},{1550,1900},{1930,2200},{2250,2500}};
+ const auto p=wordPhrase(words,700,5000);
+ assert(p.end==1200&&p.density>0);
+ c.phraseEnd=1500;assert(phraseExtension(c,0,2200)==500);
+ c.localDensity=2;assert(density(c)==2);
+ assert(wordPhrase(std::vector<Word>{},100,500).end==500);
  assert(placement(0,2,100,3,5,false)==1);
  assert(placement(2,1,0,0,8,false)==2);
  assert(placement(0,2,100,1,0,false)==3);
  assert(placement(0,0,0,0,0,false)==1);
  assert(visibleWeight(-1,0,0,1)==0&&visibleWeight(4,0,0,1)==1);
  assert(visibleWeight(4,12,0,1)==0);
+ assert(visibleWeight(4,0,0,1,5,0)==0);
+ assert(visibleWeight(4,0,0,1,.2f,.2f)==1);
  const auto off=targetOffset(2,1,1,1,100);assert(std::sqrt(off.x*off.x+off.y*off.y+off.z*off.z)<=.38001f);
  assert(targetOffset(8,0,0,1,100).x==0&&targetOffset(1,0,0,0,100).x==0&&targetOffset(1,0,0,1,0).x==0);
  assert(targetOffset(1,0,0,1,50).x>0);
