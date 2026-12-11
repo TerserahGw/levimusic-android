@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include "TerrainSampler.hpp"
 namespace lyra_cine_smart {
 struct Cue {
  int elapsed=0,next=-1,end=-1,words=0,duration=0;
@@ -34,6 +35,18 @@ inline int preferredFamily(const Cue& c){
  if(density(c)>3.5f)return 1;
  if(c.energy>.65f)return 3;
  return c.timed?0:-1;
+}
+// Positive terrain evidence only. Unknown does not imply a clear ray.
+inline bool restrictedTerrain(const lyra_terrain::Result& t,bool water){
+ return water||t.kind==lyra_terrain::Kind::Underwater||t.kind==lyra_terrain::Kind::Room||
+     t.kind==lyra_terrain::Kind::Cave||t.kind==lyra_terrain::Kind::Covered;
+}
+// A bounded camera dolly, not a native FOV/projection write.
+inline float dollyTarget(const Cue& c,int dynamics){
+ const float energy=std::isfinite(c.energy)?std::clamp(c.energy,0.f,1.f):0.f;
+ const float strength=std::clamp(dynamics,0,100)*.01f;
+ const float target=c.timed&&!c.vocal?1.08f:density(c)>3.5f?.98f:1.f-.09f*energy;
+ return 1.f+(target-1.f)*strength;
 }
 inline float durationFactor(const Cue& c,int dynamics){
  const float amount=std::clamp(dynamics,0,100)*.01f;
