@@ -148,7 +148,7 @@ print("Ambient Environment: internal controls and default-on wiring verified")
 
 # Beta1 camera settings remain internal and are gated on a verified native build.
 cine=set(re.findall(r'\{"(cine[^"]+)"\s*,',source))
-assert len(cine)==23 and cine.isdisjoint(keys)
+assert len(cine)==37 and cine.isdisjoint(keys)
 for k in cine: assert f'allSettings.set("{k}"' in ui
 assert 'lyra_camera::available()' in source and 'cineAvailable' in ui
 native=Path("src/LyraCinematic.cpp").read_text()
