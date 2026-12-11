@@ -255,7 +255,7 @@ struct InputTest {
     int idleMode=-1,scene=-1;
     unsigned session=0;
     bool consumed=false;
-    uint64_t sceneFade=800,observedInput=0;
+    uint64_t sceneFade=800,observedInput=0,phraseExtra=0;
     uint32_t randomState=0x7c39251du;
     lyra_cine::Director director{};
     lyra_cine::Motion motion{};
@@ -351,7 +351,7 @@ void selectScene(uint64_t now){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
     test.scene=test.director.next(test.randomState,group,lyra_cine_smart::preferredFamily(cue));
-    test.sceneSince=now;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0;++test.shotSerial;
+    test.sceneSince=now;test.phraseExtra=0;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%11)-5,15,60);
     const int speed=std::clamp(int(std::lround(cineSpeed.load()/lyra_cine_smart::durationFactor(cue,cineDynamics.load()))),50,200);
     test.sceneMs=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
@@ -421,10 +421,18 @@ void advanceTest(const Sample& s,uint64_t now){
         }
         auto age=now-test.sceneSince;
         const uint64_t overhead=test.shotFade?2*test.sceneFade+2*lyra_cine::blackHoldMs:0;
-        if(age>=test.sceneMs+overhead&&!(cineSmartTiming.load()&&!test.shotFade&&lyra_cine_smart::holdForPhrase(currentCue(now),age-test.sceneMs-overhead))){
+        const uint64_t travelEnd=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
+        // Once the path has almost completed, hold its endpoint rather than
+        // rescale the running progress (which would rewind the camera).
+        if(cineSmartTiming.load()&&test.phraseExtra<2200&&age>=travelEnd&&age<travelEnd+100){
+            test.phraseExtra+=lyra_cine_smart::phraseExtension(currentCue(now),0,2200-test.phraseExtra);
+        }
+        if(age>=test.sceneMs+overhead+test.phraseExtra){
             selectScene(now);age=0;
         }
-        const auto scene=test.shotFade?lyra_cine::timeline(age,test.sceneMs,test.sceneFade):lyra_cine::Timeline{lyra_cine::cinemaEase(float(age)/float(test.sceneMs)),0.f};
+        const uint64_t end=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
+        const uint64_t visualAge=age<=end?age:std::max(end,age-std::min(age-end,test.phraseExtra));
+        const auto scene=test.shotFade?lyra_cine::timeline(visualAge,test.sceneMs,test.sceneFade):lyra_cine::Timeline{lyra_cine::cinemaEase(float(visualAge)/float(test.sceneMs)),0.f};
         test.sceneProgress=scene.progress;
         test.orbitBlend=1.f;
         test.orbitAngle=test.sceneAzimuth+test.sceneDirection*Tau*scene.progress;
