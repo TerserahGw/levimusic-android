@@ -17,6 +17,7 @@
 #include "LyricsExperience.hpp"
 #include "LyricsVisualizer.hpp"
 #include "AmbientEnvironment.hpp"
+#include "LyraCinematic.hpp"
 #include "CelestialVisuals.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
@@ -56,7 +57,7 @@ template<class T> inline T read(void* ptr,size_t offset){T value{};std::memcpy(&
 enum class State {Idle,Preparing,Ready,Unsupported,BindingMismatch,HookFailed};
 inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
-inline std::atomic<bool> ambientEnvironment{false},ambientGround{false},ambientPlaying{false},ambientTrails{true};
+inline std::atomic<bool> ambientEnvironment{true},ambientGround{false},ambientPlaying{false},ambientTrails{true};
 inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{7},ambientGroundOffset{-16};
 inline std::atomic<uint64_t> ambientEpoch{0};
 inline std::atomic<int> ambientColorSeconds{4},ambientGroundHeight{100},ambientGroundThickness{100},ambientGroundRotation{100},ambientGroundBeat{100};
@@ -770,6 +771,7 @@ inline void tickHook(void* player){
         nativeTrace26703(6,"stable player pose accepted");
     }
     const float normalizedYaw=std::remainder(yaw,360.f);
+    if(exact26703)lyra_camera::observe(player,position.x,position.y,position.z,pitch,normalizedYaw,world);
     // The original profiles keep their prior monitor behavior.
     if(!exact26703){lastPlayerTick=nowMs();lastPlayerWorld=world;}
     const bool actorReady=world&&valid(reinterpret_cast<void*>(ecs));
@@ -1709,6 +1711,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
 inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool exact26703=native26703Active.load(std::memory_order_relaxed);
     if(exact26703)nativeTrace26703(12,"original render begin");
+    if(exact26703)lyra_camera::beforeRender(renderer);
     if(originalRender)originalRender(renderer,ctx,arg);
     if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
     if(exact26703){
@@ -1768,7 +1771,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     resolveMaterial(now);
     if(!material){renderStage=3;return;}
     const uint64_t gen=generation.load();
-    const bool identityReset=scene.generation!=gen||scene.world!=view.world||scene.player!=view.player
+    const auto cinematicView=lyra_camera::view();
+    const bool cinematicLyrics=cinematicView.valid&&lyra_camera::get("cineLyrics");
+    static thread_local bool lastCinematicLyrics=false;
+    const bool cinematicChanged=cinematicLyrics!=lastCinematicLyrics;lastCinematicLyrics=cinematicLyrics;
+    const bool identityReset=cinematicChanged||scene.generation!=gen||scene.world!=view.world||scene.player!=view.player
         ||scene.renderer!=reinterpret_cast<uintptr_t>(rp)||now-scene.lastFrame>1500;
     if(identityReset){scene.nativeGlide={};scene.movement={};scene.movementBlend=0.f;scene.movementLatched=false;scene.visualPlayer={};scene.continuousPlayer={};scene.continuousWeight=0.f;scene.flightKnown=false;scene.perspective=-1;scene.perspectiveHold=0.f;scene.forwardSpan=0.f;scene.lowPosture=0.f;scene.verticalFlight=false;scene.flightComposition={};scene.flightCenterAnchor={};scene.flightCenterView=-1;scene.flightVerticalBias=0.f;scene.flightVerticalWeight=0.f;scene.flightQuality=1.f;}
     scene.movement.observe(view.position,view.time);
@@ -2878,10 +2885,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto& word=scene.words[size_t(newestWord)];
         return lm_lyrics_fx::vocalSparkle(position-float(word.startMs),float(word.endMs-word.startMs));
     };
+    // Camera-only lyric composition; vertices remain relative to the native source camera.
+    const Vec3 cineCam{cinematicView.x,cinematicView.y,cinematicView.z};
+    const Vec3 cineForward{cinematicView.fx,cinematicView.fy,cinematicView.fz};
+    const Vec3 cineUp{cinematicView.ux,cinematicView.uy,cinematicView.uz};
+    const Vec3 cineRight=normalized({cineForward.y*cineUp.z-cineForward.z*cineUp.y,cineForward.z*cineUp.x-cineForward.x*cineUp.z,cineForward.x*cineUp.y-cineForward.y*cineUp.x});
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
-        if(panel.playerSpatial&&dot(panel.visualAnchor-cam,rawBasis.forward)<.10f)return;
+        if(!cinematicLyrics&&panel.playerSpatial&&dot(panel.visualAnchor-cam,rawBasis.forward)<.10f)return;
         // The same reveal data drives reservation, effects and emission.
         // Evaluate once per word/glyph group rather than once per raster pixel.
         if(!leaving&&scene.words.empty())panel.frameWordAlpha.fill(1.f);
@@ -3036,11 +3048,25 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         tilt*=motionDamping;scale=baseScale+(scale-baseScale)*motionDamping;
         if((panel.layoutMode==1||panel.layoutMode==6||panel.layoutMode==8)&&!panel.reading&&panel.experienceStage==0&&!leaving)
             tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricSpatialRotation.load()*.01f)*(.35f+.65f*panelFlight*lyricV5Cinematic.load()*.01f);
-        const Vec3 basisUp=panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp;
-        const Vec3 right=panel.right*std::cos(tilt)+basisUp*std::sin(tilt);
-        const Vec3 up=basisUp*std::cos(tilt)-panel.right*std::sin(tilt);
+        const Vec3 basisUp=cinematicLyrics?cineUp:(panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp);
+        const Vec3 panelRight=cinematicLyrics?cineRight:panel.right;
+        const Vec3 right=panelRight*std::cos(tilt)+basisUp*std::sin(tilt);
+        const Vec3 up=basisUp*std::cos(tilt)-panelRight*std::sin(tilt);
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
+        if(cinematicLyrics){
+            const Vec3 subject=view.position+Vec3{0,1.25f,0};
+            const float depth=std::clamp(dot(subject-cineCam,cineForward),2.5f,6.f);
+            const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
+            const float side=(cinematicView.shot%2)?1.f:-1.f;
+            const float lane=family==2?.17f:family==1?.21f:.16f;
+            const float slot=float(panel.partIndex%3)-1.f;
+            const float row=float((panel.partIndex/3)%3);
+            anchor=cineCam+cineForward*depth+cineRight*(side*depth*lane+slot*depth*.105f)+cineUp*(depth*(.12f-row*.085f)-(panel.reading?.14f:0.f));
+            scale*=std::clamp(float(lyra_camera::get("cineLyricSize"))*.01f,.6f,1.3f);
+            const float maxWidth=depth*.24f;
+            scale*=std::min(1.f,maxWidth/std::max(.01f,panel.width*scale/std::max(.001f,panel.pixelScale)));
+        }
         if(classic)
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
                   +panel.entryStrength*.055f*pulseFade;
@@ -3536,6 +3562,7 @@ inline void prepare(){
                         reinterpret_cast<void**>(&originalRender))!=0){state=State::HookFailed;return;}
     renderHooked=true;installed.store(true,std::memory_order_release);state=State::Ready;
     nativeTrace26703(18,"render hook installed");
+    if(exact26703&&selected==image.selected&&nativeCameraVerified)lyra_camera::prepare();
     __android_log_print(ANDROID_LOG_INFO,"LeviMusicWorld3D","world renderer ready: %s (%s)",profile->name.data(),image.selected?"exact build":"matching hotfix signatures");
 }
 inline void request(bool value,bool monitor=false){
@@ -3554,6 +3581,7 @@ inline bool inWorld(){
     return lastPlayerWorld.load()!=0&&nowMs()-lastPlayerTick.load()<1800;
 }
 inline void shutdown(){
+    lyra_camera::shutdown();
     motionDiagnosticStamp=0;
     ambientEnvironment=false;ambientPlaying=false;ambientVocal=-1;++ambientEpoch;
     request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;lastPlayerActor26703=0;
@@ -3564,6 +3592,7 @@ inline void shutdown(){
 inline void unload(){
     shutdown();
     lm_immersive::unload();
+    lyra_camera::unload();
     if(renderHooked)pl::memory::unhook(renderTarget,reinterpret_cast<void*>(&renderHook));
     if(tickHooked)pl::memory::unhook(tickTarget,reinterpret_cast<void*>(&tickHook));
     installed=false;
