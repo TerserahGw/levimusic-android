@@ -1,6 +1,7 @@
 #include <pl/Mod.hpp>
 #include <pl/ModMenu.hpp>
 #include "CinematicScenes.hpp"
+#include "CinematicMotion.hpp"
 #include "LyraCinematic.hpp"
 #include <pl/memory/Hook.hpp>
 #include <android/log.h>
@@ -144,6 +145,8 @@ std::atomic<uint64_t> lastInput{0};
 std::atomic<int> cineDelay{30};
 std::atomic<int> cineStyle{0};
 std::atomic<int> cineSpeed{100};
+std::atomic<int> cineSmoothing{85};
+std::atomic<int> cineTransitionMs{1800};
 std::atomic<int> cineDuration{25};
 std::atomic<int> cineMusicOnly{1};
 std::atomic<int> cineResume{1};
@@ -240,6 +243,9 @@ struct InputTest {
     uint64_t sceneFade=800,observedInput=0;
     uint32_t randomState=0x7c39251du;
     lyra_cine::Director director{};
+    lyra_cine::Motion motion{};
+    int shotSerial=0;
+    bool shotFade=true;
     lyra_cine::Variation variation{};
     int exitBars=0;
     unsigned coherenceFaults=0,coherenceSamples=0;
@@ -312,7 +318,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearAngles();test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearAngles();test.motion.reset();test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -327,9 +333,9 @@ float randomUnit(){return float(randomNext()%10001)/10000.f;}
 void selectScene(uint64_t now){
     const int group=cineStyle.load();
     test.scene=test.director.next(test.randomState,group);
-    test.sceneSince=now;test.sceneFade=fadeMs();
+    test.sceneSince=now;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%11)-5,15,60);
-    test.sceneMs=uint64_t(std::clamp(duration*100000/cineSpeed.load(),7500,120000));
+    test.sceneMs=lyra_cine::shotDuration(duration,cineSpeed.load(),lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
     test.sceneAzimuth=Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,test.director.count,test.variation.radius,test.variation.height);
@@ -395,10 +401,11 @@ void advanceTest(const Sample& s,uint64_t now){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
         auto age=now-test.sceneSince;
-        if(age>=test.sceneMs+2*test.sceneFade+2*lyra_cine::blackHoldMs){
+        const uint64_t overhead=test.shotFade?2*test.sceneFade+2*lyra_cine::blackHoldMs:0;
+        if(age>=test.sceneMs+overhead){
             selectScene(now);age=0;
         }
-        const auto scene=lyra_cine::timeline(age,test.sceneMs,test.sceneFade);
+        const auto scene=test.shotFade?lyra_cine::timeline(age,test.sceneMs,test.sceneFade):lyra_cine::Timeline{lyra_cine::cinemaEase(float(age)/float(test.sceneMs)),0.f};
         test.sceneProgress=scene.progress;
         test.orbitBlend=1.f;
         test.orbitAngle=test.sceneAzimuth+test.sceneDirection*Tau*scene.progress;
@@ -513,6 +520,10 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
  if(!cineRoll.load())shot.roll=0;
+        const auto stampUs=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        const bool hadMotion=test.motion.ready;
+        const auto priorQ=test.scratchA;
+        shot=test.motion.update(shot,test.shotSerial,stampUs,cineSmoothing.load(),cineTransitionMs.load());
         const float scale=lyra_cine::safeScale(dist(p,focus),std::sqrt(shot.x*shot.x+shot.y*shot.y+shot.z*shot.z));
         if(scale<=0){leaveCinematic("native camera too distant for safe cinematic",now);return b;}
         const Vec desired{focus.x+shot.x*scale,focus.y+shot.y*scale,focus.z+shot.z*scale};
@@ -523,6 +534,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         const auto targetQ=rotated(lookAt(input,aim),0,0,shot.roll);
         test.roll=shot.roll;
         scratch=blendQuat(input,targetQ,test.orbitBlend);
+        if(hadMotion){float hemisphere=0.f;for(size_t i=0;i<4;++i)hemisphere+=priorQ[i]*scratch[i];if(hemisphere<0.f)for(size_t i=0;i<4;++i)scratch[i]=-scratch[i];}
         if(!validQuat(scratch)){++test.rejected;stopTest("invalid cinematic quaternion");return b;}
         test.requestedShift={(desired.x-p.x)*test.orbitBlend,(desired.y-p.y)*test.orbitBlend,(desired.z-p.z)*test.orbitBlend};
         test.orbitDesired={p.x+test.requestedShift.x,p.y+test.requestedShift.y,p.z+test.requestedShift.z};
@@ -624,6 +636,8 @@ bool set(std::string_view key,int value){
  if(key=="cineDelay"){cineDelay=std::clamp(value,10,180);return true;}
  if(key=="cineStyle"){cineStyle=std::clamp(value,0,4);return true;}
  if(key=="cineSpeed"){cineSpeed=std::clamp(value,50,200);return true;}
+ if(key=="cineSmoothing"){cineSmoothing=std::clamp(value,0,100);return true;}
+ if(key=="cineTransitionMs"){cineTransitionMs=std::clamp(value,400,5000);return true;}
  if(key=="cineDuration"){cineDuration=std::clamp(value,15,60);return true;}
  if(key=="cineMusicOnly"){cineMusicOnly=std::clamp(value,0,1);return true;}
  if(key=="cineResume"){cineResume=std::clamp(value,0,1);return true;}
@@ -647,6 +661,8 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineDelay")return cineDelay.load();
  if(key=="cineStyle")return cineStyle.load();
  if(key=="cineSpeed")return cineSpeed.load();
+ if(key=="cineSmoothing")return cineSmoothing.load();
+ if(key=="cineTransitionMs")return cineTransitionMs.load();
  if(key=="cineDuration")return cineDuration.load();
  if(key=="cineMusicOnly")return cineMusicOnly.load();
  if(key=="cineResume")return cineResume.load();
