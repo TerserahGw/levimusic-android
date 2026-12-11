@@ -18,6 +18,7 @@
 #include "LyricsVisualizer.hpp"
 #include "AmbientEnvironment.hpp"
 #include "LyraCinematic.hpp"
+#include "CinematicLyricsLayout.hpp"
 #include "CelestialVisuals.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
@@ -58,6 +59,7 @@ template<class T> inline T read(void* ptr,size_t offset){T value{};std::memcpy(&
 enum class State {Idle,Preparing,Ready,Unsupported,BindingMismatch,HookFailed};
 inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
+inline std::atomic<int> seasonalPreview{0};
 inline std::atomic<bool> ambientEnvironment{true},ambientGround{false},ambientPlaying{false},ambientTrails{true};
 inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{7},ambientGroundOffset{-16};
 inline std::atomic<uint64_t> ambientEpoch{0};
@@ -876,7 +878,7 @@ struct Panel{
     float visibleAlpha=0.f,transitionAlpha=0.f;
     size_t letters=0;
     float width=0;
-    float cineGlyphHeight=0.f,cineGlyphWidth=0.f;
+    float cineGlyphHeight=0.f,cineGlyphWidth=0.f,cineGlyphCenterX=0.f,cineGlyphCenterY=0.f;
 };
 struct Scene{
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
@@ -1426,7 +1428,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  budget.radius=std::max(.1f,f.radius);budget.height=std::max(.1f,f.height);
  {std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock){f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),dt,float(ambientColorSeconds.load()));f.colors=f.palette.current;}}
  for(size_t i=0;i<f.effectPalettes.size();++i)lyra_sky::smoothEffectPalette(f.effectPalettes[i],lyra_sky::effectPalette(f.colors,ambientEffectColor[i].load()),dt,reset);
- bool native=false;const auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);(void)native;
+ bool native=false;auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);(void)native;
+ Vec3 visualCam=cam;const auto cinematic=lyra_camera::view();
+ if(cinematic.valid){
+  const Vec3 p{cinematic.x,cinematic.y,cinematic.z},fwd{cinematic.fx,cinematic.fy,cinematic.fz},up{cinematic.ux,cinematic.uy,cinematic.uz};
+  if(magnitude2(p-cam)<100.f&&magnitude2(fwd)>.9f&&magnitude2(fwd)<1.1f&&magnitude2(up)>.9f&&magnitude2(up)<1.1f&&std::abs(dot(fwd,up))<.05f){visualCam=p;basis={fwd,normalized(cross(fwd,up)),up};}
+ }
  struct Quad{Vec3 a,b,c,d;lm_lyrics_fx::Color rgb,rgbTop;std::array<float,4> alpha;};
  static thread_local std::array<Quad,3600> quads{};size_t count=0;
  const bool auraStyle=style==4||style==7||(style==8&&ambientAurora.load());
@@ -1458,11 +1465,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   dateChecked=now;const std::time_t wall=std::time(nullptr);std::tm local{};
   seasonal=0;
   if(localtime_r(&wall,&local)){
-   const int year=local.tm_year+1900,month=local.tm_mon+1,day=local.tm_mday;
-   if(year==2026&&month==12&&day>=24&&day<=26)seasonal=1;
-   if((year==2026&&month==12&&day==31)||(year==2027&&month==1&&day==1))seasonal=2;
+   seasonal=lyra_cine_lyrics::seasonalDate(local.tm_year+1900,local.tm_mon+1,local.tm_mday);
   }
  }
+ const int preview=seasonalPreview.load();
+ if(preview)seasonal=preview;
  const size_t seasonReserve=seasonal?size_t(24+f.tier*24):0;
  const size_t cap=curtain.cap-seasonReserve;
  const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
@@ -1472,9 +1479,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve);
  struct Cue{float x,y,r,alpha;};std::array<Cue,12> cues{};size_t nCues=0;float visibleCue=0.f;
  if(ambientLyricsProtection.load()&&enabled.load()&&playbackVisualAlpha.load()>.05f&&scene.world==view.world&&scene.player==view.player&&now-lastDraw.load()<250){
-  for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const Vec3 rel=p.visualAnchor-cam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp(p.width/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
+  for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const Vec3 rel=p.visualAnchor-visualCam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp(p.width/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
  }
- auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-cam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];gain=std::min(gain,lyra_ambient::lyricClearance(std::hypot(dot(rel,basis.right)/z-c.x,dot(rel,basis.up)/z-c.y),c.r,c.alpha));}return gain;};
+ auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];gain=std::min(gain,lyra_ambient::lyricClearance(std::hypot(dot(rel,basis.right)/z-c.x,dot(rel,basis.up)/z-c.y),c.r,c.alpha));}return gain;};
  auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f}){
   if(count>=limit||*std::max_element(alpha.begin(),alpha.end())<=.008f)return;
   for(auto& v:alpha)v=std::clamp(v,0.f,1.f);
@@ -1512,7 +1519,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   // and visibility calculations when the pass has exhausted its quota.
   if(count>=limit)continue;
   const Vec3 pos{p.x,p.y+.15f*std::sin(f.t*.8f+p.phase),p.z};
-  const Vec3 rel=pos-cam;const float depth=dot(rel,basis.forward);
+  const Vec3 rel=pos-visualCam;const float depth=dot(rel,basis.forward);
   const float visibility=lyra_ambient::softView(depth,dot(rel,basis.right),dot(rel,basis.up))*lyra_ambient::fade((std::sqrt(magnitude2(rel))-.65f)/.85f);
   if(visibility<=.001f)continue;
   const float d=std::hypot(pos.x-f.fieldCenter.x,pos.z-f.fieldCenter.z);
@@ -1550,10 +1557,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const float y=height+std::min(radius,90.f)*lyra_sky::curtainLift(ang,f.waveTime,k,segments);
     const Vec3 base=center+Vec3{std::cos(ang)*rr,y,std::sin(ang)*rr};
     const float rise=h*(.80f+.16f*std::sin(ang*(segments>=24?5.f:2.f)+f.waveTime*.24f)+.04f*std::sin(ang*2.f-f.waveTime*.13f+k))*(1.f+.10f*reaction[0]);
-    auto visible=[&](Vec3 pos){const Vec3 rel=pos-cam;return lyra_ambient::softView(dot(rel,basis.forward),dot(rel,basis.right),dot(rel,basis.up));};
+    auto visible=[&](Vec3 pos){const Vec3 rel=pos-visualCam;return lyra_ambient::softView(dot(rel,basis.forward),dot(rel,basis.right),dot(rel,basis.up));};
     const Vec3 mid=base+Vec3{0,rise*.5f,0};
     const float margin=std::min(24.f,radius*3.14159265f/segments);
-    const Vec3 rel=mid-cam;const float vx=dot(rel,basis.right),vy=dot(rel,basis.up);
+    const Vec3 rel=mid-visualCam;const float vx=dot(rel,basis.right),vy=dot(rel,basis.up);
     const float segmentVis=lyra_ambient::softView(dot(rel,basis.forward)+margin*.25f,
      std::copysign(std::max(0.f,std::abs(vx)-margin),vx),std::copysign(std::max(0.f,std::abs(vy)-margin),vy));
     const float vis=std::max({visible(base),visible(mid),visible(base+Vec3{0,rise,0}),segmentVis});
@@ -1584,8 +1591,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const size_t skyEnd=std::min(cap-groundReserve,count+skyReserve);
   const Vec3 anchor=skyCenter;
   auto polarSky=[&](float angle,float r,float y){return anchor+Vec3{std::cos(angle)*r,y,std::sin(angle)*r};};
-  auto visibilityAt=[&](Vec3 p){const Vec3 rel=p-cam;return lyra_ambient::softView(dot(rel,basis.forward),dot(rel,basis.right),dot(rel,basis.up))*protect(p);};
-  auto line=[&](Vec3 p,Vec3 q,float width,lm_lyrics_fx::Color rgb,float alpha){const Vec3 side=normalized(cross(q-p,normalized((p+q)*.5f-cam)))*width;emitGradient(p-side,q-side,q+side,p+side,rgb,{alpha,alpha,alpha,alpha});};
+  auto visibilityAt=[&](Vec3 p){const Vec3 rel=p-visualCam;return lyra_ambient::softView(dot(rel,basis.forward),dot(rel,basis.right),dot(rel,basis.up))*protect(p);};
+  auto line=[&](Vec3 p,Vec3 q,float width,lm_lyrics_fx::Color rgb,float alpha){const Vec3 side=normalized(cross(q-p,normalized((p+q)*.5f-visualCam)))*width;emitGradient(p-side,q-side,q+side,p+side,rgb,{alpha,alpha,alpha,alpha});};
   for(unsigned effect=0;effect<5;++effect){
    if(!(skyMask&(1U<<effect)))continue;
    const size_t share=lyra_sky::weightedQuota(skyReserve,skyMask,effect);
@@ -1606,14 +1613,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     for(int j=0;j<clouds;++j){
      const float ang=lyra_sky::slotAngle(unsigned(j))+.012f*clock;
      const Vec3 p=polarSky(ang,radius,altitude+3.f*std::sin(ang*3));
-     cloud[j]={p,ang,magnitude2(p-cam),0.f};
+     cloud[j]={p,ang,magnitude2(p-visualCam),0.f};
     }
     // Render far-to-near within this effect; skip invisible clouds before spending quota.
     std::sort(cloud.begin(),cloud.begin()+clouds,[](const Cloud& a,const Cloud& b){return a.dist>b.dist;});
     const float sz=std::max(3.f,radius*.25f*size*(1.f+.14f*reaction[1])),depth=sz*ambientNebulaDepth.load()*.01f;
     int visibleClouds=0;
     for(int ci=0;ci<clouds;++ci){
-     auto& cl=cloud[ci];const Vec3 p=cl.p,rel=p-cam;const float z=dot(rel,basis.forward);
+     auto& cl=cloud[ci];const Vec3 p=cl.p,rel=p-visualCam;const float z=dot(rel,basis.forward);
      const float margin=sz*1.5f+depth*.45f;
      const float side=dot(rel,basis.right),up=dot(rel,basis.up);
      const float v=lyra_ambient::softView(z+margin*.4f,std::copysign(std::max(0.f,std::abs(side)-margin),side),std::copysign(std::max(0.f,std::abs(up)-margin),up))*protect(p);
@@ -1627,7 +1634,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      if(v<.015f||count>=limit)continue;
      if(skip>0){--skip;continue;}
      if(!usable||limit-count<size_t(usable*wedges))break;
-     const Vec3 p=cl.p,rel=p-cam;
+     const Vec3 p=cl.p,rel=p-visualCam;
      const Vec3 normal=magnitude2(rel)>.001f?normalized(rel):basis.forward;
      const Vec3 horizontal=std::abs(normal.y)>.96f?basis.right:normalized(cross(Vec3{0,1,0},normal)),vertical=normalized(cross(normal,horizontal));
      const Vec3 depthAxis{std::cos(cl.angle),0.f,std::sin(cl.angle)},tangent{-std::sin(cl.angle),0.f,std::cos(cl.angle)};
@@ -1649,7 +1656,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     }
    }else if(effect==1){ // Deterministic repeating meteors with a tapered trail.
     const int meteors=std::max(1,int(std::ceil(f.celestialCount[effect])));
-    for(int j=0;j<meteors;++j){const float seed=lyra_ambient::rand01(991U+unsigned(j)*19U),phase=lyra_sky::periodic(clock+seed*23.f,9.f+seed*8.f);if(phase>.28f)continue;const float q=phase/.28f,ang=lyra_sky::tau*seed;const Vec3 p=polarSky(ang,radius,altitude)+Vec3{q*radius*.25f*size,-q*radius*.15f*size,q*radius*.13f*size};const Vec3 tail=p-Vec3{radius*.12f*size,-radius*.09f*size,radius*.06f*size};const float gain=power*lyra_sky::meteorEnvelope(q)*visibilityAt(p)*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);const auto rgb=lyra_sky::shade(f.effectPalettes[effect+1],j%3,.7f);const Vec3 side=basis.up*(radius*.003f*size);emitGradient(tail,p-side,p+side,tail,rgb,{0.f,gain,gain,0.f});billboard(p,radius*.004f*size,1.f,rgb,gain);}
+    for(int j=0;j<meteors;++j){const float seed=lyra_ambient::rand01(991U+unsigned(j)*19U),phase=lyra_sky::periodic(clock+seed*23.f,9.f+seed*8.f);if(phase>.28f)continue;const float q=phase/.28f,ang=lyra_sky::tau*seed;const float heading=ang+lyra_sky::tau*lyra_ambient::rand01(1733U+unsigned(j)*47U);const Vec3 direction{std::cos(heading),-.48f-.25f*seed,std::sin(heading)};const Vec3 travel=direction*(radius*.28f*size);const Vec3 p=polarSky(ang,radius,altitude)+travel*q;const Vec3 tail=p-travel*(.32f+.18f*seed);const float gain=power*lyra_sky::meteorEnvelope(q)*visibilityAt(p)*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);const auto rgb=lyra_sky::shade(f.effectPalettes[effect+1],j%3,.7f);const Vec3 side=normalized(cross(direction,normalized(p-visualCam)))*(radius*.003f*size);emitGradient(tail-side*.08f,p-side,p+side,tail+side*.08f,rgb,{0.f,gain,gain,0.f});billboard(p,radius*.004f*size,1.f,rgb,gain);}
    }else if(effect==2){ // Small linked star figures on a world-space arc.
     const int clusters=std::max(1,int(std::ceil(f.celestialCount[effect])));
     for(int j=0;j<clusters;++j){const float a=lyra_sky::slotAngle(unsigned(j))+.01f*clock;const Vec3 center=polarSky(a,radius,altitude);std::array<Vec3,5> stars{};const Vec3 tangent{-std::sin(a),0,std::cos(a)};for(int k=0;k<5;++k){const float q=lyra_sky::tau*k/5.f+float(j)*.73f;const float r=(.075f+.025f*lyra_ambient::rand01(123U+unsigned(j)*11U+unsigned(k)))*radius*size;stars[k]=center+tangent*(std::cos(q)*r)+Vec3{0,std::sin(q)*r*.75f,0};}const auto rgb=lyra_sky::shade(f.effectPalettes[effect+1],j%3,.6f);for(int k=0;k<5;++k){const float v=power*visibilityAt(stars[k])*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);billboard(stars[k],radius*.0035f*size,1.f,rgb,v*.85f);if(k<4)line(stars[k],stars[k+1],radius*.0009f*size,rgb,v*.32f);}}
@@ -2941,20 +2948,19 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const Vec3 cineUp{cinematicView.ux,cinematicView.uy,cinematicView.uz};
     const Vec3 cineRight=normalized({cineForward.y*cineUp.z-cineForward.z*cineUp.y,cineForward.z*cineUp.x-cineForward.x*cineUp.z,cineForward.x*cineUp.y-cineForward.y*cineUp.x});
     // Filter only cinematic depth; normal placement retains its own motion solver.
-    static thread_local float cineFilteredDepth=4.f;
+    static thread_local lyra_cine_lyrics::Controls cineControls;
     static thread_local int cineLastShot=-1;
-    static thread_local float cineSide=1.f;
+    static thread_local float cineWantedSide=1.f;
     if(cinematicLyrics){
         const Vec3 subject=view.position+Vec3{0,1.25f,0};
         const float measured=std::clamp(dot(subject-cineCam,cineForward),2.5f,6.f);
-        if(identityReset||!std::isfinite(cineFilteredDepth))cineFilteredDepth=measured;
-        else cineFilteredDepth+=(measured-cineFilteredDepth)*(1.f-std::exp(-std::clamp(scene.frameMs,1.f,100.f)*.012f));
         if(identityReset||cineLastShot!=cinematicView.shot){
             const float avatarX=dot(subject-cineCam,cineRight)/measured;
-            cineSide=std::abs(avatarX)>.055f?(avatarX>0?-1.f:1.f):((cinematicView.shot%2)?1.f:-1.f);
+            cineWantedSide=std::abs(avatarX)>.055f?(avatarX>0?-1.f:1.f):((cinematicView.shot%2)?1.f:-1.f);
             cineLastShot=cinematicView.shot;
         }
-    }
+        cineControls.update(measured,lyra_camera::get("cineLyricSize"),lyra_camera::get("cineLyricTarget"),lyra_camera::get("cineLyricLens"),cineWantedSide,scene.frameMs,identityReset);
+    } else cineControls.ready=false;
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Three vertically stacked segments leave room for readable lyric glyphs.
         if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-2)))return;
@@ -2973,6 +2979,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(const auto& p:panel.pixels){loX=std::min(loX,p.x);hiX=std::max(hiX,p.x);loY=std::min(loY,p.y);hiY=std::max(hiY,p.y);}
             panel.cineGlyphWidth=std::max(1.f,hiX-loX+1.f);
             panel.cineGlyphHeight=std::max(1.f,hiY-loY+1.f);
+            panel.cineGlyphCenterX=(loX+hiX+.98f)*.5f;
+            panel.cineGlyphCenterY=(loY+hiY-.98f)*.5f;
         }
         const auto style=panelStyle(panel);
         const bool glyphEffect=panel.progressiveScript||(layered?(directPanel(panel)?panelDirection(panel).entrance:lyricV2Entrance.load())==5:
@@ -3131,25 +3139,19 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
         if(cinematicLyrics){
-            const float depth=cineFilteredDepth;
+            const float depth=cineControls.depth;
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
             const float lane=family==2?.33f:family==1?.35f:.32f;
             const float row=float((panel.partIndex%3+3)%3);
-            anchor=cineCam+cineForward*depth+cineRight*(cineSide*depth*lane)+cineUp*(depth*(.24f-row*.24f-(panel.reading?.105f:0.f)));
+            anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*.24f-(panel.reading?.105f:0.f))*cineControls.lens);
             // The original 0.112-depth width cap canceled almost every slider
             // increase. Derive size from a reference angular glyph height,
             // independent of normal motion/screen fit. Width remains bounded.
             const float nominal=std::max(.0001f,panel.pixelScale*float(panel.fontPercent)*.01f);
             const float glyphWidth=panel.cineGlyphWidth>0.f?panel.cineGlyphWidth:std::max(1.f,panel.width/nominal);
             const float glyphHeight=panel.cineGlyphHeight>0.f?panel.cineGlyphHeight:std::max(4.f,glyphWidth/float(std::max<size_t>(1,panel.letters))*1.55f);
-            const float multiplier=float(lyra_camera::get("cineLyricSize"))*.01f;
-            const bool adapt=lyra_camera::get("cineLyricAdaptive")!=0;
-            const float reference=adapt?depth:4.f;
-            const float target=float(lyra_camera::get("cineLyricTarget"))*.01f;
             const float animation=std::clamp(scale/std::max(.0001f,baseScale),.50f,1.30f);
-            const float height=reference*target*multiplier*(panel.reading?.50f:1.f);
-            scale=std::min(height/glyphHeight,depth*.58f/glyphWidth)*animation;
-            scale=std::min(scale,depth*(panel.reading?.070f:.135f)/glyphHeight);
+            scale=lyra_cine_lyrics::glyphScale(cineControls,glyphWidth,glyphHeight,panel.reading,lyra_camera::get("cineLyricAdaptive")!=0,animation);
         }
         if(classic)
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
@@ -3248,7 +3250,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const bool outline=pass==0;
             if(outline&&typography==3)continue;
             const Vec3 shadowShift=outline&&typography==1?right*(scale*.95f)-up*(scale*1.25f):Vec3{};
-            const auto origin=anchor-cam+up*(lift-panel.glyphCenterY*scale)+drawFacing*(outline?0.f:.001f)+shadowShift;
+            const auto origin=anchor-cam+up*(lift-(cinematicLyrics?panel.cineGlyphCenterY:panel.glyphCenterY)*scale)-right*(cinematicLyrics?panel.cineGlyphCenterX*scale:0.f)+drawFacing*(outline?0.f:.001f)+shadowShift;
             const auto& pixels=outline?panel.outline:panel.pixels;
             for(size_t pixelIndex=0;pixelIndex<pixels.size();++pixelIndex){
                 if(outline&&pixelIndex%panel.outlineStride!=0)continue;
