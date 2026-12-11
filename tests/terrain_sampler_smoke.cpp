@@ -16,11 +16,12 @@ int main(){
     // Camera clearance is positive-only and must not classify empty samples as solid.
     assert(!cameraObstructed(empty,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
     assert(!cameraObstructed(open,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
-    assert(cameraObstructed(room,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
+    assert(cameraObstructed(room,0.5f,64.5f,0.5f,5.5f,64.5f,0.5f));
+    assert(!cameraObstructed(room,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f)); // no sampled solid at this height
     assert(!cameraObstructed(room,0.5f,65.5f,0.5f,1.5f,65.5f,0.5f));
     assert(cameraObstructed(covered,0.5f,65.5f,0.5f,0.5f,69.5f,0.5f));
     assert(cameraObstructed(open,0.5f,65.5f,0.5f,0.5f,63.5f,0.5f));
-    assert(cameraObstructed(room,5.5f,65.5f,0.5f,0.5f,65.5f,0.5f));
+    assert(cameraObstructed(room,5.5f,64.5f,0.5f,0.5f,64.5f,0.5f));
     auto low=run([](BlockPos){return false;},2);assert(low.queries<empty.queries);
     assert(budget(2,false).queries<budget(0,false).queries&&budget(0,true).radius<budget(0,false).radius);
     assert(budget(0,false).intervalMs>=100&&budget(2,false).intervalMs>=300);
