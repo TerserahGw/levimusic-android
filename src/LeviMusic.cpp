@@ -6310,7 +6310,11 @@ private:
                     const float bar=l.h*lyra_camera::get("cineBarSize")*.01f;
                     const float em=l.w*.90f/std::max(1.f,bar*.52f*lyra_camera::get("cineLetterSize")*.01f);
                     if(bar>=24.f&&letter.width>em*1.55f){
-                        const auto rows=lm_hud_layout::wrap(item.line,std::max(em,letter.width*.54f),2,[&](const std::string& value){return hudWidth(value,1.f);});
+                        struct LetterWrapCache{std::string text;float width=0;std::vector<lm_hud_layout::Row> rows;};
+                        static thread_local LetterWrapCache cached;
+                        const float wrapWidth=std::max(em,letter.width*.54f);
+                        if(cached.text!=item.line||std::abs(cached.width-wrapWidth)>.1f){cached.text=item.line;cached.width=wrapWidth;cached.rows=lm_hud_layout::wrap(item.line,wrapWidth,2,[&](const std::string& value){return hudWidth(value,1.f);});}
+                        const auto& rows=cached.rows;
                         if(rows.size()==2){
                             const auto sungSize=letter.sung.size();
                             auto prefix=[&](const auto& row){return row.text.substr(0,lm_hud_layout::safePrefix(row.text,sungSize>row.offset?sungSize-row.offset:0));};
@@ -6325,9 +6329,14 @@ private:
             lyra_camera::setCue(cue,std::move(letter));
         }
         const int season=lm_world3d::activeSeason();
-        const uint32_t ambientPrimary=season==1?0xFF176748U:season==2?0xFF866022U:paletteColor(ambientPalette[0]);
-        const uint32_t ambientSecondary=season==1?0xFFA73544U:season==2?0xFF344A91U:paletteColor(ambientPalette[1]);
-        const uint32_t ambientAccent=season==1?0xFFDFFFEAU:season==2?0xFFFFD780U:paletteColor(ambientPalette[2]);
+        struct SeasonUi{int kind=0;float mix=0.f;};
+        static thread_local SeasonUi eventUi;
+        if(season&&eventUi.kind!=season){eventUi.kind=season;eventUi.mix=0.f;}
+        eventUi.mix=lyra_ambient::approach(eventUi.mix,season?1.f:0.f,visualDt,1.2f);
+        const float seasonBlend=lyra_ambient::fade(eventUi.mix);
+        const uint32_t ambientPrimary=mixColor(paletteColor(ambientPalette[0]),eventUi.kind==1?0xFF176748U:0xFF866022U,seasonBlend);
+        const uint32_t ambientSecondary=mixColor(paletteColor(ambientPalette[1]),eventUi.kind==1?0xFFA73544U:0xFF344A91U,seasonBlend);
+        const uint32_t ambientAccent=mixColor(paletteColor(ambientPalette[2]),eventUi.kind==1?0xFFDFFFEAU:0xFFFFD780U,seasonBlend);
         lm_world3d::lyricCoverColors[0]=ambientPrimary;lm_world3d::lyricCoverColors[1]=ambientSecondary;lm_world3d::lyricCoverColors[2]=ambientAccent;
         const uint32_t ambientDeep=mixColor(ambientPrimary,0xFF080A0FU,.72f);
         const uint32_t ambientPanel=mixColor(ambientSecondary,0xFF11141AU,.66f,239);
@@ -6741,7 +6750,7 @@ private:
                 colors.soft=mixColor(colors.soft,ambientSoft,colorBlend);
                 colors.secondary=mixColor(colors.secondary,ambientSecondary,colorBlend);
                 colors.tick=now;
-                box({left,y,width,height},withAlpha(season?mixColor(0xFF16191FU,ambientPrimary,.38f):0x16191fU,int(alpha*235.f)),height*.5f);
+                box({left,y,width,height},withAlpha(mixColor(0xFF16191FU,ambientPrimary,.38f*seasonBlend),int(alpha*235.f)),height*.5f);
                 const float inset=std::min(1.5f*u,height*.05f);
                 // Only inner color responds; layout and text geometry remain unchanged.
                 static float musicGlow=0.f;static int64_t musicAt=0;
