@@ -159,6 +159,7 @@ std::atomic<int> cineLyrics{1};
 std::atomic<int> cineLyricSize{250};
  std::atomic<int> cineLyricAdaptive{1};
  std::atomic<int> cineLyricTarget{5};
+ std::atomic<int> cineLyricLens{70};
 std::atomic<int> cineHideHud{0};
 uint64_t idleMs(){return uint64_t(cineDelay.load())*1000;}
 uint64_t fadeMs(){return uint64_t(cineFadeMs.load());}
@@ -325,13 +326,13 @@ uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
 void selectScene(uint64_t now){
     const int group=cineStyle.load();
-    for(int i=0;i<lyra_cine::shotCount;++i){test.scene=test.director.next(test.randomState);if(group==0||lyra_cine::family(test.scene)==group-1)break;}
+    test.scene=test.director.next(test.randomState,group);
     test.sceneSince=now;test.sceneFade=fadeMs();
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%11)-5,15,60);
     test.sceneMs=uint64_t(std::clamp(duration*100000/cineSpeed.load(),7500,120000));
     test.sceneAzimuth=Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
-    log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,lyra_cine::shotCount,test.variation.radius,test.variation.height);
+    log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,test.director.count,test.variation.radius,test.variation.height);
 }
 bool poseMoved(const PlayerPose& a,const PlayerPose& b){
     return a.actor!=b.actor||a.world!=b.world||dist(a.pos,b.pos)>.035f||
@@ -638,6 +639,7 @@ bool set(std::string_view key,int value){
  if(key=="cineLyricSize"){cineLyricSize=std::clamp(value,50,1000);return true;}
  if(key=="cineLyricAdaptive"){cineLyricAdaptive=std::clamp(value,0,1);return true;}
  if(key=="cineLyricTarget"){cineLyricTarget=std::clamp(value,2,12);return true;}
+ if(key=="cineLyricLens"){cineLyricLens=std::clamp(value,45,110);return true;}
  if(key=="cineHideHud"){cineHideHud=std::clamp(value,0,1);return true;}
  return false;
 }
@@ -660,6 +662,7 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineLyricSize")return cineLyricSize.load();
  if(key=="cineLyricAdaptive")return cineLyricAdaptive.load();
  if(key=="cineLyricTarget")return cineLyricTarget.load();
+ if(key=="cineLyricLens")return cineLyricLens.load();
  if(key=="cineHideHud")return cineHideHud.load();
  return 0;
 }
