@@ -41,6 +41,18 @@ inline bool restrictedTerrain(const lyra_terrain::Result& t,bool water){
  return water||t.kind==lyra_terrain::Kind::Underwater||t.kind==lyra_terrain::Kind::Room||
      t.kind==lyra_terrain::Kind::Cave||t.kind==lyra_terrain::Kind::Covered;
 }
+// The audited water query is contact-level evidence, not independently
+// validated head submersion. Preserve the camera's enclosure and motion
+// guards, but do not end a stationary shot solely on this ambiguous flag.
+inline bool cameraTerrainRestricted(const lyra_terrain::Result& t){
+ return t.kind==lyra_terrain::Kind::Room||t.kind==lyra_terrain::Kind::Cave||t.kind==lyra_terrain::Kind::Covered;
+}
+inline float trackCardAlpha(uint64_t now,uint64_t start,uint64_t ready,int duration,bool enabled){
+ if(!enabled||!start||now<start||now-start>16000)return 0.f;
+ const float enter=std::clamp(float(now-start)/350.f,0.f,1.f);
+ const float exit=ready&&now>=ready?std::clamp(float(int64_t(std::clamp(duration,1000,6000))-int64_t(now-ready))/450.f,0.f,1.f):1.f;
+ const float a=std::min(enter,exit);return a*a*(3.f-2.f*a);
+}
 // A bounded camera dolly, not a native FOV/projection write.
 inline float dollyTarget(const Cue& c,int dynamics){
  const float energy=std::isfinite(c.energy)?std::clamp(c.energy,0.f,1.f):0.f;
