@@ -3147,6 +3147,7 @@ public:
                 out+="]}";
             }
         }
+        out+=",\"season\":"+std::to_string(lm_world3d::activeSeason());
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         out+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()))+",\"cineCompatible\":"+boolean(lyra_camera::compatible())+",\"cineStatus\":"+jsonQuoted(lyra_camera::status());
         for(const auto& row:quickSettings){
@@ -5156,7 +5157,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineLetterLyrics");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
@@ -6310,9 +6311,10 @@ private:
             }
             lyra_camera::setCue(cue,std::move(letter));
         }
-        const uint32_t ambientPrimary=paletteColor(ambientPalette[0]);
-        const uint32_t ambientSecondary=paletteColor(ambientPalette[1]);
-        const uint32_t ambientAccent=paletteColor(ambientPalette[2]);
+        const int season=lm_world3d::activeSeason();
+        const uint32_t ambientPrimary=season==1?0xFF176748U:season==2?0xFF866022U:paletteColor(ambientPalette[0]);
+        const uint32_t ambientSecondary=season==1?0xFFA73544U:season==2?0xFF344A91U:paletteColor(ambientPalette[1]);
+        const uint32_t ambientAccent=season==1?0xFFDFFFEAU:season==2?0xFFFFD780U:paletteColor(ambientPalette[2]);
         lm_world3d::lyricCoverColors[0]=ambientPrimary;lm_world3d::lyricCoverColors[1]=ambientSecondary;lm_world3d::lyricCoverColors[2]=ambientAccent;
         const uint32_t ambientDeep=mixColor(ambientPrimary,0xFF080A0FU,.72f);
         const uint32_t ambientPanel=mixColor(ambientSecondary,0xFF11141AU,.66f,239);
@@ -6726,7 +6728,7 @@ private:
                 colors.soft=mixColor(colors.soft,ambientSoft,colorBlend);
                 colors.secondary=mixColor(colors.secondary,ambientSecondary,colorBlend);
                 colors.tick=now;
-                box({left,y,width,height},withAlpha(0x16191fU,int(alpha*235.f)),height*.5f);
+                box({left,y,width,height},withAlpha(season?mixColor(0xFF16191FU,ambientPrimary,.38f):0x16191fU,int(alpha*235.f)),height*.5f);
                 const float inset=std::min(1.5f*u,height*.05f);
                 // Only inner color responds; layout and text geometry remain unchanged.
                 static float musicGlow=0.f;static int64_t musicAt=0;
