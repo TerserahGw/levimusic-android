@@ -2387,6 +2387,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineDelay","AFK delay (seconds)",20,10,180,false},
     {"cineStyle","Shot family",20,0,4,false},
     {"cineSpeed","Camera speed (%)",20,50,200,false},
+    {"cineSmoothing","Camera motion smoothing (%)",20,0,100,false},
+    {"cineTransitionMs","Shot transition duration (ms)",20,400,5000,false},
     {"cineDuration","Shot duration (seconds)",20,15,60,false},
     {"cineMusicOnly","Only while playing music",20,0,1,true},
     {"cineResume","Auto Resume",20,0,1,true},
@@ -3430,6 +3432,8 @@ public:
             savedSettings_.try_emplace("cineDelay","30");
             savedSettings_.try_emplace("cineStyle","0");
             savedSettings_.try_emplace("cineSpeed","100");
+            savedSettings_.try_emplace("cineSmoothing","85");
+            savedSettings_.try_emplace("cineTransitionMs","1800");
             savedSettings_.try_emplace("cineDuration","25");
             savedSettings_.try_emplace("cineMusicOnly","true");
             savedSettings_.try_emplace("cineResume","true");
@@ -5124,7 +5128,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
