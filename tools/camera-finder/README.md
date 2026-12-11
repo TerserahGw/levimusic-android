@@ -1,15 +1,16 @@
-# Aurelis Camera Finder Dev12 (0.12.0)
+# Aurelis Camera Finder Dev13 (0.13.0)
 
-Experimental automatic repeat AFK camera on exact Minecraft 1.26.70.3 ARM64. Enabled by installing/enabling this standalone research mod. No CameraTest.txt or activation command is used; disable the mod in LeviLauncher to turn it off. Other native mods disabled; use a disposable open flat local world.
+Final planned standalone camera research iteration based on device-validated Dev12. Exact Minecraft 1.26.70.3 ARM64 only for cinematic. Automatic on mod enable, no activation command. No release/tag; not integrated into Lyra.
 
-After validated tick/render warm-up and 10 seconds with stable player pose, raw camera quaternion/position and native perspective, a full-screen black overlay fades in over 800 ms. The Dev11 temporary perspective override and hand suppression settle under black, then a player-centered scene fades in. Eight shot paths (classic, elevated, low angle, spiral, dolly, arc, wide, crane), random nonconsecutive style, random azimuth/direction, 20–35 s per shot. Black fades across scene cuts; same player focus. Manual movement/rotation/perspective change immediately releases camera control, then a short 650 ms reveal, and idle detection restarts. World/frame/identity loss clears everything without fade. Fatal native validation errors stop for the process, not automatically retry.
+24 distinct paths across four shot families. Shuffle bag covers all 24 before refill, prefers family alternation, avoids adjacent duplicates. Procedural distance/height/travel/angle/direction/framing variation. Quintic motion, restrained roll and framing, endpoint-stationary drift, 18–35s shots. Player anchor retained. Animated black letterbox bars (9% of screen height each edge), black fade 800ms, black hold 160ms before and after cut. Exit returns native control immediately, reveals gameplay and removes bars within 650ms. Overlay clears on stale render, disable or world loss.
 
-Overlay uses the pinned preloader ModMenu RectFilled HUD API. Its visibility and layer ordering still need device validation. Native full Hide UI (hotbar, touch controls, etc.) is NOT implemented; no verified binding. First-person hand suppression retained. Idle uses pose/angle and perspective changes, not every touch/button event; input with no pose change is not yet detected. No collision avoidance. Avoid walls, tunnels, combat, multiplayer or steep terrain. Do not rely on automatic AFK during normal gameplay yet. All transforms retain exact binary, owner, paired epoch and 10-block displacement guards. Original renderer/player positions are not written. 
+World render: same Dev12 native view transform and paired basis, no actor or renderer position writes. Conservative distance envelope (horizontal path <=5 blocks, height relative to focus -0.35..3.15, native-to-desired <=9.8) and measured final view/basis guard; two consecutive inconsistent sampled frames trigger native restoration and idle retry. This does NOT change frustum/chunk culling, force chunk loading, or guarantee all loaded terrain renders from every direction. Visual coverage needs Android testing. No verified collision or Hide UI binding; first-person hand suppression retained. No native FOV changes. Input detection remains pose/raw camera/perspective (entry motion guard added); menu-only or buttons without pose change not independently covered. Fatal native errors stop for process. Test flat open local world with other native mods OFF.
 
-Test: install, enter flat open world, idle, observe 2–3 scenes, move camera, idle again, repeat in other perspectives. Quit fully before copying data/CameraDebug.txt. No release/tag. Source build includes standalone scene math test.
- 
-Dev11 reference: BedrockTools MIT, QYCottage/BedrockTools, perspective and hand rendering signatures; exact audited binary and existing local-player binding.
+CI checks 24-shot coverage, adjacent duplicates, geometry, transition timing, bars and displacement envelope, then ARM64 build/package. Test idle ~10s after warmup, watch multiple shots, verify bars/fade/world visibility, move camera and verify restore + idle retry, test all perspectives, quit before copying data/CameraDebug.txt. No activation command.
+
+Dev11 reference: BedrockTools MIT, QYCottage/BedrockTools, perspective and hand rendering signatures.
 ## Reference license notice
+
 
 
 MIT License

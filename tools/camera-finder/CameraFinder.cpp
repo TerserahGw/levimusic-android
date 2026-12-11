@@ -27,7 +27,7 @@
 #include "NativeProbeGuard.hpp"
 
 // Assembly probes preserve AAPCS64 arguments and tail-call the original;
-// no guessed C++ prototype. Dev12 adds repeatable AFK sessions and varied camera paths.
+// no guessed C++ prototype. Dev13 retains the validated Dev12 AFK controller with a 24-shot director and letterbox.
 extern "C" {
 __attribute__((visibility("hidden"))) void* finder_setup_origin=nullptr;
 __attribute__((visibility("hidden"))) void* finder_transform_origin=nullptr;
@@ -138,7 +138,7 @@ std::atomic<uint64_t> playerHeartbeat{0},renderHeartbeat{0},perspectiveAt{0},for
 std::atomic<uintptr_t> perspectiveOwner{0};
 std::atomic<int> nativePerspective{-1},expectedNativeMode{-1};
 std::atomic<bool> forceThird{false};
-std::atomic<int> fadeAlpha{0};
+std::atomic<int> fadeAlpha{0},letterboxAmount{0};
 std::atomic<uint64_t> sessionGeneration{0};
 std::atomic<bool> overlayReady{false};
 constexpr std::string_view FadeModule="aurelis.camera.finder.fade";
@@ -225,6 +225,11 @@ struct InputTest {
     int idleMode=-1,scene=-1;
     unsigned session=0;
     uint32_t randomState=0x7c39251du;
+    lyra_cine::Director director{};
+    lyra_cine::Variation variation{};
+    int exitBars=0;
+    unsigned coherenceFaults=0,coherenceSamples=0;
+    float maxViewError=0;
     float sceneProgress=0,sceneAzimuth=0;
     int sceneDirection=1;
     Vec lastPos{},expectedForward{},originalForward{},expectedUp{},originalUp{},expectedPos{};
@@ -288,7 +293,7 @@ Input lookAt(Input native,Vec direction){
 }
 void clearAngles(){test.yaw=0;test.pitch=0;test.roll=0;test.shift=0;test.requestedShift={};test.pairOk=false;test.pendingOutput=0;}
 void stopTest(const char* why){
-    forceThird=false;fadeAlpha=0;testFinished=true;test.stage=4;clearAngles();
+    forceThird=false;fadeAlpha=0;letterboxAmount=0;testFinished=true;test.stage=4;clearAngles();
     log("AFK fatal stop: %s A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu input_rejects=%llu; renderer position writes=0",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected,(unsigned long long)test.rejected);
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
@@ -297,19 +302,20 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
+    test.exitBars=letterboxAmount.load();
     fadeAlpha=wasActive&&fade?255:0;
+    if(!wasActive||!fade)letterboxAmount=0;
+    test.coherenceFaults=0;
     if(wasActive)log("AFK exit session=%u reason=%s; perspective restored; auto-resume after %llu ms",test.session,why,(unsigned long long)IdleMs);
 }
-uint32_t randomNext(){
-    auto& x=test.randomState;x^=x<<13;x^=x>>17;x^=x<<5;return x;
-}
+uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
+float randomUnit(){return float(randomNext()%10001)/10000.f;}
 void selectScene(uint64_t now){
-    int next=int(randomNext()%8);
-    if(next==test.scene)next=(next+1+int(randomNext()%7))%8;
-    test.scene=next;test.sceneSince=now;test.sceneMs=20000+randomNext()%15001;
-    test.sceneAzimuth=Tau*float(randomNext()%10000)/10000.f;
-    test.sceneDirection=(randomNext()&1)?1:-1;
-    log("AFK scene session=%u style=%s duration_ms=%llu direction=%d",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection);
+    test.scene=test.director.next(test.randomState);
+    test.sceneSince=now;test.sceneMs=18000+randomNext()%17001;
+    test.sceneAzimuth=Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
+    test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
+    log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,lyra_cine::shotCount,test.variation.radius,test.variation.height);
 }
 bool poseMoved(const PlayerPose& a,const PlayerPose& b){
     return a.actor!=b.actor||a.world!=b.world||dist(a.pos,b.pos)>.035f||
@@ -326,7 +332,7 @@ void advanceTest(const Sample& s,uint64_t now){
         if(test.stage==1||test.stage==3)++test.pauses;
         leaveCinematic("world/owner/frame guard",now,false);
         test.validFrames=0;test.owner=0;test.lastRender=0;test.rawValid=false;
-        renderHeartbeat=0;return;
+        renderHeartbeat=0;letterboxAmount=0;return;
     }
     renderHeartbeat=now;test.owner=s.rp;test.lastRender=now;test.lastPos=s.pos;
     if(test.validFrames<120){++test.validFrames;test.idleValid=false;return;}
@@ -334,7 +340,8 @@ void advanceTest(const Sample& s,uint64_t now){
     if(test.stage==4){
         const auto age=now-test.phaseSince;
         fadeAlpha=int(255.f*(1.f-smooth01(float(age)/float(ExitMs))));
-        if(age>=ExitMs){test.stage=0;fadeAlpha=0;test.idleValid=false;}
+        letterboxAmount=int(float(test.exitBars)*(1.f-smooth01(float(age)/float(ExitMs))));
+        if(age>=ExitMs){test.stage=0;fadeAlpha=0;letterboxAmount=0;test.idleValid=false;}
         return;
     }
     if(test.stage==1||test.stage==3){
@@ -345,6 +352,10 @@ void advanceTest(const Sample& s,uint64_t now){
         if(test.stage==1){
             const auto age=now-test.phaseSince;
             fadeAlpha=int(255.f*smooth01(float(age)/800.f));
+            letterboxAmount=int(1000.f*smooth01(float(age)/800.f));
+            if(!test.start&&(nativePerspective.load()!=test.idleMode||dist(test.idleCam,test.rawPos)>.065f||dot(test.idleForward,test.rawForward)<.99985f||dot(test.idleUp,test.rawUp)<.99985f)){
+                leaveCinematic("camera activity during entry",now);return;
+            }
             if(age>=800&&!forceThird.load()){
                 if(test.start){leaveCinematic("perspective override lost during entry",now);return;}
                 const int mode=nativePerspective.load();
@@ -365,7 +376,7 @@ void advanceTest(const Sample& s,uint64_t now){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
         auto age=now-test.sceneSince;
-        if(age>=test.sceneMs+1600){
+        if(age>=test.sceneMs+lyra_cine::transitionMs){
             selectScene(now);age=0;
         }
         const auto scene=lyra_cine::timeline(age,test.sceneMs);
@@ -373,10 +384,10 @@ void advanceTest(const Sample& s,uint64_t now){
         test.orbitBlend=1.f;
         test.orbitAngle=test.sceneAzimuth+test.sceneDirection*Tau*scene.progress;
         test.yaw=test.orbitAngle;
-        fadeAlpha=int(255.f*scene.black);
+        fadeAlpha=int(255.f*scene.black);letterboxAmount=1000;
         return;
     }
-    test.stage=0;fadeAlpha=0;
+    test.stage=0;fadeAlpha=0;letterboxAmount=0;
     const int mode=nativePerspective.load();
     if(!test.rawValid||mode<0||mode>2||!fresh(perspectiveAt.load(),now,2000)){
         test.idleValid=false;return;
@@ -437,15 +448,15 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     auto& counter=siteA?setupTransformA:setupTransformB;
     const auto count=counter.fetch_add(1,std::memory_order_relaxed)+1;
     const bool eligible=active.load()&&armed.load()&&!testFinished.load()&&inputCodeVerified&&test.start&&test.owner==trace.setupOwner&&trace.setupCaller==gameBase+0x9287794;
-    if(!eligible&&!armed.load()&&count!=1&&count%600!=0&&siteA)return b;
-    if(!eligible&& !armed.load() && count!=1&&count%600!=0)return b;
+    if(!eligible&&!armed.load()&&count!=1&&count%2400!=0&&siteA)return b;
+    if(!eligible&& !armed.load() && count!=1&&count%2400!=0)return b;
     // Only seven known floats are read from game memory. The eighth in our
     // scratch buffer remains zero padding; the verified transform reads x1+0..12.
     std::array<float,7> raw{};
     const bool readable=readAt(b,raw);
     Input input{};if(readable)std::copy(raw.begin(),raw.end(),input.begin());
     const bool valid=readable&&validQuat(input);
-    if(count==1||count%600==0)log("setup input site=%c calls=%llu valid=%d q=%.5f,%.5f,%.5f,%.5f xyz=%.3f,%.3f,%.3f",siteA?'A':'B',(unsigned long long)count,int(valid),input[0],input[1],input[2],input[3],input[4],input[5],input[6]);
+    if(count==1||count%2400==0)log("setup input site=%c calls=%llu valid=%d q=%.5f,%.5f,%.5f,%.5f xyz=%.3f,%.3f,%.3f",siteA?'A':'B',(unsigned long long)count,int(valid),input[0],input[1],input[2],input[3],input[4],input[5],input[6]);
     if(siteA&&valid&&trace.setupCaller==gameBase+0x9287794){test.rawPos={input[4],input[5],input[6]};test.rawForward=forward(input);test.rawUp=up(input);test.rawValid=true;}
     if(siteB&&valid&&positionCodeVerified){positionInput={input[4],input[5],input[6]};positionInputSetup=trace.setup;}
     if(!eligible)return b;
@@ -477,11 +488,17 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         const Vec focus=test.orbitAnchor;
         // Identical world-space path for all entry perspectives. Transition
         // from/to the settled native third-person pose, no actor or renderer writes.
-        const auto shot=lyra_cine::path(test.scene,test.sceneProgress,test.sceneAzimuth,test.sceneDirection);
-        const Vec desired{focus.x+shot.x,focus.y+shot.y,focus.z+shot.z};
-        if(dist(p,desired)>10.f){leaveCinematic("scene exceeds verified translation bounds",now);return b;}
-        const Vec aim{focus.x-desired.x,focus.y-desired.y,focus.z-desired.z};
-        scratch=blendQuat(input,lookAt(input,aim),test.orbitBlend);
+        const auto shot=lyra_cine::path(test.scene,test.sceneProgress,test.sceneAzimuth,test.sceneDirection,test.variation);
+        const float scale=lyra_cine::safeScale(dist(p,focus),std::sqrt(shot.x*shot.x+shot.y*shot.y+shot.z*shot.z));
+        if(scale<=0){leaveCinematic("native camera too distant for safe cinematic",now);return b;}
+        const Vec desired{focus.x+shot.x*scale,focus.y+shot.y*scale,focus.z+shot.z*scale};
+        if(dist(p,desired)>9.8f){leaveCinematic("scene exceeds verified translation bounds",now);return b;}
+        const float horizontal=std::max(.01f,std::hypot(shot.x,shot.z));
+        const float frame=shot.framing*scale;
+        const Vec aim{focus.x-desired.x+shot.z/horizontal*frame,focus.y-desired.y+shot.aimY*scale,focus.z-desired.z-shot.x/horizontal*frame};
+        const auto targetQ=rotated(lookAt(input,aim),0,0,shot.roll);
+        test.roll=shot.roll;
+        scratch=blendQuat(input,targetQ,test.orbitBlend);
         if(!validQuat(scratch)){++test.rejected;stopTest("invalid cinematic quaternion");return b;}
         test.requestedShift={(desired.x-p.x)*test.orbitBlend,(desired.y-p.y)*test.orbitBlend,(desired.z-p.z)*test.orbitBlend};
         test.orbitDesired={p.x+test.requestedShift.x,p.y+test.requestedShift.y,p.z+test.requestedShift.z};
@@ -504,7 +521,7 @@ void render(void* owner,void* ctx,void* arg){
     resetThreadSession();
     const auto frame=frames.fetch_add(1,std::memory_order_relaxed)+1;
     auto now=millis(),prev=lastSample.load(std::memory_order_relaxed);
-    const bool take=active.load()&&now-prev>=1000&&lastSample.compare_exchange_strong(prev,now);
+    const bool take=active.load()&&now-prev>=2500&&lastSample.compare_exchange_strong(prev,now);
     Sample before;
     const bool testing=active.load()&&armed.load()&&!testFinished.load();
     if(take||testing)before=sample(owner);
@@ -519,6 +536,13 @@ void render(void* owner,void* ctx,void* arg){
         const Vec right=cross(test.expectedForward,test.expectedUp);
         const Vec expectedView{-dot(right,test.matrixShift),-dot(test.expectedUp,test.matrixShift),dot(test.expectedForward,test.matrixShift)};
         const float viewError=viewOk?dist({view[12],view[13],view[14]},expectedView):-1.f;
+        if(test.stage==3){
+            ++test.coherenceSamples;
+            if(viewOk)test.maxViewError=std::max(test.maxViewError,viewError);
+            const bool consistent=viewOk&&second&&before.basis&&viewError<.035f&&dist(before.pos,test.expectedPos)<.035f&&dist(secondary,test.expectedPos)<.035f&&dot(before.f,test.expectedForward)>.995f&&dot(before.u,test.expectedUp)>.995f;
+            test.coherenceFaults=consistent?0:test.coherenceFaults+1;
+            if(test.coherenceFaults>=2){log("render coherence mismatch consecutive=%u samples=%u; native culling unchanged",test.coherenceFaults,test.coherenceSamples);leaveCinematic("render matrix readback mismatch",now);}
+        }
         log("Cinematic PoC matrix readback round=%d stage=%d applied=%llu injected=%.4f,%.4f,%.4f view_valid=%d view_translation=%.4f,%.4f,%.4f primary_source_error=%.5f secondary_source_error=%.5f view_translation_error=%.5f",
             test.appliedRound+1,test.appliedStage,(unsigned long long)test.matrixApplied,test.matrixShift.x,test.matrixShift.y,test.matrixShift.z,int(viewOk),view[12],view[13],view[14],dist(before.pos,test.expectedPos),second?dist(secondary,test.expectedPos):-1.f,viewError);
     }
@@ -698,13 +722,13 @@ public:
         std::filesystem::create_directories(c.resourceDir(),ec);
         auto path=c.dataDir()/"CameraDebug.txt";
         {std::lock_guard lock(logMutex);report=fopen(path.c_str(),"w");}
-        log("Camera Finder Dev12 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
+        log("Camera Finder Dev13 | report=%s | optional Minsa=%s",path.c_str(),resource.c_str());
         return true;
     }
     bool enable(){
         if(active.exchange(true))return true;
         ++sessionGeneration;
-        armed=true;testFinished=false;forceThird=false;perspectiveOwner=0;nativePerspective=-1;perspectiveAt=0;forcedCalls=0;handSkipped=0;lastForcedAt=0;expectedNativeMode=-1;playerHeartbeat=0;renderHeartbeat=0;fadeAlpha=0;overlayReady=false;
+        armed=true;testFinished=false;forceThird=false;perspectiveOwner=0;nativePerspective=-1;perspectiveAt=0;forcedCalls=0;handSkipped=0;lastForcedAt=0;expectedNativeMode=-1;playerHeartbeat=0;renderHeartbeat=0;fadeAlpha=0;letterboxAmount=0;overlayReady=false;
         {std::lock_guard lock(poseMutex);pose={};}
         log("AFK auto-enabled on mod enable; idle 10s; no CameraTest.txt required");
         lyra_probe::ReadableMaps maps;
@@ -771,43 +795,37 @@ public:
         }
         // Capture original instructions before installing a probe.
         if(!v66&&mapsOk&&basisVerified){
-            cameraEvidence(im,false);
-            dumpWindow(im,Setup70Rva,"setup70");
-            dumpWindow(im,Transform70Rva,"transform70",32,512);
-            dumpWindow(im,0xad74d48,"setup-transform-A",48,64);
-            dumpWindow(im,0xad74fb4,"setup-transform-B",48,64);
-            dumpWindow(im,0xad74e88,"position-writer",96,192);
-            dumpWindow(im,0x9287790,"setup-runtime-caller",128,256);
-            dumpWindow(im,0x9285d00,"setup-other-caller",96,192);
-            dumpWindow(im,0xad75168,"setup-tail",32,384);
-            dumpWindow(im,0x8d31da0,"matrix-consumer-A",32,384);
-            dumpWindow(im,0x8d59654,"matrix-consumer-B",32,384);
-            dumpWindow(im,0x8f5a9b4,"camera-component-consumer",32,384);
-            dumpWindow(im,0xad7523c,"post-setup-consumer",16,512);
+            // Dev12 already proved the setup/leaf pair. Keep bounded evidence.
+            dumpWindow(im,0xad75168,"setup-tail",32,96);
             installProbe(im,Setup70Rva,Setup70,reinterpret_cast<void*>(&finder_setup_probe),&finder_setup_origin,setupTarget,"setup70");
             installProbe(im,Transform70Rva,Transform66,reinterpret_cast<void*>(&finder_transform_probe),&finder_transform_origin,transformTarget,"transform70");
         }
         if(armed.load()&&tickTarget&&perspectiveTarget&&handTarget&&target&&setupTarget&&transformTarget){
             fadeRegistered=pl::modmenu::ModuleBuilder(std::string(FadeModule),"Aurelis Cinematic Fade")
-                .modId(modId).description("Black scene transitions for Camera Finder")
+                .modId(modId).description("Black scene transitions and cinematic letterbox")
                 .defaultEnabled(true).hideInHudEditor().registerModule();
-            log("AFK fade overlay registered=%d; native Hide UI not bound",int(fadeRegistered));
+            log("AFK overlay registered=%d; black fade + animated 9%% letterbox per edge; native Hide UI not bound",int(fadeRegistered));
             if(fadeRegistered){
                 fadeWorker=std::thread([]{
-                    int previous=-1;float oldW=0,oldH=0;
+                    int previous=-1,previousBars=-1;float oldW=0,oldH=0;
                     while(active.load()){
                         const auto size=pl::modmenu::getHudSurfaceSize();
                         overlayReady=size.width>0&&size.height>0&&std::isfinite(size.width)&&std::isfinite(size.height);
                         const auto now=millis();
-                        const int alpha=armed.load()&&!testFinished.load()&&fresh(renderHeartbeat.load(),now,250)&&overlayReady.load()?std::clamp(fadeAlpha.load(),0,255):0;
-                        if(alpha!=previous||size.width!=oldW||size.height!=oldH){
-                            if(alpha>0){
-                                pl::modmenu::DrawCommand command{};
-                                command.type=pl::modmenu::DrawCommandType::RectFilled;command.w=size.width;command.h=size.height;
-                                command.color=uint32_t(alpha)<<24;
-                                pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(&command,1));
-                            }else pl::modmenu::submitDrawCommands(FadeModule,{});
-                            previous=alpha;oldW=size.width;oldH=size.height;
+                        const bool live=armed.load()&&!testFinished.load()&&fresh(renderHeartbeat.load(),now,250)&&overlayReady.load();
+                        const int alpha=live?std::clamp(fadeAlpha.load(),0,255):0;
+                        const int bars=live?lyra_cine::barPixels(size.height,letterboxAmount.load()):0;
+                        if(alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH){
+                            std::array<pl::modmenu::DrawCommand,3> commands{};
+                            size_t n=0;
+                            auto rect=[&](float y,float height,uint32_t color){
+                                auto& command=commands[n++];command.type=pl::modmenu::DrawCommandType::RectFilled;
+                                command.y=y;command.w=size.width;command.h=height;command.color=color;
+                            };
+                            if(bars>0){rect(0,float(bars),0xff000000u);rect(size.height-float(bars),float(bars),0xff000000u);}
+                            if(alpha>0)rect(0,size.height,uint32_t(alpha)<<24);
+                            pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(commands.data(),n));
+                            previous=alpha;previousBars=bars;oldW=size.width;oldH=size.height;
                         }
                         std::this_thread::sleep_for(std::chrono::milliseconds(25));
                     }
@@ -820,12 +838,12 @@ public:
             // Dev3 already completed full executable coverage. Skip repeated large scans on exact 26.70.3.
             if(v66)scan(im,"CameraBasis",Basis66);
             if(active.load())minsa(im,path,v66);
-            log("initial diagnostics finished; automatic repeat AFK; no activation command");
+            log("initial diagnostics finished; automatic repeat AFK; 24 shots; native culling unchanged; no activation command");
         });
         return true;
     }
     bool disable(){
-        forceThird=false;active=false;armed=false;testFinished=true;fadeAlpha=0;
+        forceThird=false;active=false;armed=false;testFinished=true;fadeAlpha=0;letterboxAmount=0;
         if(fadeWorker.joinable())fadeWorker.join();
         if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}
         if(worker.joinable())worker.join();
