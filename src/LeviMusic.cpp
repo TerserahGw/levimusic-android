@@ -2022,7 +2022,7 @@ public:
         lyra_perf::Scope timing(lyra_perf::Audio);
         const int tier=lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load());
         const int pressure=lm_world3d::globalAdaptivePerformance.load()?lm_world3d::runtimePressure.load():0;
-        const int hz=std::array<int,4>{15,20,30,45}[size_t(std::clamp(tier-pressure,0,3))];
+        const int hz=meter_?std::array<int,4>{15,20,30,45}[size_t(std::clamp(tier-pressure,0,3))]:0;
         if(hz!=analysisHz_&&cmd("{\"cmd\":\"analysisRate\",\"hz\":"+std::to_string(hz)+"}")=="ok")analysisHz_=hz;
         spectrumAvailable_=false;
         auto body=cmd("{\"cmd\":\"status\"}");if(body.empty()){state_="error";playing_=false;return;}
