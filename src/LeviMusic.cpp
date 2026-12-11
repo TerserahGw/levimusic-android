@@ -6302,6 +6302,7 @@ private:
                 cue.end=item.endMs>item.ms?std::min(stop,item.endMs):stop;
                 if(!item.words.empty()&&item.words.back().endMs>item.ms)cue.end=std::min(cue.end,item.words.back().endMs+250);
                 cue.vocal=elapsed<cue.end&&!item.line.empty();cue.words=int(item.words.size());cue.duration=std::max(1,cue.end-item.ms);
+                const auto phrase=lyra_cine_smart::wordPhrase(item.words,elapsed,cue.end);cue.phraseEnd=phrase.end;cue.localDensity=phrase.density;
                 if(playing&&cue.vocal&&lyricsOn_&&hudLyrics_&&lyra_camera::get("cineEnabled")&&lyra_camera::get("cineBars")&&lyra_camera::get("cineLetterLyrics")){
                     letter.line=item.line;letter.reading=romanizeLyrics_&&hudLyricRomanized_?item.romanized:"";
                     letter.timed=!item.words.empty();
