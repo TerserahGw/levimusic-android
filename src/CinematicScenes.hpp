@@ -34,12 +34,20 @@ inline Timeline timeline(uint64_t age,uint64_t duration,uint64_t fade=fadeMs){
 }
 inline uint32_t randomNext(uint32_t& state){if(!state)state=0x7c39251du;state^=state<<13;state^=state>>17;state^=state<<5;return state;}
 struct Director {
- std::array<int,shotCount> bag{};int cursor=shotCount,last=-1;
- int next(uint32_t& seed){
-  if(cursor>=shotCount){for(int i=0;i<shotCount;++i)bag[i]=i;for(int i=shotCount-1;i>0;--i)std::swap(bag[i],bag[randomNext(seed)%uint32_t(i+1)]);cursor=0;}
+ std::array<int,shotCount> bag{};int cursor=0,last=-1,count=0,activeGroup=-1;
+ int next(uint32_t& seed,int group=0){
+  group=std::clamp(group,0,4);
+  if(group!=activeGroup||cursor>=count){
+   activeGroup=group;count=0;
+   for(int i=0;i<shotCount;++i)if(group==0||family(i)==group-1)bag[count++]=i;
+   for(int i=count-1;i>0;--i)std::swap(bag[i],bag[randomNext(seed)%uint32_t(i+1)]);
+   cursor=0;
+  }
   int choice=cursor;
-  if(last>=0){for(int i=cursor;i<shotCount;++i)if(family(bag[i])!=family(last)){choice=i;break;}
-   if(bag[choice]==last)for(int i=cursor+1;i<shotCount;++i)if(bag[i]!=last){choice=i;break;}}
+  if(last>=0){
+   for(int i=cursor;i<count;++i)if(bag[i]!=last&&(group!=0||family(bag[i])!=family(last))){choice=i;break;}
+   if(bag[choice]==last)for(int i=cursor+1;i<count;++i)if(bag[i]!=last){choice=i;break;}
+  }
   std::swap(bag[cursor],bag[choice]);last=bag[cursor++];return last;
  }
 };
