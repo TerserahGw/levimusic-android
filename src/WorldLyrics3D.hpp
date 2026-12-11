@@ -1477,7 +1477,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.ribbon.update(skyCenter,f.auroraField*3.f,dt,horizontalSpeed);
  const float ribbonMix=continuity?lyra_ambient::fade(f.ribbon.blend):1.f;
  const auto curtain=lyra_ambient::curtainPlan(f.tier,continuity&&ribbonMix<.99f,ambientGlow.load());
- const size_t seasonReserve=f.seasonMix>.008f?size_t(24+f.tier*24):0;
+ const size_t seasonReserve=f.seasonMix>.008f?std::min(curtain.cap/4,size_t(24+f.tier*24)):0;
  const size_t cap=curtain.cap-seasonReserve;
  const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
  const size_t ribbonReserve=auraStyle&&f.skyGain>.008f?curtain.reserve*size_t(std::clamp(ambientAuroraLayers.load(),1,3))/3:0;
@@ -2287,6 +2287,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.appeared=old->appeared;panel.appearedPosition=old->appearedPosition;panel.animationAge=old->animationAge;panel.visibleAlpha=old->visibleAlpha;panel.wordEmphasis=old->wordEmphasis;panel.wordEmphases=old->wordEmphases;
                 panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.screenContinuity=old->screenContinuity;panel.finalProjection=old->finalProjection;panel.screenFit=old->screenFit;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
                 panel.directorBand=old->directorBand;panel.directorDriven=old->directorDriven;panel.entryStrength=old->entryStrength;panel.instrumentHandoff=old->instrumentHandoff;
+                if(keepFixedSizeAnchors){panel.cinePlacement=old->cinePlacement;panel.cineWorldAnchor=old->cineWorldAnchor;panel.cineWorldBlend=old->cineWorldBlend;panel.cineWorldReady=old->cineWorldReady;panel.cineWorldScale=old->cineWorldScale;}
                 panel.recoveryLocal=old->recoveryLocal;panel.recoveryWorld=old->recoveryWorld;panel.recoveryScale=old->recoveryScale;panel.recovering=old->recovering;
                 panel.trailAnchor=old->trailAnchor;panel.trailPrevious=old->trailPrevious;panel.trailStamp=old->trailStamp;panel.trailReady=old->trailReady;
                 if(old->motionOffsetValid){panel.motionOffset=old->motionOffset;panel.motionOffsetValid=true;panel.apparentScale=old->apparentScale;panel.apparentScaleKnown=old->apparentScaleKnown;panel.motionScale=old->motionScale;panel.flightWeight=old->flightWeight;}
@@ -2971,7 +2972,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     static thread_local lyra_cine_lyrics::Controls cineControls;
     static thread_local int cineLastShot=-1;
     static thread_local float cineWantedSide=1.f;
-    if(cinematicChanged)for(auto& panel:scene.panels){panel.cinePlacement=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;}
+    if(cinematicChanged){
+        for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group){panel.cinePlacement=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;}
+    }
     if(cinematicLyrics){
         const Vec3 subject=view.position+Vec3{0,1.25f,0};
         const float measured=std::clamp(dot(subject-cineCam,cineForward),2.5f,6.f);
@@ -3177,7 +3180,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(panel.cinePlacement<0){
                 float density=0.f;
                 if(scene.words.size()>1){const int span=scene.words.back().endMs-scene.words.front().startMs;if(span>0)density=1000.f*float(scene.words.size())/span;}
-                panel.cinePlacement=lyra_cine_smart::placement(requestedMode,family,lyra_camera::get("cineWorldChance"),panel.partIndex,density,panel.experienceStage!=0);
+                panel.cinePlacement=lyra_cine_smart::placement(requestedMode,family,lyra_camera::get("cineWorldChance"),panel.partIndex,density,panel.experienceStage!=0,uint32_t(panel.cueStart));
             }
             const bool worldWanted=panel.cinePlacement==2||panel.cinePlacement==3||(panel.cinePlacement==4&&(leaving||panel.partIndex<latestPart));
             if(worldWanted&&!panel.cineWorldReady){
