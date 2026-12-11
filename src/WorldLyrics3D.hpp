@@ -3192,7 +3192,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float visibility=lyra_cine_smart::visibleWeight(dot(rel,cineForward),dot(rel,cineRight),dot(rel,cineUp),cineControls.lens);
                 const float wanted=worldWanted?visibility:0.f;
                 panel.cineWorldBlend=lyra_cine_smart::smooth(panel.cineWorldBlend,wanted,scene.frameMs,lyra_camera::get("cineComposeSmooth"));
-                const float weight=std::clamp(panel.cineWorldBlend,0.f,1.f);
+                const float weight=std::min(std::clamp(panel.cineWorldBlend,0.f,1.f),std::min(1.f,visibility*2.f));
                 anchor=anchor+(panel.cineWorldAnchor-anchor)*weight;
                 scale=scale+(panel.cineWorldScale*animation-scale)*weight;
             }
@@ -3410,6 +3410,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         panel.visibleAlpha=panel.drawSelected?appear*focus*activeFade*pageOpacity(panel):0.f;
         panel.lastEntryLift=classic?(1.f-appear)*(-.09f):0.f;
         if(panel.drawSelected)draw(panel,panel.visibleAlpha,panel.lastEntryLift);
+    }
+    if(cinematicLyrics){
+        Vec3 target{};float sum=0.f;
+        for(const auto& panel:scene.panels){
+            if(panel.reading||!panel.drawSelected||!panel.cineWorldReady||panel.cineDrawStamp!=now||panel.experienceStage!=0)continue;
+            const float w=panel.cineWorldBlend*panel.visibleAlpha*(panel.partIndex==currentPart?1.f:.25f);
+            if(w<.01f)continue;target=target+panel.cineWorldAnchor*w;sum+=w;
+        }
+        if(sum>.01f){target=target*(1.f/sum);lyra_camera::targetLyrics(target.x,target.y,target.z,std::min(1.f,sum));}
     }
     if(previewPixels){
         float width=0.f,maxHeight=0.f;
