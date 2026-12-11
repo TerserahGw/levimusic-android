@@ -6329,9 +6329,10 @@ private:
             lyra_camera::setCue(cue,std::move(letter));
         }
         const int season=lm_world3d::activeSeason();
-        struct SeasonUi{int kind=0;float mix=0.f;};
+        struct SeasonUi{int kind=0;float mix=0.f;float introAge=0.f;bool announced=false;};
         static thread_local SeasonUi eventUi;
-        if(season&&eventUi.kind!=season){eventUi.kind=season;eventUi.mix=0.f;}
+        if(season&&eventUi.kind!=season){eventUi.kind=season;eventUi.mix=0.f;eventUi.introAge=0.f;eventUi.announced=false;}
+        if(!season){eventUi.announced=false;eventUi.introAge=0.f;}
         eventUi.mix=lyra_ambient::approach(eventUi.mix,season?1.f:0.f,visualDt,1.2f);
         const float seasonBlend=lyra_ambient::fade(eventUi.mix);
         const uint32_t ambientPrimary=mixColor(paletteColor(ambientPalette[0]),eventUi.kind==1?0xFF176748U:0xFF866022U,seasonBlend);
@@ -6671,6 +6672,14 @@ private:
             return;
         }
         if(!panelVisible) {
+            if(season&&!native&&showHud&&!eventUi.announced&&!lyra_camera::letterboxLyrics()){
+                eventUi.introAge+=visualDt;
+                const float a=std::min({1.f,eventUi.introAge/.45f,(4.f-eventUi.introAge)/.65f});
+                if(a>0.f){const std::string greeting=season==1?"Merry Christmas":"Happy New Year 2027";const float fs=std::min(13.f*l.s,l.w*.8f/std::max(.1f,hudWidth(greeting,1.f)));const float w=hudWidth(greeting,fs)+20.f*l.s;
+                    box({(l.w-w)*.5f,8.f*l.s,w,fs*1.9f},withAlpha(ambientDeep,int(a*220.f)),10.f);
+                    text((l.w-hudWidth(greeting,fs))*.5f,8.f*l.s+fs*1.25f,greeting,fs,withAlpha(ambientSoft,int(a*255.f)),greeting.size());}
+                if(eventUi.introAge>=4.f)eventUi.announced=true;
+            }
             if(showHud){
                 const int theme=hudTheme_.load();
                 const bool minimal=theme==1,glass=theme==2,vinyl=theme==3;
