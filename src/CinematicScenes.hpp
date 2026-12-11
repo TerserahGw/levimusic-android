@@ -35,7 +35,7 @@ inline Timeline timeline(uint64_t age,uint64_t duration,uint64_t fade=fadeMs){
 inline uint32_t randomNext(uint32_t& state){if(!state)state=0x7c39251du;state^=state<<13;state^=state>>17;state^=state<<5;return state;}
 struct Director {
  std::array<int,shotCount> bag{};int cursor=0,last=-1,count=0,activeGroup=-1;
- int next(uint32_t& seed,int group=0){
+ int next(uint32_t& seed,int group=0,int preferred=-1){
   group=std::clamp(group,0,4);
   if(group!=activeGroup||cursor>=count){
    activeGroup=group;count=0;
@@ -48,6 +48,7 @@ struct Director {
    for(int i=cursor;i<count;++i)if(bag[i]!=last&&(group!=0||family(bag[i])!=family(last))){choice=i;break;}
    if(bag[choice]==last)for(int i=cursor+1;i<count;++i)if(bag[i]!=last){choice=i;break;}
   }
+  if(group==0&&preferred>=0)for(int i=cursor;i<count;++i)if(bag[i]!=last&&family(bag[i])==preferred){choice=i;break;}
   std::swap(bag[cursor],bag[choice]);last=bag[cursor++];return last;
  }
 };
