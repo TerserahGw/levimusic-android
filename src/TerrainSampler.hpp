@@ -10,12 +10,17 @@ enum class Kind { Unknown, Open, Covered, Room, Cave, Underwater };
 struct Budget { int radius, depth, queries, intervalMs, refreshMs; };
 inline Budget budget(int pressure,bool moving){
     pressure=std::clamp(pressure,0,2);
-    if(pressure==2)return {4,8,20,100,650};
-    if(pressure==1||moving)return {6,10,32,75,450};
-    return {8,12,48,50,350};
+    if(pressure==2)return {4,8,20,300,900};
+    if(pressure==1||moving)return {6,10,32,150,650};
+    return {8,12,48,100,1200};
 }
 inline bool nearby(BlockPos a,BlockPos b,int horizontal=3,int vertical=2){
     return std::abs(int64_t(a.x)-b.x)<=horizontal&&std::abs(int64_t(a.z)-b.z)<=horizontal&&std::abs(int64_t(a.y)-b.y)<=vertical;
+}
+// Complete an in-flight scan promptly; only new scans use the slower
+// refresh interval. A changed block invalidates stationary cache reuse.
+inline int refreshInterval(const Budget& b,bool sameBlock){
+    return sameBlock?b.refreshMs:std::min(b.refreshMs,b.intervalMs*2);
 }
 struct Result {
     Kind kind=Kind::Unknown;
