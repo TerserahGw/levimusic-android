@@ -2425,6 +2425,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineTrackDuration","Track transition duration (ms)",20,1000,6000,false},
     {"cineTrackCover","Track cover size (%)",20,50,150,false},
     {"cineTrackAmbient","Track ambient intensity (%)",20,0,100,false},
+    {"cineTrackStyle","Track transition style (0 Ambient, 1 Zoom, 2 Minimal)",20,0,2,false},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,8,false},
     {"ambientComposition","Environment preset",17,0,4,false},
@@ -3491,6 +3492,7 @@ public:
             savedSettings_.try_emplace("cineTrackDuration","3000");
             savedSettings_.try_emplace("cineTrackCover","100");
             savedSettings_.try_emplace("cineTrackAmbient","65");
+            savedSettings_.try_emplace("cineTrackStyle","0");
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
             }
@@ -6300,11 +6302,8 @@ private:
         if(lm_world3d::ambientEnvironment.load()){
             int vocal=-1;
             if(!timedLyrics.empty()){
-                vocal=0;
-                for(size_t n=timedLyrics.size();n>0;--n){const auto& line=timedLyrics[n-1];if(line.ms>elapsed)continue;
-                    const int next=n<timedLyrics.size()?timedLyrics[n].ms:std::max(line.ms+5000,total);
-                    const int end=line.endMs>line.ms?std::min(line.endMs,next):std::min(next,line.ms+6000);
-                    if(elapsed<end&&!line.line.empty())vocal=1;break;}
+                vocal=0;const auto it=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int v,const Lyric& line){return v<line.ms;});
+                if(it!=timedLyrics.begin()){const auto& line=*(it-1);const int next=it!=timedLyrics.end()?it->ms:std::max(line.ms+5000,total);const int end=line.endMs>line.ms?std::min(line.endMs,next):std::min(next,line.ms+6000);if(elapsed<end&&!line.line.empty())vocal=1;}
             }
             lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
         }
