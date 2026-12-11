@@ -29,6 +29,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -875,6 +876,7 @@ struct Panel{
     float visibleAlpha=0.f,transitionAlpha=0.f;
     size_t letters=0;
     float width=0;
+    float cineGlyphHeight=0.f,cineGlyphWidth=0.f;
 };
 struct Scene{
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
@@ -1449,7 +1451,20 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.ribbon.update(skyCenter,f.auroraField*3.f,dt,horizontalSpeed);
  const float ribbonMix=continuity?lyra_ambient::fade(f.ribbon.blend):1.f;
  const auto curtain=lyra_ambient::curtainPlan(f.tier,continuity&&ribbonMix<.99f,ambientGlow.load());
- const size_t cap=curtain.cap;
+  // Calendar overlay: no world mutation, network, or settings changes.
+ static thread_local int seasonal=0;
+ static thread_local int64_t dateChecked=0;
+ if(!dateChecked||now<dateChecked||now-dateChecked>=30000){
+  dateChecked=now;const std::time_t wall=std::time(nullptr);std::tm local{};
+  seasonal=0;
+  if(localtime_r(&wall,&local)){
+   const int year=local.tm_year+1900,month=local.tm_mon+1,day=local.tm_mday;
+   if(year==2026&&month==12&&day>=24&&day<=26)seasonal=1;
+   if((year==2026&&month==12&&day==31)||(year==2027&&month==1&&day==1))seasonal=2;
+  }
+ }
+ const size_t seasonReserve=seasonal?size_t(24+f.tier*24):0;
+ const size_t cap=curtain.cap-seasonReserve;
  const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
  const size_t ribbonReserve=auraStyle&&f.skyGain>.008f?curtain.reserve*size_t(std::clamp(ambientAuroraLayers.load(),1,3))/3:0;
  const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve);
@@ -1700,7 +1715,42 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    emit(v(a,rr),v(z,rr),v(z,rr+width),v(a,rr+width),f.effectPalettes[6][size_t(j)%3],groundOpacity*fadeRing);
   }
  }
- ambientDiagnosticBudget=(unsigned(cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticScene=int(f.musicDirector.current);ambientDiagnosticPhase=int(phase);ambientDiagnosticStamp=now;
+ if(seasonal&&seasonReserve&&baseIntensity>.008f){
+  limit=std::min(curtain.cap,count+seasonReserve);
+  const float opacity=baseIntensity*f.skyGain;
+  const Vec3 center=f.fieldCenter;
+  auto unit=[](uint32_t seed){return lyra_ambient::rand01(seed);};
+  if(seasonal==1){
+   for(size_t i=0;i<seasonReserve;++i){
+    const uint32_t seed=uint32_t(i)*73471U+17U;
+    const float angle=unit(seed)*lyra_sky::tau;
+    const float r=3.f+unit(seed+1)*std::min(22.f,budget.radius);
+    const float phase=lyra_sky::periodic(unit(seed+2)+f.t*(.045f+.035f*unit(seed+3)),1.f);
+    const Vec3 p=center+Vec3{std::cos(angle)*r+.4f*std::sin(f.t*.6f+angle),11.f-phase*15.f,std::sin(angle)*r};
+    const float fade=lyra_ambient::fade(phase*8.f)*lyra_ambient::fade((1.f-phase)*8.f);
+    billboard(p,.035f+.025f*unit(seed+4),1.f,{.82f,.92f,1.f},opacity*.72f*fade*protect(p));
+   }
+  }else{
+   constexpr std::array<lm_lyrics_fx::Color,4> colors{{{1.f,.72f,.22f},{.45f,.81f,1.f},{1.f,.42f,.65f},{.88f,.84f,1.f}}};
+   const int bursts=1+f.tier, sparks=18;
+   for(int j=0;j<bursts;++j){
+    const float cycle=f.t/4.8f+float(j)/bursts;
+    const float age=lyra_sky::periodic(cycle,1.f);
+    const uint32_t seed=uint32_t(std::floor(cycle))*977U+uint32_t(j)*101U+31U;
+    const float a=unit(seed)*lyra_sky::tau;
+    const Vec3 origin=center+Vec3{std::cos(a)*18.f,13.f+unit(seed+1)*10.f,std::sin(a)*18.f};
+    const float progress=std::clamp((age-.18f)/.72f,0.f,1.f);
+    const float radius=2.8f*progress;
+    const float alpha=opacity*lyra_ambient::fade(progress*8.f)*lyra_ambient::fade((1.f-progress)*3.f);
+    for(int k=0;k<sparks;++k){
+     const float y=1.f-2.f*(float(k)+.5f)/sparks,ring=std::sqrt(std::max(0.f,1.f-y*y)),phi=float(k)*2.3999632f;
+     const Vec3 p=origin+Vec3{std::cos(phi)*ring*radius,y*radius-progress*progress*1.2f,std::sin(phi)*ring*radius};
+     billboard(p,.075f*(1.f-.6f*progress),1.f,colors[(seed+uint32_t(k))%colors.size()],alpha*protect(p));
+    }
+   }
+  }
+ }
+ ambientDiagnosticBudget=(unsigned(curtain.cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticScene=int(f.musicDirector.current);ambientDiagnosticPhase=int(phase);ambientDiagnosticStamp=now;
  if(!count)return;
  ColorGuard guard(colors);
  nativeTrace26703(44,"tessellator begin");tessBegin(tess,nullptr,1,int(count*4),0);nativeTrace26703(45,"tessellator returned");
@@ -2918,6 +2968,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         else if(leaving&&panel.transitionWords.empty())panel.frameWordAlpha.fill(1.f);
         else for(size_t i=0;i<panel.frameWordAlpha.size();++i)
             panel.frameWordAlpha[i]=leaving?exitAlpha(panel,uint8_t(i)):timedAlpha(panel,uint8_t(i));
+        if(cinematicLyrics&&panel.cineGlyphHeight<=0.f&&!panel.pixels.empty()){
+            float loX=panel.pixels.front().x,hiX=loX,loY=panel.pixels.front().y,hiY=loY;
+            for(const auto& p:panel.pixels){loX=std::min(loX,p.x);hiX=std::max(hiX,p.x);loY=std::min(loY,p.y);hiY=std::max(hiY,p.y);}
+            panel.cineGlyphWidth=std::max(1.f,hiX-loX+1.f);
+            panel.cineGlyphHeight=std::max(1.f,hiY-loY+1.f);
+        }
         const auto style=panelStyle(panel);
         const bool glyphEffect=panel.progressiveScript||(layered?(directPanel(panel)?panelDirection(panel).entrance:lyricV2Entrance.load())==5:
             style==lm_lyrics_animation::Style::Typewriter||style==lm_lyrics_animation::Style::Wave);
@@ -3079,14 +3135,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
             const float lane=family==2?.33f:family==1?.35f:.32f;
             const float row=float((panel.partIndex%3+3)%3);
-            anchor=cineCam+cineForward*depth+cineRight*(cineSide*depth*lane)+cineUp*(depth*(.23f-row*.22f-(panel.reading?.082f:0.f)));
+            anchor=cineCam+cineForward*depth+cineRight*(cineSide*depth*lane)+cineUp*(depth*(.24f-row*.24f-(panel.reading?.105f:0.f)));
             // The original 0.112-depth width cap canceled almost every slider
             // increase. Derive size from a reference angular glyph height,
             // independent of normal motion/screen fit. Width remains bounded.
             const float nominal=std::max(.0001f,panel.pixelScale*float(panel.fontPercent)*.01f);
-            const float glyphWidth=std::max(1.f,panel.width/nominal);
-            const float chars=float(std::max<size_t>(1,panel.letters));
-            const float glyphHeight=std::clamp(glyphWidth/chars*1.55f,4.f,80.f);
+            const float glyphWidth=panel.cineGlyphWidth>0.f?panel.cineGlyphWidth:std::max(1.f,panel.width/nominal);
+            const float glyphHeight=panel.cineGlyphHeight>0.f?panel.cineGlyphHeight:std::max(4.f,glyphWidth/float(std::max<size_t>(1,panel.letters))*1.55f);
             const float multiplier=float(lyra_camera::get("cineLyricSize"))*.01f;
             const bool adapt=lyra_camera::get("cineLyricAdaptive")!=0;
             const float reference=adapt?depth:4.f;
