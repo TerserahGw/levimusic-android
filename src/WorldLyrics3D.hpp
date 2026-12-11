@@ -787,6 +787,7 @@ inline void tickHook(void* player){
     if(!exact26703){lastPlayerTick=nowMs();lastPlayerWorld=world;}
     const bool actorReady=world&&valid(reinterpret_cast<void*>(ecs));
     const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||ambientGround.load());
+    const bool cinematicProbe=exact26703&&lyra_camera::get("cineEnabled")!=0;
     // A tick-local sample controls query radius; never carry motion across actors/worlds.
     static thread_local uintptr_t terrainActor=0,terrainWorld=0;
     static thread_local Vec3 terrainPosition{};
@@ -796,7 +797,7 @@ inline void tickHook(void* player){
     terrainActor=reinterpret_cast<uintptr_t>(player);terrainWorld=world;terrainPosition=position;terrainTime=terrainNow;
     const bool adaptive=globalAdaptivePerformance.load();
     if(exact26703)nativeTrace26703(7,"terrain/water sample begin");
-    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load());
+    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe||cinematicProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load());
     if(exact26703)nativeTrace26703(8,"terrain/water sample returned");
     if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed)){
         if(exact26703){lastPlayerActor26703=reinterpret_cast<uintptr_t>(player);lastPlayerWorld=world;lastPlayerTick=nowMs();}
@@ -2964,7 +2965,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Three vertically stacked segments leave room for readable lyric glyphs.
         if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-2)))return;
-        if(cinematicLyrics&&leaving&&latestPart>=0&&panel.cinePlacement!=4)return;
+        if(cinematicLyrics&&leaving&&latestPart>=0)return;
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
         if(!cinematicLyrics&&panel.playerSpatial&&dot(panel.visualAnchor-cam,rawBasis.forward)<.10f)return;
@@ -3143,8 +3144,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
             const float lane=family==2?.30f:family==1?.34f:.32f;
             const float row=float((panel.partIndex%3+3)%3);
-            const float side=family==1||family==3?((panel.cueStart/1000)%2?1.f:-1.f):1.f;
-            anchor=cineCam+cineForward*depth+cineRight*(side*cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*.24f-(panel.reading?.105f:0.f))*cineControls.lens);
+            // Side is already smoothed and chosen opposite the subject in cineControls.
+            anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*.24f-(panel.reading?.105f:0.f))*cineControls.lens);
             // The original 0.112-depth width cap canceled almost every slider
             // increase. Derive size from a reference angular glyph height,
             // independent of normal motion/screen fit. Width remains bounded.
