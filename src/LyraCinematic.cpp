@@ -180,7 +180,7 @@ std::atomic<int> cineLyricSize{298};
  std::atomic<int> cineLyricTarget{5};
  std::atomic<int> cineLyricLens{70};
 std::atomic<int> cineHideHud{0};
-std::atomic<int> cineTrackTransition{1},cineTrackDuration{3000},cineTrackCover{100},cineTrackAmbient{65};
+std::atomic<int> cineTrackTransition{1},cineTrackDuration{3000},cineTrackCover{100},cineTrackAmbient{65},cineTrackStyle{0};
 std::mutex trackMutex;lyra_camera::TrackCard trackCard;
 std::atomic<uint64_t> trackStart{0},trackReady{0},trackRevision{0},trackDeadline{0};
 void clearTrack(){trackDeadline=0;const auto had=trackStart.exchange(0);trackReady=0;if(had)++trackRevision;}
@@ -749,6 +749,7 @@ bool set(std::string_view key,int value){
  if(key=="cineLyricAdaptive"){cineLyricAdaptive=std::clamp(value,0,1);return true;}
  if(key=="cineLyricTarget"){cineLyricTarget=std::clamp(value,2,12);return true;}
  if(key=="cineLyricLens"){cineLyricLens=std::clamp(value,45,110);return true;}
+ if(key=="cineTrackStyle"){cineTrackStyle=std::clamp(value,0,2);return true;}
  if(key=="cineTrackTransition"){cineTrackTransition=std::clamp(value,0,1);return true;}
  if(key=="cineTrackDuration"){cineTrackDuration=std::clamp(value,1000,6000);return true;}
  if(key=="cineTrackCover"){cineTrackCover=std::clamp(value,50,150);return true;}
@@ -792,6 +793,7 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineLyricAdaptive")return cineLyricAdaptive.load();
  if(key=="cineLyricTarget")return cineLyricTarget.load();
  if(key=="cineLyricLens")return cineLyricLens.load();
+ if(key=="cineTrackStyle")return cineTrackStyle.load();
  if(key=="cineTrackTransition")return cineTrackTransition.load();
  if(key=="cineTrackDuration")return cineTrackDuration.load();
  if(key=="cineTrackCover")return cineTrackCover.load();
@@ -808,7 +810,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                 fadeWorker=std::thread([]{
                     int previous=-1,previousBars=-1,previousTrack=-1;uint64_t previousTrackRevision=0;float oldW=0,oldH=0;
                     uint64_t previousRevision=0;bool previousFresh=false;std::array<int,4> previousSettings{};
-                    lyra_camera::LetterCue cachedLetter;
+                    lyra_camera::LetterCue cachedLetter;lyra_camera::TrackCard cachedTrack;int previousTrackStyle=-1,previousTrackCover=-1,previousTrackAmbient=-1;
                     while(runtime.load()){
                         const auto size=pl::modmenu::getHudSurfaceSize();
                         overlayReady=size.width>0&&size.height>0&&std::isfinite(size.width)&&std::isfinite(size.height);
@@ -817,13 +819,13 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const int alpha=live&&cineFade.load()?std::clamp(fadeAlpha.load(),0,255):0;
                         const int bars=live&&cineBars.load()?int(std::round(size.height*float(cineBarSize.load())*.01f*letterboxAmount.load()*.001f)):0;
                         const int cardAlpha=live?int(transitionAlpha(now)*255.f):0;
-                        const auto cardRevision=trackRevision.load();
+                        const auto cardRevision=trackRevision.load();const int cardStyle=cineTrackStyle.load(),cardCover=cineTrackCover.load(),cardAmbient=cineTrackAmbient.load();
                         const bool lyrics=bars>=8&&cineLetterLyrics.load()&&live&&cardAlpha==0;
                         const bool wasLyrics=letterboxVisible.load();
                         const auto revision=letterRevision.load();
                         const bool cueFresh=lyrics&&fresh(letterStamp.load(),now,750)&&playingMusic.load();
                         const std::array<int,4> settings{cineLetterSize.load(),cineLetterRoman.load(),cineLetterKaraoke.load(),cineLetterOpacity.load()};
-                        if(cardAlpha!=previousTrack||(cardAlpha&&cardRevision!=previousTrackRevision)||alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics!=wasLyrics||(lyrics&&(revision!=previousRevision||cueFresh!=previousFresh||settings!=previousSettings))){
+                        if(cardAlpha!=previousTrack||(cardAlpha&&(cardRevision!=previousTrackRevision||cardStyle!=previousTrackStyle||cardCover!=previousTrackCover||cardAmbient!=previousTrackAmbient))||alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics!=wasLyrics||(lyrics&&(revision!=previousRevision||cueFresh!=previousFresh||settings!=previousSettings))){
                             std::array<pl::modmenu::DrawCommand,16> commands{};
                             size_t n=0;
                             auto rect=[&](float y,float height,uint32_t color){
@@ -852,12 +854,14 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             }
                             if(alpha>0)rect(0,size.height,uint32_t(alpha)<<24);
                             if(cardAlpha>0){
-                                lyra_camera::TrackCard card;{std::lock_guard lock(trackMutex);card=trackCard;}
-                                const auto dark=[&](uint32_t rgb,float gain){const float k=gain*cineTrackAmbient.load()*.01f;return (uint32_t(cardAlpha)<<24)|(uint32_t(8+((rgb>>16)&255)*k)<<16)|(uint32_t(9+((rgb>>8)&255)*k)<<8)|uint32_t(13+(rgb&255)*k);};
+                                if(cardRevision!=previousTrackRevision||previousTrack<=0){std::lock_guard lock(trackMutex);cachedTrack=trackCard;}
+                                const auto& card=cachedTrack;
+                                const auto dark=[&](uint32_t rgb,float gain){const float k=cardStyle==2?0.f:gain*cardAmbient*.01f;return (uint32_t(cardAlpha)<<24)|(uint32_t(8+((rgb>>16)&255)*k)<<16)|(uint32_t(9+((rgb>>8)&255)*k)<<8)|uint32_t(13+(rgb&255)*k);};
                                 rect(0,size.height,dark(card.palette[0],.38f));
                                 // Soft layered ambient bands use only proven draw commands.
-                                for(int i=0;i<4;++i){auto& b=commands[n++];b.type=pl::modmenu::DrawCommandType::RectFilled;b.x=0;b.y=size.height*(.45f+.14f*i);b.w=size.width;b.h=size.height*.55f;b.color=(uint32_t(cardAlpha*(.08f+.035f*i))<<24)|(dark(card.palette[1],.35f)&0xffffffu);}
-                                const float side=std::min(size.width*.34f,size.height*.38f)*cineTrackCover.load()*.01f;
+                                for(int i=0;i<(cardStyle==2?0:4);++i){auto& b=commands[n++];b.type=pl::modmenu::DrawCommandType::RectFilled;b.x=0;b.y=size.height*(.45f+.14f*i);b.w=size.width;b.h=size.height*.55f;b.color=(uint32_t(cardAlpha*(.08f+.035f*i))<<24)|(dark(card.palette[1],.35f)&0xffffffu);}
+                                const float zoom=cardStyle==1?.90f+.10f*cardAlpha/255.f:1.f;
+                                const float side=std::min(size.width*.34f,size.height*.38f)*cardCover*.01f*zoom;
                                 const float y=size.height*.43f-side*.5f;
                                 auto& backing=commands[n++];backing.type=pl::modmenu::DrawCommandType::RectFilled;backing.x=(size.width-side)*.5f-3;backing.y=y-3;backing.w=side+6;backing.h=side+6;backing.x3=side*.09f;backing.color=dark(card.palette[2],.65f);
                                 auto& image=commands[n++];image.type=pl::modmenu::DrawCommandType::Image;image.imageId=card.image.empty()?"levimusic.icon.disc-3":card.image;image.x=(size.width-side)*.5f;image.y=y;image.w=side;image.h=side;image.color=(uint32_t(cardAlpha)<<24)|0xffffffu;
@@ -865,12 +869,12 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 label(card.title,card.titleWidth,.047f,y+side+size.height*.075f,0xffffffu);
                                 label(card.artist,card.artistWidth,.033f,y+side+size.height*.125f,0xccccddu);
                             }
-                            previousTrack=cardAlpha;previousTrackRevision=cardRevision;
+                            previousTrack=cardAlpha;previousTrackRevision=cardRevision;previousTrackStyle=cardStyle;previousTrackCover=cardCover;previousTrackAmbient=cardAmbient;
                             pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(commands.data(),n));
                             previous=alpha;previousBars=bars;oldW=size.width;oldH=size.height;
                             previousRevision=revision;previousFresh=cueFresh;previousSettings=settings;letterboxVisible=lyrics;
                         }
-                        std::this_thread::sleep_for(std::chrono::milliseconds(armed.load()?25:100));
+                        std::this_thread::sleep_for(std::chrono::milliseconds(armed.load()?(live?25:50):200));
                     }
                     overlayReady=false;letterboxVisible=false;pl::modmenu::submitDrawCommands(FadeModule,{});
                 });
@@ -936,7 +940,7 @@ void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
  const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true};}
 void setPlayback(bool playing,bool blocked){playingMusic=playing;uiBlocked=blocked;if(blocked&&trackStart.load())clearTrack();}
-void beginTrackChange(TrackCard card){const auto now=millis();if(!presentationLive(now)||!forceThird.load())return;{std::lock_guard lock(trackMutex);trackCard=std::move(card);}trackReady=0;trackStart=now;trackDeadline=now+12000;++trackRevision;}
+void beginTrackChange(TrackCard card){const auto now=millis();if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;{std::lock_guard lock(trackMutex);trackCard=std::move(card);}trackReady=0;trackStart=now;trackDeadline=now+12000;++trackRevision;}
 void finishTrackChange(){if(!trackStart.load())return;const auto now=millis();trackReady=now;trackDeadline=now+1000;++trackRevision;}
 void cancelTrackChange(){if(trackStart.load())clearTrack();}
 void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
