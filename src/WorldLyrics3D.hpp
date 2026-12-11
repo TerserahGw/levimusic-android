@@ -1357,7 +1357,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime);
@@ -1485,7 +1485,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float phaseTarget=lyra_music::phaseGain(phase,fresh?musicMode:0,ambientMusicStrength.load());
  f.vocalGain+=(lyra_music::vocalProtection(phaseTarget,vocal==1&&ambientLyricsProtection.load(),visibleCue)-f.vocalGain)*lyra_ambient::response(dt,.65f);
  const float playbackGain=lyra_ambient::fade(f.alpha);
- const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain;
+ const auto cameraView=lyra_camera::view();
+  const float cineAmbientTarget=cameraView.valid&&lyra_camera::get("cineEnvironmentAware")?.78f:1.f;
+  f.cineAmbientGain+=(cineAmbientTarget-f.cineAmbientGain)*lyra_ambient::response(dt,.6f);
+  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain*f.cineAmbientGain;
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
  const float speed=std::sqrt(magnitude2(f.velocity));
  // A minimum fade avoids popping on fast particle recycling during glide.
@@ -2906,7 +2909,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     const int fxMode=lyricFxColorMode.load(),fxDir=lyricFxDirection.load(),fxQuality=std::max(0,lm_lyrics_fx::qualityTier(qualityProfile,lyricFxQuality.load())-pressure);
     const float baseFxStrength=float(std::clamp(lyricFxIntensity.load(),0,100))*.01f;
-    const float fxStrength=cinematicLyrics?lyra_cine_lyrics::fxGain(baseFxStrength,1.f,spectrum?rm:0.f,0.f):baseFxStrength;
+    const bool cinematicFx=cinematicLyrics&&lyra_camera::get("cineFx");
+    const bool cinematicFxScale=cinematicFx&&lyra_camera::get("cineFxScale");
+    const float cineFxIntensity=cinematicFx?lyra_camera::get("cineFxIntensity")*.01f:1.f;
+    const float fxStrength=cinematicFx?lyra_cine_lyrics::fxGain(baseFxStrength,cineFxIntensity,spectrum?rm:0.f,0.f):baseFxStrength;
     const float glowGain=(audioGlow.load()?1.f+1.10f*lyricReactiveGlow.load()*.01f*rb:1.f)*(1.f+.25f*scene.caveVisual);
     const float splitGain=audioSplit.load()?1.f+.6f*ro:1.f;
     const float trailGain=(audioTrail.load()?1.f+.7f*rm:1.f)*(.40f+2.f*lyricReactiveTrail.load()*.01f);
@@ -3050,7 +3056,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(!leaving&&scene.frameMs>45.f)panel.fxStride*=2;
             if(scene.frameMs>55.f)panel.fxStride=std::max(panel.fxStride,8U);
             if(!leaving)panel.fxStride*=unsigned(1+panel.detailTier);
-            if(cinematicLyrics&&scene.frameMs<32.f&&fxQuality>=1)panel.fxStride=std::max(1U,panel.fxStride/2);
+            if(cinematicFx&&scene.frameMs<32.f&&fxQuality>=1)panel.fxStride=std::max(1U,panel.fxStride/2);
             const auto motion=layered?layeredSample(panel):lm_lyrics_animation::sample(animationStyle,panel.animationAge,panel.partIndex,animationSpeed,motionStrength,idleMotion);
             const Vec3 center=panel.visualAnchor+panel.right*motion.lateral+Vec3{0,panel.visualLift+motion.lift+(classic?.022f*std::sin(float(now-panel.appeared)*.00115f+panel.partIndex*.32f):0.f),0};
             if(!leaving){
@@ -3060,7 +3066,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const Vec3 trailTarget=panel.trailReady&&magnitude2(rawTrail)>.0004f&&magnitude2(rawTrail)<4.f?normalized(rawTrail)*std::clamp(std::sqrt(magnitude2(rawTrail)),.09f,.42f):panel.right*(-.075f-.055f*fxStrength)+Vec3{0,-.065f,0};
             panel.trailDelta=lm_lyrics_motion::mix(panel.trailDelta,trailTarget,lm_lyrics_motion::response(dt,140.f));
             }
-            const unsigned allowedFx=wantedFx|((fxQuality==3||(cinematicLyrics&&fxQuality>=2))&&lyricFxGlow.load()?unsigned(lm_lyrics_fx::Halo):0U);
+            const unsigned allowedFx=wantedFx|((fxQuality==3||(cinematicFx&&fxQuality>=2))&&lyricFxGlow.load()?unsigned(lm_lyrics_fx::Halo):0U);
             unsigned mask=leaving?(panel.exitFxMask&allowedFx):allowedFx;
             if(!leaving&&(panel.animationAge<380.f||impactBeat>.15f)){if(lyricV2Echo.load())mask|=lm_lyrics_fx::Echo;if(lyricV2Glitch.load())mask|=lm_lyrics_fx::Split;if(lyricV2Glow.load())mask|=lm_lyrics_fx::Glow;}
             if(scene.frameMs>32.f)mask&=~unsigned(lm_lyrics_fx::Halo);
@@ -3070,7 +3076,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(size_t i=0;i<panel.pixels.size();++i){const auto& p=panel.pixels[i];
                 if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f)++samples;
             }
-            const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==1?7:fxQuality==2?12:18)*fxStrength*particleGain*lm_lyrics_motion::effectFraction(fxAdapt,lyricFlightFxStrength.load())*(1.f+.5f*vocalBurst(panel))*(cinematicLyrics?1.65f:1.f)+.5f)):0;
+            const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==1?7:fxQuality==2?12:18)*fxStrength*particleGain*lm_lyrics_motion::effectFraction(fxAdapt,lyricFlightFxStrength.load())*(1.f+.5f*vocalBurst(panel))*(cinematicFx?1.65f:1.f)+.5f)):0;
             const auto plan=lm_lyrics_fx::plan(mask,samples,desiredParticles,room);
             panel.fxMask=plan.mask;panel.fxParticles=plan.particles;count+=plan.quads;room-=plan.quads;
         };
@@ -3079,7 +3085,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     // Real measured spectrum / PCM trace. Retain the last signal during outgoing fade.
     auto reserveVisual=[&](Panel& panel,bool leaving){
-        if(!panel.drawSelected||panel.reading||panel.partIndex!=0||panel.experienceStage!=2)return;
+        if(!panel.drawSelected||panel.reading||panel.partIndex!=0||panel.experienceStage!=2||(cinematicLyrics&&lyra_camera::get("cineInstrumentIntensity")==0))return;
         const size_t n=lm_lyrics_visualizer::segments(panel.experienceStyle);
         if(!n||n>quadBudget-count)return;
         if(!leaving){panel.visualSignal=liveSignal;}
@@ -3166,7 +3172,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(cinematicLyrics){
             const float depth=cineControls.depth;
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
-            const float lane=family==2?.30f:family==1?.34f:.32f;
+            const bool adaptiveComposition=lyra_camera::get("cineAdaptiveComposition")!=0;
+            const float lane=adaptiveComposition?(family==2?.30f:family==1?.34f:.32f):.32f;
             const float row=float((panel.partIndex%3+3)%3);
             // Side is already smoothed and chosen opposite the subject in cineControls.
             anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*.24f-(panel.reading?.105f:0.f))*cineControls.lens);
@@ -3267,7 +3274,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         if(cinematicLyrics&&!leaving){panel.cineDrawAnchor=anchor+up*lift;panel.cineDrawWidth=panel.cineGlyphWidth*scale;panel.cineDrawStamp=now;panel.cineDrawShot=cinematicView.shot;}
         const auto cineFx=lyra_cine_lyrics::fxEnvelope(scale,panel.cineGlyphWidth,panel.cineGlyphHeight);
-        const float effectGain=cinematicLyrics?lyra_cine_lyrics::fxGain(baseFxStrength,1.f,spectrum?rm:0.f,vocalBurst(panel)):fxStrength;
+        const float effectGain=cinematicFx?lyra_cine_lyrics::fxGain(baseFxStrength,cineFxIntensity,spectrum?rm:0.f,vocalBurst(panel)):fxStrength;
         auto quad=[&](Vec3 tl,float size=1.f){
             auto tr=tl+right*(scale*.98f*size),bl=tl-up*(scale*.98f*size),br=tr-up*(scale*.98f*size);
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
@@ -3280,7 +3287,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(size_t i=0;i<waveLifts.size();++i)waveLifts[i]=lm_lyrics_fx::frequencyWave(position*.001f+panel.partIndex*.13f,std::min(1.f,float(i)/divisor),rb,rm,rt,strength);
         }
         auto glowProfile=lm_lyrics_fx::softGlow(glowGain+expression.glow,effectGain,panel.detailTier);
-        if(cinematicLyrics){glowProfile.size*=1.22f;glowProfile.opacity=std::min(.8f,glowProfile.opacity*1.3f);}
+        if(cinematicFx){glowProfile.size*=1.22f;glowProfile.opacity=std::min(.8f,glowProfile.opacity*1.3f);}
         const bool persistentGlow=lyricFxGlow.load();
         std::array<lm_lyrics_animation::WordMotion,4> vocalMotion{};
         if(!leaving&&layered&&panel.explicitWordMap&&panel.wordCount>1&&!panel.reading){
@@ -3357,8 +3364,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 if(layered&&leaving&&exitStyle==3){const float disperse=exitProgress*exitProgress*.25f*float(lyricV2ExitStrength.load())*.01f*motionDamping;const float seed=float(pixelIndex%127)*2.39996f;location=location+right*(std::sin(seed)*disperse)+up*(std::cos(seed)*disperse);}
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-drawFacing*.003f;
-                    const float splitOffset=cinematicLyrics?cineFx.split*(.5f+.5f*effectGain*splitGain):(.035f+.035f*fxStrength*splitGain);
-                    const Vec3 trailOffset=cinematicLyrics?right*(-cineFx.trail)-up*(cineFx.trail*.28f):panel.trailDelta*trailGain;
+                    const float splitOffset=cinematicFxScale?cineFx.split*(.5f+.5f*effectGain*splitGain):(.035f+.035f*fxStrength*splitGain);
+                    const Vec3 trailOffset=cinematicFxScale?right*(-cineFx.trail)-up*(cineFx.trail*.28f):panel.trailDelta*trailGain;
                     auto emit=[&](Vec3 at,lm_lyrics_fx::Color color,float a,float size=1.f){
                         tessColor(tess,color[0],color[1],color[2],std::clamp(a,0.f,1.f));quad(at,size*wordScale);
                     };
@@ -3385,13 +3392,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float flightSize=std::clamp(visualDepth*.16f,.40f,4.f);
             const float size=cinematicLyrics?lyra_cine_lyrics::instrumentalSize(cineControls,cineAdaptive,std::clamp(scale/std::max(.0001f,lyra_cine_lyrics::glyphScale(cineControls,panel.cineGlyphWidth,panel.cineGlyphHeight,panel.reading,cineAdaptive,1.f)),.5f,1.3f)):(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit;
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
+            const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f:1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
                 const auto s=lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
                 const Vec3 a=center+right*(s.x0*size)+up*(s.y0*size),b=center+right*(s.x1*size)+up*(s.y1*size);
                 const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=.010f*size/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
                 auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(panel.visualSegments-1));
-                tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.85f,0.f,1.f));
+                tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.85f*instrumentGain,0.f,1.f));
                 for(auto vertex:{a-n,b-n,b+n,a+n})tessVertex(tess,vertex.x,vertex.y,vertex.z);
             }
         }
@@ -3402,12 +3410,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float angle=float(i)*2.399963f+float(panel.partIndex)*.8f;
             const float radius=(.12f+panel.width*.45f)*(.25f+.75f*p)*(1.f+.18f*sparkle);
             const float spread=(.25f+.75f*p)*(1.f+.18f*sparkle);
-            const float radiusX=cinematicLyrics?cineFx.particleX*spread:radius;
-            const float radiusY=cinematicLyrics?cineFx.particleY*spread:radius;
-            const Vec3 at=anchor-cam+right*(std::cos(angle)*radiusX)+up*(lift+std::sin(angle)*radiusY+(cinematicLyrics?cineFx.lift:.18f)*p)+drawFacing*.002f;
+            const float radiusX=cinematicFxScale?cineFx.particleX*spread:radius;
+            const float radiusY=cinematicFxScale?cineFx.particleY*spread:radius;
+            const Vec3 at=anchor-cam+right*(std::cos(angle)*radiusX)+up*(lift+std::sin(angle)*radiusY+(cinematicFxScale?cineFx.lift:.18f)*p)+drawFacing*.002f;
             const auto tint=lm_lyrics_fx::mix(lm_lyrics_fx::mix(colorA,colorB,float(i%5)*.25f),lm_lyrics_fx::white,sparkle*.55f);
             tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fxStrength*(.8f+.3f*sparkle)*std::sin(p*3.14159265f),0.f,1.f)*(leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f));
-            quad(at,cinematicLyrics?cineFx.particleSize/std::max(scale,.0001f):std::clamp(.018f/std::max(scale,.0001f),.6f,4.f));
+            quad(at,cinematicFxScale?cineFx.particleSize/std::max(scale,.0001f):std::clamp(.018f/std::max(scale,.0001f),.6f,4.f));
         }
     };
     if(fading){
