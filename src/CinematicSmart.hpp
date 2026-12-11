@@ -1,0 +1,44 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+namespace lyra_cine_smart {
+struct Cue {
+ int elapsed=0,next=-1,end=-1,words=0,duration=0;
+ float energy=0;
+ bool timed=false,vocal=false;
+};
+inline float density(const Cue& c){return c.words>0&&c.duration>0?std::min(8.f,1000.f*c.words/c.duration):0.f;}
+inline int preferredFamily(const Cue& c){
+ if(c.timed&&!c.vocal)return 2;
+ if(density(c)>3.5f)return 1;
+ if(c.energy>.65f)return 3;
+ return c.timed?0:-1;
+}
+inline float durationFactor(const Cue& c,int dynamics){
+ const float amount=std::clamp(dynamics,0,100)*.01f;
+ const float target=density(c)>3.5f?1.35f:c.timed&&!c.vocal?1.15f:c.energy>.65f?.88f:1.08f;
+ return 1.f+(target-1.f)*amount;
+}
+inline bool holdForPhrase(const Cue& c,uint64_t overdue){
+ return c.timed&&c.vocal&&c.end>c.elapsed&&c.end-c.elapsed<=2200&&overdue<2200;
+}
+inline int placement(int mode,int family,int chance,int part,float density,bool instrumental){
+ if(mode>0)return std::clamp(mode,1,4);
+ if(density>3.5f)return 1;
+ if(instrumental)return 3;
+ const uint32_t seed=uint32_t(part+17)*2654435761u+uint32_t(family+1)*2246822519u;
+ if(int(seed%100)>=std::clamp(chance,0,100))return 1;
+ return family==2?3:family==1?4:2;
+}
+inline float visibleWeight(float z,float x,float y,float lens){
+ if(!std::isfinite(z)||!std::isfinite(x)||!std::isfinite(y)||z<.65f)return 0;
+ const float edge=std::max(std::abs(x)/(z*.9f*std::max(.5f,lens)),std::abs(y)/(z*.48f*std::max(.5f,lens)));
+ const float u=std::clamp((1.f-edge)/.30f,0.f,1.f);
+ return u*u*(3.f-2.f*u);
+}
+inline float smooth(float old,float target,float ms,int strength){
+ const float tau=90.f+std::clamp(strength,0,100)*3.f;
+ return old+(target-old)*(1.f-std::exp(-std::clamp(ms,0.f,100.f)/tau));
+}
+}
