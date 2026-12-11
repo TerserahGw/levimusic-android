@@ -940,15 +940,16 @@ void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
  const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true};}
 void setPlayback(bool playing,bool blocked){playingMusic=playing;uiBlocked=blocked;if(blocked&&trackStart.load())clearTrack();}
+void expectTrackChange(){const auto now=millis();if(presentationLive(now)&&forceThird.load()&&!uiBlocked.load())trackDeadline=now+1500;}
 void beginTrackChange(TrackCard card){const auto now=millis();if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;{std::lock_guard lock(trackMutex);trackCard=std::move(card);}trackReady=0;trackStart=now;trackDeadline=now+12000;++trackRevision;}
 void finishTrackChange(){if(!trackStart.load())return;const auto now=millis();trackReady=now;trackDeadline=now+1000;++trackRevision;}
-void cancelTrackChange(){if(trackStart.load())clearTrack();}
+void cancelTrackChange(){if(trackStart.load()||trackDeadline.load())clearTrack();}
 void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
 bool trackTransitionVisible(){return presentationLive(millis())&&transitionAlpha(millis())>.001f;}
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=millis();}
 void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}
-void activity(){if(armed.load()){lastInput=millis();if(trackStart.load())clearTrack();}}
+void activity(){if(armed.load()){lastInput=millis();if(trackStart.load()||trackDeadline.load())clearTrack();}}
 bool hideHud(){return (cineHideHud.load()||cineBars.load()||trackTransitionVisible())&&presentationLive(millis());}
 void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
 bool unload(){shutdown();std::lock_guard lock(lifecycleMutex);bool ok=true;
