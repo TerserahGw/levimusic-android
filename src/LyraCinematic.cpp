@@ -346,7 +346,7 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 }
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
-lyra_cine_smart::Cue currentCue(uint64_t now){std::lock_guard lock(cueMutex);if(!cueAt||now<cueAt||now-cueAt>750||!playingMusic.load())return {};auto c=songCue;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;}if(!cineAudioAware.load())c.energy=0;return c;}
+lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0;{std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;}if(!cineAudioAware.load())c.energy=0;return c;}
 void selectScene(uint64_t now){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
@@ -758,7 +758,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const bool lyrics=bars>=8&&cineLetterLyrics.load()&&live;
                         const bool wasLyrics=letterboxVisible.exchange(lyrics);
                         if(alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics||wasLyrics){
-                            std::array<pl::modmenu::DrawCommand,6> commands{};
+                            std::array<pl::modmenu::DrawCommand,8> commands{};
                             size_t n=0;
                             auto rect=[&](float y,float height,uint32_t color){
                                 auto& command=commands[n++];command.type=pl::modmenu::DrawCommandType::RectFilled;
@@ -769,10 +769,17 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 lyra_camera::LetterCue cue;{std::lock_guard lock(cueMutex);if(cueAt&&now>=cueAt&&now-cueAt<750)cue=letterCue;}
                                 const float opacity=std::clamp(cue.alpha,0.f,1.f)*cineLetterOpacity.load()*.01f;
                                 auto label=[&](const std::string& value,float width,float fs,float x,float y,uint32_t rgb){if(value.empty()||width<=0||n>=commands.size())return;auto& c=commands[n++];c.type=pl::modmenu::DrawCommandType::Text;c.x=x;c.y=y;c.size=fs;c.text=value;c.color=(uint32_t(opacity*255.f)<<24)|rgb;};
-                                const float font=std::min({float(bars)*.52f*cineLetterSize.load()*.01f,float(bars)*.70f,size.width*.90f/std::max(.1f,cue.width)});
-                                const float x=(size.width-cue.width*font)*.5f,y=(float(bars)+font*.65f)*.5f;
-                                label(cue.line,cue.width,font,x,y,cineLetterKaraoke.load()&&!cue.sung.empty()?0xAAAABBu:0xFFFFFFu);
-                                if(cineLetterKaraoke.load())label(cue.sung,cue.sungWidth,font,x,y,0xBCEFFFu);
+                                const bool split=!cue.line2.empty();
+                                const float font=std::min({float(bars)*(split?.33f:.52f)*cineLetterSize.load()*.01f,float(bars)*(split?.39f:.70f),size.width*.90f/std::max({.1f,cue.width,cue.width2})});
+                                const float y=(float(bars)+font*.65f)*.5f;
+                                const bool karaoke=cineLetterKaraoke.load()&&cue.timed;
+                                auto line=[&](const std::string& value,const std::string& sung,float w,float sw,float baseline){
+                                    const float x=(size.width-w*font)*.5f;
+                                    label(value,w,font,x,baseline,karaoke?0xAAAABBu:0xFFFFFFu);
+                                    if(karaoke)label(sung,sw,font,x,baseline,0xBCEFFFu);
+                                };
+                                line(cue.line,cue.sung,cue.width,cue.sungWidth,y-(split?font*.57f:0.f));
+                                if(split)line(cue.line2,cue.sung2,cue.width2,cue.sungWidth2,y+font*.57f);
                                 const float rf=std::min({font*cineLetterRoman.load()*.01f,float(bars)*.60f,size.width*.90f/std::max(.1f,cue.readingWidth)});
                                 label(cue.reading,cue.readingWidth,rf,(size.width-cue.readingWidth*rf)*.5f,size.height-float(bars)*.5f+rf*.325f,0xDDDDDDu);
                             }
