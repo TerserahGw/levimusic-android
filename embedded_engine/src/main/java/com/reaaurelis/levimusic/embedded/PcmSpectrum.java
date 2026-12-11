@@ -13,11 +13,12 @@ public final class PcmSpectrum {
     private final int[] reverse=new int[N];
     private int fill,rate=48000,write,since;
     private volatile int analysisHz=30;
+    private int hopRate=0,hopHz=-1,hop=1600;
     private long analyzed;
     private final AtomicInteger resetGeneration=new AtomicInteger();
     private int appliedGeneration;
     private volatile int publishedGeneration;
-    public void setAnalysisHz(int hz){analysisHz=Math.max(15,Math.min(60,hz));}
+    public void setAnalysisHz(int hz){int next=hz<=0?0:Math.max(15,Math.min(60,hz));if(next!=analysisHz){if(next==0||analysisHz==0)discontinuity();analysisHz=next;}}
     public long analyzedWindows(){return analyzed;}
     private long frames,lastOnset,beatCount,previousBeat;
     private float average=.02f,prevBass,tempo,confidence;
@@ -47,13 +48,14 @@ public final class PcmSpectrum {
     public void reset(int sampleRate){rate=Math.max(8000,sampleRate);int generation=resetGeneration.incrementAndGet();clearState();appliedGeneration=publishedGeneration=generation;}
     /** Immediately invalidates published audio and resets the FFT on its audio thread. */
     public void discontinuity(){resetGeneration.incrementAndGet();snapshot=Frame.EMPTY;}
-    public Frame frame(){Frame f=snapshot;return publishedGeneration==resetGeneration.get()&&f.fresh()?f:Frame.EMPTY;}
+    public Frame frame(){Frame f=snapshot;return analysisHz!=0&&publishedGeneration==resetGeneration.get()&&f.fresh()?f:Frame.EMPTY;}
     public void sample(float v){
+        final int hz=analysisHz;if(hz==0)return;
         int generation=resetGeneration.get();
         if(appliedGeneration!=generation){clearState();appliedGeneration=generation;}
         samples[write]=Float.isFinite(v)?Math.max(-1f,Math.min(1f,v)):0f;
         write=(write+1)&(N-1);if(fill<N)fill++;since++;
-        int hop=Math.max(1,rate/analysisHz);
+        if(hopRate!=rate||hopHz!=hz){hopRate=rate;hopHz=hz;hop=Math.max(1,rate/hz);}
         if(fill==N&&since>=hop){int elapsed=since;since=0;analyze(elapsed,generation);analyzed++;}
     }
     private static float unit(float v){return Math.max(0,Math.min(1,v));}
