@@ -5539,7 +5539,9 @@ private:
         return row.low;
     }
     bool touch(const pl::input::TouchEvent& e){
+        const bool cinematicTap=enabled_&&(e.action==0||e.action==5)&&lyra_camera::hideHud();
         if(enabled_&&(e.action==0||e.action==5))lyra_camera::activity();
+        if(cinematicTap)return false; // do not activate a hidden music HUD
         if(!enabled_||webVisible_||webStopping_)return false;
         // The primary music panel is always the proven preloader renderer.
         // Gameface/OreUI probing remains diagnostic and can never steal HUD taps.
@@ -6330,15 +6332,14 @@ private:
             lyra_camera::setCue(cue,std::move(letter));
         }
         const int season=lm_world3d::activeSeason();
-        struct SeasonUi{int kind=0;float mix=0.f;float introAge=0.f;bool announced=false;};
+        struct SeasonUi{lyra_cine_lyrics::SeasonFade fade;int requested=0;float introAge=0.f;bool announced=false;};
         static thread_local SeasonUi eventUi;
-        if(season&&eventUi.kind!=season){eventUi.kind=season;eventUi.mix=0.f;eventUi.introAge=0.f;eventUi.announced=false;}
-        if(!season){eventUi.announced=false;eventUi.introAge=0.f;}
-        eventUi.mix=lyra_ambient::approach(eventUi.mix,season?1.f:0.f,visualDt,1.2f);
-        const float seasonBlend=lyra_ambient::fade(eventUi.mix);
-        const uint32_t ambientPrimary=mixColor(paletteColor(ambientPalette[0]),eventUi.kind==1?0xFF176748U:0xFF866022U,seasonBlend);
-        const uint32_t ambientSecondary=mixColor(paletteColor(ambientPalette[1]),eventUi.kind==1?0xFFA73544U:0xFF344A91U,seasonBlend);
-        const uint32_t ambientAccent=mixColor(paletteColor(ambientPalette[2]),eventUi.kind==1?0xFFDFFFEAU:0xFFFFD780U,seasonBlend);
+        if(eventUi.requested!=season){eventUi.requested=season;eventUi.introAge=0.f;eventUi.announced=false;}
+        eventUi.fade.update(season,visualDt);
+        const float seasonBlend=lyra_ambient::fade(eventUi.fade.mix);
+        const uint32_t ambientPrimary=mixColor(paletteColor(ambientPalette[0]),eventUi.fade.kind==1?0xFF176748U:0xFF866022U,seasonBlend);
+        const uint32_t ambientSecondary=mixColor(paletteColor(ambientPalette[1]),eventUi.fade.kind==1?0xFFA73544U:0xFF344A91U,seasonBlend);
+        const uint32_t ambientAccent=mixColor(paletteColor(ambientPalette[2]),eventUi.fade.kind==1?0xFFDFFFEAU:0xFFFFD780U,seasonBlend);
         lm_world3d::lyricCoverColors[0]=ambientPrimary;lm_world3d::lyricCoverColors[1]=ambientSecondary;lm_world3d::lyricCoverColors[2]=ambientAccent;
         const uint32_t ambientDeep=mixColor(ambientPrimary,0xFF080A0FU,.72f);
         const uint32_t ambientPanel=mixColor(ambientSecondary,0xFF11141AU,.66f,239);
@@ -6673,7 +6674,7 @@ private:
             return;
         }
         if(!panelVisible) {
-            if(season&&!native&&showHud&&!eventUi.announced&&!lyra_camera::letterboxLyrics()){
+            if(season&&eventUi.fade.kind==season&&!native&&showHud&&!eventUi.announced&&!lyra_camera::letterboxLyrics()){
                 eventUi.introAge+=visualDt;
                 const float a=std::min({1.f,eventUi.introAge/.45f,(4.f-eventUi.introAge)/.65f});
                 if(a>0.f){const std::string greeting=season==1?"Merry Christmas":"Happy New Year 2027";const float fs=std::min(13.f*l.s,l.w*.8f/std::max(.1f,hudWidth(greeting,1.f)));const float w=hudWidth(greeting,fs)+20.f*l.s;
