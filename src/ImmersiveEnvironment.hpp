@@ -9,6 +9,7 @@
 #include <cstring>
 #include <mutex>
 #include "TerrainSampler.hpp"
+#include "PerformanceDiagnostics.hpp"
 #include "NativeProbeGuard.hpp"
 
 namespace lm_immersive {
@@ -113,6 +114,7 @@ inline void observePlayer(void* player,float x,float y,float z,uintptr_t world,i
         std::lock_guard lock(cacheMutex);resetLocked();publishCache();return;
     }
     haveConsumers=true;
+    lyra_perf::Scope timing(lyra_perf::Terrain);
     std::lock_guard lock(cacheMutex);
     PublishOnExit publication;
     const auto actor=reinterpret_cast<uintptr_t>(player);
