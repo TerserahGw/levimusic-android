@@ -29,6 +29,24 @@ inline float glyphScale(const Controls& c,float width,float height,bool reading,
  const float limitHeight=depth*(reading?.065f:.135f)*c.lens/height;
  return std::min({target/height*std::clamp(finite(animation,1.f),.5f,1.3f),limitWidth,limitHeight});
 }
+// Derive the effect envelope from the FINAL displayed glyph geometry, never
+// the normal-camera panel dimensions. All units are world-space.
+struct FxEnvelope {float width,height,particleSize,particleX,particleY,trail,split,lift;};
+inline FxEnvelope fxEnvelope(float scale,float glyphWidth,float glyphHeight){
+ const float unit=std::clamp(finite(scale,.01f),.0001f,.5f);
+ const float w=unit*std::clamp(finite(glyphWidth,1.f),1.f,4096.f);
+ const float h=unit*std::clamp(finite(glyphHeight,1.f),1.f,4096.f);
+ return {w,h,std::clamp(h*.09f,unit*.7f,unit*4.f),w*.54f+h*.28f,h*.82f,h*.40f,h*.12f,h*.42f};
+}
+inline float instrumentalSize(const Controls& c,bool adaptive,float animation=1.f){
+ const float d=std::clamp(finite(c.depth,4.f),2.5f,6.f),ref=adaptive?d:4.f;
+ const float desired=ref*c.target*c.multiplier*c.lens*3.0f;
+ return std::clamp(desired*std::clamp(finite(animation,1.f),.5f,1.3f),.02f,d*.34f*c.lens);
+}
+inline float fxGain(float base,float strength,float energy,float vocal){
+ return std::clamp(finite(base,0.f)*std::clamp(finite(strength,1.f),0.f,2.f)*
+   (1.12f+.25f*std::clamp(finite(energy,0.f),0.f,1.f)+.30f*std::clamp(finite(vocal,0.f),0.f,1.f)),0.f,1.f);
+}
 // Smooth transitions even if the user jumps directly between calendar events.
 struct SeasonFade {
  int kind=0;float mix=0;
