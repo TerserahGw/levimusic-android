@@ -3085,7 +3085,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             // independent of normal motion/screen fit. Width remains bounded.
             const float nominal=std::max(.0001f,panel.pixelScale*float(panel.fontPercent)*.01f);
             const float glyphWidth=std::max(1.f,panel.width/nominal);
-            const float chars=float(std::max(1,panel.letters));
+            const float chars=float(std::max<size_t>(1,panel.letters));
             const float glyphHeight=std::clamp(glyphWidth/chars*1.55f,4.f,80.f);
             const float multiplier=float(lyra_camera::get("cineLyricSize"))*.01f;
             const bool adapt=lyra_camera::get("cineLyricAdaptive")!=0;
