@@ -2389,7 +2389,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineSpeed","Camera speed (%)",20,50,200,false},
     {"cineSmoothing","Camera motion smoothing (%)",20,0,100,false},
     {"cineTransitionMs","Shot transition duration (ms)",20,400,5000,false},
-    {"cineDuration","Shot duration (seconds)",20,15,60,false},
+    {"cineDuration","Shot duration (seconds)",20,8,60,false},
     {"cineMusicOnly","Only while playing music",20,0,1,true},
     {"cineResume","Auto Resume",20,0,1,true},
     {"cineFade","Black Fade",20,0,1,true},
@@ -3449,13 +3449,13 @@ public:
             savedSettings_.try_emplace("cineSpeed","100");
             savedSettings_.try_emplace("cineSmoothing","85");
             savedSettings_.try_emplace("cineTransitionMs","1800");
-            savedSettings_.try_emplace("cineDuration","25");
+            savedSettings_.try_emplace("cineDuration","15");
             savedSettings_.try_emplace("cineMusicOnly","true");
             savedSettings_.try_emplace("cineResume","true");
             savedSettings_.try_emplace("cineFade","true");
             savedSettings_.try_emplace("cineBars","true");
             savedSettings_.try_emplace("cineBarSize","9");
-            savedSettings_.try_emplace("cineFadeMs","800");
+            savedSettings_.try_emplace("cineFadeMs","400");
             savedSettings_.try_emplace("cineRadius","40");
             savedSettings_.try_emplace("cineHeight","10");
             savedSettings_.try_emplace("cineRoll","true");
@@ -6309,7 +6309,7 @@ private:
                     if(letter.timed&&lyra_camera::get("cineLetterKaraoke"))letter.sung=lm_timing::revealedText(item.line,item.words,elapsed);
                     letter.width=hudWidth(letter.line,1.f);letter.readingWidth=hudWidth(letter.reading,1.f);letter.sungWidth=hudWidth(letter.sung,1.f);
                     const float bar=l.h*lyra_camera::get("cineBarSize")*.01f;
-                    const float em=l.w*.90f/std::max(1.f,bar*.52f*lyra_camera::get("cineLetterSize")*.01f);
+                    const float em=l.w*.90f/std::max(1.f,bar*.70f*lyra_camera::get("cineLetterSize")*.01f);
                     if(bar>=24.f&&letter.width>em*1.55f){
                         struct LetterWrapCache{std::string text;float width=0;std::vector<lm_hud_layout::Row> rows;};
                         static thread_local LetterWrapCache cached;
