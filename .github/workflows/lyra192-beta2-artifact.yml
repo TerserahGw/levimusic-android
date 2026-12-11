@@ -257,7 +257,8 @@ jobs:
           Path("build/webui-generated/panel.js").write_text(js, encoding="utf-8")
           # Budget the 18 new camera controls (+3 KB maximum); keep Java literals at 6000 characters.
           html_bytes = len(html.encode("utf-8"))
-          assert html_bytes < 152000, f"Modern UI size {html_bytes} exceeds 152000-byte budget"
+          # Two new camera controls need a small allowance; keep the UI size guard.
+          assert html_bytes < 153000, f"Modern UI size {html_bytes} exceeds 153000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
