@@ -38,10 +38,16 @@ inline FxEnvelope fxEnvelope(float scale,float glyphWidth,float glyphHeight){
  const float h=unit*std::clamp(finite(glyphHeight,1.f),1.f,4096.f);
  return {w,h,std::clamp(h*.09f,unit*.7f,unit*4.f),w*.54f+h*.28f,h*.82f,h*.40f,h*.12f,h*.42f};
 }
+// Reserve a safe lateral lane for the actual glyph width, including a
+// small FX margin. Long lines stay in frame rather than crossing the edge.
+inline float compositionLane(float preferred,float glyphWidth,float depth,float lens){
+ const float space=std::max(0.f,.75f-finite(glyphWidth,0.f)/(2.f*std::max(.01f,depth*lens)));
+ return std::clamp(finite(preferred,.32f),0.f,space);
+}
 inline float instrumentalSize(const Controls& c,bool adaptive,float animation=1.f){
  const float d=std::clamp(finite(c.depth,4.f),2.5f,6.f),ref=adaptive?d:4.f;
- const float desired=ref*c.target*c.multiplier*c.lens*3.0f;
- return std::clamp(desired*std::clamp(finite(animation,1.f),.5f,1.3f),.02f,d*.34f*c.lens);
+ const float desired=std::min(ref*c.target*c.multiplier*c.lens,d*.135f*c.lens)*3.0f;
+ return std::clamp(desired*std::clamp(finite(animation,1.f),.5f,1.3f),.02f,d*.48f*c.lens);
 }
 inline float fxGain(float base,float strength,float energy,float vocal){
  return std::clamp(finite(base,0.f)*std::clamp(finite(strength,1.f),0.f,2.f)*
