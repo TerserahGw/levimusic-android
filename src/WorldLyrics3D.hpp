@@ -23,6 +23,7 @@
 #include "CelestialVisuals.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
+#include "LyraRuntimePressure.hpp"
 #include <pl/memory/Hook.hpp>
 #include <pl/memory/Signature.hpp>
 #include <android/log.h>
@@ -182,7 +183,9 @@ inline std::atomic<int> lyricReactiveGlow{50};
 inline std::atomic<int> lyricReactiveStardust{35};
 inline std::atomic<int> lyricReactiveTrail{30};
 inline std::atomic<bool> lyricAdaptiveQuality{true},globalAdaptivePerformance{true};
-inline std::atomic<int> runtimePressure{0};
+inline std::atomic<int> runtimePressure{0},renderPressure{0};
+inline std::atomic<int64_t> renderPressureStamp{0};
+inline int effectivePressure(){if(!globalAdaptivePerformance.load())return 0;const auto stamp=renderPressureStamp.load();const auto now=nowMs();return std::max(runtimePressure.load(),stamp&&now>=stamp&&now-stamp<1000?renderPressure.load():0);}
 inline std::atomic<int> lyricQualityProfile{0},lyricFrequencyWave{55};
 inline std::atomic<int> lyricThirdStabilization{85},lyricScreenFraming{80};
 inline std::atomic<int> lyricFlightAnimStrength{85},lyricFlightFxStrength{80},lyricContinuityMs{350},lyricDirectorMode{0};
@@ -805,7 +808,7 @@ inline void tickHook(void* player){
     terrainActor=reinterpret_cast<uintptr_t>(player);terrainWorld=world;terrainPosition=position;terrainTime=terrainNow;
     const bool adaptive=globalAdaptivePerformance.load();
     if(exact26703)nativeTrace26703(7,"terrain/water sample begin");
-    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?runtimePressure.load():0,ambientProbe||cinematicProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load(),cinematicProbe);
+    lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?effectivePressure():0,ambientProbe||cinematicProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load(),cinematicProbe);
     if(exact26703)nativeTrace26703(8,"terrain/water sample returned");
     if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed)){
         if(exact26703){lastPlayerActor26703=reinterpret_cast<uintptr_t>(player);lastPlayerWorld=world;lastPlayerTick=nowMs();}
@@ -1400,7 +1403,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const int quality=lm_lyrics_fx::qualityTier(lyricQualityProfile.load(),lyricFxQuality.load());
  const bool adaptiveBudget=globalAdaptivePerformance.load();
  const int framePenalty=f.framePressure.update(f.frame,quality,dt,adaptiveBudget);
- const auto target=lyra_ambient::budget(quality,adaptiveBudget?runtimePressure.load():0,framePenalty?43.f:0.f);
+ const auto target=lyra_ambient::budget(quality,adaptiveBudget?effectivePressure():0,framePenalty?43.f:0.f);
  const int wanted=target.count==560?3:target.count==400?2:target.count==160?1:0;
  f.tier=reset||!ambientSmoothQuality.load()?wanted:lyra_ambient::adaptiveTier(f.tier,wanted,f.recovery,dt);
  f.detailBlend=reset?std::min(1.f,float(f.tier)/2.f):lyra_ambient::approach(f.detailBlend,std::min(1.f,float(f.tier)/2.f),dt,.65f);
@@ -1799,6 +1802,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const int64_t now=nowMs();
     if(!view.world||!view.time||now-view.time>1500)return;
     if(exact26703){if(!currentPose26703(view,now))return;nativeTrace26703(14,"render context accepted");}
+    static thread_local lyra_pressure::RenderFilter frameFilter;
+    static thread_local int64_t lastPressureFrame=0;static thread_local uintptr_t pressureWorld=0;
+    const bool visualActive=globalAdaptivePerformance.load()&&(cuePlaying.load()||ambientPlaying.load());
+    if(!visualActive||pressureWorld!=view.world){frameFilter={};lastPressureFrame=0;pressureWorld=view.world;renderPressure=0;renderPressureStamp=0;}
+    if(visualActive&&(!lastPressureFrame||now-lastPressureFrame>=5)){const float interval=lastPressureFrame?float(now-lastPressureFrame):0.f;lastPressureFrame=now;renderPressure=frameFilter.update(interval,true);renderPressureStamp=now;}
     if(ambientEnvironment.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;
@@ -2419,7 +2427,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float targetVertical=verticalPlacement?std::copysign(.11f,velocity.y):0.f;
     scene.flightVerticalWeight+=(float(verticalPlacement)-scene.flightVerticalWeight)*lm_lyrics_motion::response(dt,180.f);
     const int qualityProfile=lyricQualityProfile.load();
-    const int pressure=globalAdaptivePerformance.load()?std::clamp(runtimePressure.load(),0,2):0;
+    const int pressure=globalAdaptivePerformance.load()?std::clamp(effectivePressure(),0,2):0;
     const float targetQuality=std::min(lm_lyrics_fx::qualityGain(qualityProfile,lyricAdaptiveQuality.load()&&globalAdaptivePerformance.load(),scene.frameMs),pressure==2?.45f:pressure==1?.75f:1.f);
     scene.flightQuality+=(targetQuality-scene.flightQuality)*lm_lyrics_motion::response(dt,targetQuality<scene.flightQuality?180.f:650.f);
     scene.flightVerticalBias+=(targetVertical-scene.flightVerticalBias)*lm_lyrics_motion::response(dt,90.f+260.f*lyricFlightVerticalDamping.load()*.01f);
@@ -3726,7 +3734,7 @@ inline bool inWorld(){
 }
 inline void shutdown(){
     lyra_camera::shutdown();
-    motionDiagnosticStamp=0;
+    motionDiagnosticStamp=0;renderPressure=0;renderPressureStamp=0;
     ambientEnvironment=false;ambientPlaying=false;ambientVocal=-1;++ambientEpoch;
     request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;lastPlayerActor26703=0;
     lm_immersive::request(false);
