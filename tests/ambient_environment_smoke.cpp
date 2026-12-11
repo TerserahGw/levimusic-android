@@ -5,6 +5,8 @@ int main(){
  assert(budget(0,0,0).count==48&&budget(1,0,0).radius==32.f&&budget(2,0,0).radius==50.f);
  assert(budget(2,2,0).count==48&&budget(2,0,50).count==160);
  assert(budget(3,0,0).count>budget(2,0,0).count&&budget(3,1,0).count==400);
+ assert(budget(3,1,50).count==400&&budget(3,2,50).count==160);
+ assert(budget(3,0,50).count==400);
  assert(std::abs(auroraRadius(50,0)-85.5f)<.001f&&auroraRadius(50,2)>auroraRadius(50,0));
  assert(curtainOpacity(0)==0&&curtainOpacity(1)==0&&curtainOpacity(.4f)>.5f);
  assert(curtainEnvelope(0,0)>.99f&&curtainEnvelope(3.14159265f,0)==0.f);
