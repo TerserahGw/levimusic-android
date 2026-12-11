@@ -44,7 +44,9 @@ struct FramePressure {
   const int wanted=framePenalty(penalty,ms,quality);
   if(wanted==penalty){dwell=0;return penalty;}
   dwell+=std::clamp(dt,0.f,.2f);
-  if(dwell>=(wanted?.35f:1.5f)){penalty=wanted;dwell=0;}
+  // Severe stalls degrade promptly, normal pressure still requires sustained evidence.
+  const float threshold=wanted?(ms>=65.f?.15f:.35f):2.0f;
+  if(dwell>=threshold){penalty=wanted;dwell=0;}
   return penalty;
  }
 };
