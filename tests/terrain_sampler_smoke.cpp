@@ -13,6 +13,14 @@ int main(){
     auto smallRoom=run([](BlockPos p){return p.y<=63||p.y==68||((p.x==3||p.x==-3)&&p.z==0)||(p.x==0&&p.z==3);});assert(smallRoom.kind==Kind::Room&&smallRoom.walls==3);
     auto covered=run([](BlockPos p){return p.y<=63||p.y==68;});assert(covered.kind==Kind::Covered);
     auto nearbyGround=run([](BlockPos p){return p.x!=0&&p.y==62;});assert(!nearbyGround.groundKnown&&nearbyGround.groundHits==2&&nearbyGround.kind==Kind::Open);
+    // Camera clearance is positive-only and must not classify empty samples as solid.
+    assert(!cameraObstructed(empty,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
+    assert(!cameraObstructed(open,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
+    assert(cameraObstructed(room,0.5f,65.5f,0.5f,5.5f,65.5f,0.5f));
+    assert(!cameraObstructed(room,0.5f,65.5f,0.5f,1.5f,65.5f,0.5f));
+    assert(cameraObstructed(covered,0.5f,65.5f,0.5f,0.5f,69.5f,0.5f));
+    assert(cameraObstructed(open,0.5f,65.5f,0.5f,0.5f,63.5f,0.5f));
+    assert(cameraObstructed(room,5.5f,65.5f,0.5f,0.5f,65.5f,0.5f));
     auto low=run([](BlockPos){return false;},2);assert(low.queries<empty.queries);
     assert(budget(2,false).queries<budget(0,false).queries&&budget(0,true).radius<budget(0,false).radius);
     assert(budget(0,false).intervalMs>=100&&budget(2,false).intervalMs>=300);
