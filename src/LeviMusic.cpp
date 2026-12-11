@@ -2399,7 +2399,9 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineRoll","Dynamic Camera Roll",20,0,1,true},
     {"cineComposition","Camera composition",20,0,3,false},
     {"cineLyrics","Cinematic 3D Lyrics",20,0,1,true},
-    {"cineLyricSize","Cinematic lyric size (%)",20,60,130,false},
+    {"cineLyricSize","Cinematic lyric size (%)",20,50,1000,false},
+    {"cineLyricAdaptive","Adaptive lyric distance scaling",20,0,1,true},
+    {"cineLyricTarget","Target lyric height (% reference)",20,2,12,false},
     {"cineHideHud","Hide Music HUD",20,0,1,true},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,8,false},
@@ -3439,7 +3441,9 @@ public:
             savedSettings_.try_emplace("cineRoll","true");
             savedSettings_.try_emplace("cineComposition","0");
             savedSettings_.try_emplace("cineLyrics","true");
-            savedSettings_.try_emplace("cineLyricSize","95");
+            savedSettings_.try_emplace("cineLyricSize","250");
+            savedSettings_.try_emplace("cineLyricAdaptive","true");
+            savedSettings_.try_emplace("cineLyricTarget","5");
             savedSettings_.try_emplace("cineHideHud","false");
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
@@ -5117,7 +5121,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
