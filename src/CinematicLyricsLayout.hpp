@@ -29,6 +29,20 @@ inline float glyphScale(const Controls& c,float width,float height,bool reading,
  const float limitHeight=depth*(reading?.065f:.135f)*c.lens/height;
  return std::min({target/height*std::clamp(finite(animation,1.f),.5f,1.3f),limitWidth,limitHeight});
 }
+// Smooth transitions even if the user jumps directly between calendar events.
+struct SeasonFade {
+ int kind=0;float mix=0;
+ void update(int requested,float dt){
+  requested=std::clamp(requested,0,2);
+  const float step=std::clamp(finite(dt,0.f),0.f,.2f)/1.2f;
+  if(kind!=requested&&mix>0.f){mix=std::max(0.f,mix-step);return;}
+  if(kind!=requested)kind=requested;
+  mix=std::clamp(mix+(requested?step:-step),0.f,1.f);
+ }
+};
+inline bool midnightCelebration(int year,int month,int day,int hour,int minute){
+ return year==2027&&month==1&&day==1&&hour==0&&minute>=0&&minute<10;
+}
 inline int seasonalDate(int year,int month,int day){
  if(year==2026&&month==12&&day>=24&&day<=26)return 1;
  if((year==2026&&month==12&&day==31)||(year==2027&&month==1&&day==1))return 2;
