@@ -186,11 +186,7 @@ std::atomic<uint64_t> trackStart{0},trackReady{0},trackRevision{0},trackDeadline
 void clearTrack(){trackDeadline=0;const auto had=trackStart.exchange(0);trackReady=0;if(had)++trackRevision;}
 bool musicAllowed(uint64_t now){return playingMusic.load()||(trackDeadline.load()>now&&forceThird.load());}
 float transitionAlpha(uint64_t now){
- const auto start=trackStart.load(),readyAt=trackReady.load();
- if(!cineTrackTransition.load()||!start||now<start||now-start>16000)return 0.f;
- const float enter=std::clamp(float(now-start)/350.f,0.f,1.f);
- const float exit=readyAt&&now>=readyAt?std::clamp(float(int64_t(cineTrackDuration.load())-int64_t(now-readyAt))/450.f,0.f,1.f):1.f;
- const float a=std::min(enter,exit);return a*a*(3.f-2.f*a);
+ return lyra_cine_smart::trackCardAlpha(now,trackStart.load(),trackReady.load(),cineTrackDuration.load(),cineTrackTransition.load());
 }
 // Presentation grace is independent of native camera permission; never extend forceAllowed().
 constexpr uint64_t PresentationGraceMs=700;
@@ -276,7 +272,7 @@ struct InputTest {
     uint32_t randomState=0x7c39251du;
     lyra_cine::Director director{};
     lyra_cine::Motion motion{};
-    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false;
+    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
     int shotSerial=0;
     bool shotFade=true;
     lyra_cine::Variation variation{};
@@ -401,9 +397,9 @@ void advanceTest(const Sample& s,uint64_t now){
     if(!test.terrainChecked||now-test.terrainChecked>=200){
         test.terrainChecked=now;
         const auto terrain=lm_immersive::snapshot(test.player.actor,test.player.world);
-        const bool restricted=lyra_cine_smart::restrictedTerrain(terrain.terrain,terrain.waterKnown&&terrain.inWater);
-        if(restricted!=test.terrainRestricted)log("terrain gate=%d kind=%s water_known=%d water_report=%d",int(restricted),lyra_terrain::name(terrain.terrain.kind),int(terrain.waterKnown),int(terrain.inWater));
-        test.terrainRestricted=restricted;
+        const bool restricted=lyra_cine_smart::cameraTerrainRestricted(terrain.terrain);
+        if(restricted!=test.terrainRestricted||test.waterReported!=(terrain.waterKnown&&terrain.inWater))log("terrain gate=%d kind=%s water_known=%d water_report=%d",int(restricted),lyra_terrain::name(terrain.terrain.kind),int(terrain.waterKnown),int(terrain.inWater));
+        test.terrainRestricted=restricted;test.waterReported=terrain.waterKnown&&terrain.inWater;
     }
     // Positive enclosure evidence: restore native camera rather than risk a shot through solid blocks.
     if(test.terrainRestricted&&test.stage!=4){if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction (see terrain gate)",now,false);test.idleValid=false;return;}
