@@ -25,6 +25,7 @@ void observe(void*,float,float,float,float,float,uintptr_t);
 void beforeRender(void*);
 View view();
 void setPlayback(bool,bool);
+void expectTrackChange();
 void beginTrackChange(TrackCard);
 void finishTrackChange();
 void cancelTrackChange();
@@ -52,6 +53,7 @@ inline void observe(void*,float,float,float,float,float,uintptr_t){}
 inline void beforeRender(void*){}
 inline View view(){return {};}
 inline void setPlayback(bool,bool){}
+inline void expectTrackChange(){}
 inline void beginTrackChange(TrackCard){}
 inline void finishTrackChange(){}
 inline void cancelTrackChange(){}
