@@ -30,11 +30,11 @@ inline uint64_t phraseExtension(const Cue& c,uint64_t remaining,uint64_t budget)
  if(until<=remaining||until>remaining+2200)return 0;
  return std::min(budget,until-remaining);
 }
-inline int placement(int mode,int family,int chance,int part,float density,bool instrumental){
+inline int placement(int mode,int family,int chance,int part,float density,bool instrumental,uint32_t cue=0){
  if(mode>0)return std::clamp(mode,1,4);
  if(density>3.5f)return 1;
  if(instrumental)return 3;
- const uint32_t seed=uint32_t(part+17)*2654435761u+uint32_t(family+1)*2246822519u;
+ const uint32_t seed=(uint32_t(part+17)*2654435761u+uint32_t(family+1)*2246822519u)^(cue*3266489917u);
  if(int(seed%100)>=std::clamp(chance,0,100))return 1;
  return family==2?3:family==1?4:2;
 }
