@@ -48,9 +48,16 @@ inline bool cameraTerrainRestricted(const lyra_terrain::Result& t){
  return t.kind==lyra_terrain::Kind::Room||t.kind==lyra_terrain::Kind::Cave||t.kind==lyra_terrain::Kind::Covered;
 }
 inline float trackCardAlpha(uint64_t now,uint64_t start,uint64_t ready,int duration,bool enabled){
- if(!enabled||!start||now<start||now-start>16000)return 0.f;
- const float enter=std::clamp(float(now-start)/350.f,0.f,1.f);
- const float exit=ready&&now>=ready?std::clamp(float(int64_t(std::clamp(duration,1000,6000))-int64_t(now-ready))/450.f,0.f,1.f):1.f;
+ if(!enabled||!start||now<start||now-start>=16000)return 0.f;
+ const auto age=now-start;
+ const float enter=std::clamp(float(age)/350.f,0.f,1.f);
+ // The hard visibility limit must fade rather than abruptly cut off a slow track.
+ float exit=std::clamp(float(16000-age)/450.f,0.f,1.f);
+ if(ready>=start&&now>=ready){
+  const auto hold=uint64_t(std::clamp(duration,1000,6000)),elapsed=now-ready;
+  if(elapsed>=hold)return 0.f;
+  exit=std::min(exit,std::clamp(float(hold-elapsed)/450.f,0.f,1.f));
+ }
  const float a=std::min(enter,exit);return a*a*(3.f-2.f*a);
 }
 // A bounded camera dolly, not a native FOV/projection write.
