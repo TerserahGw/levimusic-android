@@ -34,25 +34,28 @@ struct Motion {
  bool ready=false;
  void reset(){*this=Motion{};}
  Shot update(Shot wanted,int sceneSerial,uint64_t nowUs,int smooth,int transitionMs){
-  const PolarShot goal=polar(wanted);
+  PolarShot goal=polar(wanted);
   const bool stale=ready&&(nowUs<stampUs||nowUs-stampUs>350000);
   if(!ready||stale){current=start=target=goal;stampUs=transitionUs=nowUs;serial=sceneSerial;ready=true;return cartesian(current);}
   const float dt=float(nowUs-stampUs)*.000001f;
   if(serial!=sceneSerial){
+   current.angle=wrapAngle(current.angle);
+   goal.angle=current.angle+wrapAngle(goal.angle-current.angle);
    serial=sceneSerial;start=current;target=goal;transitionUs=nowUs;
    transitionSeconds=std::clamp(float(transitionMs)*.001f,.4f,5.f);
    // Never sweep rapidly through a 180 degree cut or through the player.
    const float sweep=std::abs(wrapAngle(goal.angle-start.angle));
    transitionSeconds=std::max(transitionSeconds,sweep*1.875f/1.3f);
-  }
+  }else goal.angle=target.angle+wrapAngle(goal.angle-target.angle);
   const float age=float(nowUs-transitionUs)*.000001f;
   const float t=cinemaEase(age/transitionSeconds);
   // Blend from the previous rendered pose, not the previous unsmoothed target.
-  const PolarShot desired=interpolate(start,goal,t);
+  PolarShot desired=interpolate(start,goal,t);
+  desired.angle=mixFloat(start.angle,goal.angle,t);
   const float tau=.035f+float(std::clamp(smooth,0,100))*.0025f;
   const float g=motionResponse(dt,tau);
   current=interpolate(current,desired,g);
-  current.angle=wrapAngle(current.angle);
+  // Keep the unwrapped angle within a shot; normalize only at shot changes.
   stampUs=nowUs;target=goal;
   return cartesian(current);
  }
