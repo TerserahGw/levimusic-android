@@ -84,6 +84,7 @@ bool verify(const Image& im,uintptr_t rva,std::string_view pat){
 }
 std::mutex logMutex;
 FILE* report=nullptr;
+std::string reportPath;
 void log(const char* fmt,...){
     char buf[1024];va_list args;va_start(args,fmt);vsnprintf(buf,sizeof(buf),fmt,args);va_end(args);
     __android_log_print(ANDROID_LOG_INFO,Tag,"%s",buf);
@@ -608,6 +609,7 @@ std::thread fadeWorker;bool fadeRegistered=false;
 void syncArmed(){const bool on=runtime.load()&&ready.load()&&requested.load()&&active.load();if(armed.exchange(on)!=on){forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
 }
 namespace lyra_camera {
+void configureLog(std::string path){std::lock_guard lock(logMutex);reportPath=std::move(path);}
 void configureIdentity(bool exact){exactIdentity=exact;if(!exact){requested=false;syncArmed();}}
 bool available(){return exactIdentity.load()&&ready.load()&&active.load();}
 bool set(std::string_view key,int value){
@@ -652,6 +654,7 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  return 0;
 }
 void runtimeStart(){std::lock_guard lock(lifecycleMutex);if(runtime.exchange(true)||!exactIdentity.load())return;
+ {std::lock_guard logs(logMutex);if(!reportPath.empty())report=fopen(reportPath.c_str(),"w");}
  fadeRegistered=pl::modmenu::ModuleBuilder(std::string(FadeModule),"Cinematic overlay").modId("levimusic").defaultEnabled(true).hideInHudEditor().registerModule();
  if(fadeRegistered){
                 fadeWorker=std::thread([]{
@@ -739,7 +742,7 @@ View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expe
 void setPlayback(bool playing,bool blocked){playingMusic=playing;uiBlocked=blocked;}
 void activity(){if(armed.load())lastInput=millis();}
 bool hideHud(){return cineHideHud.load()&&forceAllowed()&&fresh(lastForcedAt.load(),millis(),2000);}
-void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}}
+void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
 bool unload(){shutdown();std::lock_guard lock(lifecycleMutex);bool ok=true;
  if(handTarget){if(pl::memory::unhook(handTarget,reinterpret_cast<void*>(&firstPersonHand)))handTarget=nullptr;else ok=false;}
  if(perspectiveTarget){if(pl::memory::unhook(perspectiveTarget,reinterpret_cast<void*>(&perspective)))perspectiveTarget=nullptr;else ok=false;}

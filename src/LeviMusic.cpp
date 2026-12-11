@@ -2383,7 +2383,25 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFocusMode","Lyrics focus",13,0,4,false},
     {"lyricFocusStrength","Focus strength (%)",13,0,100,false},
     {"lyricEnvironment","Environmental lyrics",13,0,1,true},
-    {"ambientEnvironment","Ambient Environment (Experimental)",17,0,1,true},
+    {"cineEnabled","Cinematic AFK View (Experimental)",6,0,1,true},
+    {"cineDelay","AFK delay (seconds)",6,10,180,false},
+    {"cineStyle","Shot family",6,0,4,false},
+    {"cineSpeed","Camera speed (%)",6,50,200,false},
+    {"cineDuration","Shot duration (seconds)",6,15,60,false},
+    {"cineMusicOnly","Only while playing music",6,0,1,true},
+    {"cineResume","Auto Resume",6,0,1,true},
+    {"cineFade","Black Fade",6,0,1,true},
+    {"cineBars","Cinematic Letterbox",6,0,1,true},
+    {"cineBarSize","Letterbox size per edge (%)",6,3,15,false},
+    {"cineFadeMs","Fade duration (ms)",6,300,2000,false},
+    {"cineRadius","Camera radius (0.1 block)",6,25,50,false},
+    {"cineHeight","Height offset (0.1 block)",6,-3,30,false},
+    {"cineRoll","Dynamic Camera Roll",6,0,1,true},
+    {"cineComposition","Camera composition",6,0,3,false},
+    {"cineLyrics","Cinematic 3D Lyrics",6,0,1,true},
+    {"cineLyricSize","Cinematic lyric size (%)",6,60,130,false},
+    {"cineHideHud","Hide Music HUD",6,0,1,true},
+    {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,8,false},
     {"ambientComposition","Environment preset",17,0,4,false},
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
@@ -3111,7 +3129,9 @@ public:
             }
         }
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
+        out+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()));
         for(const auto& row:quickSettings){
+            if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::available())continue;
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
         }
@@ -3254,6 +3274,7 @@ public:
             }
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
             for(const auto& row:quickSettings)if(setting==row.key){
+                if(setting.starts_with("cine")&&!lyra_camera::available())return false;
                 if(row.toggle){if(value!="true"&&value!="false")return false;}
                 else {try{size_t n=0;int v=std::stoi(value,&n);if(n!=value.size()||v<row.low||v>row.high)return false;}catch(...){return false;}}
                 setConfig(setting,value);return true;
@@ -3400,6 +3421,25 @@ public:
             const bool fresh=savedSettings_.empty();
             savedSettings_.erase("native26703Stage"); // retired diagnostic selector
             lm_defaults::seedFresh(savedSettings_);
+            savedSettings_.try_emplace("ambientEnvironment","true");
+            savedSettings_.try_emplace("cineEnabled","false");
+            savedSettings_.try_emplace("cineDelay","30");
+            savedSettings_.try_emplace("cineStyle","0");
+            savedSettings_.try_emplace("cineSpeed","100");
+            savedSettings_.try_emplace("cineDuration","25");
+            savedSettings_.try_emplace("cineMusicOnly","true");
+            savedSettings_.try_emplace("cineResume","true");
+            savedSettings_.try_emplace("cineFade","true");
+            savedSettings_.try_emplace("cineBars","true");
+            savedSettings_.try_emplace("cineBarSize","9");
+            savedSettings_.try_emplace("cineFadeMs","800");
+            savedSettings_.try_emplace("cineRadius","40");
+            savedSettings_.try_emplace("cineHeight","10");
+            savedSettings_.try_emplace("cineRoll","true");
+            savedSettings_.try_emplace("cineComposition","0");
+            savedSettings_.try_emplace("cineLyrics","true");
+            savedSettings_.try_emplace("cineLyricSize","95");
+            savedSettings_.try_emplace("cineHideHud","false");
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
             }
@@ -3447,6 +3487,8 @@ public:
             {std::ifstream data(self_.getConfigDir()/"listening-v1.dat");long long day=0,ms=0;data>>listeningTotal_;listeningTotal_=std::max(0LL,listeningTotal_);while(listeningDays_.size()<32&&data>>day>>ms)if(day>0&&ms>=0&&ms<=86400000LL)listeningDays_[day]=ms;}
             lm_world3d::configureNative26703(self_.getConfigDir().string());
             auto image=lm_world3d::findImage();
+            lyra_camera::configureIdentity(image.selected&&image.selected->name=="1.26.70.3");
+            lyra_camera::configureLog((self_.getConfigDir()/"CameraDebug.txt").string());
             const bool modernGame=image.selected&&(image.selected->name=="1.26.66.1"||image.selected->name=="1.26.70.3");
             autoModernDefault_=lyra_device::modernDefault(deviceTier_,modernGame);
             if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
@@ -3596,6 +3638,7 @@ public:
             }).registerModule();
         if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (117 launcher configs)");return false;}
         __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " module registered; restoring settings");
+        lyra_camera::runtimeStart();
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
         lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
         lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
@@ -3653,7 +3696,7 @@ public:
         pl::modmenu::unregisterModule(MODULE);
         return true;
     }
-    bool unload(){lm_oreui::probe::unload();lm_world3d::unload();return true;}
+    bool unload(){lm_oreui::probe::unload();if(!lyra_camera::unload())return false;lm_world3d::unload();return true;}
 private:
     static jobject JNICALL webActivity(JNIEnv* e,jclass) {
         try {
@@ -4290,6 +4333,11 @@ private:
             setConfig("lyricTrailFollow",preset==3?"false":"true");lyricsPreset_=preset;persistSetting(k,std::to_string(preset));return;
         }
         if(k=="cinematicAfk"||k=="cinematicDelay")return; // ignore obsolete saved settings
+        if(k.starts_with("cine")){
+            const SettingRow* spec=nullptr;for(const auto& row:quickSettings)if(k==row.key){spec=&row;break;}if(!spec)return;
+            int n=0;try{n=spec->toggle?int(v=="true"||v=="1"):std::clamp(std::stoi(std::string(v)),spec->low,spec->high);}catch(...){return;}
+            lyra_camera::set(k,n);persistSetting(k,spec->toggle?(lyra_camera::get(k)?"true":"false"):std::to_string(lyra_camera::get(k)));return;
+        }
         if(!restoringSettings_&&(k=="lyricAnimationStyle"||k=="lyricAnimationSpeed"||k=="lyricMotionStrength"||
             k=="lyricFxIntensity"||k=="lyricFxColorMode"||k=="lyricFxGlow"||k=="lyricFxSplit"||k=="lyricFxParticles"||k=="lyricFxTrail")){
             lm_world3d::lyricIntensityPreset=5;persistSetting("lyricIntensityPreset","5");
@@ -5065,6 +5113,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
+        if(extKey.starts_with("cine"))return lyra_camera::available()&&(extKey=="cineEnabled"||lyra_camera::get("cineEnabled"))&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
@@ -5312,6 +5361,7 @@ private:
         if(k=="lyricAroundPlayer")return lm_world3d::lyricAroundPlayer;
         if(k=="lyricFocusMode")return lm_world3d::lyricFocusMode;
         if(k=="lyricFocusStrength")return lm_world3d::lyricFocusStrength;
+        if(k.starts_with("cine"))return lyra_camera::get(k);
         if(k=="ambientEnvironment")return lm_world3d::ambientEnvironment;
         if(k=="ambientStyle")return lm_world3d::ambientStyle;
         if(k=="ambientIntensity")return lm_world3d::ambientIntensity;
@@ -5445,6 +5495,7 @@ private:
         return row.low;
     }
     bool touch(const pl::input::TouchEvent& e){
+        if(enabled_&&(e.action==0||e.action==5))lyra_camera::activity();
         if(!enabled_||webVisible_||webStopping_)return false;
         // The primary music panel is always the proven preloader renderer.
         // Gameface/OreUI probing remains diagnostic and can never steal HUD taps.
@@ -5970,6 +6021,7 @@ private:
     bool key(const pl::input::KeyEvent& e){
         constexpr bool native=false;
         if(!enabled_)return false;
+        if(e.isKeyDown)lyra_camera::activity();
         int bind=-1;
         {
             std::lock_guard lock(mu_);
@@ -6120,7 +6172,8 @@ private:
             }
             current=selected_;page=page_;lyricsAutoScroll=lyricsAutoScroll_;
             elapsed=elapsed_;total=total_;volume=volume_;
-            open=open_;showHud=hud_;playing=playing_;typing=typing_;
+            open=open_;showHud=hud_&&!lyra_camera::hideHud();playing=playing_;typing=typing_;
+            lyra_camera::setPlayback(playing_,open_||settingsOpen_||webVisible_||typing_);
             repeatMode=repeatMode_;shuffle=shuffle_;bridgePlaylist=bridgePlaylistQueue_;
             playlistQueue=standalonePlaylistQueue_;
             keybinds=keybinds_;bindingAction=bindingAction_;

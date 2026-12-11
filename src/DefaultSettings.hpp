@@ -20,7 +20,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"ambientColorMode","1"},
         {"ambientConstellation","true"},
         {"ambientConstellationHeight","30"},
-        {"ambientEnvironment","false"},
+        {"ambientEnvironment","true"},
         {"ambientFlightAura","false"},
         {"ambientGround","false"},
         {"ambientGroundOffset","-16"},

@@ -1,10 +1,12 @@
 #pragma once
 #include <string_view>
+#include <string>
 #include <cstdint>
 namespace lyra_camera {
 struct View{float x=0,y=0,z=0,fx=0,fy=0,fz=0,ux=0,uy=1,uz=0;int shot=-1;bool valid=false;};
 #if defined(__ANDROID__)
 void configureIdentity(bool);
+void configureLog(std::string);
 bool available();
 bool set(std::string_view,int);
 int get(std::string_view);
@@ -20,6 +22,7 @@ void activity();
 bool hideHud();
 #else
 inline void configureIdentity(bool){}
+inline void configureLog(std::string){}
 inline bool available(){return false;}
 inline bool set(std::string_view,int){return false;}
 inline int get(std::string_view){return 0;}

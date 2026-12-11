@@ -3592,7 +3592,6 @@ inline void shutdown(){
 inline void unload(){
     shutdown();
     lm_immersive::unload();
-    lyra_camera::unload();
     if(renderHooked)pl::memory::unhook(renderTarget,reinterpret_cast<void*>(&renderHook));
     if(tickHooked)pl::memory::unhook(tickTarget,reinterpret_cast<void*>(&tickHook));
     installed=false;
