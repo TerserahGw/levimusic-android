@@ -2405,6 +2405,20 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineLyricAdaptive","Adaptive lyric distance scaling",20,0,1,true},
     {"cineLyricTarget","Target lyric height (% reference)",20,2,12,false},
     {"cineLyricLens","Lyrics lens compensation (match FOV)",20,45,110,false},
+    {"cinePlacement","Smart 3D placement (0 Auto, 1 Screen, 2 World, 3 Spatial, 4 Hybrid)",20,0,4,false},
+    {"cineWorldChance","World placement probability (%)",20,0,100,false},
+    {"cineSpatialSpread","Spatial spread (%)",20,50,150,false},
+    {"cineComposeSmooth","Composition smoothing (%)",20,0,100,false},
+    {"cineAware","Lyrics-aware camera",20,0,1,true},
+    {"cineAudioAware","Audio reactive camera",20,0,1,true},
+    {"cineSmartTiming","Smart shot timing",20,0,1,true},
+    {"cineDynamics","Camera dynamics (%)",20,0,100,false},
+    {"cineRollStrength","Roll strength (%)",20,0,100,false},
+    {"cineLetterLyrics","Letterbox lyrics",20,0,1,true},
+    {"cineLetterSize","Letterbox lyrics size (%)",20,50,150,false},
+    {"cineLetterRoman","Romanization size (%)",20,40,100,false},
+    {"cineLetterKaraoke","Letterbox karaoke highlight",20,0,1,true},
+    {"cineLetterOpacity","Letterbox lyrics opacity (%)",20,20,100,false},
     {"cineHideHud","Hide Music HUD",20,0,1,true},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,8,false},
@@ -3450,6 +3464,20 @@ public:
             savedSettings_.try_emplace("cineLyricAdaptive","true");
             savedSettings_.try_emplace("cineLyricTarget","5");
             savedSettings_.try_emplace("cineLyricLens","70");
+            savedSettings_.try_emplace("cinePlacement","0");
+            savedSettings_.try_emplace("cineWorldChance","50");
+            savedSettings_.try_emplace("cineSpatialSpread","100");
+            savedSettings_.try_emplace("cineComposeSmooth","85");
+            savedSettings_.try_emplace("cineAware","true");
+            savedSettings_.try_emplace("cineAudioAware","true");
+            savedSettings_.try_emplace("cineSmartTiming","true");
+            savedSettings_.try_emplace("cineDynamics","50");
+            savedSettings_.try_emplace("cineRollStrength","25");
+            savedSettings_.try_emplace("cineLetterLyrics","true");
+            savedSettings_.try_emplace("cineLetterSize","100");
+            savedSettings_.try_emplace("cineLetterRoman","75");
+            savedSettings_.try_emplace("cineLetterKaraoke","true");
+            savedSettings_.try_emplace("cineLetterOpacity","100");
             savedSettings_.try_emplace("cineHideHud","false");
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
@@ -6172,7 +6200,7 @@ private:
             collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
+            if(worldLyrics3D_||lyra_camera::compatible()||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_))timedLyrics=lyrics_;
             if(!modernMenu_&&!webVisible_&&rightTab==2&&lyricsAutoScroll_&&!timedLyrics.empty()){
                 int active=0;
                 for(size_t i=0;i<timedLyrics.size();++i){if(timedLyrics[i].ms>elapsed_)break;active=int(i);}
@@ -6261,6 +6289,26 @@ private:
                     if(elapsed<end&&!line.line.empty())vocal=1;break;}
             }
             lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
+        }
+        if(lyra_camera::compatible()){
+            lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
+            cue.elapsed=elapsed;cue.timed=!timedLyrics.empty();cue.energy=std::clamp(lm_world3d::audioEnergy.load(),0.f,1.f);
+            const auto next=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int value,const Lyric& line){return value<line.ms;});
+            if(next!=timedLyrics.end())cue.next=next->ms;
+            if(next!=timedLyrics.begin()){
+                const auto& item=*(next-1);
+                const int stop=cue.next>item.ms?cue.next:std::max(item.ms+4000,total);
+                cue.end=item.endMs>item.ms?std::min(stop,item.endMs):stop;
+                if(!item.words.empty()&&item.words.back().endMs>item.ms)cue.end=std::min(cue.end,item.words.back().endMs+250);
+                cue.vocal=elapsed<cue.end&&!item.line.empty();cue.words=int(item.words.size());cue.duration=std::max(1,cue.end-item.ms);
+                if(playing&&cue.vocal&&lyricsOn_&&hudLyrics_&&lyra_camera::get("cineLetterLyrics")){
+                    letter.line=item.line;letter.reading=romanizeLyrics_&&hudLyricRomanized_?item.romanized:"";
+                    if(!item.words.empty()&&lyra_camera::get("cineLetterKaraoke"))letter.sung=lm_timing::revealedText(item.line,item.words,elapsed);
+                    letter.width=hudWidth(letter.line,1.f);letter.readingWidth=hudWidth(letter.reading,1.f);letter.sungWidth=hudWidth(letter.sung,1.f);
+                    letter.alpha=std::clamp(float(elapsed-item.ms)/180.f,0.f,1.f)*std::clamp(float(cue.end-elapsed)/180.f,0.f,1.f)*hudVisibility;
+                }
+            }
+            lyra_camera::setCue(cue,std::move(letter));
         }
         const uint32_t ambientPrimary=paletteColor(ambientPalette[0]);
         const uint32_t ambientSecondary=paletteColor(ambientPalette[1]);
@@ -6656,7 +6704,7 @@ private:
             // Keep synchronized lyrics above the compact HUD even when world text is active.
             // Capsule has a dedicated, fixed-size viewport; it must never inherit
             // the generic HUD width, wrapping, contextual lyrics or line fade.
-            if(hudVisibility>.001f && lyricsOn_ && hudLyrics_ && hudFullKaraoke_ && hudKaraokeStyle_>=3){
+            if(!lyra_camera::letterboxLyrics() && hudVisibility>.001f && lyricsOn_ && hudLyrics_ && hudFullKaraoke_ && hudKaraokeStyle_>=3){
                 const bool independent=hudLyricFree_.load();
                 const bool reserveReading=romanizeLyrics_&&hudLyricRomanized_;
                 const float intensity=hudCapsuleIntensity_.load()*.01f;
@@ -6836,7 +6884,7 @@ private:
                     }
                 }
             }
-            if(hudVisibility>.001f && lyricsOn_ && hudLyrics_ && !(hudFullKaraoke_&&hudKaraokeStyle_>=3) && !visualLyrics.empty() && visualElapsed>=0) {
+            if(!lyra_camera::letterboxLyrics() && hudVisibility>.001f && lyricsOn_ && hudLyrics_ && !(hudFullKaraoke_&&hudKaraokeStyle_>=3) && !visualLyrics.empty() && visualElapsed>=0) {
                 const auto activeIt=std::upper_bound(visualLyrics.begin(),visualLyrics.end(),visualElapsed,
                     [](int time,const Lyric& line){return time<line.ms;});
                 const int active=int(activeIt-visualLyrics.begin())-1;
