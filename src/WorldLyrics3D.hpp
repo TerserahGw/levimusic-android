@@ -2890,9 +2890,24 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const Vec3 cineForward{cinematicView.fx,cinematicView.fy,cinematicView.fz};
     const Vec3 cineUp{cinematicView.ux,cinematicView.uy,cinematicView.uz};
     const Vec3 cineRight=normalized({cineForward.y*cineUp.z-cineForward.z*cineUp.y,cineForward.z*cineUp.x-cineForward.x*cineUp.z,cineForward.x*cineUp.y-cineForward.y*cineUp.x});
+    // Filter only cinematic depth; normal placement retains its own motion solver.
+    static thread_local float cineFilteredDepth=4.f;
+    static thread_local int cineLastShot=-1;
+    static thread_local float cineSide=1.f;
+    if(cinematicLyrics){
+        const Vec3 subject=view.position+Vec3{0,1.25f,0};
+        const float measured=std::clamp(dot(subject-cineCam,cineForward),2.5f,6.f);
+        if(identityReset||!std::isfinite(cineFilteredDepth))cineFilteredDepth=measured;
+        else cineFilteredDepth+=(measured-cineFilteredDepth)*(1.f-std::exp(-std::clamp(scene.frameMs,1.f,100.f)*.012f));
+        if(identityReset||cineLastShot!=cinematicView.shot){
+            const float avatarX=dot(subject-cineCam,cineRight)/measured;
+            cineSide=std::abs(avatarX)>.055f?(avatarX>0?-1.f:1.f):((cinematicView.shot%2)?1.f:-1.f);
+            cineLastShot=cinematicView.shot;
+        }
+    }
     auto reservePanel=[&](Panel& panel,bool leaving){
-        // Bound dense cinematic text to six current segments; keep their romanization paired.
-        if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-5)))return;
+        // Three vertically stacked segments leave room for readable lyric glyphs.
+        if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-2)))return;
         if(cinematicLyrics&&leaving&&latestPart>=0)return;
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
@@ -3060,22 +3075,26 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
         if(cinematicLyrics){
-            const Vec3 subject=view.position+Vec3{0,1.25f,0};
-            const float depth=std::clamp(dot(subject-cineCam,cineForward),2.5f,6.f);
+            const float depth=cineFilteredDepth;
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
-            const float avatarX=dot(subject-cineCam,cineRight)/depth;
-            // Select opposite side of off-center player. Small hysteresis isn't
-            // needed: framing bias is shot-constant; center chooses shot parity.
-            const float side=std::abs(avatarX)>.055f?(avatarX>0?-1.f:1.f):((cinematicView.shot%2)?1.f:-1.f);
-            const float lane=family==2?.22f:family==1?.24f:.20f;
-            const int cell=panel.partIndex%6;
-            const float col=float(cell%2),row=float(cell/2);
-            anchor=cineCam+cineForward*depth+cineRight*(side*depth*(lane+.13f*col))+cineUp*(depth*(.15f-row*.12f-(panel.reading?.047f:0.f)));
-            scale*=std::clamp(float(lyra_camera::get("cineLyricSize"))*.01f,.6f,1.3f);
-            const float nominalScale=std::max(.001f,panel.pixelScale*float(panel.fontPercent)*.01f);
-            const float maxWidth=depth*.112f;
-            scale*=std::min(1.f,maxWidth/std::max(.01f,panel.width*scale/nominalScale));
-            if(panel.reading)scale*=.80f;
+            const float lane=family==2?.33f:family==1?.35f:.32f;
+            const float row=float((panel.partIndex%3+3)%3);
+            anchor=cineCam+cineForward*depth+cineRight*(cineSide*depth*lane)+cineUp*(depth*(.23f-row*.22f-(panel.reading?.082f:0.f)));
+            // The original 0.112-depth width cap canceled almost every slider
+            // increase. Derive size from a reference angular glyph height,
+            // independent of normal motion/screen fit. Width remains bounded.
+            const float nominal=std::max(.0001f,panel.pixelScale*float(panel.fontPercent)*.01f);
+            const float glyphWidth=std::max(1.f,panel.width/nominal);
+            const float chars=float(std::max(1,panel.letters));
+            const float glyphHeight=std::clamp(glyphWidth/chars*1.55f,4.f,80.f);
+            const float multiplier=float(lyra_camera::get("cineLyricSize"))*.01f;
+            const bool adapt=lyra_camera::get("cineLyricAdaptive")!=0;
+            const float reference=adapt?depth:4.f;
+            const float target=float(lyra_camera::get("cineLyricTarget"))*.01f;
+            const float animation=std::clamp(scale/std::max(.0001f,baseScale),.50f,1.30f);
+            const float height=reference*target*multiplier*(panel.reading?.50f:1.f);
+            scale=std::min(height/glyphHeight,depth*.58f/glyphWidth)*animation;
+            scale=std::min(scale,depth*(panel.reading?.070f:.135f)/glyphHeight);
         }
         if(classic)
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
