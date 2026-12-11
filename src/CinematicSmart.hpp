@@ -23,6 +23,13 @@ inline float durationFactor(const Cue& c,int dynamics){
 inline bool holdForPhrase(const Cue& c,uint64_t overdue){
  return c.timed&&c.vocal&&c.end>c.elapsed&&c.end-c.elapsed<=2200&&overdue<2200;
 }
+// Extend only before the fade begins, never shorten a validated path.
+inline uint64_t phraseExtension(const Cue& c,uint64_t remaining,uint64_t budget){
+ if(!c.timed||!c.vocal||!budget||remaining>2200||c.end<=c.elapsed)return 0;
+ const uint64_t until=uint64_t(c.end-c.elapsed);
+ if(until<=remaining||until>remaining+2200)return 0;
+ return std::min(budget,until-remaining);
+}
 inline int placement(int mode,int family,int chance,int part,float density,bool instrumental){
  if(mode>0)return std::clamp(mode,1,4);
  if(density>3.5f)return 1;
