@@ -7712,7 +7712,7 @@ private:
             bool ok=false;standaloneSource_=0;
             if(offline){
                 auto path=offlinePath;
-                if(path.empty()){update(tr.title,tr.artist,"Local music file unavailable");return;}
+                if(path.empty()){lyra_camera::cancelTrackChange();player.release(env);update(tr.title,tr.artist,"Local music file unavailable");return;}
                 mediaUrl=path.string();
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
@@ -8547,7 +8547,7 @@ private:
                 {std::lock_guard lock(mu_);
                     hasNext=standalonePlaylistQueue_||queueTracks_.size()>1;
                     repeatOne=repeatMode_==2;}
-                if(repeatOne&&!playingTrack.id.empty())playSelected(playingTrack);
+                if(repeatOne&&!playingTrack.id.empty()){lyra_camera::expectTrackChange();playSelected(playingTrack);}
                 else if(hasNext){lyra_camera::expectTrackChange();autoNextQueued=true;addJob(Action::Next);}
             }
             standaloneWasPlaying=playing;
