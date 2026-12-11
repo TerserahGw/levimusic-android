@@ -15,6 +15,8 @@ int main(){
     auto nearbyGround=run([](BlockPos p){return p.x!=0&&p.y==62;});assert(!nearbyGround.groundKnown&&nearbyGround.groundHits==2&&nearbyGround.kind==Kind::Open);
     auto low=run([](BlockPos){return false;},2);assert(low.queries<empty.queries);
     assert(budget(2,false).queries<budget(0,false).queries&&budget(0,true).radius<budget(0,false).radius);
+    assert(budget(0,false).intervalMs>=100&&budget(2,false).intervalMs>=300);
+    assert(refreshInterval(budget(0,false),true)>=1000&&refreshInterval(budget(0,false),false)<=200);
     assert(nearby({1,64,1},{3,66,3})&&!nearby({1,64,1},{1,67,1}));
     EnclosureLatch latch;assert(latch.update(Kind::Cave));assert(latch.update(Kind::Open));assert(!latch.update(Kind::Open));
     assert(latch.update(Kind::Room));assert(!latch.update(Kind::Unknown));
