@@ -1,5 +1,6 @@
 #include "../src/CinematicLyricsLayout.hpp"
 #include "../src/CinematicSmart.hpp"
+#include "../src/LyricsEffects.hpp"
 #include <cassert>
 #include <cmath>
 int main(){
@@ -17,6 +18,19 @@ int main(){
  assert(compositionLane(.34f,10.f,4.f,1.f)==0.f);
  Controls capped; capped.update(4,1000,12,70,1,16,true);
  assert(instrumentalSize(capped,true)<=capped.depth*.48f*capped.lens);
+ Controls medium;medium.update(4,298,5,70,1,16,true);
+ Controls bigger=medium;bigger.multiplier=6.f;
+ assert(glyphScale(bigger,20,10,false,true,1)>glyphScale(medium,20,10,false,true,1));
+ assert(instrumentalSize(bigger,true)>instrumentalSize(medium,true));
+ assert(softFit(.4f,1.f)==.4f&&softFit(3.f,1.f)>softFit(2.f,1.f)&&softFit(3.f,1.f)<1.f);
+ float reveal=revealAfterCard(1,16,true);assert(reveal==0.f);
+ for(int i=0;i<36;++i)reveal=revealAfterCard(reveal,10,false);
+ assert(reveal>.99f&&reveal<=1.f);
+ const auto mask=unsigned(lm_lyrics_fx::Glow|lm_lyrics_fx::Halo|lm_lyrics_fx::Trail);
+ assert(lm_lyrics_fx::passCost(mask)==3);
+ auto stride=lm_lyrics_fx::cinematicStride(1,900,mask,300);
+ assert(stride==9&&lm_lyrics_fx::plan(mask,100,0,300).quads==300);
+ assert(lm_lyrics_fx::cinematicStride(2,10,mask,300)==2);
  assert(fxGain(.5f,0,1,1)==0.f&&fxGain(.5f,1,1,1)>fxGain(.5f,1,0,0));
  assert(std::isfinite(fxEnvelope(NAN,NAN,NAN).particleSize));
  using namespace lyra_cine_smart;
@@ -29,4 +43,14 @@ int main(){
  assert(beatDolly(c,0)==0.f&&beatDolly(c,35)>0.f&&beatDolly(c,100)<=.055f);
  c.audioValid=false;assert(beatDolly(c,100)==0.f&&phase(c)==Phase::Vocal);
  c.elapsed=175000;assert(phase(c)==Phase::Outro);
+ PhaseLatch latch;latch.reset(1,1000);
+ assert(latch.update(3,1200)==1&&latch.update(1,1800)==1);
+ assert(latch.update(3,2000)==1&&latch.update(3,4399)==1&&latch.update(3,4400)==3);
+ assert(latch.update(-1,4500)==3);
+ c.elapsed=60000;c.end=61000;c.phraseEnd=61000;
+ assert(!adaptiveCut(c,15000,60000,1,3));
+ c.end=64000;c.phraseEnd=64000;
+ assert(adaptiveCut(c,15000,60000,1,3));
+ assert(!adaptiveCut(c,10000,60000,1,3)&&!adaptiveCut(c,58000,60000,1,3));
+ assert(!adaptiveCut(c,15000,60000,3,3));
 }
