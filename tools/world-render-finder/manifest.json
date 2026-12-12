@@ -1,0 +1,8 @@
+{
+  "type": "preload-native",
+  "name": "Aurelis World Render Finder",
+  "author": "Liliyana Rea de Aurelis",
+  "version": "0.1.0",
+  "entry": "libaurelisworldrenderfinder.so",
+  "minecraft_versions": []
+}
