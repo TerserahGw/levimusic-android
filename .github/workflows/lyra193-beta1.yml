@@ -291,7 +291,13 @@ jobs:
             --output build/browser-dex \
             $(find build/browser-classes -name '*.class' -type f)
           test -s build/browser-dex/classes.dex
+      - name: Verify bounded offline energy preview buckets
+        run: |
+          mkdir -p /tmp/lyra-offline-preview
+          javac -d /tmp/lyra-offline-preview embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/OfflineEnergyProfile.java tests/OfflineEnergyProfileSmoke.java
+          java -cp /tmp/lyra-offline-preview com.reaaurelis.levimusic.embedded.OfflineEnergyProfileSmoke
       - name: Restore verified Embedded Engine from successful Beta6
+        if: false
         id: reuse_engine
         continue-on-error: true
         timeout-minutes: 4

@@ -53,6 +53,10 @@ final class AsyncPlayback {
     }
     private final ThreadPoolExecutor resolver=boundedWorker("LeviMusicResolve",2);
     private final ThreadPoolExecutor recommendations=boundedWorker("LeviMusicRelated",1);
+    private final ThreadPoolExecutor offlinePreviewWorker=boundedWorker("LyraOfflinePreview",1);
+    private Future<?> offlinePreviewTask;
+    private volatile OfflineEnergyProfile offlinePreview;
+    private synchronized void clearOfflinePreview(){if(offlinePreviewTask!=null)offlinePreviewTask.cancel(true);offlinePreviewTask=null;offlinePreview=null;offlinePreviewWorker.purge();}
     private volatile Context context;
     private volatile String snapshot="{\"state\":\"idle\"}";
     private volatile boolean closed;
@@ -89,6 +93,8 @@ final class AsyncPlayback {
             if(p!=null&&(state.equals("ready")||state.equals("paused"))){lastPosition=p.position();lastDuration=p.duration();}
             PcmSpectrum.Frame spectrum=p==null?PcmSpectrum.Frame.EMPTY:p.spectrum();
             boolean reactive=p!=null&&state.equals("ready")&&p.playing()&&meter&&spectrum.fresh();
+            OfflineEnergyProfile preview=offlinePreview;
+            float ahead=reactive&&preview!=null?preview.energyAt(p.position()+2000):-1f;
             snapshot=new JSONObject().put("state",state).put("id",id)
                 .put("position",p==null||state.equals("loading")?lastPosition:p.position()).put("duration",p==null||state.equals("loading")?lastDuration:p.duration())
                 .put("playing",p!=null&&p.playing()&&state.equals("ready"))
@@ -96,7 +102,7 @@ final class AsyncPlayback {
                 .put("buffering",wanted&&p!=null&&state.equals("ready")&&p.buffering()).put("intensity",p==null?0:p.intensity())
                 .put("spectrumAvailable",reactive).put("bands",reactive?spectrum.bandsCsv():"").put("trace",reactive?spectrum.traceCsv():"").put("bass",reactive?spectrum.bass:0).put("mid",reactive?spectrum.mid:0).put("treble",reactive?spectrum.treble:0)
                 .put("energy",reactive?spectrum.energy:0).put("onset",reactive?spectrum.onset:0).put("beatCount",reactive?spectrum.beatCount:0).put("bpm",reactive?spectrum.bpm:0).put("confidence",reactive?spectrum.confidence:0)
-                .put("spectrumAgeMs",reactive?spectrum.ageMs():1000)
+                .put("spectrumAgeMs",reactive?spectrum.ageMs():1000).put("offlineEnergyAhead",ahead)
                 .put("dsp",p!=null&&"Media3".equals(p.name())).toString();
         }catch(Exception|LinkageError e){snapshot="{\"state\":\"error\"}";}
     }
@@ -129,6 +135,13 @@ final class AsyncPlayback {
     synchronized void start(JSONObject j){
         if(closed)return;
         final String next=j.optString("id");final long ticket=++generation;
+        clearOfflinePreview();
+        final String previewPath=j.optString("localPath");
+        if(!previewPath.isEmpty()&&j.optBoolean("meter"))try{offlinePreviewTask=offlinePreviewWorker.submit(()->{
+            try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);}catch(Exception ignored){}
+            OfflineEnergyProfile result=OfflineMusicPreview.scan(previewPath);
+            synchronized(this){if(!closed&&generation==ticket&&!Thread.currentThread().isInterrupted())offlinePreview=result;}
+        });}catch(RejectedExecutionException ignored){}
         if(pending!=null)pending.cancel(true);
         final String cachedReply=next.equals(prefetchId)&&PlaybackRecovery.prefetchFresh(prefetchAt,SystemClock.elapsedRealtime())?prefetched:"";
         clearPrefetch();
@@ -317,13 +330,13 @@ final class AsyncPlayback {
         }catch(Exception|LinkageError ignored){}});
     }
     synchronized void stop(){
-        final long ticket=++generation;if(pending!=null)pending.cancel(true);clearPrefetch();
+        final long ticket=++generation;clearOfflinePreview();if(pending!=null)pending.cancel(true);clearPrefetch();
         resolver.purge();snapshot="{\"state\":\"idle\"}";
         handler.post(()->{if(ticket!=generation)return;activeGeneration=ticket;resolveDeadline=0;release(incoming);incoming=null;finishFade();release(current);current=null;id=backend=playbackSource="";recovering=false;activeRequest=null;state="idle";publish();});
     }
     void close(){
         synchronized(this){
-            if(closed)return;closed=true;++generation;resolver.shutdownNow();recommendations.shutdownNow();
+            if(closed)return;closed=true;++generation;clearOfflinePreview();offlinePreviewWorker.shutdownNow();resolver.shutdownNow();recommendations.shutdownNow();
             handler.removeCallbacksAndMessages(null);handler.post(()->{release(incoming);release(outgoing);release(current);incoming=outgoing=current=null;thread.quitSafely();});
         }
         // Do not hold the resolver monitor while waiting for the audio looper.

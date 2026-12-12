@@ -2020,7 +2020,7 @@ class HybridPlayer {
     bool playing_=false,dsp_=false,norm_=false,meter_=false,buffering_=false;
     float intensity_=0;
     lm_lyrics_visualizer::Signal visualSignal_{};
-    bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0,energy_=0;uint64_t beats_=0;int spectrumAge_=1000;
+    bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0,energy_=0;uint64_t beats_=0;int spectrumAge_=1000;float offlineAhead_=-1.f;
     std::string cmd(const std::string& body){return engine_.call("playback",body);}
     static const char* yes(bool v){return v?"true":"false";}
 public:
@@ -2033,7 +2033,7 @@ public:
     bool dsp()const{return embedded_&&dsp_;}
     float intensity()const{return embedded_?intensity_:0.f;}
     bool spectrumAvailable()const{return embedded_&&playing_&&!buffering_&&spectrumAvailable_&&visualSignal_.valid;}
-    void publishSpectrum()const{lm_world3d::publishVisualSignal(visualSignal_);lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_,energy_,spectrumAge_);}
+    void publishSpectrum()const{lm_world3d::publishVisualSignal(visualSignal_);lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_,energy_,spectrumAge_,offlineAhead_);}
     const std::string& backend()const{return backend_;}
     bool externalAudio()const{return embedded_&&source_=="Extension";}
     void poll(JNIEnv* e){
@@ -2051,8 +2051,8 @@ public:
         try{pos_=std::max(0,std::stoi(optString(e,j,"position")));dur_=std::max(0,std::stoi(optString(e,j,"duration")));}catch(...){}
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
         spectrumAvailable_=optString(e,j,"spectrumAvailable")=="true";
-        spectrumAge_=1000;
-        try{spectrumAge_=std::clamp(std::stoi(optString(e,j,"spectrumAgeMs")),0,1000);}catch(...){}
+        spectrumAge_=1000;offlineAhead_=-1.f;
+        try{spectrumAge_=std::clamp(std::stoi(optString(e,j,"spectrumAgeMs")),0,1000);offlineAhead_=std::stof(optString(e,j,"offlineEnergyAhead"));}catch(...){}
         visualSignal_=spectrumAvailable_?lm_lyrics_visualizer::decode(optString(e,j,"bands"),optString(e,j,"trace")):lm_lyrics_visualizer::Signal{};
         if(spectrumAvailable_)try{bass_=std::stof(optString(e,j,"bass"));mid_=std::stof(optString(e,j,"mid"));treble_=std::stof(optString(e,j,"treble"));onset_=std::stof(optString(e,j,"onset"));bpm_=std::stof(optString(e,j,"bpm"));confidence_=std::stof(optString(e,j,"confidence"));beats_=std::stoull(optString(e,j,"beatCount"));energy_=std::stof(optString(e,j,"energy"));}catch(...){spectrumAvailable_=false;}
         e->DeleteLocalRef(j);

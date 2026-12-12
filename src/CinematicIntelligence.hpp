@@ -30,6 +30,7 @@ struct Story {
   if(c.audioValid&&candidate!=Phase::Outro&&candidate!=Phase::Intro&&candidate!=Phase::Dense){
    if(energy>.65f&&energy-baseline>.10f)candidate=Phase::Climax;
    else if(energy>.36f&&trend>.10f&&energy-baseline>.06f)candidate=Phase::Build;
+   else if(c.futureEnergy>=.65f&&c.futureEnergy-energy>.22f&&energy>.25f)candidate=Phase::Build;
   }
   if(initial){phase=pending=candidate;pendingSince=now;}
   if(candidate!=pending){pending=candidate;pendingSince=now;}
@@ -60,7 +61,7 @@ inline Timeline plan(const lyra_cine_smart::Cue& c,const lyra_music_signal::Samp
  return p;
 }
 inline uint64_t alignDuration(uint64_t duration,const Timeline& p,const lyra_music_signal::Sample& s,int position){
- if(p.beat<=position||s.bpm<45.f||s.bpm>220.f)return duration;
+ if(p.beat<=position||!std::isfinite(s.bpm)||s.bpm<45.f||s.bpm>220.f)return duration;
  const double period=60000.0/s.bpm,first=p.beat-position;
  // Never shorten an audited motion path. At most 250 ms of extension.
  const double grid=first+std::max(0.0,std::ceil((double(duration)-first)/period))*period;
