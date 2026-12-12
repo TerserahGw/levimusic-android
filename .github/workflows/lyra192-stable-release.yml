@@ -4,6 +4,7 @@ on:
     branches: ['work/1.9.2-stable']
 permissions:
   contents: write
+  actions: read
 concurrency:
   group: lyra192-stable-release-${{ github.ref }}
   cancel-in-progress: true
@@ -11,6 +12,7 @@ jobs:
   build-artifacts:
     if: github.ref == 'refs/heads/work/1.9.2-stable'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout code and version tags
         uses: actions/checkout@v4
@@ -27,7 +29,7 @@ jobs:
             echo "version=1.9.2"
             echo "display_version=1.9.2"
             echo "tag=v1.9.2"
-            echo "channel=beta"
+            echo "channel=stable"
           } >> "$GITHUB_OUTPUT"
 
       - name: Verify embedded-only identity and migration boundaries
@@ -288,35 +290,110 @@ jobs:
             --output build/browser-dex \
             $(find build/browser-classes -name '*.class' -type f)
           test -s build/browser-dex/classes.dex
-      - name: Set up Gradle for local engine
+      - name: Restore verified Embedded Engine from successful Beta6
+        id: reuse_engine
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: 3002da16e3dabc4e52b7cc780738bf29c6d0c11e
+          ARTIFACT_ID: '16590150271'
+          ARCHIVE_SHA256: ec9290cc0c563330ec3539e8f2bca3639ea5998781e5c1bc143e6b0e78cef2ba
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$BASE_SHA" HEAD -- embedded_engine shared
+          # The isolated engine has its own fixed versionName and versionCode.
+          # Reject any unexpected source/build input changes beyond this native-only release.
+          git diff --name-only "$BASE_SHA" HEAD | python3 -c 'import sys; allowed={".github/workflows/lyra192-stable-release.yml","BETA_ITERATION","README.md","RELEASE_CHANNEL","release-notes/v1.9.2.md","src/LeviMusic.cpp","src/WorldLyrics3D.hpp"}; assert set(sys.stdin.read().splitlines())<=allowed'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48912200643" --jq '[.head_sha,.conclusion]|@tsv' | grep -Fx "$(printf '%s\tsuccess' "$BASE_SHA")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > /tmp/lyra-engine-artifact.json
+          python3 - <<'PY'
+          import json,os
+          a=json.load(open('/tmp/lyra-engine-artifact.json'))
+          assert a['id']==int(os.environ['ARTIFACT_ID']) and not a['expired']
+          assert a['workflow_run']['id']==48912200643 and a['workflow_run']['head_sha']==os.environ['BASE_SHA']
+          assert a['digest']=='sha256:'+os.environ['ARCHIVE_SHA256']
+          PY
+          mkdir -p build
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o /tmp/lyra-beta6.zip
+          printf '%s  %s\n' "$ARCHIVE_SHA256" /tmp/lyra-beta6.zip | sha256sum --check
+          python3 - <<'PY'
+          import io,zipfile,struct,subprocess
+          from pathlib import Path
+          with zipfile.ZipFile('/tmp/lyra-beta6.zip') as z:
+              assert z.testzip() is None
+              names=[n for n in z.namelist() if n.endswith('.levipack')]
+              assert len(names)==1
+              pack=z.read(names[0])
+          with zipfile.ZipFile(io.BytesIO(pack)) as z:
+              assert z.testzip() is None
+              elf=z.read('liblevimusic.so')
+          assert elf[:6]==b'\x7fELF\x02\x01' and struct.unpack_from('<H',elf,18)[0]==183
+          p=Path('/tmp/lyra-beta6.so');p.write_bytes(elf)
+          # Read the exact linked .incbin interval, never guess at ZIP signatures.
+          symbols={}
+          for line in subprocess.check_output(['readelf','-sW',str(p)],text=True).splitlines():
+              cols=line.split()
+              if len(cols)>=8 and cols[-1] in ('lm_embedded_start','lm_embedded_end'):
+                  symbols[cols[-1]]=int(cols[1],16)
+          start,end=symbols['lm_embedded_start'],symbols['lm_embedded_end']
+          assert 100000<end-start<=64000000
+          phoff=struct.unpack_from('<Q',elf,32)[0]
+          entsize,num=struct.unpack_from('<HH',elf,54)
+          assert entsize>=56
+          intervals=[]
+          for i in range(num):
+              typ,flags,offset,vaddr,_,filesz,_,_=struct.unpack_from('<IIQQQQQQ',elf,phoff+i*entsize)
+              if typ==1 and vaddr<=start<end<=vaddr+filesz:
+                  a=offset+start-vaddr;b=offset+end-vaddr
+                  assert 0<=a<b<=len(elf)
+                  intervals.append(elf[a:b])
+          assert len(intervals)==1
+          jar=intervals[0]
+          with zipfile.ZipFile(io.BytesIO(jar)) as z:
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+              assert 'classes.dex' in z.namelist()
+          Path('build/embedded-engine.jar').write_bytes(jar)
+          print(f'Restored verified embedded runtime: {len(jar):,} bytes')
+          PY
+
+      - name: Set up Gradle for fallback engine build
+        if: steps.reuse_engine.outcome != 'success'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
           cache-read-only: false
 
-      - name: Build isolated embedded music engine
+      - name: Rebuild engine only if verified reuse failed
+        if: steps.reuse_engine.outcome != 'success'
+        timeout-minutes: 14
         shell: bash
         run: |
           set -euo pipefail
-          # Retry transient repository failures only. Never skip tests or accept a failed build.
-          for attempt in 1 2 3; do
+          rm -f build/embedded-engine.jar
+          for attempt in 1 2; do
             if [[ "$attempt" == 1 ]]; then
               unset LYRA_KOTLIN_CENTRAL_MIRROR
             else
               export LYRA_KOTLIN_CENTRAL_MIRROR=1
             fi
-            if gradle -p embedded_engine testDebugUnitTest assembleRelease --no-daemon --console=plain 2>&1 | tee /tmp/lyra-gradle.log; then
+            if timeout --kill-after=15s 6m gradle -p embedded_engine testDebugUnitTest assembleRelease --no-daemon --console=plain 2>&1 | tee /tmp/lyra-gradle.log; then
               break
             fi
-            if [[ "$attempt" == 3 ]] || ! grep -Eiq 'status code (429|502|503|504)|Read timed out|Connect timed out|Connection reset|Connection refused|Temporary failure in name resolution' /tmp/lyra-gradle.log; then
-              exit 1
-            fi
-            echo "::warning::Transient dependency repository failure; retrying with alternate Maven Central endpoint for affected Kotlin artifacts."
-            sleep "$((attempt * 30))"
+            if [[ "$attempt" == 2 ]]; then exit 1; fi
+            echo "::warning::First Gradle attempt failed or timed out; retrying with alternate Maven endpoint."
           done
           mapfile -t packages < <(find embedded_engine/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f)
           [[ "${#packages[@]}" == 1 ]]
           python3 embedded_engine/repack_lossless.py "${packages[0]}" build/embedded-engine.jar
+
+      - name: Verify embedded runtime integrity and required classes
+        shell: bash
+        run: |
+          set -euo pipefail
           unzip -tq build/embedded-engine.jar
           python3 - <<'PY'
           from pathlib import Path
