@@ -1,0 +1,48 @@
+name: Aurelis World Render Finder Dev1
+on:
+  push:
+    branches: ['tools/world-render-finder-dev1']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: world-render-finder-dev1
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v4
+      - name: Install tools
+        run: |
+          sdkmanager --install "ndk;28.2.13676358"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build cmake
+      - name: Test inherited cinematic math
+        run: g++ -std=c++20 -Wall -Wextra -Werror -Itools/camera-finder tools/camera-finder/CinematicScenesTest.cpp -o /tmp/cine-test && /tmp/cine-test
+      - name: Build Android ARM64
+        run: |
+          cmake -S tools/world-render-finder -B build-world-finder -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-world-finder --target aurelisworldrenderfinder --parallel 2
+      - name: Validate and package
+        run: |
+          readelf -h build-world-finder/libaurelisworldrenderfinder.so | grep AArch64
+          readelf -Ws build-world-finder/libaurelisworldrenderfinder.so | grep PLGetModRegistration
+          python3 - <<'PY'
+          import zipfile
+          import json
+          from pathlib import Path
+          p=Path("Aurelis-World-Render-Finder-0.1.0-Dev1-arm64-v8a.levipack")
+          with zipfile.ZipFile(p,"w",zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+              for src,name in [("tools/world-render-finder/manifest.json","manifest.json"),("build-world-finder/libaurelisworldrenderfinder.so","libaurelisworldrenderfinder.so"),("LICENSE","LICENSE"),("tools/world-render-finder/README.md","README.md"),("tools/camera-finder/README.md","CAMERA-REFERENCE.md")]:
+                  z.write(src,name)
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("manifest.json"))["entry"] in z.namelist()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurelis-World-Render-Finder-0.1.0-Dev1-arm64-v8a
+          path: Aurelis-World-Render-Finder-0.1.0-Dev1-arm64-v8a.levipack
+          if-no-files-found: error
