@@ -5,6 +5,7 @@
 #include "CinematicDirectorCore.hpp"
 #include "CinematicProcedural.hpp"
 #include "LyraCinematic.hpp"
+#include "CinematicTypography.hpp"
 #include <pl/memory/Hook.hpp>
 #include <android/log.h>
 #include <link.h>
@@ -959,6 +960,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                 fadeWorker=std::thread([]{
                     int previous=-1,previousBars=-1,previousTrack=-1;uint64_t previousTrackRevision=0;float oldW=0,oldH=0;
                     uint64_t previousRevision=0;bool previousFresh=false;std::array<int,4> previousSettings{};
+                    float barFactor=1.f;uint64_t barAt=0;lyra_cine_type::Director barDirector;
                     lyra_camera::LetterCue cachedLetter;lyra_camera::TrackCard cachedTrack;int previousTrackStyle=-1,previousTrackCover=-1,previousTrackAmbient=-1;
                     while(runtime.load()){
                         const auto size=pl::modmenu::getHudSurfaceSize();
@@ -966,7 +968,12 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const auto now=millis();
                         const bool live=armed.load()&&!uiBlocked.load()&&!testFinished.load()&&fresh(renderHeartbeat.load(),now,PresentationGraceMs)&&overlayReady.load();
                         const int alpha=live&&cineFade.load()?std::clamp(fadeAlpha.load(),0,255):0;
-                        const int bars=live&&cineBars.load()?int(std::round(size.height*float(cineBarSize.load())*.01f*letterboxAmount.load()*.001f)):0;
+                        const float barDt=barAt&&now>=barAt?float(std::min<uint64_t>(now-barAt,100)):0.f;barAt=now;
+                        const auto barCue=currentCue(now);
+                        const auto barDirection=barDirector.update(barCue,barDt,!live);
+                        const float barTarget=live&&cineAdaptiveComposition.load()&&cineLetterLyrics.load()?lyra_cine_type::barScale(barDirection,barCue.vocal):1.f;
+                        if(!live)barFactor=1.f;else barFactor+=(barTarget-barFactor)*(1.f-std::exp(-barDt/300.f));
+                        const int bars=live&&cineBars.load()?int(std::round(size.height*std::clamp(float(cineBarSize.load())*barFactor,3.f,15.f)*.01f*letterboxAmount.load()*.001f)):0;
                         const int cardAlpha=live?int(transitionAlpha(now)*255.f):0;
                         const auto cardRevision=trackRevision.load();const int cardStyle=cineTrackStyle.load(),cardCover=cineTrackCover.load(),cardAmbient=cineTrackAmbient.load();
                         const bool lyrics=bars>=8&&cineLetterLyrics.load()&&live&&cardAlpha==0;
@@ -1096,7 +1103,7 @@ void prepare(){
 void observe(void* p,float x,float y,float z,float pitch,float yaw,uintptr_t world){acceptPose(p,x,y,z,pitch,yaw,world);}
 void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
- const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true};}
+ const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true,currentCue(now)};}
 void setPlayback(bool playing,bool blocked){playingMusic=playing;uiBlocked=blocked;if(blocked)clearTrack();}
 void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex);if(presentationLive(now)&&forceThird.load()&&!uiBlocked.load())trackDeadline=now+1500;}
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
