@@ -35,6 +35,26 @@ inline float wordDepth(const Direction& d,float emphasis,int word,int strength,i
  const float spread=expression(d,strength,pressure);
  return spread*(.015f+.035f*unit(d.energy))*(float(std::clamp(word,0,3))-1.5f)-spread*.065f*unit(emphasis);
 }
+struct WordPose {float scale=1.f,cosine=1.f,sine=0.f,depth=0.f;};
+inline WordPose wordPose(const Direction& d,float emphasis,int word,int strength,int pressure){
+ const float gain=expression(d,strength,pressure),active=unit(emphasis);
+ const float angle=gain*(float(std::clamp(word,0,3))-1.5f)*.045f*(1.f-.65f*active);
+ return {1.f+gain*active*(.05f+.07f*unit(d.accent)),std::cos(angle),std::sin(angle),wordDepth(d,active,word,strength,pressure)};
+}
+// Padded footprint accounts for the largest bounded per-word scale and tilt.
+// Reduce world attachment before it approaches the camera; preserve the screen fallback.
+inline float anchorWeight(float blend,float visibility,float depth,bool protection){
+ if(!std::isfinite(depth)||depth<.65f)return 0.f;
+ const float near=protection?unit((depth-1.2f)/1.4f):1.f;
+ return std::min(unit(blend),unit(visibility*2.f))*near;
+}
+inline float fitScale(float scale,float width,float height,float depth,float lens){
+ if(!std::isfinite(scale)||scale<=0.f)return 0.f;
+ if(!std::isfinite(depth)||depth<=.65f)return scale;
+ const float extent=std::max(.01f,std::isfinite(lens)?lens:1.f);
+ const float cap=std::min(depth*.62f*extent/std::max(1.f,width),depth*.15f*extent/std::max(1.f,height));
+ return std::min(scale,cap);
+}
 inline float rowSpacing(const Direction& d,int strength,int pressure){
  return .24f+.025f*expression(d,strength,pressure)*unit(d.energy);
 }
