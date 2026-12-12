@@ -283,12 +283,14 @@ std::string fromJava(JNIEnv* env, jstring value) {
 // font fallback (including complex shaping) before we turn coverage into quads.
 bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                         std::span<const lm_timing::WordCue> words,
-                        std::vector<lm_world3d::GlyphMesh>& result,int characters=3,int groupWords=1,bool phrase=false){
+                        std::vector<lm_world3d::GlyphMesh>& result,int characters=3,int groupWords=1,bool phrase=false,bool compactRaster=false){
     result.clear();
     const auto timedGroups=lm_world3d::timedGroups(line,words,groupWords,phrase);
     auto parts=lm_world3d::unicodeParts(line,words,characters,groupWords,phrase);
     if(!timedGroups.empty()){parts.clear();for(const auto& g:timedGroups)for(const auto& token:g.tokens)parts.push_back(token);}
     if(parts.empty())return false;
+    if(env->PushLocalFrame(48)<0){clearException(env,"font local frame");return false;}
+    struct FontFrame{JNIEnv* env;~FontFrame(){env->PopLocalFrame(nullptr);}} frame{env};
     jclass paintClass=env->FindClass("android/graphics/Paint");
     jclass faceClass=env->FindClass("android/graphics/Typeface");
     jclass canvasClass=env->FindClass("android/graphics/Canvas");
@@ -322,6 +324,10 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
        !canvasCtor||!draw||!configField)return false;
     jobject config=env->GetStaticObjectField(configClass,configField);
     const bool minecraft=font==0;
+    const bool unicodeLine=std::any_of(line.begin(),line.end(),[](unsigned char c){return c>=128;});
+    // Latin was sampled at 36 cells/em; use 60 for HD, and keep existing Unicode density.
+    const float rasterEm=minecraft||compactRaster||unicodeLine?72.f:60.f;
+    const int hdStep=compactRaster?2:1;
     // The Minecraft option keeps the proven v1.7.0 Latin renderer. Unsupported
     // scripts switch per-part to the Unicode fallback introduced in v1.7.1.
     jobject paint=env->NewObject(paintClass,paintCtor,3);
@@ -331,7 +337,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     jobject unicodeFace=unicodeFamily?
         env->CallStaticObjectMethod(faceClass,faceCreate,unicodeFamily,0):nullptr;
     if(paint&&face){
-        env->CallVoidMethod(paint,setSize,72.f);
+        env->CallVoidMethod(paint,setSize,rasterEm);
         env->CallVoidMethod(paint,setScale,minecraft?1.f:.82f);
         env->CallVoidMethod(paint,setSkew,0.f);
         env->CallVoidMethod(paint,setBold,JNI_FALSE);
@@ -385,7 +391,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                 else {
                     std::vector<uint8_t> alpha(rgba.size());
                     for(size_t i=0;i<rgba.size();++i)alpha[i]=uint8_t(uint32_t(rgba[i])>>24);
-                    const int sampleStep=minecraft?(complex?4:2):(complex?1:2);
+                    const int sampleStep=minecraft?(complex?4:2):hdStep;
                     std::vector<float> ends;
                     if(lm_lyrics_glyphs::independentRun(part)){
                         const jsize length=env->GetStringLength(text);
@@ -405,7 +411,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                     }
                     mesh=lm_world3d::rasterMesh(alpha,width,height,80,sampleStep,ends);
                     if(minecraft&&complex)mesh.outline.clear();
-                    mesh.scale*=2.f/3.f; // keep world size while increasing raster density
+                    mesh.scale*=2.f/3.f*(minecraft?1.f:72.f/rasterEm); // preserve apparent world size
                     if(mesh.pixels.empty())ok=false;
                 }
             }
@@ -435,6 +441,15 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
             if(mesh.pixels.empty()){result.clear();return false;}merged.push_back(std::move(mesh));at+=group.tokens.size();
         }
         result=std::move(merged);
+    }
+    if(!minecraft&&!compactRaster&&!result.empty()){
+        size_t total=0,largest=0;
+        for(const auto& m:result){const size_t n=m.pixels.size()+m.outline.size();total+=n;largest=std::max(largest,n);}
+        // Avoid losing a complete long line to the renderer's whole-panel limit.
+        if(largest>20000||total>56000){
+            std::vector<lm_world3d::GlyphMesh>().swap(result);
+            return rasterizeWorldText(env,line,font,words,result,characters,groupWords,phrase,true);
+        }
     }
     return !result.empty();
 }
@@ -2859,6 +2874,8 @@ class LeviMusic {
     };
     std::deque<RasterCacheEntry> rasterCache_; // protected by paintMu_
     size_t rasterCachePixels_=0;
+    std::string rasterCacheTrack_;
+    int64_t rasterIdleSince_=0;
     std::condition_variable cv_;
     std::deque<Job> jobs_;
     struct LyricRequest {
@@ -3764,6 +3781,7 @@ public:
         if(lyricWorker_.joinable())lyricWorker_.join();
         lm_world3d::shutdown();
         {std::lock_guard paintLock(paintMu_);
+            rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_.clear();
             pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});
             pl::modmenu::submitHudEditorElements(MODULE,
                 std::span<const pl::modmenu::HudEditorElement>{});}
@@ -6470,6 +6488,11 @@ private:
                 wordCues=nullptr;instrumental=false;
             }
             const int font=worldFont_.load();
+            if(rasterCacheTrack_!=visualTrack){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;}
+            rasterIdleSince_=0;
+            const size_t cacheLimit=lm_world3d::runtimePressure.load()>=2?56000:100000;
+            const size_t cacheEntries=lm_world3d::runtimePressure.load()>=2?2:5;
+            while(!rasterCache_.empty()&&(rasterCachePixels_>cacheLimit||rasterCache_.size()>cacheEntries)){rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();}
             const int characters=lm_world3d::lyricV2Chars.load(),groupWords=lm_world3d::lyricV2Words.load();
             const bool phrase=lm_world3d::lyricV2Phrase.load();
             const auto style=lm_world3d::compositionStyle(font,characters,groupWords,phrase);
@@ -6491,10 +6514,10 @@ private:
                 if(!scope||!rasterizeWorldText(scope.env,line,font,
                     cues?std::span<const lm_timing::WordCue>(*cues):std::span<const lm_timing::WordCue>{},
                     generated,characters,groupWords,phrase))return {};
-                size_t pixels=0;for(const auto& m:generated)pixels+=m.pixels.size()+m.outline.size();
+                size_t pixels=0;for(const auto& m:generated)pixels+=m.pixels.capacity()+m.outline.capacity();
                 auto result=std::make_shared<const std::vector<lm_world3d::GlyphMesh>>(std::move(generated));
-                if(pixels<=120000){
-                    while(!rasterCache_.empty()&&(rasterCache_.size()>=6||rasterCachePixels_+pixels>120000)){
+                if(pixels<=cacheLimit){
+                    while(!rasterCache_.empty()&&(rasterCache_.size()>=cacheEntries||rasterCachePixels_+pixels>cacheLimit)){
                         rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();
                     }
                     rasterCache_.push_back({line,style,cues?*cues:std::vector<lm_timing::WordCue>{},result,pixels});
@@ -6516,8 +6539,10 @@ private:
                                  current?std::span<const lm_world3d::GlyphMesh>(*current):std::span<const lm_world3d::GlyphMesh>{},
                                  style,{},visualTrack,instrumental,experienceStage,experienceStyle,std::move(upcoming),nextStart,current);
         }
-        else if(lm_world3d::installed)
-            lm_world3d::publish("");
+        else {
+            if(lm_world3d::installed)lm_world3d::publish("");
+            if(!rasterCache_.empty()){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_.clear();}
+        }
         // The selected Modern menu owns the full surface even before HTML readiness.
         // Keep world lyrics independent; avoid constructing hidden Classic commands.
         if((native&&open)||webStopping_){pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});return;}
