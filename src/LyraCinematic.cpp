@@ -390,6 +390,7 @@ lyra_cine_smart::Cue currentCue(uint64_t now){
  if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}
  c.audioValid=c.audioValid&&cineAudioAware.load()&&music.fresh(now);
  c.energy=c.audioValid?music.energy:0.f;c.onset=c.audioValid?music.onset:0.f;
+ if(c.vocal&&c.end>=0&&c.elapsed>=c.end)c.vocal=false;
  return c;
 }
 void selectScene(uint64_t now,bool entry=false,int preferred=-1){
@@ -499,7 +500,9 @@ void advanceTest(const Sample& s,uint64_t now){
         auto age=now-test.sceneSince;
         if(cineDirector.load()&&cineStyle.load()==0){
             const auto cue=currentCue(now);
-            test.story.update(cue,now);
+            const bool seek=test.story.last&&(cue.elapsed+250<test.story.position||cue.elapsed-test.story.position>2500);
+             test.story.update(cue,now);
+             if(seek){test.planned={};test.phaseLatch.reset(test.story.family(cue),now);}
              const int stable=test.phaseLatch.update(test.story.family(cue),now);
             if(lyra_cine_smart::adaptiveCut(cue,age,test.sceneMs,lyra_cine::family(test.scene),stable)){
                 selectScene(now,false,stable);age=0;

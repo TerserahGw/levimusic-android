@@ -20,6 +20,8 @@ class Bus {
 public:
  void publish(float bass,float mid,float treble,float onset,float energy,float bpm,float confidence,uint64_t serial,uint64_t now){
   std::lock_guard lock(mutex_);
+  // A repeated Java snapshot may have the same or slightly earlier derived stamp.
+  if(value_.valid&&serial==value_.serial&&now<value_.stamp)return;
   const bool continuous=value_.fresh(now)&&serial>=value_.serial;
   uint64_t beat=continuous?value_.beatAt:0;
   if(continuous&&serial>value_.serial)beat=now;

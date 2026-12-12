@@ -19,6 +19,9 @@ public class PcmSpectrumSmoke {
    long windows=rate.analyzedWindows();check(windows>=hz-3&&windows<=hz,"analysis rate "+hz+": "+windows);
    check(rate.frame().bass>rate.frame().mid*5,"rate spectrum");
   }
+  PcmSpectrum midBeat=new PcmSpectrum();midBeat.reset(48000);
+  for(int i=0;i<48000*8;i++){float a2=i%24000<4800?.8f:0f;midBeat.sample((float)(a2*Math.sin(2*Math.PI*700*i/48000)));}
+  check(midBeat.frame().beatCount>=12&&midBeat.frame().beatCount<=18,"mid-band onset count "+midBeat.frame().beatCount);
   PcmSpectrum suspended=new PcmSpectrum();suspended.reset(48000);suspended.setAnalysisHz(0);for(int i=0;i<48000;i++)suspended.sample(.5f);check(suspended.analyzedWindows()==0&&!suspended.frame().fresh(),"FFT disabled");suspended.setAnalysisHz(20);for(int i=0;i<4096;i++)suspended.sample((float)(.5*Math.sin(2*Math.PI*100*i/48000)));check(suspended.frame().fresh()&&suspended.frame().bass>0,"FFT resumes with fresh samples");
   p.reset(48000);check(!p.frame().fresh(),"reset");for(int i=0;i<4096;i++)p.sample(0);check(p.frame().energy==0&&p.frame().onset==0,"silence");
   for(int i=0;i<4096;i++)p.sample(i%2==0?Float.NaN:.00001f);check(p.frame().energy==0&&p.frame().onset==0,"quiet / nonfinite input");
