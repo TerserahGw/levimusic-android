@@ -9,7 +9,9 @@ int main(){
  assert(bus.read().fresh(1000));assert(nextBeatMs(bus.read(),1000,5000)==-1);
  bus.publish(.5f,.3f,.2f,.8f,.6f,120,.9f,2,1200);
  auto s=bus.read();assert(nextBeatMs(s,1300,5000)==5400);
- assert(!s.fresh(1600));bus.clear();assert(!bus.read().valid);
+ assert(!s.fresh(1600));
+ bus.publish(.5f,.3f,.2f,.8f,.6f,120,.9f,3,1400,-1.f,120);assert(bus.read().beatAt==1280);assert(nextBeatMs(bus.read(),1500,5000)==5280);
+ bus.clear();assert(!bus.read().valid);
  bus.publish(NAN,.3f,.2f,.8f,.6f,120,.9f,0,2000);assert(bus.read().bass==0);
  lyra_cine_smart::Cue c;c.elapsed=20000;c.trackDuration=100000;c.audioValid=true;c.energy=.2f;c.timed=true;c.next=21500;c.phraseEnd=20500;
  lyra_cine_intel::Story story;story.update(c,1000);assert(story.family(c)==2);
@@ -23,6 +25,7 @@ int main(){
  lyra_cine_intel::DirectorCore director;lyra_cine_intel::Settings settings;uint32_t directorSeed=31;
  c.elapsed=20000;c.trackDuration=100000;c.audioValid=true;c.energy=.2f;
  auto first=director.choose(directorSeed,c,s,1300,-1,settings);assert(first.shot>=0&&first.duration>=7500&&first.intelligent);
+ settings.beatDelayMs=120;auto delayed=director.choose(directorSeed,c,s,1300,first.shot,settings);assert(delayed.timeline.beat==first.timeline.beat+120);
  settings.group=2;auto manual=director.choose(directorSeed,c,s,1350,first.shot,settings);assert(lyra_cine::family(manual.shot)==1&&!manual.intelligent);
  director.resetStory();assert(director.phase()==lyra_cine_smart::Phase::Neutral);
  lyra_cine_intel::ShotMemory memory;uint32_t seed=17;int last=-1;

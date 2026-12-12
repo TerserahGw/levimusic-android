@@ -12,7 +12,7 @@ public class PcmSpectrumSmoke {
   boolean positive=false,negative=false;for(int i=0;i<24;i++){positive|=a.trace(i)>0;negative|=a.trace(i)<0;}check(positive&&negative,"signed PCM trace");
   PcmSpectrum p=new PcmSpectrum();p.reset(48000);
   for(int i=0;i<48000*8;i++){float amplitude=i%24000<4800?.8f:0f;p.sample((float)(amplitude*Math.sin(2*Math.PI*100*i/48000)));}
-  PcmSpectrum.Frame f=p.frame();check(f.beatCount>=12&&f.beatCount<=18,"onset count "+f.beatCount);check(f.bpm>110&&f.bpm<130&&f.confidence>.55f,"tempo "+f.bpm);
+  PcmSpectrum.Frame f=p.frame();check(f.beatCount>=12&&f.beatCount<=18,"onset count "+f.beatCount);check(f.bpm>110&&f.bpm<130&&f.confidence>.55f,"tempo "+f.bpm);check(f.beatAgeMs>=0&&f.beatAgeMs<550,"measured beat age "+f.beatAgeMs);
   for(int hz:new int[]{15,20,30,45,60}){
    PcmSpectrum rate=new PcmSpectrum();rate.setAnalysisHz(hz);rate.reset(48000);
    for(int i=0;i<48000;i++)rate.sample((float)(.5*Math.sin(2*Math.PI*100*i/48000)));

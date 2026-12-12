@@ -24,9 +24,10 @@ public final class PcmSpectrum {
     private float average=.02f,prevBass,prevMid,prevTreble,fluxAverage=.03f,tempo,confidence;
     private volatile Frame snapshot=Frame.EMPTY;
     public static final class Frame {
-        public static final Frame EMPTY=new Frame(0,0,0,0,0,0,0,0,new float[BANDS],new float[TRACE]);
+        public static final Frame EMPTY=new Frame(0,0,0,0,0,0,0,0,-1,new float[BANDS],new float[TRACE]);
         public final float bass,mid,treble,energy,onset,bpm,confidence;
         public final long beatCount,stamp;
+        public final int beatAgeMs;
         public long ageMs(){return Math.max(0L,(System.nanoTime()-stamp)/1_000_000L);}
         private final float[] bands,trace;
         public String bandsCsv(){return csv(bands);}
@@ -34,9 +35,9 @@ public final class PcmSpectrum {
         public float band(int i){return bands[i];}
         public float trace(int i){return trace[i];}
         private static String csv(float[] values){StringBuilder b=new StringBuilder(values.length*6);for(float v:values){if(b.length()>0)b.append(',');b.append(Math.round(v*1000));}return b.toString();}
-        private Frame(float b,float m,float t,float e,float o,float bpm,float confidence,long count,float[] bands,float[] trace){
+        private Frame(float b,float m,float t,float e,float o,float bpm,float confidence,long count,int beatAgeMs,float[] bands,float[] trace){
             this.bands=bands;this.trace=trace;
-            this.bass=b;this.mid=m;this.treble=t;this.energy=e;this.onset=o;this.bpm=bpm;this.confidence=confidence;this.beatCount=count;this.stamp=System.nanoTime();
+            this.bass=b;this.mid=m;this.treble=t;this.energy=e;this.onset=o;this.bpm=bpm;this.confidence=confidence;this.beatCount=count;this.beatAgeMs=beatAgeMs;this.stamp=System.nanoTime();
         }
         public boolean fresh(){return this!=EMPTY&&System.nanoTime()-stamp<700_000_000L;}
     }
@@ -62,6 +63,7 @@ public final class PcmSpectrum {
     private static float unit(float v){return Math.max(0,Math.min(1,v));}
     private static final float[] SILENT_BANDS=new float[BANDS],SILENT_TRACE=new float[TRACE];
     private void publish(Frame frame,int generation){if(resetGeneration.get()==generation){publishedGeneration=generation;snapshot=frame;}}
+    private int beatAgeMs(){return previousBeat<=0?-1:(int)Math.min(10000L,(frames-previousBeat)*1000L/rate);}
     private void analyze(int elapsed,int generation){
         final float decay=(float)Math.pow(.95,elapsed/(double)N),confidenceDecay=(float)Math.pow(.97,elapsed/(double)N);
         double sum=0;for(float v:samples)sum+=(double)v*v;
@@ -70,7 +72,7 @@ public final class PcmSpectrum {
             // Silence between beats is normal; preserve tempo until the actual
             // no-onset timeout, then decay exactly as in the full FFT path.
             if(previousBeat>0&&frames-previousBeat>rate*2L)confidence*=confidenceDecay;
-            publish(new Frame(0,0,0,0,0,confidence>=.55f?tempo:0f,confidence,beatCount,SILENT_BANDS,SILENT_TRACE),generation);return;}
+            publish(new Frame(0,0,0,0,0,confidence>=.55f?tempo:0f,confidence,beatCount,beatAgeMs(),SILENT_BANDS,SILENT_TRACE),generation);return;}
         for(int i=0;i<N;i++){float v=samples[(write+i)&(N-1)];re[reverse[i]]=v*window[i];im[reverse[i]]=0;}
         for(int len=2;len<=N;len*=2){int half=len/2,step=N/len;for(int start=0;start<N;start+=len){for(int j=0;j<half;j++){
             int a=start+j,b=a+half,k=j*step;float tr=re[b]*cos[k]-im[b]*sin[k],ti=re[b]*sin[k]+im[b]*cos[k];
@@ -109,6 +111,6 @@ public final class PcmSpectrum {
         for(int i=0;i<BANDS;i++)bands[i]=unit((float)Math.sqrt(powers[i])*5f/N);
         // Signed representative sample in each segment; never synthesize waveform data.
         for(int i=0;i<TRACE;i++){int start=i*N/TRACE,end=(i+1)*N/TRACE;float peak=0;for(int q=start;q<end;q++)if(Math.abs(samples[(write+q)&(N-1)])>Math.abs(peak))peak=samples[(write+q)&(N-1)];trace[i]=Math.max(-1f,Math.min(1f,peak));}
-        publish(new Frame(bass,mid,treble,energy,hit,confidence>=.55f?tempo:0f,confidence,beatCount,bands,trace),generation);
+        publish(new Frame(bass,mid,treble,energy,hit,confidence>=.55f?tempo:0f,confidence,beatCount,beatAgeMs(),bands,trace),generation);
     }
 }

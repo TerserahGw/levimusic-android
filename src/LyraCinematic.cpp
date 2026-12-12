@@ -156,6 +156,7 @@ std::atomic<int> cineAware{1};
 std::atomic<int> cineAudioAware{1};
 std::atomic<int> cineSmartTiming{1};
 std::atomic<int> cineDynamics{50};
+std::atomic<int> cineBeatDelay{0};
 std::atomic<int> cineDirector{1},cineAdaptiveComposition{1},cineFx{1},cineFxScale{1},cineFxIntensity{100},cineInstrumentIntensity{100},cineBeatMotion{35},cineEnvironmentAware{1};
 std::atomic<int> cineRollStrength{25};
 std::atomic<int> cineLetterLyrics{1};
@@ -393,7 +394,7 @@ lyra_cine_smart::Cue currentCue(uint64_t now){
 void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     const auto cue=currentCue(now);
     const auto signal=lyra_music_signal::shared.read();
-    const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),cineSpeed.load(),cineDynamics.load(),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,0};
+    const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),cineSpeed.load(),cineDynamics.load(),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load()};
     const auto decision=test.director.choose(test.randomState,cue,signal,now,test.scene,settings);
     test.scene=decision.shot;test.sceneMs=decision.duration;
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
@@ -775,6 +776,7 @@ bool set(std::string_view key,int value){
  if(key=="cineFxIntensity"){cineFxIntensity=std::clamp(value,0,200);return true;}
  if(key=="cineInstrumentIntensity"){cineInstrumentIntensity=std::clamp(value,0,200);return true;}
  if(key=="cineBeatMotion"){cineBeatMotion=std::clamp(value,0,100);return true;}
+ if(key=="cineBeatDelay"){cineBeatDelay=std::clamp(value,0,500);return true;}
  if(key=="cineEnvironmentAware"){cineEnvironmentAware=std::clamp(value,0,1);return true;}
  if(key=="cineRollStrength"){cineRollStrength=std::clamp(value,0,100);return true;}
  if(key=="cineLetterLyrics"){cineLetterLyrics=std::clamp(value,0,1);return true;}
@@ -827,6 +829,7 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineFxIntensity")return cineFxIntensity.load();
  if(key=="cineInstrumentIntensity")return cineInstrumentIntensity.load();
  if(key=="cineBeatMotion")return cineBeatMotion.load();
+ if(key=="cineBeatDelay")return cineBeatDelay.load();
  if(key=="cineEnvironmentAware")return cineEnvironmentAware.load();
  if(key=="cineRollStrength")return cineRollStrength.load();
  if(key=="cineLetterLyrics")return cineLetterLyrics.load();

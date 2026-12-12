@@ -272,7 +272,7 @@ inline void invalidateSpectrum(){
     audioBpm=0.f;audioConfidence=0.f;audioEnergy=0.f;
     std::lock_guard lock(audioVisualMutex);audioVisualSignal={};
 }
-inline void publishSpectrum(float bass,float mid,float treble,float onset,float bpm,float confidence,uint64_t count,float energy=-1.f,int sampleAgeMs=0,float futureEnergy=-1.f){
+inline void publishSpectrum(float bass,float mid,float treble,float onset,float bpm,float confidence,uint64_t count,float energy=-1.f,int sampleAgeMs=0,float futureEnergy=-1.f,int measuredBeatAge=-1){
     audioEnergy=lyra_music::unit(energy<0.f?(.5f*bass+.3f*mid+.2f*treble):energy);
     audioBass=std::clamp(bass,0.f,1.f);audioMid=std::clamp(mid,0.f,1.f);audioTreble=std::clamp(treble,0.f,1.f);
     audioOnset=std::clamp(onset,0.f,1.f);audioBpm=std::clamp(bpm,0.f,240.f);audioConfidence=std::clamp(confidence,0.f,1.f);
@@ -281,7 +281,7 @@ inline void publishSpectrum(float bass,float mid,float treble,float onset,float 
     beatUpdated=nowMs();beatState=3;
     const auto stamp=uint64_t(beatUpdated.load());
     if(sampleAgeMs>=0&&sampleAgeMs<=350&&stamp>=uint64_t(sampleAgeMs))
-        lyra_music_signal::shared.publish(bass,mid,treble,onset,audioEnergy.load(),bpm,confidence,count,stamp-uint64_t(sampleAgeMs),futureEnergy);
+        lyra_music_signal::shared.publish(bass,mid,treble,onset,audioEnergy.load(),bpm,confidence,count,stamp-uint64_t(sampleAgeMs),futureEnergy,measuredBeatAge);
     else lyra_music_signal::shared.clear();
 }
 inline void publishAudioEnvelope(float level){

@@ -19,13 +19,15 @@ class Bus {
  std::mutex mutex_;
  Sample value_{};
 public:
- void publish(float bass,float mid,float treble,float onset,float energy,float bpm,float confidence,uint64_t serial,uint64_t now,float futureEnergy=-1.f){
+ void publish(float bass,float mid,float treble,float onset,float energy,float bpm,float confidence,uint64_t serial,uint64_t now,float futureEnergy=-1.f,int measuredBeatAge=-1){
   std::lock_guard lock(mutex_);
   // A repeated Java snapshot may have the same or slightly earlier derived stamp.
   if(value_.valid&&serial==value_.serial&&now<value_.stamp)return;
   const bool continuous=value_.fresh(now)&&serial>=value_.serial;
   uint64_t beat=continuous?value_.beatAt:0;
   if(continuous&&serial>value_.serial)beat=now;
+  // Age relative to the PCM frame, not the JNI polling instant. -1 retains the legacy estimate.
+  if(measuredBeatAge>=0)beat=measuredBeatAge<=1800&&now>=uint64_t(measuredBeatAge)?now-uint64_t(measuredBeatAge):0;
   value_={unit(bass),unit(mid),unit(treble),unit(onset),unit(energy),
           std::isfinite(bpm)?std::clamp(bpm,0.f,240.f):0.f,unit(confidence),serial,now,beat,true,std::isfinite(futureEnergy)&&futureEnergy>=0.f?unit(futureEnergy):-1.f};
  }

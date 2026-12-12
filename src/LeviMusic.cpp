@@ -2020,7 +2020,7 @@ class HybridPlayer {
     bool playing_=false,dsp_=false,norm_=false,meter_=false,buffering_=false;
     float intensity_=0;
     lm_lyrics_visualizer::Signal visualSignal_{};
-    bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0,energy_=0;uint64_t beats_=0;int spectrumAge_=1000;float offlineAhead_=-1.f;lyra_music_signal::FrameAge spectrumClock_{};
+    bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0,energy_=0;uint64_t beats_=0;int spectrumAge_=1000,beatAge_=-1;float offlineAhead_=-1.f;lyra_music_signal::FrameAge spectrumClock_{};
     std::string cmd(const std::string& body){return engine_.call("playback",body);}
     static const char* yes(bool v){return v?"true":"false";}
 public:
@@ -2033,7 +2033,7 @@ public:
     bool dsp()const{return embedded_&&dsp_;}
     float intensity()const{return embedded_?intensity_:0.f;}
     bool spectrumAvailable()const{return embedded_&&playing_&&!buffering_&&spectrumAvailable_&&spectrumAge_<=350&&visualSignal_.valid;}
-    void publishSpectrum()const{lm_world3d::publishVisualSignal(visualSignal_);lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_,energy_,spectrumAge_,offlineAhead_);}
+    void publishSpectrum()const{lm_world3d::publishVisualSignal(visualSignal_);lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_,energy_,spectrumAge_,offlineAhead_,beatAge_);}
     const std::string& backend()const{return backend_;}
     bool externalAudio()const{return embedded_&&source_=="Extension";}
     void poll(JNIEnv* e){
@@ -2051,8 +2051,8 @@ public:
         try{pos_=std::max(0,std::stoi(optString(e,j,"position")));dur_=std::max(0,std::stoi(optString(e,j,"duration")));}catch(...){}
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
         spectrumAvailable_=optString(e,j,"spectrumAvailable")=="true";
-        spectrumAge_=1000;offlineAhead_=-1.f;
-        try{spectrumAge_=spectrumClock_.update(std::stoull(optString(e,j,"spectrumStamp")),std::stoi(optString(e,j,"spectrumAgeMs")),uint64_t(lm_world3d::nowMs()));offlineAhead_=std::stof(optString(e,j,"offlineEnergyAhead"));}catch(...){}
+        spectrumAge_=1000;beatAge_=-1;offlineAhead_=-1.f;
+        try{spectrumAge_=spectrumClock_.update(std::stoull(optString(e,j,"spectrumStamp")),std::stoi(optString(e,j,"spectrumAgeMs")),uint64_t(lm_world3d::nowMs()));offlineAhead_=std::stof(optString(e,j,"offlineEnergyAhead"));beatAge_=std::stoi(optString(e,j,"beatAgeMs"));}catch(...){}
         visualSignal_=spectrumAvailable_?lm_lyrics_visualizer::decode(optString(e,j,"bands"),optString(e,j,"trace")):lm_lyrics_visualizer::Signal{};
         if(spectrumAvailable_)try{bass_=std::stof(optString(e,j,"bass"));mid_=std::stof(optString(e,j,"mid"));treble_=std::stof(optString(e,j,"treble"));onset_=std::stof(optString(e,j,"onset"));bpm_=std::stof(optString(e,j,"bpm"));confidence_=std::stof(optString(e,j,"confidence"));beats_=std::stoull(optString(e,j,"beatCount"));energy_=std::stof(optString(e,j,"energy"));}catch(...){spectrumAvailable_=false;}
         e->DeleteLocalRef(j);
@@ -2442,6 +2442,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineFxIntensity","Cinematic FX intensity (%)",20,0,200,false},
     {"cineInstrumentIntensity","Instrumental FX intensity (%)",20,0,200,false},
     {"cineBeatMotion","Beat camera motion (%)",20,0,100,false},
+    {"cineBeatDelay","Beat cut delay (ms)",20,0,500,false},
     {"cineEnvironmentAware","Environment awareness",20,0,1,true},
     {"cineRollStrength","Roll strength (%)",20,0,100,false},
     {"cineLetterLyrics","Letterbox lyrics",20,0,1,true},
@@ -3523,6 +3524,7 @@ public:
             savedSettings_.try_emplace("cineFxIntensity","100");
             savedSettings_.try_emplace("cineInstrumentIntensity","100");
             savedSettings_.try_emplace("cineBeatMotion","35");
+             savedSettings_.try_emplace("cineBeatDelay","0");
             savedSettings_.try_emplace("cineEnvironmentAware","true");
             savedSettings_.try_emplace("cineRollStrength","25");
             savedSettings_.try_emplace("cineLetterLyrics","true");

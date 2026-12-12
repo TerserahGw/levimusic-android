@@ -148,7 +148,8 @@ print("Ambient Environment: internal controls and default-on wiring verified")
 
 # Beta1 camera settings remain internal and are gated on a verified native build.
 cine=set(re.findall(r'\{"(cine[^"]+)"\s*,',source))
-assert len(cine)==50 and cine.isdisjoint(keys)
+assert len(cine)==51 and cine.isdisjoint(keys)
+assert 'cineBeatDelay' in cine
 assert {'cineTrackTransition','cineTrackDuration','cineTrackCover','cineTrackAmbient','cineTrackStyle'}.issubset(cine)
 assert {'cineDirector','cineAdaptiveComposition','cineFx','cineFxScale','cineFxIntensity','cineInstrumentIntensity','cineBeatMotion','cineEnvironmentAware'}.issubset(cine)
 assert 'playing&&cue.vocal&&lyricsOn_&&hudLyrics_' in source
