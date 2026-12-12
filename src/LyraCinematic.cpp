@@ -163,6 +163,7 @@ std::atomic<int> cineProcedural{1},cineVariation{75},cineRhythmRoll{20},cineBass
 std::atomic<uint64_t> manualRequest{0};
 std::atomic<int> cameraQuality{2},cameraPressure{0};
 std::atomic<int> cineDirector{1},cineAdaptiveComposition{1},cineFx{1},cineFxScale{1},cineFxIntensity{100},cineInstrumentIntensity{100},cineBeatMotion{35},cineEnvironmentAware{1};
+std::atomic<int> cineTypography{1},cineTypeSpatial{1},cineTypeMotion{65},cineTypeProtect{1},cineDynamicBars{1},cineInstrumentDirector{1},cineVisualSync{1};
 std::atomic<int> cineRollStrength{25};
 std::atomic<int> cineLetterLyrics{1};
 std::atomic<int> cineLetterSize{100};
@@ -843,6 +844,13 @@ bool set(std::string_view key,int value){
  if(key=="cineSmartTiming"){cineSmartTiming=std::clamp(value,0,1);return true;}
  if(key=="cineDynamics"){cineDynamics=std::clamp(value,0,100);return true;}
  if(key=="cineDirector"){cineDirector=std::clamp(value,0,1);return true;}
+ if(key=="cineTypography"){cineTypography=std::clamp(value,0,1);return true;}
+ if(key=="cineTypeSpatial"){cineTypeSpatial=std::clamp(value,0,1);return true;}
+ if(key=="cineTypeMotion"){cineTypeMotion=std::clamp(value,0,100);return true;}
+ if(key=="cineTypeProtect"){cineTypeProtect=std::clamp(value,0,1);return true;}
+ if(key=="cineDynamicBars"){cineDynamicBars=std::clamp(value,0,1);return true;}
+ if(key=="cineInstrumentDirector"){cineInstrumentDirector=std::clamp(value,0,1);return true;}
+ if(key=="cineVisualSync"){cineVisualSync=std::clamp(value,0,1);return true;}
  if(key=="cineAdaptiveComposition"){cineAdaptiveComposition=std::clamp(value,0,1);return true;}
  if(key=="cineFx"){cineFx=std::clamp(value,0,1);return true;}
  if(key=="cineFxScale"){cineFxScale=std::clamp(value,0,1);return true;}
@@ -904,6 +912,13 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineSmartTiming")return cineSmartTiming.load();
  if(key=="cineDynamics")return cineDynamics.load();
  if(key=="cineDirector")return cineDirector.load();
+ if(key=="cineTypography")return cineTypography.load();
+ if(key=="cineTypeSpatial")return cineTypeSpatial.load();
+ if(key=="cineTypeMotion")return cineTypeMotion.load();
+ if(key=="cineTypeProtect")return cineTypeProtect.load();
+ if(key=="cineDynamicBars")return cineDynamicBars.load();
+ if(key=="cineInstrumentDirector")return cineInstrumentDirector.load();
+ if(key=="cineVisualSync")return cineVisualSync.load();
  if(key=="cineAdaptiveComposition")return cineAdaptiveComposition.load();
  if(key=="cineFx")return cineFx.load();
  if(key=="cineFxScale")return cineFxScale.load();
@@ -971,12 +986,12 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const float barDt=barAt&&now>=barAt?float(std::min<uint64_t>(now-barAt,100)):0.f;barAt=now;
                         const auto barCue=currentCue(now);
                         const auto barDirection=barDirector.update(barCue,barDt,!live);
-                        const float barTarget=live&&cineAdaptiveComposition.load()&&cineLetterLyrics.load()?lyra_cine_type::barScale(barDirection,barCue.vocal):1.f;
+                        const float barTarget=live&&cineDynamicBars.load()&&cineLetterLyrics.load()&&barCue.hudLyrics?lyra_cine_type::barScale(barDirection,barCue.vocal):1.f;
                         if(!live)barFactor=1.f;else barFactor+=(barTarget-barFactor)*(1.f-std::exp(-barDt/300.f));
                         const int bars=live&&cineBars.load()?int(std::round(size.height*std::clamp(float(cineBarSize.load())*barFactor,3.f,15.f)*.01f*letterboxAmount.load()*.001f)):0;
                         const int cardAlpha=live?int(transitionAlpha(now)*255.f):0;
                         const auto cardRevision=trackRevision.load();const int cardStyle=cineTrackStyle.load(),cardCover=cineTrackCover.load(),cardAmbient=cineTrackAmbient.load();
-                        const bool lyrics=bars>=8&&cineLetterLyrics.load()&&live&&cardAlpha==0;
+                        const bool lyrics=bars>=8&&cineLetterLyrics.load()&&barCue.hudLyrics&&live&&cardAlpha==0;
                         const bool wasLyrics=letterboxVisible.load();
                         const auto revision=letterRevision.load();
                         const bool cueFresh=lyrics&&fresh(letterStamp.load(),now,750)&&playingMusic.load();
