@@ -112,6 +112,15 @@ inline float trackCardAlpha(uint64_t now,uint64_t start,uint64_t ready,int durat
  }
  const float a=std::min(enter,exit);return a*a*(3.f-2.f*a);
 }
+// Keep the full card (including title and artist) inside the viewport
+// even on narrow aspect ratios or at maximum cover size.
+struct CardLayout{float side,y,titleY,artistY;};
+inline CardLayout cardLayout(float w,float h,int cover,float zoom,float envelope){
+ if(!std::isfinite(w)||!std::isfinite(h)||w<=0||h<=0)return {};
+ const float side=std::min({w*.34f*std::clamp(cover,50,150)*.01f,h*.38f*std::clamp(cover,50,150)*.01f,h*.54f})*std::clamp(zoom,.8f,1.f);
+ const float y=h*.43f-side*.5f+(1.f-std::clamp(envelope,0.f,1.f))*h*.018f;
+ return {side,y,y+side+h*.075f,y+side+h*.125f};
+}
 // A bounded camera dolly, not a native FOV/projection write.
 inline float dollyTarget(const Cue& c,int dynamics){
  const float energy=std::isfinite(c.energy)?std::clamp(c.energy,0.f,1.f):0.f;
