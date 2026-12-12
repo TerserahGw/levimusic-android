@@ -68,6 +68,26 @@ inline float beatDolly(const Cue& c,int intensity){
  if(!c.audioValid||!std::isfinite(c.onset))return 0.f;
  return .055f*std::clamp(c.onset,0.f,1.f)*std::clamp(intensity,0,100)*.01f;
 }
+// Ignore single-frame energy spikes. Only sustained changes of musical family
+// can request an early shot, and manual shot groups never use this policy.
+struct PhaseLatch{
+ int family=-1,pending=-1;uint64_t since=0;bool initialized=false;
+ void reset(int current,uint64_t now){family=pending=current;since=now;initialized=true;}
+ int update(int candidate,uint64_t now){
+  if(!initialized||now<since){reset(candidate,now);return family;}
+  if(candidate<0){pending=family;since=now;return family;}
+  if(candidate!=pending){pending=candidate;since=now;}
+  else if(now-since>=2400)family=pending;
+  return family;
+ }
+};
+inline bool adaptiveCut(const Cue& c,uint64_t age,uint64_t duration,int currentFamily,int stableFamily){
+ if(stableFamily<0||stableFamily==currentFamily||age<12000||duration<=age||duration-age<3500)return false;
+ // Don't interrupt a word phrase if a nearby boundary is available.
+ const int boundary=c.phraseEnd>c.elapsed?c.phraseEnd:c.end;
+ if(c.timed&&c.vocal&&boundary>c.elapsed&&boundary-c.elapsed<=1800)return false;
+ return true;
+}
 // Positive terrain evidence only. Unknown does not imply a clear ray.
 inline bool restrictedTerrain(const lyra_terrain::Result& t,bool water){
  return water||t.kind==lyra_terrain::Kind::Underwater||t.kind==lyra_terrain::Kind::Room||
