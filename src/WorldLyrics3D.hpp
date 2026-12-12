@@ -907,7 +907,7 @@ struct Panel{
     size_t letters=0;
     float width=0;
     float cineGlyphHeight=0.f,cineGlyphWidth=0.f,cineGlyphCenterX=0.f,cineGlyphCenterY=0.f;
-    Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;
+    Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineDrawWeight=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;
 };
 struct Scene{
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
@@ -3216,6 +3216,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
         if(cinematicLyrics){
+            panel.cineDrawWeight=0.f;
             const float depth=cineControls.depth;
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
             const bool adaptiveComposition=lyra_camera::get("cineAdaptiveComposition")!=0;
@@ -3260,6 +3261,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.cineWorldBlend=lyra_cine_smart::smooth(panel.cineWorldBlend,wanted,scene.frameMs,cineSmooth);
                 const float weight=blocked?0.f:lyra_cine_type::anchorWeight(panel.cineWorldBlend,visibility,dot(rel,cineForward),typeProtect);
                 if(blocked)panel.cineWorldBlend=0.f;
+                panel.cineDrawWeight=weight;
                 anchor=anchor+(panel.cineWorldAnchor-anchor)*weight;
                 scale=scale+(panel.cineWorldScale*animation-scale)*weight;
             }
@@ -3523,7 +3525,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         Vec3 target{};float sum=0.f;
         for(const auto& panel:scene.panels){
             if(panel.reading||!panel.drawSelected||!panel.cineWorldReady||panel.cineDrawStamp!=now||panel.experienceStage!=0)continue;
-            const float w=panel.cineWorldBlend*panel.visibleAlpha*(panel.partIndex==currentPart?1.f:.25f);
+            const float w=panel.cineDrawWeight*panel.visibleAlpha*(panel.partIndex==currentPart?1.f:.25f);
             if(w<.01f)continue;
             target=target+panel.cineDrawAnchor*w;
             sum+=w;
