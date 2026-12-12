@@ -1,0 +1,58 @@
+#pragma once
+#include "CinematicIntelligence.hpp"
+#include "CinematicMotion.hpp"
+namespace lyra_cine_intel {
+// Pure director: no game pointers, render hooks, player writes or clock access.
+struct Settings {
+ int group=0,preferred=-1,duration=20,speed=100,dynamics=50;
+ bool intelligent=true,audioAware=true,terrainRestricted=false;
+ int beatDelayMs=0;
+};
+struct Decision {
+ int shot=-1,family=-1;
+ uint64_t duration=0;
+ Timeline timeline{};
+ Phase phase=Phase::Neutral;
+ bool intelligent=false;
+};
+class DirectorCore {
+ lyra_cine::Director bag_{};
+ Story story_{};
+ ShotMemory memory_{};
+ lyra_cine_smart::PhaseLatch latch_{};
+public:
+ void resetStory(){story_.reset();latch_={};}
+ Phase phase()const{return story_.phase;}
+ int cursor()const{return bag_.cursor;}
+ int count()const{return bag_.count;}
+ int earlyCut(const lyra_cine_smart::Cue& c,uint64_t now,uint64_t age,uint64_t duration,int currentShot){
+  if(currentShot<0||currentShot>=lyra_cine::shotCount)return -1;
+  const bool seek=story_.last&&(int64_t(c.elapsed)+250<story_.position||int64_t(c.elapsed)-story_.position>2500);
+  story_.update(c,now);
+  const int family=story_.family(c);
+  if(seek){latch_.reset(family,now);return -1;}
+  const int stable=latch_.update(family,now);
+  return lyra_cine_smart::adaptiveCut(c,age,duration,lyra_cine::family(currentShot),stable)?stable:-1;
+ }
+ Decision choose(uint32_t& seed,const lyra_cine_smart::Cue& cue,const lyra_music_signal::Sample& signal,uint64_t now,int previous,const Settings& s){
+  Decision d;
+  d.intelligent=s.intelligent&&s.group==0;
+  if(d.intelligent)story_.update(cue,now);
+  d.phase=story_.phase;
+  d.family=s.preferred>=0?s.preferred:(d.intelligent?story_.family(cue):lyra_cine_smart::preferredFamily(cue));
+  d.timeline=d.intelligent?plan(cue,signal,now,d.family):Timeline{};
+  if(d.timeline.beat>=0&&s.audioAware){
+   const int64_t shifted=int64_t(d.timeline.beat)+std::clamp(s.beatDelayMs,0,500);
+   d.timeline.beat=shifted<=std::numeric_limits<int>::max()&&(cue.trackDuration<=0||shifted<=cue.trackDuration)?int(shifted):-1;
+  }
+  d.shot=d.intelligent?memory_.select(seed,d.family,d.phase,s.terrainRestricted,previous):bag_.next(seed,s.group,d.family);
+  latch_.reset(d.family,now);
+  const int duration=std::clamp(s.duration+int(lyra_cine::randomNext(seed)%7)-3,8,60);
+  const float pace=lyra_cine_smart::durationFactor(cue,s.dynamics)*(s.intelligent?lyra_cine_smart::phasePace(cue):1.f);
+  const int speed=std::clamp(int(std::lround(s.speed/pace)),50,200);
+  d.duration=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(d.shot)*1.08f,4.5f);
+  if(d.intelligent&&s.audioAware)d.duration=alignDuration(d.duration,d.timeline,signal,cue.elapsed);
+  return d;
+ }
+};
+}

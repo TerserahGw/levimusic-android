@@ -1,4 +1,4 @@
-#include "../src/CinematicIntelligence.hpp"
+#include "../src/CinematicDirectorCore.hpp"
 #include <cassert>
 #include <cmath>
 int main(){
@@ -20,6 +20,11 @@ int main(){
  c.audioValid=false;story.update(c,2100);assert(story.phase!=lyra_cine_smart::Phase::Climax);
  c.elapsed=2147483600;c.trackDuration=2147483647;c.next=2147483640;c.phraseEnd=-1;
  auto edge=lyra_cine_intel::plan(c,s,1300,2);assert(edge.lyric==2147483640&&edge.beat==-1);
+ lyra_cine_intel::DirectorCore director;lyra_cine_intel::Settings settings;uint32_t directorSeed=31;
+ c.elapsed=20000;c.trackDuration=100000;c.audioValid=true;c.energy=.2f;
+ auto first=director.choose(directorSeed,c,s,1300,-1,settings);assert(first.shot>=0&&first.duration>=7500&&first.intelligent);
+ settings.group=2;auto manual=director.choose(directorSeed,c,s,1350,first.shot,settings);assert(lyra_cine::family(manual.shot)==1&&!manual.intelligent);
+ director.resetStory();assert(director.phase()==lyra_cine_smart::Phase::Neutral);
  lyra_cine_intel::ShotMemory memory;uint32_t seed=17;int last=-1;
  for(int i=0;i<200;++i){int shot=memory.select(seed,2,lyra_cine_smart::Phase::Intro,false,last);assert(shot>=0&&shot<lyra_cine::shotCount&&shot!=last);last=shot;}
 }
