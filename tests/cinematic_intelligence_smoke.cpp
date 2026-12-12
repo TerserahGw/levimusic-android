@@ -3,6 +3,8 @@
 #include <cmath>
 int main(){
  using namespace lyra_music_signal;
+ FrameAge age;assert(age.update(10,40,1000)==40);assert(age.update(10,40,1300)==340);assert(age.update(10,40,1400)>350);
+ age.invalidate();assert(age.update(10,10,1401)==1000);assert(age.update(11,20,1402)==20);
  Bus bus;bus.publish(.5f,.3f,.2f,.8f,.6f,120,.9f,1,1000);
  assert(bus.read().fresh(1000));assert(nextBeatMs(bus.read(),1000,5000)==-1);
  bus.publish(.5f,.3f,.2f,.8f,.6f,120,.9f,2,1200);

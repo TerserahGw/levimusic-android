@@ -1386,9 +1386,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.alpha=lyra_ambient::visibility(f.alpha,ambientPlaying.load(),dt);
  if(f.alpha<.005f&&!ambientPlaying.load()){f.count=0;return;}
  const int musicMode=ambientMusicMode.load();
- const bool fresh=ambientReactivity.load()&&musicMode!=0&&ambientPlaying.load()&&audioSpectrumReady.load()&&now-beatUpdated.load()<700;
+ const auto music=lyra_music_signal::shared.read();
+ const bool fresh=ambientReactivity.load()&&musicMode!=0&&ambientPlaying.load()&&music.fresh(uint64_t(now));
  const float smoothing=lyra_ambient::response(dt,.12f);
- f.reactive.update({audioBass.load(),audioMid.load(),audioTreble.load(),audioOnset.load(),audioEnergy.load(),beatPulseSerial.load(),fresh},dt,musicMode,ambientMusicStrength.load(),ambientMusicSensitivity.load(),ambientMusicSmoothing.load());
+ f.reactive.update({music.bass,music.mid,music.treble,music.onset,music.energy,music.serial,fresh},dt,musicMode,ambientMusicStrength.load(),ambientMusicSensitivity.load(),ambientMusicSmoothing.load());
  f.bass=f.reactive.bass;f.mid=f.reactive.mid;f.treble=f.reactive.treble;f.onset=f.reactive.onset;f.energy=f.reactive.energy;f.beat=f.reactive.beat;
  std::array<float,7> reaction{};for(size_t i=0;i<reaction.size();++i)reaction[i]=f.reactive.effect(unsigned(i),ambientMusicEffect[i].load(),musicMode);
  f.groundBeat+=(std::clamp((.54f*f.beat+.36f*f.bass+.10f*f.mid)*ambientMusicEffect[6].load()*.01f,0.f,1.f)-f.groundBeat)*lyra_ambient::response(dt,.085f);
@@ -2346,17 +2347,18 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     scene.lastPlayer=view.position;
     const bool beats=experimentalBeats.load()&&playing&&now-beatUpdated.load()<700;
     const float beat=beats?std::clamp(beatStrength.load(),0.f,1.f):0.f;
-    const bool spectrum=beats&&playing&&audioSpectrumReady.load();
+    const auto music=lyra_music_signal::shared.read();
+    const bool spectrum=beats&&music.fresh(uint64_t(now));
     const int selectedProfile=audioProfile.load();
-    const float energy=spectrum?std::clamp(.46f*audioBass.load()+.29f*audioMid.load()+.15f*audioTreble.load()+.10f*audioOnset.load(),0.f,1.f):beats?beat:.35f;
+    const float energy=spectrum?std::clamp(.46f*music.bass+.29f*music.mid+.15f*music.treble+.10f*music.onset,0.f,1.f):beats?beat:.35f;
     scene.directorEnergy+=(energy-scene.directorEnergy)*(1.f-std::exp(-dt/(energy>scene.directorEnergy?420.f:1100.f)));
     const float reactProfile=selectedProfile==0?.55f:selectedProfile==2?1.35f:selectedProfile==3?.55f+.80f*scene.directorEnergy:1.f;
     const float reactiveWeight=1.f-std::exp(-dt/85.f);
     auto response=[&](float& current,float value){current+=(value-current)*reactiveWeight;};
-    response(scene.reactiveBass,spectrum?std::clamp(audioBass.load()*float(audioBassSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
-    response(scene.reactiveMid,spectrum?std::clamp(audioMid.load()*float(audioMidSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
-    response(scene.reactiveTreble,spectrum?std::clamp(audioTreble.load()*float(audioTrebleSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
-    response(scene.reactiveOnset,spectrum?audioOnset.load():0.f);
+    response(scene.reactiveBass,spectrum?std::clamp(music.bass*float(audioBassSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
+    response(scene.reactiveMid,spectrum?std::clamp(music.mid*float(audioMidSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
+    response(scene.reactiveTreble,spectrum?std::clamp(music.treble*float(audioTrebleSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
+    response(scene.reactiveOnset,spectrum?music.onset:0.f);
     const float rb=scene.reactiveBass,rm=scene.reactiveMid,rt=scene.reactiveTreble,ro=scene.reactiveOnset;
     if(spectrum&&audioWave.load()){
         std::unique_lock lock(audioVisualMutex,std::try_to_lock);

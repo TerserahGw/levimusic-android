@@ -2020,7 +2020,7 @@ class HybridPlayer {
     bool playing_=false,dsp_=false,norm_=false,meter_=false,buffering_=false;
     float intensity_=0;
     lm_lyrics_visualizer::Signal visualSignal_{};
-    bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0,energy_=0;uint64_t beats_=0;int spectrumAge_=1000;float offlineAhead_=-1.f;
+    bool spectrumAvailable_=false;float bass_=0,mid_=0,treble_=0,onset_=0,bpm_=0,confidence_=0,energy_=0;uint64_t beats_=0;int spectrumAge_=1000;float offlineAhead_=-1.f;lyra_music_signal::FrameAge spectrumClock_{};
     std::string cmd(const std::string& body){return engine_.call("playback",body);}
     static const char* yes(bool v){return v?"true":"false";}
 public:
@@ -2032,7 +2032,7 @@ public:
     bool ready()const{return embedded_&&(state_=="ready"||state_=="paused");}
     bool dsp()const{return embedded_&&dsp_;}
     float intensity()const{return embedded_?intensity_:0.f;}
-    bool spectrumAvailable()const{return embedded_&&playing_&&!buffering_&&spectrumAvailable_&&visualSignal_.valid;}
+    bool spectrumAvailable()const{return embedded_&&playing_&&!buffering_&&spectrumAvailable_&&spectrumAge_<=350&&visualSignal_.valid;}
     void publishSpectrum()const{lm_world3d::publishVisualSignal(visualSignal_);lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_,energy_,spectrumAge_,offlineAhead_);}
     const std::string& backend()const{return backend_;}
     bool externalAudio()const{return embedded_&&source_=="Extension";}
@@ -2052,7 +2052,7 @@ public:
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
         spectrumAvailable_=optString(e,j,"spectrumAvailable")=="true";
         spectrumAge_=1000;offlineAhead_=-1.f;
-        try{spectrumAge_=std::clamp(std::stoi(optString(e,j,"spectrumAgeMs")),0,1000);offlineAhead_=std::stof(optString(e,j,"offlineEnergyAhead"));}catch(...){}
+        try{spectrumAge_=spectrumClock_.update(std::stoull(optString(e,j,"spectrumStamp")),std::stoi(optString(e,j,"spectrumAgeMs")),uint64_t(lm_world3d::nowMs()));offlineAhead_=std::stof(optString(e,j,"offlineEnergyAhead"));}catch(...){}
         visualSignal_=spectrumAvailable_?lm_lyrics_visualizer::decode(optString(e,j,"bands"),optString(e,j,"trace")):lm_lyrics_visualizer::Signal{};
         if(spectrumAvailable_)try{bass_=std::stof(optString(e,j,"bass"));mid_=std::stof(optString(e,j,"mid"));treble_=std::stof(optString(e,j,"treble"));onset_=std::stof(optString(e,j,"onset"));bpm_=std::stof(optString(e,j,"bpm"));confidence_=std::stof(optString(e,j,"confidence"));beats_=std::stoull(optString(e,j,"beatCount"));energy_=std::stof(optString(e,j,"energy"));}catch(...){spectrumAvailable_=false;}
         e->DeleteLocalRef(j);
@@ -2062,15 +2062,15 @@ public:
         std::string body="{\"cmd\":\"start\",\"id\":"+jsonQuoted(id)+",\"localPath\":"+jsonQuoted(localPath)+",\"volume\":"+std::to_string(vol)+",\"seek\":"+std::to_string(resume)+
             ",\"media3\":"+yes(media3)+",\"fade\":"+yes(fade)+",\"seconds\":"+std::to_string(sec)+",\"normalize\":"+yes(norm)+",\"meter\":"+yes(meter)+",\"environment\":"+std::to_string(env_)+",\"extensions\":"+extensionSlots+"}";
         if(cmd(body)!="ok")return false;
-        lm_world3d::invalidateSpectrum();legacy_.release(e);embedded_=true;state_="loading";source_.clear();buffering_=false;playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
+        spectrumClock_.invalidate();lm_world3d::invalidateSpectrum();legacy_.release(e);embedded_=true;state_="loading";source_.clear();buffering_=false;playing_=false;pos_=dur_=0;norm_=norm;meter_=meter;return true;
     }
     bool startUrl(JNIEnv* e,const std::string& url,int vol,bool trusted=false){release(e);return legacy_.startUrl(e,url,vol,trusted);}
-    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");lm_world3d::invalidateSpectrum();quality_=analysisHz_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
+    void release(JNIEnv* e){if(embedded_)cmd("{\"cmd\":\"stop\"}");spectrumClock_.invalidate();lm_world3d::invalidateSpectrum();quality_=analysisHz_=-1;bands_.clear();embedded_=false;state_="idle";playing_=dsp_=false;pos_=dur_=0;legacy_.release(e);}
     bool isPlaying(JNIEnv* e){return embedded_?playing_:legacy_.isPlaying(e);}
     int position(JNIEnv* e){return embedded_?pos_:legacy_.position(e);}
     int duration(JNIEnv* e){return embedded_?dur_:legacy_.duration(e);}
-    void toggle(JNIEnv* e){if(embedded_){lm_world3d::invalidateSpectrum();cmd("{\"cmd\":\"toggle\"}");}else legacy_.toggle(e);}
-    void seek(JNIEnv* e,int ms){if(embedded_){lm_world3d::invalidateSpectrum();cmd("{\"cmd\":\"seek\",\"value\":"+std::to_string(std::max(0,ms))+"}");}else legacy_.seek(e,ms);}
+    void toggle(JNIEnv* e){if(embedded_){spectrumClock_.invalidate();lm_world3d::invalidateSpectrum();cmd("{\"cmd\":\"toggle\"}");}else legacy_.toggle(e);}
+    void seek(JNIEnv* e,int ms){if(embedded_){spectrumClock_.invalidate();lm_world3d::invalidateSpectrum();cmd("{\"cmd\":\"seek\",\"value\":"+std::to_string(std::max(0,ms))+"}");}else legacy_.seek(e,ms);}
     void setVolume(JNIEnv* e,int vol){if(embedded_)cmd("{\"cmd\":\"volume\",\"value\":"+std::to_string(vol)+"}");else legacy_.setVolume(e,vol);}
     void setEnvironment(JNIEnv* e,int env){if(!embedded_)legacy_.setEnvironment(e,env);effects(env,norm_,meter_);}
     void effects(int env,bool norm,bool meter){
@@ -6328,6 +6328,7 @@ private:
         const bool compact=compactUi_.load();
         const float tick=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const int64_t visualNow=lm_world3d::nowMs();
+        const auto visualMusic=lyra_music_signal::shared.read();
         const float visualDt=hudPlaybackStamp_?std::clamp(float(visualNow-hudPlaybackStamp_)*.001f,0.f,.2f):0.f;
         hudPlaybackStamp_=visualNow;hudPlaybackAlpha_=lyra_ambient::visibility(hudPlaybackAlpha_,playing,visualDt);
         const float hudVisibility=lyra_ambient::fade(hudPlaybackAlpha_);lm_world3d::playbackVisualAlpha=hudVisibility;
@@ -6374,10 +6375,10 @@ private:
         if(lyra_camera::get("cineEnabled")){
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
             cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();
-            const auto audioStamp=lm_world3d::beatUpdated.load();
-            cue.audioValid=playing&&lm_world3d::audioSpectrumReady.load()&&visualNow>=audioStamp&&visualNow-audioStamp<500;
-            cue.energy=cue.audioValid?std::clamp(lm_world3d::audioEnergy.load(),0.f,1.f):0.f;
-            cue.onset=cue.audioValid?std::clamp(lm_world3d::audioOnset.load(),0.f,1.f):0.f;
+            cue.audioValid=playing&&visualMusic.fresh(uint64_t(visualNow));
+            cue.energy=cue.audioValid?visualMusic.energy:0.f;
+            cue.onset=cue.audioValid?visualMusic.onset:0.f;
+            cue.futureEnergy=cue.audioValid?visualMusic.futureEnergy:-1.f;
             const auto next=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int value,const Lyric& line){return value<line.ms;});
             if(next!=timedLyrics.end())cue.next=next->ms;
             if(next!=timedLyrics.begin()){
@@ -6858,8 +6859,8 @@ private:
                 static float musicGlow=0.f;static int64_t musicAt=0;
                 const float glowDt=musicAt?std::clamp(float(now-musicAt)*.001f,0.f,.2f):0.f;
                 musicAt=now;
-                const bool pcm=playing&&lm_world3d::audioSpectrumReady.load()&&now-lm_world3d::beatUpdated.load()<500;
-                const float wantedGlow=pcm?lyra_music::unit(.65f*lm_world3d::audioBass.load()+.35f*lm_world3d::audioEnergy.load())*hudCapsuleMusic_.load()*.01f:0.f;
+                const bool pcm=playing&&visualMusic.fresh(uint64_t(now));
+                const float wantedGlow=pcm?lyra_music::unit(.65f*visualMusic.bass+.35f*visualMusic.energy)*hudCapsuleMusic_.load()*.01f:0.f;
                 musicGlow=lyra_music::approach(musicGlow,wantedGlow,glowDt,.16f);
                 box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*(7.f+24.f*musicGlow))),height*.5f-inset);
                 const bool accessories=width>220.f*u;
@@ -6867,8 +6868,8 @@ private:
                 const float contentLeft=left+side+padding,contentWidth=std::max(1.f,width-2.f*(side+padding));
                 if(accessories&&hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,visualElapsed)),9.f*u,withAlpha(colors.soft,int(alpha*220.f)),16);
                 if(accessories&&hudShowEqualizer_){
-                    const bool fresh=playing&&lm_world3d::audioSpectrumReady.load()&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
-                    const float bands[3]={lm_world3d::audioBass.load(),lm_world3d::audioMid.load(),lm_world3d::audioTreble.load()};
+                    const bool fresh=playing&&visualMusic.fresh(uint64_t(lm_world3d::nowMs()));
+                    const float bands[3]={visualMusic.bass,visualMusic.mid,visualMusic.treble};
                     for(int b=0;b<3;++b){
                         const float energy=fresh&&std::isfinite(bands[b])?std::clamp(bands[b],0.f,1.f):0.f;
                         const float bh=(2.f+10.f*energy)*u;
@@ -7084,8 +7085,8 @@ private:
                         if(capsule&&leading>0.f)
                             text(left,y+height*.55f,capsuleTime,timeSize,withAlpha(ambientSoft,int(alpha*220.f)),16);
                         if(capsule&&trailing>0.f){
-                            const bool fresh=playing&&lm_world3d::audioSpectrumReady.load()&&lm_world3d::nowMs()-lm_world3d::beatUpdated.load()<500;
-                            const float bands[3]={lm_world3d::audioBass.load(),lm_world3d::audioMid.load(),lm_world3d::audioTreble.load()};
+                            const bool fresh=playing&&visualMusic.fresh(uint64_t(lm_world3d::nowMs()));
+                            const float bands[3]={visualMusic.bass,visualMusic.mid,visualMusic.treble};
                             for(int b=0;b<3;++b){
                                 const float energy=fresh&&std::isfinite(bands[b])?std::clamp(bands[b],0.f,1.f):0.f;
                                 const float barHeight=(2.f+10.f*energy)*u;

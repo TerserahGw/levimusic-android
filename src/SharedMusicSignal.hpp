@@ -36,8 +36,19 @@ public:
  }
 };
 inline Bus shared;
+// JNI status can repeat the same Java PCM frame. Never refresh its lifetime simply by polling again.
+struct FrameAge {
+ uint64_t stamp=0,seenAt=0,blocked=0;
+ int initial=1000;
+ void invalidate(){blocked=stamp;}
+ int update(uint64_t id,int age,uint64_t now){
+  if(!id||id==blocked||age<0||age>350)return 1000;
+  if(id!=stamp||now<seenAt){stamp=id;seenAt=now;initial=age;}
+  return std::max(age,initial+int(std::min<uint64_t>(1000,now-seenAt)));
+ }
+};
 inline int nextBeatMs(const Sample& s,uint64_t now,int position){
- if(!s.tempoReady(now)||position<0)return -1;
+ if(!s.tempoReady(now)||position<0||position>2147482000)return -1;
  const double period=60000.0/s.bpm,age=double(now-s.beatAt);
  // Estimate from measured pulse arrival, not a decoded-audio presentation timestamp.
  const double remaining=period-std::fmod(age,period);
