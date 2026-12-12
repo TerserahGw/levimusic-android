@@ -864,7 +864,7 @@ struct Panel{
     unsigned fxMask=0,fxStride=1,exitFxMask=0,exitFxStride=1;
     int detailTier=0;unsigned outlineStride=1;
     size_t exitFxParticles=0;
-    size_t fxParticles=0,visualSegments=0;
+    size_t fxParticles=0,visualSegments=0;unsigned visualLayers=1;
     lm_lyrics_visualizer::Signal visualSignal{};
     Vec3 trailAnchor{},trailPrevious{},trailDelta{},spawnCamera{};
     float spawnYaw=0.f,exitEntryAge=0.f,lastEntryLift=0.f;
@@ -1485,8 +1485,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float phaseTarget=lyra_music::phaseGain(phase,fresh?musicMode:0,ambientMusicStrength.load());
  f.vocalGain+=(lyra_music::vocalProtection(phaseTarget,vocal==1&&ambientLyricsProtection.load(),visibleCue)-f.vocalGain)*lyra_ambient::response(dt,.65f);
  const float playbackGain=lyra_ambient::fade(f.alpha);
- const auto cameraView=lyra_camera::view();
-  const float cineAmbientTarget=cameraView.valid&&lyra_camera::get("cineEnvironmentAware")?.78f:1.f;
+ const float cineAmbientTarget=cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?1.f-.30f*visibleCue:1.f;
   f.cineAmbientGain+=(cineAmbientTarget-f.cineAmbientGain)*lyra_ambient::response(dt,.6f);
   const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain*f.cineAmbientGain;
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
@@ -1813,7 +1812,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(ambientEnvironment.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;
-    if(lyra_camera::trackTransitionVisible())return;
+    static thread_local float cardReveal=1.f;
+    static thread_local uintptr_t cardWorld=0,cardActor=0;
+    static thread_local int64_t cardFrame=0;
+    if(cardWorld!=view.world||cardActor!=view.player||now<cardFrame||now-cardFrame>1500){cardReveal=1.f;cardFrame=now;cardWorld=view.world;cardActor=view.player;}
+    const bool cardCovered=lyra_camera::trackTransitionVisible();
+    cardReveal=lyra_cine_lyrics::revealAfterCard(cardReveal,float(now-cardFrame),cardCovered);
+    cardFrame=now;
+    if(cardCovered){lastDraw=0;return;}
     lyra_perf::Scope timing(lyra_perf::Lyrics);
     const auto cpuStart=Clock::now();
     renderStage=1;
@@ -1831,7 +1837,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
      if(!snapshot.known||snapshot.serial!=serial){snapshot.text=currentLine;snapshot.reading=currentReading;snapshot.words=currentWords;snapshot.serial=serial;snapshot.known=true;}
      meshes=currentMeshes;nextMeshes=currentNextMeshes;nextStart=currentNextStart;publishedStyle=currentStyle;epoch=timelineEpoch;explicitChangeEpoch=explicitEpoch;
      experienceStage=currentExperienceStage;experienceStyle=currentExperienceStyle;start=cueStartMs.load();end=cueEndMs.load();sampledPosition=cuePositionMs.load();sampledAt=cueSampleAt.load();playing=cuePlaying.load();}
-    const float playbackOpacity=experienceStage==4?1.f:std::clamp(playbackVisualAlpha.load(),0.f,1.f);
+    const float playbackOpacity=(experienceStage==4?1.f:std::clamp(playbackVisualAlpha.load(),0.f,1.f))*cardReveal;
     if(playbackOpacity<=.001f){lastDraw=0;return;}
     if(text.empty())renderStage=2;
     auto* rp=read<void*>(renderer,profile->rendererPlayer);
@@ -3019,7 +3025,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             style==lm_lyrics_animation::Style::Typewriter||style==lm_lyrics_animation::Style::Wave);
         if(glyphEffect)for(size_t i=0;i<panel.frameGroups.size();++i)panel.frameGroups[i]=glyphMotion(panel,unsigned(i));
         else panel.frameGroups.fill(lm_lyrics_animation::GroupMotion{});
-        panel.detailTier=lm_flight::detailTier(panel.detailTier,scene.frameMs,std::sqrt(magnitude2(panel.visualAnchor-cam)));
+        panel.detailTier=lm_flight::detailTier(panel.detailTier,scene.frameMs,cinematicLyrics?cineControls.depth:std::sqrt(magnitude2(panel.visualAnchor-cam)));
         const bool active=!leaving&&!panel.reading&&panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
         panel.outlineStride=active?1U:(panel.detailTier==2?3U:panel.detailTier==1?2U:1U);
         size_t visible=0;
@@ -3092,7 +3098,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(!n||n>quadBudget-count)return;
         if(!leaving){panel.visualSignal=liveSignal;}
         if(!panel.visualSignal.valid)return;
-        panel.visualSegments=n;count+=n;
+        panel.visualLayers=cinematicFx&&fxStrength>0.f&&lyricFxGlow.load()&&scene.frameMs<40.f&&fxQuality>=1&&n*2<=quadBudget-count?2U:1U;
+        panel.visualSegments=n;count+=n*panel.visualLayers;
     };
     if(fading)for(auto& panel:scene.previous)reserveVisual(panel,true);
     for(auto& panel:scene.panels)reserveVisual(panel,false);
@@ -3214,7 +3221,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const bool blocked=cineEnvironmentAware&&lyra_terrain::cameraObstructed(cineTerrain,cineCam.x,cineCam.y,cineCam.z,panel.cineWorldAnchor.x,panel.cineWorldAnchor.y,panel.cineWorldAnchor.z);
                 const float wanted=worldWanted&&!blocked?visibility:0.f;
                 panel.cineWorldBlend=lyra_cine_smart::smooth(panel.cineWorldBlend,wanted,scene.frameMs,cineSmooth);
-                const float weight=std::min(std::clamp(panel.cineWorldBlend,0.f,1.f),std::min(1.f,visibility*2.f));
+                const float weight=blocked?0.f:std::min(std::clamp(panel.cineWorldBlend,0.f,1.f),std::min(1.f,visibility*2.f));
+                if(blocked)panel.cineWorldBlend=0.f;
                 anchor=anchor+(panel.cineWorldAnchor-anchor)*weight;
                 scale=scale+(panel.cineWorldScale*animation-scale)*weight;
             }
@@ -3403,9 +3411,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(size_t i=0;i<panel.visualSegments;++i){
                 const auto s=lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
                 const Vec3 a=center+right*(s.x0*size)+up*(s.y0*size),b=center+right*(s.x1*size)+up*(s.y1*size);
-                const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=.010f*size/std::max(.001f,std::hypot(dx,dy));
+                const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=(cinematicLyrics?.016f:.010f)*size/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
                 auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(panel.visualSegments-1));
+                if(panel.visualLayers>1){
+                    const Vec3 halo=n*2.6f;
+                    tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.23f*instrumentGain*fxStrength,0.f,1.f));
+                    for(auto vertex:{a-halo,b-halo,b+halo,a+halo})tessVertex(tess,vertex.x,vertex.y,vertex.z);
+                }
+                if(cinematicLyrics)tint=lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.20f);
                 tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.85f*instrumentGain,0.f,1.f));
                 for(auto vertex:{a-n,b-n,b+n,a+n})tessVertex(tess,vertex.x,vertex.y,vertex.z);
             }
