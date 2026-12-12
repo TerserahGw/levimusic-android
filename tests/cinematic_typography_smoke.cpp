@@ -7,6 +7,13 @@ int main(){
  Director director;auto d=director.update(c,16,true);
  assert(d.energy==1&&d.density==1);assert(expression(d,65,2)==0);
  assert(wordDepth(d,1,0,65,0)<wordDepth(d,0,3,65,0));
+ const auto expressive=wordPose(d,1,0,100,0),limited=wordPose(d,1,0,100,2);
+ assert(expressive.scale>1&&std::abs(expressive.sine)<.07f);
+ assert(limited.scale==1&&limited.cosine==1&&limited.sine==0&&limited.depth==0);
+ assert(anchorWeight(1,1,.5f,true)==0);
+ assert(anchorWeight(1,1,1.2f,true)==0);
+ assert(anchorWeight(1,1,3.f,true)==1);
+ assert(fitScale(1,100,20,3,1)<=.02f);
  assert(rowSpacing(d,65,0)>=.24f);assert(barScale(d,true)>1.f);
  c.vocal=false;c.next=1000;c.elapsed=500;d=director.update(c,16,true);
  assert(d.instrument==1&&d.anticipation>0);assert(instrumentGain(d)>1);
