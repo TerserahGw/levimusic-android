@@ -3080,9 +3080,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(scene.frameMs>32.f)mask&=~unsigned(lm_lyrics_fx::Halo);
             if(scene.frameMs>55.f)mask&=~unsigned(lm_lyrics_fx::Trail);
             if(scene.frameMs>45.f&&scene.flightQuality<.60f)mask&=~unsigned(lm_lyrics_fx::Echo|lm_lyrics_fx::Split);
-            size_t samples=0;
-            for(size_t i=0;i<panel.pixels.size();++i){const auto& p=panel.pixels[i];
-                if(lm_lyrics_fx::samplePixel(i,panel.fxStride)&&panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f)++samples;
+            auto sampleCount=[&](){
+                size_t samples=0;
+                for(size_t i=0;i<panel.pixels.size();i+=std::max(1U,panel.fxStride)){const auto& p=panel.pixels[i];
+                    if(panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f)++samples;
+                }
+                return samples;
+            };
+            size_t samples=sampleCount();
+            if(cinematicFx){
+                const auto stride=lm_lyrics_fx::cinematicStride(panel.fxStride,samples,mask,room>32?room-32:room);
+                if(stride>panel.fxStride){panel.fxStride=stride;samples=sampleCount();}
             }
             const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==1?7:fxQuality==2?12:18)*fxStrength*particleGain*lm_lyrics_motion::effectFraction(fxAdapt,lyricFlightFxStrength.load())*(1.f+.5f*vocalBurst(panel))*(cinematicFx?1.65f:1.f)+.5f)):0;
             const auto plan=lm_lyrics_fx::plan(mask,samples,desiredParticles,room);
