@@ -3102,7 +3102,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     // Real measured spectrum / PCM trace. Retain the last signal during outgoing fade.
     auto reserveVisual=[&](Panel& panel,bool leaving){
         if(!panel.drawSelected||panel.reading||panel.partIndex!=0||panel.experienceStage!=2||(cinematicLyrics&&lyra_camera::get("cineInstrumentIntensity")==0))return;
-        const size_t n=lm_lyrics_visualizer::segments(panel.experienceStyle);
+        size_t n=cinematicFx?lm_lyrics_visualizer::cinematicSegments(panel.experienceStyle,fxQuality):lm_lyrics_visualizer::segments(panel.experienceStyle);
+        if(n>quadBudget-count&&cinematicFx)n=lm_lyrics_visualizer::cinematicSegments(panel.experienceStyle,0);
         if(!n||n>quadBudget-count)return;
         if(!leaving){panel.visualSignal=liveSignal;}
         if(!panel.visualSignal.valid)return;
@@ -3413,11 +3414,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float visualDepth=std::max(.8f,dot(panel.visualAnchor-cam,rawBasis.forward));
             const float normalSize=std::clamp(std::sqrt(magnitude2(panel.visualAnchor-cam))*.36f,.40f,1.2f);
             const float flightSize=std::clamp(visualDepth*.16f,.40f,4.f);
-            const float size=cinematicLyrics?lyra_cine_lyrics::instrumentalSize(cineControls,cineAdaptive,std::clamp(scale/std::max(.0001f,lyra_cine_lyrics::glyphScale(cineControls,panel.cineGlyphWidth,panel.cineGlyphHeight,panel.reading,cineAdaptive,1.f)),.5f,1.3f)):(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit;
+            auto visualControls=cineControls;
+            if(cinematicLyrics)visualControls.depth=std::clamp(dot(anchor-cineCam,cineForward),2.5f,6.f);
+            const float size=cinematicLyrics?lyra_cine_lyrics::instrumentalSize(visualControls,cineAdaptive,std::clamp(scale/std::max(.0001f,lyra_cine_lyrics::glyphScale(cineControls,panel.cineGlyphWidth,panel.cineGlyphHeight,panel.reading,cineAdaptive,1.f)),.5f,1.3f)):(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit;
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
             const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f:1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
-                const auto s=lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
+                const auto s=cinematicFx?lm_lyrics_visualizer::cinematicSegment(panel.experienceStyle,i,panel.visualSegments,panel.visualSignal,panel.animationAge*.001f,spectrum?std::clamp((rb+rm+rt)/3.f,0.f,1.f):0.f):lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
                 const Vec3 a=center+right*(s.x0*size)+up*(s.y0*size),b=center+right*(s.x1*size)+up*(s.y1*size);
                 const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=(cinematicLyrics?.016f:.010f)*size/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
@@ -3471,7 +3474,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(panel.reading||!panel.drawSelected||!panel.cineWorldReady||panel.cineDrawStamp!=now||panel.experienceStage!=0)continue;
             const float w=panel.cineWorldBlend*panel.visibleAlpha*(panel.partIndex==currentPart?1.f:.25f);
             if(w<.01f)continue;
-            target=target+panel.cineWorldAnchor*w;
+            target=target+panel.cineDrawAnchor*w;
             sum+=w;
         }
         if(sum>.01f){target=target*(1.f/sum);lyra_camera::targetLyrics(target.x,target.y,target.z,std::min(1.f,sum));}
