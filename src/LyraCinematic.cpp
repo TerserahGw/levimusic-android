@@ -279,6 +279,7 @@ struct InputTest {
     uint64_t sceneFade=800,observedInput=0,phraseExtra=0;bool phraseChecked=false;
     uint32_t randomState=0x7c39251du;
     lyra_cine::Director director{};
+    lyra_cine_smart::PhaseLatch phaseLatch{};
     lyra_cine::Motion motion{};
     Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
     lyra_terrain::Result terrainSamples{};
@@ -356,7 +357,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.phaseLatch={};test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -369,10 +370,12 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
 lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0,lastRead=0;if(!lastRead||now<lastRead||now-lastRead>=33){std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load()){c.energy=0;c.onset=0;c.audioValid=false;}return c;}
-void selectScene(uint64_t now,bool entry=false){
+void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
-    test.scene=test.director.next(test.randomState,group,cineDirector.load()?lyra_cine_smart::directedFamily(cue):lyra_cine_smart::preferredFamily(cue));
+    const int family=preferred>=0?preferred:(cineDirector.load()?lyra_cine_smart::directedFamily(cue):lyra_cine_smart::preferredFamily(cue));
+    test.scene=test.director.next(test.randomState,group,family);
+    test.phaseLatch.reset(family,now);
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%7)-3,8,60);
     const float pace=lyra_cine_smart::durationFactor(cue,cineDynamics.load())*(cineDirector.load()?lyra_cine_smart::phasePace(cue):1.f);
@@ -466,6 +469,13 @@ void advanceTest(const Sample& s,uint64_t now){
         const auto newTrack=trackReady.load();
         if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;selectScene(now);}
         auto age=now-test.sceneSince;
+        if(cineDirector.load()&&cineStyle.load()==0){
+            const auto cue=currentCue(now);
+            const int stable=test.phaseLatch.update(lyra_cine_smart::directedFamily(cue),now);
+            if(lyra_cine_smart::adaptiveCut(cue,age,test.sceneMs,lyra_cine::family(test.scene),stable)){
+                selectScene(now,false,stable);age=0;
+            }
+        }
         const uint64_t overhead=test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0;
         const uint64_t travelEnd=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
         // Once the path has almost completed, hold its endpoint rather than
