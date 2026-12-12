@@ -54,7 +54,16 @@ struct Motion {
   desired.angle=mixFloat(start.angle,goal.angle,t);
   const float tau=.035f+float(std::clamp(smooth,0,100))*.0025f;
   const float g=motionResponse(dt,tau);
-  current=interpolate(current,desired,g);
+  // Bound changes even after an early music-aware cut or a long frame.
+   // Normal continuous paths below the limits retain the original response.
+   const auto next=interpolate(current,desired,g);
+   const float step=std::clamp(dt,0.f,.1f);
+   current.radius+=std::clamp(next.radius-current.radius,-2.5f*step,2.5f*step);
+   current.angle+=std::clamp(wrapAngle(next.angle-current.angle),-1.3f*step,1.3f*step);
+   current.height+=std::clamp(next.height-current.height,-2.2f*step,2.2f*step);
+   current.framing+=std::clamp(next.framing-current.framing,-.65f*step,.65f*step);
+   current.aimY+=std::clamp(next.aimY-current.aimY,-.60f*step,.60f*step);
+   current.roll+=std::clamp(next.roll-current.roll,-.20f*step,.20f*step);
   // Keep the unwrapped angle within a shot; normalize only at shot changes.
   stampUs=nowUs;target=goal;
   return cartesian(current);
