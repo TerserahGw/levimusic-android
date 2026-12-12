@@ -1,0 +1,43 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <mutex>
+
+namespace lyra_music_signal {
+inline float unit(float v){return std::isfinite(v)?std::clamp(v,0.f,1.f):0.f;}
+struct Sample {
+ float bass=0,mid=0,treble=0,onset=0,energy=0,bpm=0,confidence=0;
+ uint64_t serial=0,stamp=0,beatAt=0;
+ bool valid=false;
+ bool fresh(uint64_t now)const{return valid&&stamp&&now>=stamp&&now-stamp<=350;}
+ bool tempoReady(uint64_t now)const{return fresh(now)&&confidence>=.55f&&bpm>=45.f&&bpm<=220.f&&beatAt&&now>=beatAt&&now-beatAt<=1800;}
+};
+// One coherent sample per publication. Readers never wait on the render thread.
+class Bus {
+ std::mutex mutex_;
+ Sample value_{};
+public:
+ void publish(float bass,float mid,float treble,float onset,float energy,float bpm,float confidence,uint64_t serial,uint64_t now){
+  std::lock_guard lock(mutex_);
+  const bool continuous=value_.fresh(now)&&serial>=value_.serial;
+  uint64_t beat=continuous?value_.beatAt:0;
+  if(continuous&&serial>value_.serial)beat=now;
+  value_={unit(bass),unit(mid),unit(treble),unit(onset),unit(energy),
+          std::isfinite(bpm)?std::clamp(bpm,0.f,240.f):0.f,unit(confidence),serial,now,beat,true};
+ }
+ void clear(){std::lock_guard lock(mutex_);value_={};}
+ Sample read(){
+  std::unique_lock lock(mutex_,std::try_to_lock);
+  return lock?value_:Sample{};
+ }
+};
+inline Bus shared;
+inline int nextBeatMs(const Sample& s,uint64_t now,int position){
+ if(!s.tempoReady(now)||position<0)return -1;
+ const double period=60000.0/s.bpm,age=double(now-s.beatAt);
+ // Estimate from measured pulse arrival, not a decoded-audio presentation timestamp.
+ const double remaining=period-std::fmod(age,period);
+ return position+int(std::lround(remaining));
+}
+}

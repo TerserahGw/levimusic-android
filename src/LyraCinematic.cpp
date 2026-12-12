@@ -2,6 +2,7 @@
 #include <pl/ModMenu.hpp>
 #include "CinematicScenes.hpp"
 #include "CinematicMotion.hpp"
+#include "CinematicIntelligence.hpp"
 #include "LyraCinematic.hpp"
 #include <pl/memory/Hook.hpp>
 #include <android/log.h>
@@ -279,6 +280,9 @@ struct InputTest {
     uint64_t sceneFade=800,observedInput=0,phraseExtra=0;bool phraseChecked=false;
     uint32_t randomState=0x7c39251du;
     lyra_cine::Director director{};
+    lyra_cine_intel::Story story{};
+    lyra_cine_intel::ShotMemory shotMemory{};
+    lyra_cine_intel::Timeline planned{};
     lyra_cine_smart::PhaseLatch phaseLatch{};
     lyra_cine::Motion motion{};
     Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
@@ -373,14 +377,20 @@ lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smar
 void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
-    const int family=preferred>=0?preferred:(cineDirector.load()?lyra_cine_smart::directedFamily(cue):lyra_cine_smart::preferredFamily(cue));
-    test.scene=test.director.next(test.randomState,group,family);
+    const bool intelligent=cineDirector.load()&&group==0;
+    if(intelligent)test.story.update(cue,now);
+    const int family=preferred>=0?preferred:(intelligent?test.story.family(cue):lyra_cine_smart::preferredFamily(cue));
+    const auto signal=lyra_music_signal::shared.read();
+    test.planned=intelligent?lyra_cine_intel::plan(cue,signal,now,family):lyra_cine_intel::Timeline{};
+    test.scene=intelligent?test.shotMemory.select(test.randomState,family,test.story.phase,test.terrainRestricted,test.scene):test.director.next(test.randomState,group,family);
     test.phaseLatch.reset(family,now);
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
     const int duration=std::clamp(cineDuration.load()+int(randomNext()%7)-3,8,60);
     const float pace=lyra_cine_smart::durationFactor(cue,cineDynamics.load())*(cineDirector.load()?lyra_cine_smart::phasePace(cue):1.f);
     const int speed=std::clamp(int(std::lround(cineSpeed.load()/pace)),50,200);
     test.sceneMs=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(test.scene)*1.08f,4.5f);
+    if(intelligent&&cineAudioAware.load())test.sceneMs=lyra_cine_intel::alignDuration(test.sceneMs,test.planned,signal,cue.elapsed);
+    if(intelligent)log("Director plan phase=%d family=%d beat=%d lyric=%d phrase=%d audio=%d",int(test.story.phase),family,test.planned.beat,test.planned.lyric,test.planned.phrase,int(cue.audioValid));
     test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor,test.director.count,test.variation.radius,test.variation.height);
@@ -467,11 +477,12 @@ void advanceTest(const Sample& s,uint64_t now){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
         const auto newTrack=trackReady.load();
-        if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;selectScene(now);}
+        if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;test.story.reset();selectScene(now);}
         auto age=now-test.sceneSince;
         if(cineDirector.load()&&cineStyle.load()==0){
             const auto cue=currentCue(now);
-            const int stable=test.phaseLatch.update(lyra_cine_smart::directedFamily(cue),now);
+            test.story.update(cue,now);
+             const int stable=test.phaseLatch.update(test.story.family(cue),now);
             if(lyra_cine_smart::adaptiveCut(cue,age,test.sceneMs,lyra_cine::family(test.scene),stable)){
                 selectScene(now,false,stable);age=0;
             }

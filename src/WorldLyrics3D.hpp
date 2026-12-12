@@ -5,6 +5,7 @@
 #include "NativeCandidate26703.hpp"
 #include "NativeMaterialKey26703.hpp"
 #include "MusicReactivity.hpp"
+#include "SharedMusicSignal.hpp"
 #include "WordTiming.hpp"
 #include "LyricsAnimation.hpp"
 #include "LyricsGlyphGroups.hpp"
@@ -265,6 +266,7 @@ inline std::atomic<uint64_t> beatPulseSerial{0};
 inline std::atomic<int64_t> beatPulseTime{0};
 inline std::atomic<int> beatState{0}; // 0 off, 1 needs permission, 2 waiting for audio, 3 receiving audio
 inline void invalidateSpectrum(){
+    lyra_music_signal::shared.clear();
     audioSpectrumReady=false;beatState=2;beatUpdated=0;beatPulseTime=0;beatPulseSerial=0;
     beatStrength=0.f;audioBass=0.f;audioMid=0.f;audioTreble=0.f;audioOnset=0.f;
     audioBpm=0.f;audioConfidence=0.f;audioEnergy=0.f;
@@ -277,8 +279,10 @@ inline void publishSpectrum(float bass,float mid,float treble,float onset,float 
     audioSpectrumReady=true;beatStrength=std::max({audioBass.load(),audioMid.load(),audioTreble.load(),audioOnset.load()});
     const auto previous=beatPulseSerial.exchange(count);if(count>previous)beatPulseTime=nowMs();else if(count<previous)beatPulseTime=0;
     beatUpdated=nowMs();beatState=3;
+    lyra_music_signal::shared.publish(bass,mid,treble,onset,audioEnergy.load(),bpm,confidence,count,uint64_t(beatUpdated.load()));
 }
 inline void publishAudioEnvelope(float level){
+    lyra_music_signal::shared.clear();
     audioSpectrumReady=false;
     static float average=.05f,previous=0.f;static int64_t lastPulse=0;
     const auto now=nowMs();level=std::clamp(level,0.f,1.f);

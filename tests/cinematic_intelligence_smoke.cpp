@@ -1,0 +1,19 @@
+#include "../src/CinematicIntelligence.hpp"
+#include <cassert>
+#include <cmath>
+int main(){
+ using namespace lyra_music_signal;
+ Bus bus;bus.publish(.5f,.3f,.2f,.8f,.6f,120,.9f,1,1000);
+ assert(bus.read().fresh(1000));assert(nextBeatMs(bus.read(),1000,5000)==-1);
+ bus.publish(.5f,.3f,.2f,.8f,.6f,120,.9f,2,1200);
+ auto s=bus.read();assert(nextBeatMs(s,1300,5000)==5400);
+ assert(!s.fresh(1600));bus.clear();assert(!bus.read().valid);
+ bus.publish(NAN,.3f,.2f,.8f,.6f,120,.9f,0,2000);assert(bus.read().bass==0);
+ lyra_cine_smart::Cue c;c.elapsed=20000;c.trackDuration=100000;c.audioValid=true;c.energy=.2f;c.timed=true;c.next=21500;c.phraseEnd=20500;
+ lyra_cine_intel::Story story;story.update(c,1000);assert(story.family(c)==2);
+ auto p=lyra_cine_intel::plan(c,s,1300,2);assert(p.beat==20400&&p.lyric==21500&&p.phrase==20500);
+ auto d=lyra_cine_intel::alignDuration(10250,p,s,c.elapsed);assert(d>=10250&&d<=10500);
+ c.elapsed=1000;story.update(c,1100);assert(story.position==1000);
+ lyra_cine_intel::ShotMemory memory;uint32_t seed=17;int last=-1;
+ for(int i=0;i<200;++i){int shot=memory.select(seed,2,lyra_cine_smart::Phase::Intro,false,last);assert(shot>=0&&shot<lyra_cine::shotCount&&shot!=last);last=shot;}
+}
