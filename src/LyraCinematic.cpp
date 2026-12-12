@@ -385,7 +385,7 @@ lyra_cine_smart::Cue currentCue(uint64_t now){
  auto c=cached;
  // Bounded elapsed projection corrects the age of the copied visual cue.
  // This is not a calibrated audio output / Bluetooth latency measurement.
- c.elapsed+=int(std::min<uint64_t>(now-cachedAt,100));
+ c.elapsed=int(std::min<int64_t>(INT32_MAX,int64_t(c.elapsed)+int64_t(std::min<uint64_t>(now-cachedAt,100))));
  if(c.trackDuration>0)c.elapsed=std::min(c.elapsed,c.trackDuration);
  if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}
  c.audioValid=c.audioValid&&cineAudioAware.load()&&music.fresh(now);
@@ -501,7 +501,7 @@ void advanceTest(const Sample& s,uint64_t now){
         auto age=now-test.sceneSince;
         if(cineDirector.load()&&cineStyle.load()==0){
             const auto cue=currentCue(now);
-            const bool seek=test.story.last&&(cue.elapsed+250<test.story.position||cue.elapsed-test.story.position>2500);
+            const bool seek=test.story.last&&(int64_t(cue.elapsed)+250<test.story.position||int64_t(cue.elapsed)-test.story.position>2500);
              test.story.update(cue,now);
              if(seek){test.planned={};test.phaseLatch.reset(test.story.family(cue),now);}
              const int stable=test.phaseLatch.update(test.story.family(cue),now);

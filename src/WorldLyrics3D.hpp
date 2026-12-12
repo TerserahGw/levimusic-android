@@ -1387,7 +1387,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  if(f.alpha<.005f&&!ambientPlaying.load()){f.count=0;return;}
  const int musicMode=ambientMusicMode.load();
  const auto music=lyra_music_signal::shared.read();
- const bool fresh=ambientReactivity.load()&&musicMode!=0&&ambientPlaying.load()&&music.fresh(uint64_t(now));
+ const bool fresh=ambientReactivity.load()&&musicMode!=0&&ambientPlaying.load()&&audioSpectrumReady.load()&&music.fresh(uint64_t(now));
  const float smoothing=lyra_ambient::response(dt,.12f);
  f.reactive.update({music.bass,music.mid,music.treble,music.onset,music.energy,music.serial,fresh},dt,musicMode,ambientMusicStrength.load(),ambientMusicSensitivity.load(),ambientMusicSmoothing.load());
  f.bass=f.reactive.bass;f.mid=f.reactive.mid;f.treble=f.reactive.treble;f.onset=f.reactive.onset;f.energy=f.reactive.energy;f.beat=f.reactive.beat;
@@ -2348,7 +2348,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool beats=experimentalBeats.load()&&playing&&now-beatUpdated.load()<700;
     const float beat=beats?std::clamp(beatStrength.load(),0.f,1.f):0.f;
     const auto music=lyra_music_signal::shared.read();
-    const bool spectrum=beats&&music.fresh(uint64_t(now));
+    const bool spectrum=beats&&audioSpectrumReady.load()&&music.fresh(uint64_t(now));
     const int selectedProfile=audioProfile.load();
     const float energy=spectrum?std::clamp(.46f*music.bass+.29f*music.mid+.15f*music.treble+.10f*music.onset,0.f,1.f):beats?beat:.35f;
     scene.directorEnergy+=(energy-scene.directorEnergy)*(1.f-std::exp(-dt/(energy>scene.directorEnergy?420.f:1100.f)));

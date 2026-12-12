@@ -6375,7 +6375,7 @@ private:
         if(lyra_camera::get("cineEnabled")){
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
             cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();
-            cue.audioValid=playing&&visualMusic.fresh(uint64_t(visualNow));
+            cue.audioValid=playing&&lm_world3d::audioSpectrumReady.load()&&visualMusic.fresh(uint64_t(visualNow));
             cue.energy=cue.audioValid?visualMusic.energy:0.f;
             cue.onset=cue.audioValid?visualMusic.onset:0.f;
             cue.futureEnergy=cue.audioValid?visualMusic.futureEnergy:-1.f;
@@ -6859,7 +6859,7 @@ private:
                 static float musicGlow=0.f;static int64_t musicAt=0;
                 const float glowDt=musicAt?std::clamp(float(now-musicAt)*.001f,0.f,.2f):0.f;
                 musicAt=now;
-                const bool pcm=playing&&visualMusic.fresh(uint64_t(now));
+                const bool pcm=playing&&lm_world3d::audioSpectrumReady.load()&&visualMusic.fresh(uint64_t(now));
                 const float wantedGlow=pcm?lyra_music::unit(.65f*visualMusic.bass+.35f*visualMusic.energy)*hudCapsuleMusic_.load()*.01f:0.f;
                 musicGlow=lyra_music::approach(musicGlow,wantedGlow,glowDt,.16f);
                 box({left+inset,y+inset,width-2.f*inset,height-2.f*inset},withAlpha(colors.secondary,int(alpha*(7.f+24.f*musicGlow))),height*.5f-inset);
@@ -6868,7 +6868,7 @@ private:
                 const float contentLeft=left+side+padding,contentWidth=std::max(1.f,width-2.f*(side+padding));
                 if(accessories&&hudShowProgress_)text(left+padding,y+height*.56f,clockText(std::max(0,visualElapsed)),9.f*u,withAlpha(colors.soft,int(alpha*220.f)),16);
                 if(accessories&&hudShowEqualizer_){
-                    const bool fresh=playing&&visualMusic.fresh(uint64_t(lm_world3d::nowMs()));
+                    const bool fresh=playing&&lm_world3d::audioSpectrumReady.load()&&visualMusic.fresh(uint64_t(lm_world3d::nowMs()));
                     const float bands[3]={visualMusic.bass,visualMusic.mid,visualMusic.treble};
                     for(int b=0;b<3;++b){
                         const float energy=fresh&&std::isfinite(bands[b])?std::clamp(bands[b],0.f,1.f):0.f;
@@ -7085,7 +7085,7 @@ private:
                         if(capsule&&leading>0.f)
                             text(left,y+height*.55f,capsuleTime,timeSize,withAlpha(ambientSoft,int(alpha*220.f)),16);
                         if(capsule&&trailing>0.f){
-                            const bool fresh=playing&&visualMusic.fresh(uint64_t(lm_world3d::nowMs()));
+                            const bool fresh=playing&&lm_world3d::audioSpectrumReady.load()&&visualMusic.fresh(uint64_t(lm_world3d::nowMs()));
                             const float bands[3]={visualMusic.bass,visualMusic.mid,visualMusic.treble};
                             for(int b=0;b<3;++b){
                                 const float energy=fresh&&std::isfinite(bands[b])?std::clamp(bands[b],0.f,1.f):0.f;

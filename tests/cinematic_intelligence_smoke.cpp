@@ -16,6 +16,10 @@ int main(){
  auto p=lyra_cine_intel::plan(c,s,1300,2);assert(p.beat==20400&&p.lyric==21500&&p.phrase==20500);
  auto d=lyra_cine_intel::alignDuration(10250,p,s,c.elapsed);assert(d>=10250&&d<=10500);
  c.elapsed=1000;story.update(c,1100);assert(story.position==1000);
+ c.elapsed=40000;c.energy=.95f;story.update(c,2000);assert(story.phase==lyra_cine_smart::Phase::Climax);
+ c.audioValid=false;story.update(c,2100);assert(story.phase!=lyra_cine_smart::Phase::Climax);
+ c.elapsed=2147483600;c.trackDuration=2147483647;c.next=2147483640;c.phraseEnd=-1;
+ auto edge=lyra_cine_intel::plan(c,s,1300,2);assert(edge.lyric==2147483640&&edge.beat==-1);
  lyra_cine_intel::ShotMemory memory;uint32_t seed=17;int last=-1;
  for(int i=0;i<200;++i){int shot=memory.select(seed,2,lyra_cine_smart::Phase::Intro,false,last);assert(shot>=0&&shot<lyra_cine::shotCount&&shot!=last);last=shot;}
 }

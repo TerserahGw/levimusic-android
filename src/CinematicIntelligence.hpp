@@ -13,7 +13,7 @@ struct Story {
  uint64_t pendingSince=0;
  void reset(){*this={};}
  Phase update(const lyra_cine_smart::Cue& c,uint64_t now){
-  if(last&&(now<last||c.elapsed+250<position||c.elapsed-position>2500))reset();
+  if(last&&(now<last||int64_t(c.elapsed)+250<position||int64_t(c.elapsed)-position>2500))reset();
   const bool initial=!last;
   const float dt=initial?.1f:std::clamp(float(now-last)*.001f,0.f,.25f);
   last=now;position=c.elapsed;
@@ -32,7 +32,7 @@ struct Story {
    else if(energy>.36f&&trend>.10f&&energy-baseline>.06f)candidate=Phase::Build;
    else if(c.futureEnergy>=.65f&&c.futureEnergy-energy>.22f&&energy>.25f)candidate=Phase::Build;
   }
-  if(initial){phase=pending=candidate;pendingSince=now;}
+  if(initial||(!c.audioValid&&(phase==Phase::Build||phase==Phase::Climax||phase==Phase::Quiet))){phase=pending=candidate;pendingSince=now;}
   if(candidate!=pending){pending=candidate;pendingSince=now;}
   if(now>=pendingSince&&now-pendingSince>=900)phase=pending;
   return phase;
@@ -52,7 +52,7 @@ struct Timeline {
 };
 inline Timeline plan(const lyra_cine_smart::Cue& c,const lyra_music_signal::Sample& s,uint64_t now,int family){
  Timeline p{};p.plannedFamily=family;
- const int horizon=c.elapsed+5000;
+ const int64_t horizon=int64_t(c.elapsed)+5000;
  const auto inside=[&](int t){return t>c.elapsed&&t<=horizon&&(c.trackDuration<=0||t<=c.trackDuration);};
  const int beat=c.audioValid?lyra_music_signal::nextBeatMs(s,now,c.elapsed):-1;
  if(inside(beat))p.beat=beat;
