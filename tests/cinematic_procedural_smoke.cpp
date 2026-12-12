@@ -15,6 +15,7 @@ int main(){
  }
  for(int quality=0;quality<=2;++quality){ProceduralPath p;p.build(18,0,1,{},100,lyra_cine_smart::Phase::Climax,seed,nullptr,quality,0);assert(p.used==pathKnots(quality,0));const auto duration=p.minimumDuration();for(int j=p.used;j<ProceduralPath::count;++j)p.knots[j].angle=99999.f;assert(p.minimumDuration()==duration);for(int i=0;i<=100;++i){auto q=p.sample(i*.01f);assert(std::hypot(q.x,q.z)>=2.649f&&std::hypot(q.x,q.z)<=5.001f);}}
  ProceduralPath p;p.build(0,0,1,{},0,lyra_cine_smart::Phase::Neutral,seed);lyra_terrain::Result terrain;assert(positiveRisk(p,terrain,0,0,0,1,0)==0);terrain.hitKnown[0]=true;terrain.hitBlocks[0]={0,0,0};assert(positiveRisk(p,terrain,0,0,0,1,0)==9);
+ RecoveryGate recovery;assert(recovery.ready(1000));recovery.begin(1000);recovery.obstructed(2000);assert(!recovery.ready(16999)&&recovery.ready(17000));recovery.begin(17000);recovery.obstructed(18000);assert(recovery.until==48000);recovery.begin(48000);recovery.obstructed(49000);assert(recovery.until==109000);recovery.begin(109000);recovery.obstructed(140000);assert(recovery.until==155000);recovery.reset();assert(recovery.ready(1));
  TargetLead lead;lead.observe(0,0,0,1000);lead.observe(.05f,0,0,1050);assert(lead.lead(1050).x>0&&lead.lead(1050).x<=.12f);lead.observe(4,0,0,1100);assert(lead.lead(1100).x==0);assert(lead.lead(1500).x==0);
  assert(continuityDirection(.5f,-1,true)==1&&continuityDirection(-.5f,1,true)==-1&&continuityDirection(.5f,-1,false)==-1);
  lyra_cine_smart::Cue dense;dense.timed=dense.vocal=true;dense.localDensity=6;

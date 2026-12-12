@@ -289,7 +289,9 @@ struct InputTest {
     lyra_cine::ProceduralPath generated{};
     lyra_cine::RhythmMotion rhythm{};
     lyra_cine::TargetLead lead{};
-    uint64_t recoveryUntil=0;
+    lyra_cine::RecoveryGate recovery{};
+    Vec lastSafeCamera{};
+    bool lastSafeCameraValid=false;
     bool proceduralShot=false;
 
     Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
@@ -368,7 +370,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -455,6 +457,7 @@ void advanceTest(const Sample& s,uint64_t now){
     if(valid&&test.owner==s.rp&&trace.setup==test.lastSetup)return;
     test.lastSetup=trace.setup;
     if(!valid||(test.owner&&test.owner!=s.rp)){
+        if(test.owner&&test.owner!=s.rp)test.recovery.reset();
         if(test.stage==1||test.stage==3)++test.pauses;
         leaveCinematic("world/owner/frame guard",now,false);
         test.validFrames=0;test.owner=0;test.lastRender=0;test.rawValid=false;
@@ -572,12 +575,12 @@ void advanceTest(const Sample& s,uint64_t now){
     auto request=manualRequest.load();
     const bool manual=cineManual.load()!=0;
     const bool enterManual=manual&&fresh(request,now,30000)&&now-test.idleSince>=800;
-    if(now>=test.recoveryUntil&&(enterManual||(!manual&&now-test.idleSince>=idleMs()&&(!test.consumed||cineResume.load())))){
+    if(test.recovery.ready(now)&&(enterManual||(!manual&&now-test.idleSince>=idleMs()&&(!test.consumed||cineResume.load())))){
         // Do not enter a black-cut cinematic unless the overlay is registered
         // and its surface is live. Keep normal gameplay otherwise.
         if(!overlayReady.load()){test.idleSince=now;log("AFK entry postponed: fade overlay unavailable");return;}
         if(manual&&!manualRequest.compare_exchange_strong(request,0))return;
-        ++test.session;test.consumed=true;test.round=int(test.session)-1;test.stage=1;test.phaseSince=now;test.start=0;
+        test.recovery.begin(now);++test.session;test.consumed=true;test.round=int(test.session)-1;test.stage=1;test.phaseSince=now;test.start=0;
         test.randomState^=uint32_t(now)|1u;if(!test.randomState)test.randomState=1;
         log("AFK enter session=%u idle_ms=%llu player=%.3f,%.3f,%.3f",test.session,(unsigned long long)(now-test.idleSince),test.player.pos.x,test.player.pos.y,test.player.pos.z);
     }
@@ -690,9 +693,14 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         if(dist(p,desired)>9.8f){leaveCinematic("scene exceeds verified translation bounds",now);return b;}
         // Consume only the existing tick-thread positive samples. Never invoke
         // native block queries from the camera/render thread.
-        if(lyra_terrain::cameraObstructed(test.terrainSamples,focus.x,focus.y,focus.z,desired.x,desired.y,desired.z)){
-            test.recoveryUntil=now+5000;leaveCinematic("sampled solid intersects camera path",now,false);return b;
+        const bool radialBlocked=lyra_terrain::cameraObstructed(test.terrainSamples,focus.x,focus.y,focus.z,desired.x,desired.y,desired.z);
+        const bool sweepBlocked=test.proceduralShot&&test.lastSafeCameraValid&&lyra_terrain::cameraObstructed(test.terrainSamples,test.lastSafeCamera.x,test.lastSafeCamera.y,test.lastSafeCamera.z,desired.x,desired.y,desired.z);
+        if(radialBlocked||sweepBlocked){
+            test.recovery.obstructed(now);
+            log("Camera recovery cooldown=%llu ms radial=%d sweep=%d",(unsigned long long)(test.recovery.until-now),int(radialBlocked),int(sweepBlocked));
+            leaveCinematic("sampled solid intersects camera path",now,false);return b;
         }
+        test.lastSafeCamera=desired;test.lastSafeCameraValid=true;
         const float horizontal=std::max(.01f,std::hypot(shot.x,shot.z));
         const float frame=shot.framing*scale;
         const float aimDt=test.aimAt&&stampUs>=test.aimAt?std::clamp(float(stampUs-test.aimAt)*.001f,0.f,100.f):0.f;test.aimAt=stampUs;

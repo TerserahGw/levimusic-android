@@ -101,12 +101,15 @@ struct ProceduralPath {
 };
 // Rank candidates only against sampled positive blocks. Zero hits is NOT proof of clearance.
 inline int positiveRisk(const ProceduralPath& p,const lyra_terrain::Result& terrain,float x,float y,float z,float radiusScale,float heightOffset){
- int hits=0;
+ int hits=0;Shot previous{};
  for(int i=0;i<=8;++i){
   auto s=p.sample(i/8.f);s.x*=radiusScale;s.z*=radiusScale;
   const float radius=std::hypot(s.x,s.z);if(radius>5.f){s.x*=5.f/radius;s.z*=5.f/radius;}
   s.y=std::clamp(s.y+heightOffset,-.35f,3.15f);
-  if(lyra_terrain::cameraObstructed(terrain,x,y,z,x+s.x,y+s.y,z+s.z))++hits;
+  const bool radial=lyra_terrain::cameraObstructed(terrain,x,y,z,x+s.x,y+s.y,z+s.z);
+  const bool sweep=i>0&&lyra_terrain::cameraObstructed(terrain,x+previous.x,y+previous.y,z+previous.z,x+s.x,y+s.y,z+s.z);
+  if(radial||sweep)++hits;
+  previous=s;
  }
  return hits;
 }
@@ -122,6 +125,20 @@ inline CompositionGain compositionGain(const lyra_cine_smart::Cue& cue,bool enab
 inline int continuityDirection(float angularVelocity,int randomDirection,bool continuous){
  return continuous&&std::abs(angularVelocity)>.12f?(angularVelocity<0.f?-1:1):(randomDirection<0?-1:1);
 }
+// Repeated positive-obstruction exits get longer recovery. A long successful
+// session forgives earlier failures. No recovery path weakens native guards.
+struct RecoveryGate {
+ uint64_t until=0,started=0;
+ unsigned failures=0;
+ void reset(){*this={};}
+ bool ready(uint64_t now)const{return now>=until;}
+ void begin(uint64_t now){started=now;}
+ void obstructed(uint64_t now){
+  if(started&&now>=started&&now-started>=30000)failures=0;
+  failures=std::min(3u,failures+1);
+  until=now+(15000ull<<(failures-1));started=0;
+ }
+};
 struct TargetLead {
  lyra_cine_smart::AimOffset value{},velocity{};
  uint64_t stamp=0;
