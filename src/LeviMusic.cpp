@@ -2437,6 +2437,13 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineDynamics","Camera dynamics (%)",20,0,100,false},
     {"cineDirector","Intelligent director",20,0,1,true},
     {"cineAdaptiveComposition","Adaptive composition",20,0,1,true},
+    {"cineTypography","Intelligent Typography",20,0,1,true},
+    {"cineTypeSpatial","Spatial word composition",20,0,1,true},
+    {"cineTypeMotion","Typography motion intensity (%)",20,0,100,false},
+    {"cineTypeProtect","Lyric readability protection",20,0,1,true},
+    {"cineDynamicBars","Dynamic letterbox",20,0,1,true},
+    {"cineInstrumentDirector","Instrumental director",20,0,1,true},
+    {"cineVisualSync","Cinematic visual synchronization",20,0,1,true},
     {"cineFx","Cinematic lyric FX",20,0,1,true},
     {"cineFxScale","Adaptive FX scale",20,0,1,true},
     {"cineFxIntensity","Cinematic FX intensity (%)",20,0,200,false},
@@ -3527,6 +3534,13 @@ public:
             savedSettings_.try_emplace("cineDynamics","50");
             savedSettings_.try_emplace("cineDirector","true");
             savedSettings_.try_emplace("cineAdaptiveComposition","true");
+            savedSettings_.try_emplace("cineTypography","true");
+            savedSettings_.try_emplace("cineTypeSpatial","true");
+            savedSettings_.try_emplace("cineTypeMotion","65");
+            savedSettings_.try_emplace("cineTypeProtect","true");
+            savedSettings_.try_emplace("cineDynamicBars","true");
+            savedSettings_.try_emplace("cineInstrumentDirector","true");
+            savedSettings_.try_emplace("cineVisualSync","true");
             savedSettings_.try_emplace("cineFx","true");
             savedSettings_.try_emplace("cineFxScale","true");
             savedSettings_.try_emplace("cineFxIntensity","100");
@@ -6393,7 +6407,7 @@ private:
         if(lyra_camera::get("cineEnabled")){
             lyra_camera::setVisualBudget(globalVisualQuality_.load(),lm_world3d::effectivePressure());
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
-            cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();
+            cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();cue.hudLyrics=playing&&lyricsOn_&&hudLyrics_;
             cue.audioValid=playing&&lm_world3d::audioSpectrumReady.load()&&visualMusic.fresh(uint64_t(visualNow));
             cue.energy=cue.audioValid?visualMusic.energy:0.f;
             cue.onset=cue.audioValid?visualMusic.onset:0.f;
