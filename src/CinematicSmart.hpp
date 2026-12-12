@@ -11,6 +11,7 @@ struct Cue {
  bool timed=false,vocal=false;
  int trackDuration=0;float onset=0;bool audioValid=false;
  float futureEnergy=-1.f;
+ bool hudLyrics=false;
 };
 inline float density(const Cue& c){return c.localDensity>=0.f?std::clamp(c.localDensity,0.f,8.f):c.words>0&&c.duration>0?std::min(8.f,1000.f*c.words/c.duration):0.f;}
 struct Phrase{int end=-1;float density=-1.f;};
