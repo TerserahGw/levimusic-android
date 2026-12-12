@@ -104,5 +104,19 @@ inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){
     p.particles=std::min(particles,room-p.quads);p.quads+=p.particles;
     return p;
 }
+// Choose sparse sampling instead of silently dropping every enabled pass
+// on large glyph meshes. Exact emission counts are still reserved afterwards.
+inline size_t passCost(unsigned mask){
+ return size_t(bool(mask&Glow))+size_t(bool(mask&Split))*2+size_t(bool(mask&Trail))+size_t(bool(mask&Echo))+size_t(bool(mask&Halo)&&bool(mask&Glow));
+}
+inline unsigned cinematicStride(unsigned current,size_t visibleSamples,unsigned mask,size_t room){
+ current=std::clamp(current,1U,64U);
+ const size_t cost=passCost(mask);
+ if(!cost||!visibleSamples||!room)return current;
+ const size_t target=std::max<size_t>(1,room/cost);
+ if(visibleSamples<=target)return current;
+ const size_t factor=std::min<size_t>(64,(visibleSamples+target-1)/target);
+ return unsigned(std::min<size_t>(64,size_t(current)*factor));
+}
 inline bool samplePixel(size_t index,unsigned stride){return index%std::max(1U,stride)==0;}
 }
