@@ -21,6 +21,7 @@
 #include "AmbientEnvironment.hpp"
 #include "LyraCinematic.hpp"
 #include "CinematicLyricsLayout.hpp"
+#include "CinematicTypography.hpp"
 #include "CelestialVisuals.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
@@ -1493,7 +1494,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float phaseTarget=lyra_music::phaseGain(phase,fresh?musicMode:0,ambientMusicStrength.load());
  f.vocalGain+=(lyra_music::vocalProtection(phaseTarget,vocal==1&&ambientLyricsProtection.load(),visibleCue)-f.vocalGain)*lyra_ambient::response(dt,.65f);
  const float playbackGain=lyra_ambient::fade(f.alpha);
- const float cineAmbientTarget=cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?1.f-.30f*visibleCue:1.f;
+ const float cineAmbientTarget=cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?lyra_cine_type::ambientGain(lyra_cine_type::target(cinematic.cue),visibleCue):1.f;
   f.cineAmbientGain+=(cineAmbientTarget-f.cineAmbientGain)*lyra_ambient::response(dt,.6f);
   const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain*f.cineAmbientGain;
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
@@ -3008,6 +3009,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         cineControls.update(measured,lyra_camera::get("cineLyricSize"),lyra_camera::get("cineLyricTarget"),lyra_camera::get("cineLyricLens"),cineWantedSide,scene.frameMs,identityReset);
     } else cineControls.ready=false;
+    static thread_local lyra_cine_type::Director typeDirector;
+    const auto typeDirection=typeDirector.update(cinematicView.cue,scene.frameMs,identityReset||!cinematicLyrics);
+    const bool typeEnabled=cinematicLyrics&&lyra_camera::get("cineAdaptiveComposition")!=0;
+    const int typeStrength=typeEnabled?lyra_camera::get("cineDynamics"):0;
     const int cineMode=cinematicLyrics?lyra_camera::get("cinePlacement"):0;
     const float cineDensity=cinematicLyrics?lyra_cine_smart::wordPhrase(scene.words,int(position),end).density:0.f;
     const int cineSmooth=cinematicLyrics?lyra_camera::get("cineComposeSmooth"):85;
@@ -3211,7 +3216,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float lane=adaptiveComposition?(family==2?.30f:family==1?.34f:.32f):.32f;
             const float row=float((panel.partIndex%3+3)%3);
             // Side is already smoothed and chosen opposite the subject in cineControls.
-            anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*.24f-(panel.reading?.105f:0.f))*cineControls.lens);
+            anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*lyra_cine_type::rowSpacing(typeDirection,typeStrength,pressure)-(panel.reading?.105f:0.f))*cineControls.lens);
             // The original 0.112-depth width cap canceled almost every slider
             // increase. Derive size from a reference angular glyph height,
             // independent of normal motion/screen fit. Width remains bounded.
@@ -3402,6 +3407,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float wordScale=emphasizeWord?(1.f+(.12f*float(lyricV2WordSize.load())*.01f+.12f*lyricSpatialWordScale.load()*.01f)*panel.wordEmphases[std::min<size_t>(3,p.word)])*(1.f+(vocal.scale-1.f)*motionDamping):1.f;
                 const float centerX=panel.wordCenters[std::min<size_t>(3,p.word)];
                 Vec3 location=origin+right*((centerX+(p.x-centerX)*wordScale)*scale)+up*(p.y*scale*wordScale+vocal.lift*scale*4.f*motionDamping+(group.lift*layoutMotion+waveLifts[std::min<unsigned>(p.group,63)])*(cinematicLyrics?std::clamp(cineFx.height/.18f,.2f,5.f):1.f));
+                if(typeEnabled&&!leaving&&!panel.reading&&panel.experienceStage==0&&panel.explicitWordMap&&panel.wordCount>1){
+                    const float z=lyra_cine_type::wordDepth(typeDirection,panel.wordEmphases[std::min<size_t>(3,p.word)],int(p.word),typeStrength,pressure);
+                    location=location+cineForward*(z*std::min(cineControls.depth,4.f));
+                }
                 if(layered&&leaving&&exitStyle==3){const float disperse=exitProgress*exitProgress*.25f*float(lyricV2ExitStrength.load())*.01f*motionDamping;const float seed=float(pixelIndex%127)*2.39996f;location=location+right*(std::sin(seed)*disperse)+up*(std::cos(seed)*disperse);}
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-drawFacing*.003f;
@@ -3435,7 +3444,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(cinematicLyrics)visualControls.depth=std::clamp(dot(anchor-cineCam,cineForward),2.5f,6.f);
             const float size=cinematicLyrics?lyra_cine_lyrics::instrumentalSize(visualControls,cineAdaptive,std::clamp(scale/std::max(.0001f,lyra_cine_lyrics::glyphScale(cineControls,panel.cineGlyphWidth,panel.cineGlyphHeight,panel.reading,cineAdaptive,1.f)),.5f,1.3f)):(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit;
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
-            const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f:1.f;
+            const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f*(typeEnabled?lyra_cine_type::instrumentGain(typeDirection):1.f):1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
                 const auto s=cinematicFx?lm_lyrics_visualizer::cinematicSegment(panel.experienceStyle,i,panel.visualSegments,panel.visualSignal,panel.animationAge*.001f,spectrum?std::clamp((rb+rm+rt)/3.f,0.f,1.f):0.f):lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
                 const Vec3 a=center+right*(s.x0*size)+up*(s.y0*size),b=center+right*(s.x1*size)+up*(s.y1*size);
