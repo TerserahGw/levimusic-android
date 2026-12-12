@@ -16,6 +16,7 @@ bool compatible();
 const char* status();
 void configureOwner(std::string);
 bool set(std::string_view,int);
+void requestManual();
 int get(std::string_view);
 void runtimeStart();
 void shutdown();
@@ -44,6 +45,7 @@ inline bool compatible(){return false;}
 inline const char* status(){return "Unsupported build";}
 inline void configureOwner(std::string){}
 inline bool set(std::string_view,int){return false;}
+inline void requestManual(){}
 inline int get(std::string_view){return 0;}
 inline void runtimeStart(){}
 inline void shutdown(){}

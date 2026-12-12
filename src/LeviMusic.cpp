@@ -4465,7 +4465,7 @@ private:
             const SettingRow* spec=nullptr;for(const auto& row:quickSettings)if(k==row.key){spec=&row;break;}if(!spec)return;
             int n=0;try{n=spec->toggle?int(v=="true"||v=="1"):std::clamp(std::stoi(std::string(v)),spec->low,spec->high);}catch(...){return;}
             if(k=="cineEnabled"&&n&&!restoringSettings_&&!lyra_camera::available())return;
-            lyra_camera::set(k,n);persistSetting(k,spec->toggle?(lyra_camera::get(k)?"true":"false"):std::to_string(lyra_camera::get(k)));return;
+            lyra_camera::set(k,n);if(!restoringSettings_&&n&&(k=="cineManual"||k=="cineEnabled"))lyra_camera::requestManual();persistSetting(k,spec->toggle?(lyra_camera::get(k)?"true":"false"):std::to_string(lyra_camera::get(k)));return;
         }
         if(!restoringSettings_&&(k=="lyricAnimationStyle"||k=="lyricAnimationSpeed"||k=="lyricMotionStrength"||
             k=="lyricFxIntensity"||k=="lyricFxColorMode"||k=="lyricFxGlow"||k=="lyricFxSplit"||k=="lyricFxParticles"||k=="lyricFxTrail")){
@@ -5242,7 +5242,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineDirector"||extKey=="cineAdaptiveComposition"||extKey=="cineFx"||extKey=="cineLetterLyrics"||extKey=="cineTrackTransition");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineManual"||extKey=="cineProcedural"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineDirector"||extKey=="cineAdaptiveComposition"||extKey=="cineFx"||extKey=="cineLetterLyrics"||extKey=="cineTrackTransition");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;

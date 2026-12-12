@@ -68,7 +68,7 @@ struct ProceduralPath {
   float need=7.5f;
   for(int i=0;i+1<count;++i){
    const auto a=knots[i],b=knots[i+1];
-   const float factor=3.f*float(count-1); // bounds monotone cubic and quintic progress
+   const float factor=3.75f*float(count-1); // bounds monotone cubic and quintic progress
    need=std::max(need,factor*std::abs(b.angle-a.angle)/1.25f);
    need=std::max(need,factor*std::abs(b.radius-a.radius)/2.5f);
    need=std::max(need,factor*std::abs(b.height-a.height)/2.2f);
