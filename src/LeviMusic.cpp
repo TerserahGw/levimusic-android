@@ -6391,6 +6391,7 @@ private:
             lyra_camera::updateTrackCard(std::move(card));
         }
         if(lyra_camera::get("cineEnabled")){
+            lyra_camera::setVisualBudget(globalVisualQuality_.load(),lm_world3d::effectivePressure());
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
             cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();
             cue.audioValid=playing&&lm_world3d::audioSpectrumReady.load()&&visualMusic.fresh(uint64_t(visualNow));
