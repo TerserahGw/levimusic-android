@@ -287,6 +287,7 @@ struct InputTest {
     uint64_t sceneFade=800,observedInput=0,phraseExtra=0;bool phraseChecked=false;
     uint32_t randomState=0x7c39251du;
     lyra_cine_intel::DirectorCore director{};
+    lyra_cine_smart::Cue frameCue{};
     lyra_cine::Motion motion{};
     lyra_cine::ProceduralPath generated{};
     lyra_cine::RhythmMotion rhythm{};
@@ -740,7 +741,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         // Use identical quaternion for both native calls in the same epoch.
         if(test.matrixEpoch!=trace.setup){++test.rejected;stopTest("combined output epoch mismatch");return b;}
         scratch=test.scratchA;
-        ++test.appliedB;test.expectedAt=now;
+        ++test.appliedB;test.expectedAt=now;test.frameCue=motionCue;
         test.originalForward=f0;test.expectedForward=forward(scratch);
         test.originalUp=u0;test.expectedUp=up(scratch);test.expectedSetup=trace.setup;
         test.appliedStage=test.stage;test.appliedRound=test.round;
@@ -1118,7 +1119,7 @@ void prepare(){
 void observe(void* p,float x,float y,float z,float pitch,float yaw,uintptr_t world){acceptPose(p,x,y,z,pitch,yaw,world);}
 void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
- const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true,currentCue(now)};}
+ const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true,test.frameCue};}
 void setPlayback(bool playing,bool blocked){playingMusic=playing;uiBlocked=blocked;if(blocked)clearTrack();}
 void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex);if(presentationLive(now)&&forceThird.load()&&!uiBlocked.load())trackDeadline=now+1500;}
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
