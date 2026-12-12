@@ -7,6 +7,7 @@ struct Settings {
  int group=0,preferred=-1,duration=20,speed=100,dynamics=50;
  bool intelligent=true,audioAware=true,terrainRestricted=false;
  int beatDelayMs=0;
+ uint64_t entryOverhead=0;
 };
 struct Decision {
  int shot=-1,family=-1;
@@ -34,6 +35,17 @@ public:
   const int stable=latch_.update(family,now);
   return lyra_cine_smart::adaptiveCut(c,age,duration,lyra_cine::family(currentShot),stable)?stable:-1;
  }
+ // Hold the completed endpoint briefly for a fresh beat, never retime an active path.
+ uint64_t endpointBeatHold(const lyra_cine_smart::Cue& cue,const lyra_music_signal::Sample& signal,uint64_t now,int delayMs,uint64_t budget)const{
+  if(!cue.audioValid||!budget)return 0;
+  const int next=lyra_music_signal::nextBeatMs(signal,now,cue.elapsed);
+  if(next<0)return 0;
+  const double period=60000.0/signal.bpm;
+  const double until=double(next-cue.elapsed)+std::clamp(delayMs,0,500);
+  const auto wait=uint64_t(std::max(0.0,std::round(std::fmod(until,period))));
+  if(wait>std::min<uint64_t>(budget,250)||(cue.trackDuration>0&&int64_t(cue.elapsed)+int64_t(wait)>=cue.trackDuration))return 0;
+  return wait;
+ }
  Decision choose(uint32_t& seed,const lyra_cine_smart::Cue& cue,const lyra_music_signal::Sample& signal,uint64_t now,int previous,const Settings& s){
   Decision d;
   d.intelligent=s.intelligent&&s.group==0;
@@ -51,7 +63,10 @@ public:
   const float pace=lyra_cine_smart::durationFactor(cue,s.dynamics)*(s.intelligent?lyra_cine_smart::phasePace(cue):1.f);
   const int speed=std::clamp(int(std::lround(s.speed/pace)),50,200);
   d.duration=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(d.shot)*1.08f,4.5f);
-  if(d.intelligent&&s.audioAware)d.duration=alignDuration(d.duration,d.timeline,signal,cue.elapsed);
+  if(d.intelligent&&s.audioAware){
+   const auto full=d.duration+s.entryOverhead;
+   d.duration=alignDuration(full,d.timeline,signal,cue.elapsed)-s.entryOverhead;
+  }
   return d;
  }
 };

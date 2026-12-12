@@ -394,7 +394,8 @@ lyra_cine_smart::Cue currentCue(uint64_t now){
 void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     const auto cue=currentCue(now);
     const auto signal=lyra_music_signal::shared.read();
-    const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),cineSpeed.load(),cineDynamics.load(),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load()};
+    const uint64_t entryOverhead=cineFade.load()!=0&&entry?fadeMs()+lyra_cine::blackHoldMs:0;
+    const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),cineSpeed.load(),cineDynamics.load(),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load(),entryOverhead};
     const auto decision=test.director.choose(test.randomState,cue,signal,now,test.scene,settings);
     test.scene=decision.shot;test.sceneMs=decision.duration;
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
@@ -500,7 +501,15 @@ void advanceTest(const Sample& s,uint64_t now){
         // rescale the running progress (which would rewind the camera).
         if(!test.phraseChecked&&age>=travelEnd){
             test.phraseChecked=true;
-            if(cineSmartTiming.load()&&age<travelEnd+100)test.phraseExtra=lyra_cine_smart::phraseExtension(currentCue(now),0,2200);
+            if(cineSmartTiming.load()&&age<travelEnd+100){
+                const auto cue=currentCue(now);
+                test.phraseExtra=lyra_cine_smart::phraseExtension(cue,0,2200);
+                if(!test.phraseExtra&&cineDirector.load()&&cineStyle.load()==0&&cineAudioAware.load()){
+                    const auto hold=test.director.endpointBeatHold(cue,lyra_music_signal::shared.read(),now,cineBeatDelay.load(),250);
+                    test.phraseExtra=age-travelEnd+hold;
+                    if(hold)log("Director endpoint beat hold=%llu ms",(unsigned long long)hold);
+                }
+            }
         }
         if(age>=test.sceneMs+overhead+test.phraseExtra){
             selectScene(now);age=0;

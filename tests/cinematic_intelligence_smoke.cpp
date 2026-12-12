@@ -26,6 +26,13 @@ int main(){
  c.elapsed=20000;c.trackDuration=100000;c.audioValid=true;c.energy=.2f;
  auto first=director.choose(directorSeed,c,s,1300,-1,settings);assert(first.shot>=0&&first.duration>=7500&&first.intelligent);
  settings.beatDelayMs=120;auto delayed=director.choose(directorSeed,c,s,1300,first.shot,settings);assert(delayed.timeline.beat==first.timeline.beat+120);
+ c.elapsed=20000;c.trackDuration=100000;
+ assert(director.endpointBeatHold(c,s,1300,0,250)==0);
+ assert(director.endpointBeatHold(c,s,1300,200,250)==100);
+ assert(director.endpointBeatHold(c,s,1300,200,50)==0);
+ assert(director.endpointBeatHold(c,s,1600,200,250)==0);
+ c.trackDuration=20050;assert(director.endpointBeatHold(c,s,1300,200,250)==0);c.trackDuration=100000;
+ settings.entryOverhead=960;auto entry=director.choose(directorSeed,c,s,1300,first.shot,settings);assert(entry.duration>=7500);
  settings.group=2;auto manual=director.choose(directorSeed,c,s,1350,first.shot,settings);assert(lyra_cine::family(manual.shot)==1&&!manual.intelligent);
  director.resetStory();assert(director.phase()==lyra_cine_smart::Phase::Neutral);
  lyra_cine_intel::ShotMemory memory;uint32_t seed=17;int last=-1;
