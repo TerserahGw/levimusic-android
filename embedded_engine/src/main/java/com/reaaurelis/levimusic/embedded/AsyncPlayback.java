@@ -55,8 +55,34 @@ final class AsyncPlayback {
     private final ThreadPoolExecutor recommendations=boundedWorker("LeviMusicRelated",1);
     private final ThreadPoolExecutor offlinePreviewWorker=boundedWorker("LyraOfflinePreview",1);
     private Future<?> offlinePreviewTask;
-    private volatile OfflineEnergyProfile offlinePreview;
-    private synchronized void clearOfflinePreview(){if(offlinePreviewTask!=null)offlinePreviewTask.cancel(true);offlinePreviewTask=null;offlinePreview=null;offlinePreviewWorker.purge();}
+    private volatile OfflineEnergyProfile offlinePreview,previousOfflinePreview;
+    private int previewRequested=-1;
+    private long previewAttemptAt;
+    private synchronized void clearOfflinePreview(){if(offlinePreviewTask!=null)offlinePreviewTask.cancel(true);offlinePreviewTask=null;offlinePreview=null;previousOfflinePreview=null;previewRequested=-1;previewAttemptAt=0;offlinePreviewWorker.purge();}
+    private synchronized void requestOfflinePreview(String path,int position,long ticket){
+        if(closed||generation!=ticket||path.isEmpty())return;
+        int window=OfflineEnergyProfile.windowStart(position);
+        if(offlinePreview!=null&&offlinePreview.startMs==window)return;
+        long now=SystemClock.elapsedRealtime();
+        if(offlinePreviewTask!=null&&!offlinePreviewTask.isDone()){
+            if(previewRequested==window)return;
+            offlinePreviewTask.cancel(true);offlinePreviewWorker.purge();
+        }
+        if(previewRequested==window&&now-previewAttemptAt<10000)return;
+        previewRequested=window;previewAttemptAt=now;
+        try{offlinePreviewTask=offlinePreviewWorker.submit(()->{
+            try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);}catch(Exception ignored){}
+            OfflineEnergyProfile result=OfflineMusicPreview.scan(path,window);
+            synchronized(this){if(!closed&&generation==ticket&&previewRequested==window&&!Thread.currentThread().isInterrupted()){
+                previousOfflinePreview=offlinePreview;offlinePreview=result;
+            }}
+        });}catch(RejectedExecutionException ignored){}
+    }
+    private float offlineEnergyAt(int position){
+        OfflineEnergyProfile preview=offlinePreview,previous=previousOfflinePreview;
+        float energy=preview==null?-1f:preview.energyAt(position);
+        return energy>=0||previous==null?energy:previous.energyAt(position);
+    }
     private volatile Context context;
     private volatile String snapshot="{\"state\":\"idle\"}";
     private volatile boolean closed;
@@ -93,8 +119,17 @@ final class AsyncPlayback {
             if(p!=null&&(state.equals("ready")||state.equals("paused"))){lastPosition=p.position();lastDuration=p.duration();}
             PcmSpectrum.Frame spectrum=p==null?PcmSpectrum.Frame.EMPTY:p.spectrum();
             boolean reactive=p!=null&&state.equals("ready")&&p.playing()&&meter&&spectrum.fresh();
-            OfflineEnergyProfile preview=offlinePreview;
-            float ahead=reactive&&preview!=null?preview.energyAt(p.position()+2000):-1f;
+            float ahead=-1f;
+            if(reactive&&activeRequest!=null){
+                String path=activeRequest.optString("localPath");
+                int position=p.position();
+                if(!path.isEmpty()&&position>=0&&position<Integer.MAX_VALUE-8000){
+                    int horizon=position+8000;
+                    if(p.duration()>0)horizon=Math.min(horizon,Math.max(0,p.duration()-1));
+                    requestOfflinePreview(path,horizon,activeGeneration);
+                    ahead=offlineEnergyAt(position+2000);
+                }
+            }
             snapshot=new JSONObject().put("state",state).put("id",id)
                 .put("position",p==null||state.equals("loading")?lastPosition:p.position()).put("duration",p==null||state.equals("loading")?lastDuration:p.duration())
                 .put("playing",p!=null&&p.playing()&&state.equals("ready"))
@@ -137,11 +172,7 @@ final class AsyncPlayback {
         final String next=j.optString("id");final long ticket=++generation;
         clearOfflinePreview();
         final String previewPath=j.optString("localPath");
-        if(!previewPath.isEmpty()&&j.optBoolean("meter"))try{offlinePreviewTask=offlinePreviewWorker.submit(()->{
-            try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);}catch(Exception ignored){}
-            OfflineEnergyProfile result=OfflineMusicPreview.scan(previewPath);
-            synchronized(this){if(!closed&&generation==ticket&&!Thread.currentThread().isInterrupted())offlinePreview=result;}
-        });}catch(RejectedExecutionException ignored){}
+        if(!previewPath.isEmpty()&&j.optBoolean("meter"))requestOfflinePreview(previewPath,Math.max(0,j.optInt("seek")),ticket);
         if(pending!=null)pending.cancel(true);
         final String cachedReply=next.equals(prefetchId)&&PlaybackRecovery.prefetchFresh(prefetchAt,SystemClock.elapsedRealtime())?prefetched:"";
         clearPrefetch();

@@ -9,8 +9,8 @@ import java.nio.ByteOrder;
 
 /** Best-effort local PCM preview on a separate bounded background worker. */
 final class OfflineMusicPreview {
- static OfflineEnergyProfile scan(String path){
-  OfflineEnergyProfile result=new OfflineEnergyProfile();
+ static OfflineEnergyProfile scan(String path,int startMs){
+  OfflineEnergyProfile result=new OfflineEnergyProfile(startMs);
   MediaExtractor extractor=null;MediaCodec decoder=null;
   try{
    File file=new File(path);
@@ -22,6 +22,7 @@ final class OfflineMusicPreview {
     if(mime!=null&&mime.startsWith("audio/")){format=candidate;extractor.selectTrack(i);break;}
    }
    if(format==null)return result;
+   if(startMs>0)extractor.seekTo((long)startMs*1000,MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
    int rate=format.getInteger(MediaFormat.KEY_SAMPLE_RATE),channels=format.getInteger(MediaFormat.KEY_CHANNEL_COUNT),encoding=AudioFormat.ENCODING_PCM_16BIT;
    decoder=MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME));decoder.configure(format,null,null,0);decoder.start();
    boolean inputEnd=false,outputEnd=false;MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
@@ -31,7 +32,7 @@ final class OfflineMusicPreview {
      int in=decoder.dequeueInputBuffer(2000);
      if(in>=0){
       ByteBuffer b=decoder.getInputBuffer(in);if(b==null)break;b.clear();
-      long t=extractor.getSampleTime();int n=t<0||t>=OfflineEnergyProfile.SECONDS*1_000_000L?-1:extractor.readSampleData(b,0);
+      long t=extractor.getSampleTime();int n=t<0||t>=result.endMicros()?-1:extractor.readSampleData(b,0);
       if(n<0){decoder.queueInputBuffer(in,0,0,0,MediaCodec.BUFFER_FLAG_END_OF_STREAM);inputEnd=true;}
       else{decoder.queueInputBuffer(in,0,n,t,0);extractor.advance();}
      }
