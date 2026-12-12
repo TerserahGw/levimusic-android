@@ -35,6 +35,9 @@ int main(){
   assert(std::abs(continuous.velocity.angle-old)<=2.4f*.016667f+.0001f);
   assert(std::abs(continuous.velocity.angle)<=1.301f&&std::hypot(pose.x,pose.z)>=3.99f);
  }
+ // The camera settles on a stationary target rather than oscillating indefinitely.
+ for(int k=0;k<600;++k){clock+=16667;continuous.update(b,3,clock,85,1800,true);}
+ assert(distance(cartesian(continuous.current),b)<.01f&&std::abs(continuous.velocity.angle)<.01f);
  continuous.reset();assert(continuous.velocity.angle==0.f);
  // The smoothed paths must remain inside the existing native translation bound.
  for(int shot=0;shot<shotCount;++shot){

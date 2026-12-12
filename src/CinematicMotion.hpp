@@ -28,9 +28,11 @@ inline uint64_t shotDuration( int requestedSeconds,int speedPercent, float trave
 }
 // Rate-limit velocity changes in the procedural engine. Position remains
 // within the original audited envelope even when a shot is interrupted.
-inline float accelerate(float wanted,float& velocity,float dt,float maxSpeed,float maxAccel){
+inline float accelerate(float wanted,float& velocity,float dt,float maxSpeed,float maxAccel,float remaining){
  if(dt<=0.f)return 0.f;
- const float target=std::clamp(wanted/dt,-maxSpeed,maxSpeed);
+ const float braking=std::sqrt(2.f*maxAccel*std::abs(remaining));
+ const float limit=std::min(maxSpeed,braking);
+ const float target=std::clamp(wanted/dt,-limit,limit);
  velocity=std::clamp(velocity+std::clamp(target-velocity,-maxAccel*dt,maxAccel*dt),-maxSpeed,maxSpeed);
  return velocity*dt;
 }
@@ -68,12 +70,12 @@ struct Motion {
    const auto next=interpolate(current,desired,g);
    const float step=std::clamp(dt,0.f,.1f);
    if(continuous){
-    current.radius+=accelerate(next.radius-current.radius,velocity.radius,step,2.5f,4.f);
-    current.angle+=accelerate(wrapAngle(next.angle-current.angle),velocity.angle,step,1.3f,2.4f);
-    current.height+=accelerate(next.height-current.height,velocity.height,step,2.2f,3.5f);
-    current.framing+=accelerate(next.framing-current.framing,velocity.framing,step,.65f,1.8f);
-    current.aimY+=accelerate(next.aimY-current.aimY,velocity.aimY,step,.60f,1.6f);
-    current.roll+=accelerate(next.roll-current.roll,velocity.roll,step,.20f,.6f);
+    current.radius+=accelerate(next.radius-current.radius,velocity.radius,step,2.5f,4.f,desired.radius-current.radius);
+    current.angle+=accelerate(wrapAngle(next.angle-current.angle),velocity.angle,step,1.3f,2.4f,wrapAngle(desired.angle-current.angle));
+    current.height+=accelerate(next.height-current.height,velocity.height,step,2.2f,3.5f,desired.height-current.height);
+    current.framing+=accelerate(next.framing-current.framing,velocity.framing,step,.65f,1.8f,desired.framing-current.framing);
+    current.aimY+=accelerate(next.aimY-current.aimY,velocity.aimY,step,.60f,1.6f,desired.aimY-current.aimY);
+    current.roll+=accelerate(next.roll-current.roll,velocity.roll,step,.20f,.6f,desired.roll-current.roll);
     const auto bound=[](float& v,float& speed,float lo,float hi){
      const float clamped=std::clamp(v,lo,hi);if(clamped!=v)speed=0;v=clamped;
     };

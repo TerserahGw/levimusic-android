@@ -166,11 +166,17 @@ struct RhythmMotion {
  uint64_t serial=0,last=0;bool initialized=false;
  void reset(){*this={};}
  void update(const lyra_music_signal::Sample& s,uint64_t now,bool enabled,int impact,int swayStrength,int rollStrength){
+  if(last&&(now<last||now-last>350))reset();
   const float dt=last&&now>=last?std::min(.1f,float(now-last)*.001f):0.f;last=now;
   const bool valid=enabled&&s.fresh(now);
   if(!valid){initialized=false;pulse*=std::exp(-dt/.12f);sway*=std::exp(-dt/.2f);roll*=std::exp(-dt/.2f);return;}
   if(!initialized||s.serial<serial){serial=s.serial;initialized=true;pulse=0;}
-  else if(s.serial>serial){serial=s.serial;pulse=std::max(pulse,s.bass*.65f+s.onset*.35f);}
+  else if(s.serial>serial){
+   serial=s.serial;
+   // Do not replay a beat already older than the useful visual impulse.
+   const uint64_t age=s.beatAt&&now>=s.beatAt?now-s.beatAt:now-s.stamp;
+   if(age<=250)pulse=std::max(pulse,(s.bass*.65f+s.onset*.35f)*std::exp(-float(age)*.001f/.23f));
+  }
   pulse*=std::exp(-dt/.23f);
   float phase=0;if(s.tempoReady(now))phase=std::sin(2*pi*float(now-s.beatAt)*s.bpm/60000.f);
   const float gain=.35f+.65f*s.energy;

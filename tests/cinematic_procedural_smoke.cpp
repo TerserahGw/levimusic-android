@@ -25,4 +25,7 @@ int main(){
  s.serial=2;s.stamp=1050;rhythm.update(s,1050,true,100,100,100);assert(rhythm.pulse>0&&rhythm.dolly(100)<=.055f);
  for(uint64_t n=1100;n<2000;n+=50)rhythm.update(s,n,false,100,100,100);
  assert(rhythm.pulse<.01f);
+ rhythm.reset();s.serial=10;s.stamp=2000;s.beatAt=2000;rhythm.update(s,2000,true,100,100,100);
+ s.serial=11;s.stamp=2300;rhythm.update(s,2300,true,100,100,100);assert(rhythm.pulse==0.f);
+ s.serial=12;s.stamp=3000;s.beatAt=3000;rhythm.update(s,3000,true,100,100,100);assert(rhythm.pulse==0.f);
 }

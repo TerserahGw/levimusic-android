@@ -382,14 +382,16 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 }
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
-lyra_cine_smart::Cue currentCue(uint64_t now){
+lyra_cine_smart::Cue currentCue(uint64_t now,lyra_music_signal::Sample* frame=nullptr){
  static thread_local lyra_cine_smart::Cue cached{};
  static thread_local lyra_music_signal::Sample music{};
  static thread_local uint64_t cachedAt=0,lastRead=0;
  if(!lastRead||now<lastRead||now-lastRead>=33){
   std::unique_lock lock(cueMutex,std::try_to_lock);
-  if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;music=lyra_music_signal::shared.read();}
+  if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;}
+  lyra_music_signal::shared.tryRead(music);
  }
+ if(frame)*frame={};
  if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};
  auto c=cached;
  // Bounded elapsed projection corrects the age of the copied visual cue.
@@ -400,12 +402,13 @@ lyra_cine_smart::Cue currentCue(uint64_t now){
  c.audioValid=c.audioValid&&cineAudioAware.load()&&music.fresh(now);
  c.energy=c.audioValid?music.energy:0.f;c.onset=c.audioValid?music.onset:0.f;
  c.futureEnergy=c.audioValid?music.futureEnergy:-1.f;
+ if(frame&&c.audioValid)*frame=music;
  if(c.vocal&&c.end>=0&&c.elapsed>=c.end)c.vocal=false;
  return c;
 }
 void selectScene(uint64_t now,bool entry=false,int preferred=-1){
-    const auto cue=currentCue(now);
-    const auto signal=lyra_music_signal::shared.read();
+    lyra_music_signal::Sample signal{};
+    const auto cue=currentCue(now,&signal);
     const uint64_t entryOverhead=cineFade.load()!=0&&entry?fadeMs()+lyra_cine::blackHoldMs:0;
     const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),cineSpeed.load(),cineDynamics.load(),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load(),entryOverhead};
     const auto decision=test.director.choose(test.randomState,cue,signal,now,test.scene,settings);
@@ -457,7 +460,7 @@ void advanceTest(const Sample& s,uint64_t now){
     if(valid&&test.owner==s.rp&&trace.setup==test.lastSetup)return;
     test.lastSetup=trace.setup;
     if(!valid||(test.owner&&test.owner!=s.rp)){
-        if(test.owner&&test.owner!=s.rp)test.recovery.reset();
+        if(test.owner&&test.owner!=s.rp){test.recovery.reset();manualRequest=0;}
         if(test.stage==1||test.stage==3)++test.pauses;
         leaveCinematic("world/owner/frame guard",now,false);
         test.validFrames=0;test.owner=0;test.lastRender=0;test.rawValid=false;
@@ -540,10 +543,11 @@ void advanceTest(const Sample& s,uint64_t now){
         if(!test.phraseChecked&&age>=travelEnd){
             test.phraseChecked=true;
             if(cineSmartTiming.load()&&age<travelEnd+100){
-                const auto cue=currentCue(now);
+                lyra_music_signal::Sample signal{};
+                const auto cue=currentCue(now,&signal);
                 test.phraseExtra=lyra_cine_smart::phraseExtension(cue,0,2200);
                 if(!test.phraseExtra&&cineDirector.load()&&cineStyle.load()==0&&cineAudioAware.load()){
-                    const auto hold=test.director.endpointBeatHold(cue,lyra_music_signal::shared.read(),now,cineBeatDelay.load(),250);
+                    const auto hold=test.director.endpointBeatHold(cue,signal,now,cineBeatDelay.load(),250);
                     test.phraseExtra=age-travelEnd+hold;
                     if(hold)log("Director endpoint beat hold=%llu ms",(unsigned long long)hold);
                 }
@@ -668,9 +672,10 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         // Identical world-space path for all entry perspectives. Transition
         // from/to the settled native third-person pose, no actor or renderer writes.
         auto shot=test.proceduralShot?test.generated.sample(test.sceneProgress):lyra_cine::path(test.scene,test.sceneProgress,test.sceneAzimuth,test.sceneDirection,test.variation);
- const auto motionCue=currentCue(now);
+ lyra_music_signal::Sample musicFrame{};
+ const auto motionCue=currentCue(now,&musicFrame);
  const float radiusScale=float(cineRadius.load())/40.f;
- test.rhythm.update(lyra_music_signal::shared.read(),now,motionCue.audioValid&&cineAudioAware.load()!=0,cineBassImpact.load(),cineBeatSway.load(),cineRhythmRoll.load());
+ test.rhythm.update(musicFrame,now,motionCue.audioValid&&cineAudioAware.load()!=0,cineBassImpact.load(),cineBeatSway.load(),cineRhythmRoll.load());
  const float desiredDolly=cineAudioAware.load()?std::clamp(lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load())-lyra_cine_smart::beatDolly(motionCue,cineBeatMotion.load())-test.rhythm.dolly(cineBassImpact.load()),.88f,1.12f):1.f;
  const auto motionStamp=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
  const float dollyDt=test.aimAt&&motionStamp>=test.aimAt?std::clamp(float(motionStamp-test.aimAt)*.001f,0.f,100.f):0.f;
@@ -683,7 +688,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const auto compositionGains=lyra_cine::compositionGain(motionCue,test.proceduralShot&&cineAware.load()&&cineAdaptiveComposition.load()&&composition==0);
  shot.framing*=compositionGains.framing;
  shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll;
-        const auto stampUs=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        const auto stampUs=motionStamp;
         const bool hadMotion=test.motion.ready;
         const auto priorQ=test.scratchA;
         shot=test.motion.update(shot,test.shotSerial,stampUs,cineSmoothing.load(),cineTransitionMs.load(),test.proceduralShot&&cineContinuity.load());

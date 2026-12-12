@@ -32,10 +32,12 @@ public:
           std::isfinite(bpm)?std::clamp(bpm,0.f,240.f):0.f,unit(confidence),serial,now,beat,true,std::isfinite(futureEnergy)&&futureEnergy>=0.f?unit(futureEnergy):-1.f};
  }
  void clear(){std::lock_guard lock(mutex_);value_={};}
- Sample read(){
+ bool tryRead(Sample& out){
   std::unique_lock lock(mutex_,std::try_to_lock);
-  return lock?value_:Sample{};
+  if(!lock)return false;
+  out=value_;return true;
  }
+ Sample read(){Sample out{};tryRead(out);return out;}
 };
 inline Bus shared;
 // JNI status can repeat the same Java PCM frame. Never refresh its lifetime simply by polling again.
