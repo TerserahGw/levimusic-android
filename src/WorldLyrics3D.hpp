@@ -1778,7 +1778,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(exact26703)nativeTrace26703(12,"original render begin");
     if(exact26703&&lyra_camera::get("cineEnabled")){lyra_perf::Scope timing(lyra_perf::Camera);lyra_camera::beforeRender(renderer);}
     if(originalRender)originalRender(renderer,ctx,arg);
-    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed))return;
+    if(!enabled.load(std::memory_order_relaxed)){
+        // Scene owns the expanded CPU geometry; retire it on the render thread,
+        // not from the UI/worker that toggled the feature.
+        if(!scene.panels.empty()||!scene.previous.empty()||!scene.words.empty())scene=Scene{};
+        if(!ambientEnvironment.load(std::memory_order_relaxed))return;
+    }
     if(exact26703){
         nativeTrace26703(13,"original render returned");
         const auto tick=lastPlayerTick.load();
@@ -1838,7 +1843,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
      meshes=currentMeshes;nextMeshes=currentNextMeshes;nextStart=currentNextStart;publishedStyle=currentStyle;epoch=timelineEpoch;explicitChangeEpoch=explicitEpoch;
      experienceStage=currentExperienceStage;experienceStyle=currentExperienceStyle;start=cueStartMs.load();end=cueEndMs.load();sampledPosition=cuePositionMs.load();sampledAt=cueSampleAt.load();playing=cuePlaying.load();}
     const float playbackOpacity=(experienceStage==4?1.f:std::clamp(playbackVisualAlpha.load(),0.f,1.f))*cardReveal;
-    if(playbackOpacity<=.001f){lastDraw=0;return;}
+    if(playbackOpacity<=.001f){
+        if(!playing&&(!scene.panels.empty()||!scene.previous.empty()))scene=Scene{};
+        lastDraw=0;return;
+    }
     if(text.empty())renderStage=2;
     auto* rp=read<void*>(renderer,profile->rendererPlayer);
     auto* tess=read<void*>(ctx,profile->tessellator);
