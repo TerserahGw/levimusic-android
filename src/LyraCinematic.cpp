@@ -373,7 +373,25 @@ void leaveCinematic(const char* why,uint64_t now,bool fade=true){
 }
 uint32_t randomNext(){return lyra_cine::randomNext(test.randomState);}
 float randomUnit(){return float(randomNext()%10001)/10000.f;}
-lyra_cine_smart::Cue currentCue(uint64_t now){static thread_local lyra_cine_smart::Cue cached{};static thread_local uint64_t cachedAt=0,lastRead=0;if(!lastRead||now<lastRead||now-lastRead>=33){std::unique_lock lock(cueMutex,std::try_to_lock);if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;}}if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};auto c=cached;if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}if(!cineAudioAware.load()){c.energy=0;c.onset=0;c.audioValid=false;}return c;}
+lyra_cine_smart::Cue currentCue(uint64_t now){
+ static thread_local lyra_cine_smart::Cue cached{};
+ static thread_local lyra_music_signal::Sample music{};
+ static thread_local uint64_t cachedAt=0,lastRead=0;
+ if(!lastRead||now<lastRead||now-lastRead>=33){
+  std::unique_lock lock(cueMutex,std::try_to_lock);
+  if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;music=lyra_music_signal::shared.read();}
+ }
+ if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};
+ auto c=cached;
+ // Bounded elapsed projection corrects the age of the copied visual cue.
+ // This is not a calibrated audio output / Bluetooth latency measurement.
+ c.elapsed+=int(std::min<uint64_t>(now-cachedAt,100));
+ if(c.trackDuration>0)c.elapsed=std::min(c.elapsed,c.trackDuration);
+ if(!cineAware.load()){c.timed=false;c.vocal=false;c.words=0;c.localDensity=-1.f;c.phraseEnd=-1;}
+ c.audioValid=c.audioValid&&cineAudioAware.load()&&music.fresh(now);
+ c.energy=c.audioValid?music.energy:0.f;c.onset=c.audioValid?music.onset:0.f;
+ return c;
+}
 void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     const int group=cineStyle.load();
     const auto cue=currentCue(now);
