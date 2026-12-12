@@ -25,4 +25,29 @@ inline Segment segment(int style,size_t i,const Signal& s){
  const auto x=[](size_t j){return -.75f+1.5f*float(j)/float(traceCount-1);};
  return {x(i),-.24f+s.trace[i]*.24f,x(i+1),-.24f+s.trace[i+1]*.24f};
 }
+ // Extra cinematic geometry uses the measured signal only. Ambient arcs for
+ // quiet passages, radial spectrum for energetic passages, ribbons for PCM.
+ inline size_t cinematicSegments(int style,int tier){
+  return style==7?size_t(tier>=2?48:24):style==8?size_t(tier>=2?46:23):0;
+ }
+ inline Segment cinematicSegment(int style,size_t i,size_t count,const Signal& s,float time,float energy){
+  constexpr float tau=6.28318530718f;
+  const float e=std::clamp(std::isfinite(energy)?energy:0.f,0.f,1.f);
+  const float t=std::isfinite(time)?time:0.f;
+  if(!s.valid||!count||i>=count)return {};
+  if(style==7){
+   const float p=float(i)/float(count),a=p*tau+t*.16f;
+   const float band=std::sqrt(std::clamp(s.bands[std::min<size_t>(11,i*12/count)],0.f,1.f));
+   const float inner=.28f+.035f*e,outer=inner+.035f+(.15f+.13f*e)*band;
+   return {inner*std::cos(a),inner*std::sin(a),outer*std::cos(a),outer*std::sin(a)};
+  }
+  if(style==8){
+   const bool second=count>23&&i>=23;const size_t j=i%23;
+   auto x=[](size_t k){return -.75f+1.5f*float(k)/23.f;};
+   auto y=[&](size_t k){const float raw=std::clamp(s.trace[k],-1.f,1.f);return (second?.12f:-.12f)+raw*(second?-.18f:.24f);};
+   return {x(j),y(j),x(j+1),y(j+1)};
+  }
+  return {};
+ }
+
 }
