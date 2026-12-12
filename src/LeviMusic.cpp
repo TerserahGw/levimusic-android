@@ -6537,7 +6537,7 @@ private:
             if(!current&&std::any_of(worldLine.begin(),worldLine.end(),[](unsigned char ch){return ch>=128;}))worldLine.clear();
             std::shared_ptr<const std::vector<lm_world3d::GlyphMesh>> upcoming;
             int nextStart=0;
-            if(lyricsOn_&&lm_world3d::lyricV2Next.load()&&experienceStage==0&&worldIndex>=0&&worldIndex+1<int(visualLyrics.size())){
+            if(lyricsOn_&&lm_world3d::lyricV2Next.load()&&experienceStage==0&&worldIndex>=0&&worldIndex+1<int(visualLyrics.size())&&cacheEntries>2&&!lyra_camera::view().valid){
                 const auto& next=visualLyrics[size_t(worldIndex+1)];
                 if(next.ms>visualElapsed&&next.ms-visualElapsed<=2600){nextStart=next.ms;upcoming=cachedRaster(next.line,&next.words);}
             }
