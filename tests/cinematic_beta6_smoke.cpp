@@ -1,6 +1,8 @@
 #include "../src/CinematicLyricsLayout.hpp"
 #include "../src/CinematicSmart.hpp"
 #include "../src/LyricsEffects.hpp"
+#include "../src/LyricsVisualizer.hpp"
+#include "../src/CinematicMotion.hpp"
 #include <cassert>
 #include <cmath>
 int main(){
@@ -53,4 +55,30 @@ int main(){
  assert(adaptiveCut(c,15000,60000,1,3));
  assert(!adaptiveCut(c,10000,60000,1,3)&&!adaptiveCut(c,58000,60000,1,3));
  assert(!adaptiveCut(c,15000,60000,3,3));
+ for(float w:{320.f,1080.f,2400.f})for(float h:{320.f,1080.f,2400.f}){
+  auto card=cardLayout(w,h,150,1,1);
+  assert(card.side<=w&&card.y>=0&&card.artistY<h&&card.titleY<card.artistY);
+ }
+ using namespace lm_lyrics_visualizer;
+ Signal signal;signal.valid=true;signal.bands.fill(.64f);signal.trace.fill(.3f);
+ for(int style:{7,8})for(int tier:{0,2}){
+  const auto count=cinematicSegments(style,tier);
+  assert(count>0&&count<=48);
+  for(size_t i=0;i<count;++i){
+   auto line=cinematicSegment(style,i,count,signal,2,.8f);
+   assert(std::isfinite(line.x0)&&std::isfinite(line.y1));
+   assert(std::abs(line.x0)<=.76f&&std::abs(line.x1)<=.76f&&std::abs(line.y0)<=.76f&&std::abs(line.y1)<=.76f);
+  }
+ }
+ auto first=cinematicSegment(8,0,46,signal,0,0),second=cinematicSegment(8,23,46,signal,0,0);
+ assert(first.y0!=second.y0);
+ signal.valid=false;auto empty=cinematicSegment(7,0,48,signal,0,0);assert(empty.x0==0&&empty.y1==0);
+ lyra_cine::Motion motion;
+ motion.update({0,1,4,0,0,0},1,1000000,0,400);
+ motion.update({4,3,0,.5f,.5f,.2f},2,1016667,0,400);
+ const auto before=motion.current;
+ motion.update({-4,3,0,.5f,.5f,.2f},2,1116667,0,400);
+ assert(std::abs(lyra_cine::wrapAngle(motion.current.angle-before.angle))<=.131f);
+ assert(std::abs(motion.current.height-before.height)<=.221f);
+ assert(std::abs(motion.current.roll-before.roll)<=.021f);
 }
