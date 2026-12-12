@@ -2875,7 +2875,9 @@ class LeviMusic {
     std::deque<RasterCacheEntry> rasterCache_; // protected by paintMu_
     size_t rasterCachePixels_=0;
     std::string rasterCacheTrack_;
-    int64_t rasterIdleSince_=0;
+    std::string lastRasterText_;uint32_t lastRasterStyle_=0;
+    std::vector<lm_timing::WordCue> lastRasterWords_;
+    std::weak_ptr<const std::vector<lm_world3d::GlyphMesh>> lastRaster_;
     std::condition_variable cv_;
     std::deque<Job> jobs_;
     struct LyricRequest {
@@ -3781,7 +3783,7 @@ public:
         if(lyricWorker_.joinable())lyricWorker_.join();
         lm_world3d::shutdown();
         {std::lock_guard paintLock(paintMu_);
-            rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_.clear();
+            rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_.clear();lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();
             pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});
             pl::modmenu::submitHudEditorElements(MODULE,
                 std::span<const pl::modmenu::HudEditorElement>{});}
@@ -6488,8 +6490,8 @@ private:
                 wordCues=nullptr;instrumental=false;
             }
             const int font=worldFont_.load();
-            if(rasterCacheTrack_!=visualTrack){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;}
-            rasterIdleSince_=0;
+            if(rasterCacheTrack_!=visualTrack){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();}
+            if(worldLine.empty()){rasterCache_.clear();rasterCachePixels_=0;lastRaster_.reset();lastRasterWords_.clear();lastRasterText_.clear();}
             const size_t cacheLimit=lm_world3d::runtimePressure.load()>=2?56000:100000;
             const size_t cacheEntries=lm_world3d::runtimePressure.load()>=2?2:5;
             while(!rasterCache_.empty()&&(rasterCachePixels_>cacheLimit||rasterCache_.size()>cacheEntries)){rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();}
@@ -6504,6 +6506,7 @@ private:
                         (!cues||std::equal(e.words.begin(),e.words.end(),cues->begin(),[](const auto& a,const auto& b){
                             return a.startMs==b.startMs&&a.endMs==b.endMs&&a.text==b.text;}));
                 };
+                if(lastRasterText_==line&&lastRasterStyle_==style&&lastRasterWords_.size()==(cues?cues->size():0)&&(!cues||std::equal(lastRasterWords_.begin(),lastRasterWords_.end(),cues->begin(),[](const auto& a,const auto& b){return a.startMs==b.startMs&&a.endMs==b.endMs&&a.text==b.text;}))){if(auto cached=lastRaster_.lock())return cached;}
                 auto hit=std::find_if(rasterCache_.begin(),rasterCache_.end(),same);
                 if(hit!=rasterCache_.end()){
                     auto entry=std::move(*hit);rasterCache_.erase(hit);rasterCache_.push_back(std::move(entry));
@@ -6514,8 +6517,9 @@ private:
                 if(!scope||!rasterizeWorldText(scope.env,line,font,
                     cues?std::span<const lm_timing::WordCue>(*cues):std::span<const lm_timing::WordCue>{},
                     generated,characters,groupWords,phrase))return {};
-                size_t pixels=0;for(const auto& m:generated)pixels+=m.pixels.capacity()+m.outline.capacity();
+                size_t pixels=0;for(auto& m:generated){m.pixels.shrink_to_fit();m.outline.shrink_to_fit();pixels+=m.pixels.capacity()+m.outline.capacity();}
                 auto result=std::make_shared<const std::vector<lm_world3d::GlyphMesh>>(std::move(generated));
+                lastRaster_=result;lastRasterText_=line;lastRasterStyle_=style;lastRasterWords_=cues?*cues:std::vector<lm_timing::WordCue>{};
                 if(pixels<=cacheLimit){
                     while(!rasterCache_.empty()&&(rasterCache_.size()>=cacheEntries||rasterCachePixels_+pixels>cacheLimit)){
                         rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();
@@ -6541,7 +6545,7 @@ private:
         }
         else {
             if(lm_world3d::installed)lm_world3d::publish("");
-            if(!rasterCache_.empty()){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_.clear();}
+            if(!rasterCache_.empty()||!lastRasterText_.empty()){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_.clear();lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();}
         }
         // The selected Modern menu owns the full surface even before HTML readiness.
         // Keep world lyrics independent; avoid constructing hidden Classic commands.
