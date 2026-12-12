@@ -68,6 +68,18 @@ inline uint64_t alignDuration(uint64_t duration,const Timeline& p,const lyra_mus
  const auto extension=uint64_t(std::max(0.0,std::round(grid-double(duration))));
  return duration+(extension<=250?extension:0);
 }
+// Movement signatures are distinct from the original UI shot families.
+inline int motionSignature(int shot){
+ switch(shot){
+ case 5:case 12:case 16:case 24:case 28:return 1; // rising / crane
+ case 6:case 7:case 10:return 2; // push
+ case 8:case 15:case 27:case 31:return 3; // retreat
+ case 11:case 17:case 21:case 22:case 25:case 29:return 4; // sweep
+ case 18:case 20:case 23:case 30:return 5; // oscillating
+ case 19:case 26:return 6; // intimate drift
+ default:return 0; // orbit
+ }
+}
 struct ShotMemory {
  std::array<int,6> recent{{-1,-1,-1,-1,-1,-1}};
  int cursor=0;
@@ -82,6 +94,8 @@ struct ShotMemory {
     score-=3.2f-.30f*age;
    }
    if(previous>=0&&family==lyra_cine::family(previous))score-=.65f;
+   if(previous>=0&&motionSignature(i)==motionSignature(previous))score-=1.15f;
+   for(int age=0;age<3;++age){const int last=recent[(cursor-1-age+int(recent.size()))%int(recent.size())];if(last>=0&&motionSignature(i)==motionSignature(last))score-=.30f*float(3-age);}
    if((phase==Phase::Quiet||phase==Phase::Dense)&&(i==7||i==19||i==25||i==26||i==30))score+=1.3f;
    if((phase==Phase::Intro||phase==Phase::Outro)&&(i==8||i==15||i==27||i==31))score+=1.2f;
    if((phase==Phase::Build||phase==Phase::Climax)&&(i==5||i==6||i==12||i==17||i==22))score+=1.2f;

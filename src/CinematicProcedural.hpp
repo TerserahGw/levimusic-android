@@ -110,6 +110,18 @@ inline int positiveRisk(const ProceduralPath& p,const lyra_terrain::Result& terr
  }
  return hits;
 }
+// Keep framing and movement readable on dense lyrics. This modifies only
+// the automatically selected composition, not explicit user framing modes.
+struct CompositionGain {float framing=1.f,aim=1.f,roll=1.f;};
+inline CompositionGain compositionGain(const lyra_cine_smart::Cue& cue,bool enabled){
+ if(!enabled)return {};
+ const float dense=cue.timed&&cue.vocal?std::clamp((lyra_cine_smart::density(cue)-2.f)/3.f,0.f,1.f):0.f;
+ const float energy=cue.audioValid?lyra_music_signal::unit(cue.energy):0.f;
+ return {1.f-.45f*dense,.65f+.35f*(cue.timed&&cue.vocal?1.f:energy),1.f-.55f*dense};
+}
+inline int continuityDirection(float angularVelocity,int randomDirection,bool continuous){
+ return continuous&&std::abs(angularVelocity)>.12f?(angularVelocity<0.f?-1:1):(randomDirection<0?-1:1);
+}
 struct TargetLead {
  lyra_cine_smart::AimOffset value{},velocity{};
  uint64_t stamp=0;

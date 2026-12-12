@@ -410,7 +410,7 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     test.scene=decision.shot;test.sceneMs=decision.duration;
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
     if(decision.intelligent)log("Director plan phase=%d family=%d beat=%d lyric=%d phrase=%d audio=%d",int(decision.phase),decision.family,decision.timeline.beat,decision.timeline.lyric,decision.timeline.phrase,int(cue.audioValid));
-    test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
+    test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=lyra_cine::continuityDirection(test.motion.velocity.angle,(randomNext()&1)?1:-1,!entry&&cineProcedural.load()&&cineContinuity.load()&&test.motion.ready);
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     test.proceduralShot=cineProcedural.load()!=0;
     if(test.proceduralShot){
@@ -677,11 +677,13 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
  if(composition!=1)shot.framing=std::clamp(shot.framing+test.rhythm.sway,-.5f,.5f);
- shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f);
+ const auto compositionGains=lyra_cine::compositionGain(motionCue,test.proceduralShot&&cineAware.load()&&cineAdaptiveComposition.load()&&composition==0);
+ shot.framing*=compositionGains.framing;
+ shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll;
         const auto stampUs=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
         const bool hadMotion=test.motion.ready;
         const auto priorQ=test.scratchA;
-        shot=test.motion.update(shot,test.shotSerial,stampUs,cineSmoothing.load(),cineTransitionMs.load());
+        shot=test.motion.update(shot,test.shotSerial,stampUs,cineSmoothing.load(),cineTransitionMs.load(),test.proceduralShot&&cineContinuity.load());
         const float scale=lyra_cine::safeScale(dist(p,focus),std::sqrt(shot.x*shot.x+shot.y*shot.y+shot.z*shot.z));
         if(scale<=0){leaveCinematic("native camera too distant for safe cinematic",now);return b;}
         const Vec desired{focus.x+shot.x*scale,focus.y+shot.y*scale,focus.z+shot.z*scale};
@@ -699,9 +701,10 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
             const auto lead=cinePredictAim.load()&&cameraPressure.load()<2?test.lead.lead(now):lyra_cine_smart::AimOffset{};
             offset=lyra_cine_smart::targetOffset(test.lyricTarget.x-focus.x+lead.x,test.lyricTarget.y-focus.y+lead.y,test.lyricTarget.z-focus.z+lead.z,test.lyricVisibility,cineDynamics.load());
         }
+        offset.x*=compositionGains.aim;offset.y*=compositionGains.aim;offset.z*=compositionGains.aim;
         const int smoothing=cineComposeSmooth.load();
         test.lyricAim={lyra_cine_smart::smooth(test.lyricAim.x,offset.x,aimDt,smoothing),lyra_cine_smart::smooth(test.lyricAim.y,offset.y,aimDt,smoothing),lyra_cine_smart::smooth(test.lyricAim.z,offset.z,aimDt,smoothing)};
-        const auto cue=currentCue(now);
+        const auto& cue=motionCue;
         const float energy=std::isfinite(cue.energy)?std::clamp(cue.energy,0.f,1.f):0.f;
         float wantedFraming=composition==0&&cineAudioAware.load()?energy*.09f*cineDynamics.load()*.01f:0.f;
         if(cinePredictAim.load()&&test.proceduralShot&&composition!=1&&cameraPressure.load()<2){

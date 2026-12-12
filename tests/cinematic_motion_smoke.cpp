@@ -26,6 +26,16 @@ int main(){
  Motion wrap;clock=1000000;last=wrap.update(cartesian({4,3.1f,1,0,0,0}),1,clock,85,1800);
  for(int i=1;i<=360;++i){clock+=16667;out=wrap.update(cartesian({4,3.1f+i*.012f,1,0,0,0}),1,clock,85,1800);assert(distance(last,out)<.12f);assert(std::isfinite(out.x)&&std::isfinite(out.z));last=out;}
  wrap.reset();assert(!wrap.ready);
+ // Procedural acceleration remains bounded across a mid-motion shot reversal.
+ Motion continuous;clock=1000000;continuous.update(a,1,clock,85,1800,true);
+ for(int k=1;k<=360;++k){
+  clock+=16667;const float old=continuous.velocity.angle;
+  const int serial=k<180?1:2;
+  const auto pose=continuous.update(cartesian({4,k<180?k*.01f:1.8f-(k-180)*.01f,1,0,0,0}),serial,clock,85,1800,true);
+  assert(std::abs(continuous.velocity.angle-old)<=2.4f*.016667f+.0001f);
+  assert(std::abs(continuous.velocity.angle)<=1.301f&&std::hypot(pose.x,pose.z)>=3.99f);
+ }
+ continuous.reset();assert(continuous.velocity.angle==0.f);
  // The smoothed paths must remain inside the existing native translation bound.
  for(int shot=0;shot<shotCount;++shot){
   Motion pathMotion;clock=1000000;

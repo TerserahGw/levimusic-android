@@ -26,17 +26,26 @@ inline uint64_t shotDuration( int requestedSeconds,int speedPercent, float trave
  const float linear=std::abs(travelRadians)*std::max(2.f,meanRadius)*1.875f/5.4f;
  return uint64_t(std::clamp(std::max({base,angular,linear}),7.5f,120.f)*1000.f);
 }
+// Rate-limit velocity changes in the procedural engine. Position remains
+// within the original audited envelope even when a shot is interrupted.
+inline float accelerate(float wanted,float& velocity,float dt,float maxSpeed,float maxAccel){
+ if(dt<=0.f)return 0.f;
+ const float target=std::clamp(wanted/dt,-maxSpeed,maxSpeed);
+ velocity=std::clamp(velocity+std::clamp(target-velocity,-maxAccel*dt,maxAccel*dt),-maxSpeed,maxSpeed);
+ return velocity*dt;
+}
 struct Motion {
  PolarShot current{},start{},target{};
+ PolarShot velocity{0,0,0,0,0,0};
  uint64_t stampUs=0,transitionUs=0;
  float transitionSeconds=1.8f;
  int serial=-1;
  bool ready=false;
  void reset(){*this=Motion{};}
- Shot update(Shot wanted,int sceneSerial,uint64_t nowUs,int smooth,int transitionMs){
+ Shot update(Shot wanted,int sceneSerial,uint64_t nowUs,int smooth,int transitionMs,bool continuous=false){
   PolarShot goal=polar(wanted);
   const bool stale=ready&&(nowUs<stampUs||nowUs-stampUs>350000);
-  if(!ready||stale){current=start=target=goal;stampUs=transitionUs=nowUs;serial=sceneSerial;ready=true;return cartesian(current);}
+  if(!ready||stale){velocity={0,0,0,0,0,0};current=start=target=goal;stampUs=transitionUs=nowUs;serial=sceneSerial;ready=true;return cartesian(current);}
   const float dt=float(nowUs-stampUs)*.000001f;
   if(serial!=sceneSerial){
    current.angle=wrapAngle(current.angle);
@@ -58,12 +67,27 @@ struct Motion {
    // Normal continuous paths below the limits retain the original response.
    const auto next=interpolate(current,desired,g);
    const float step=std::clamp(dt,0.f,.1f);
+   if(continuous){
+    current.radius+=accelerate(next.radius-current.radius,velocity.radius,step,2.5f,4.f);
+    current.angle+=accelerate(wrapAngle(next.angle-current.angle),velocity.angle,step,1.3f,2.4f);
+    current.height+=accelerate(next.height-current.height,velocity.height,step,2.2f,3.5f);
+    current.framing+=accelerate(next.framing-current.framing,velocity.framing,step,.65f,1.8f);
+    current.aimY+=accelerate(next.aimY-current.aimY,velocity.aimY,step,.60f,1.6f);
+    current.roll+=accelerate(next.roll-current.roll,velocity.roll,step,.20f,.6f);
+    const auto bound=[](float& v,float& speed,float lo,float hi){
+     const float clamped=std::clamp(v,lo,hi);if(clamped!=v)speed=0;v=clamped;
+    };
+    bound(current.radius,velocity.radius,1.65f,5.f);bound(current.height,velocity.height,-.35f,3.15f);
+    bound(current.framing,velocity.framing,-.5f,.5f);bound(current.aimY,velocity.aimY,-.25f,.3f);bound(current.roll,velocity.roll,-.085f,.085f);
+   }else{
+   velocity={0,0,0,0,0,0};
    current.radius+=std::clamp(next.radius-current.radius,-2.5f*step,2.5f*step);
    current.angle+=std::clamp(wrapAngle(next.angle-current.angle),-1.3f*step,1.3f*step);
    current.height+=std::clamp(next.height-current.height,-2.2f*step,2.2f*step);
    current.framing+=std::clamp(next.framing-current.framing,-.65f*step,.65f*step);
    current.aimY+=std::clamp(next.aimY-current.aimY,-.60f*step,.60f*step);
    current.roll+=std::clamp(next.roll-current.roll,-.20f*step,.20f*step);
+   }
   // Keep the unwrapped angle within a shot; normalize only at shot changes.
   stampUs=nowUs;target=goal;
   return cartesian(current);

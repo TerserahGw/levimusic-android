@@ -35,6 +35,7 @@ int main(){
  settings.entryOverhead=960;auto entry=director.choose(directorSeed,c,s,1300,first.shot,settings);assert(entry.duration>=7500);
  settings.group=2;auto manual=director.choose(directorSeed,c,s,1350,first.shot,settings);assert(lyra_cine::family(manual.shot)==1&&!manual.intelligent);
  director.resetStory();assert(director.phase()==lyra_cine_smart::Phase::Neutral);
+ assert(lyra_cine_intel::motionSignature(5)==lyra_cine_intel::motionSignature(12));assert(lyra_cine_intel::motionSignature(7)!=lyra_cine_intel::motionSignature(15));
  lyra_cine_intel::ShotMemory memory;uint32_t seed=17;int last=-1;
  for(int i=0;i<200;++i){int shot=memory.select(seed,2,lyra_cine_smart::Phase::Intro,false,last);assert(shot>=0&&shot<lyra_cine::shotCount&&shot!=last);last=shot;}
 }
