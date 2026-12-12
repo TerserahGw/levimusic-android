@@ -21,13 +21,22 @@ struct Controls{
   side+=(nextSide-side)*response(dt,210.f);
  }
 };
+// Soft-knee fit: keep the slider responsive beyond the old hard plateau,
+// while maintaining the same maximum angular footprint.
+inline float softFit(float requested,float limit){
+ limit=std::max(.000001f,finite(limit,.000001f));requested=std::max(0.f,finite(requested,0.f));
+ const float knee=limit*.72f;
+ if(requested<=knee)return requested;
+ const float span=limit-knee,over=requested-knee;
+ return knee+span*over/(span+over);
+}
 inline float glyphScale(const Controls& c,float width,float height,bool reading,bool adaptive,float animation){
  width=std::max(1.f,finite(width,1.f));height=std::max(1.f,finite(height,1.f));
  const float depth=std::clamp(c.depth,2.5f,6.f),ref=adaptive?depth:4.f;
  const float target=ref*c.target*c.multiplier*c.lens*(reading?.50f:1.f);
  const float limitWidth=depth*.58f*c.lens/width;
  const float limitHeight=depth*(reading?.065f:.135f)*c.lens/height;
- return std::min({target/height*std::clamp(finite(animation,1.f),.5f,1.3f),limitWidth,limitHeight});
+ return softFit(target/height*std::clamp(finite(animation,1.f),.5f,1.3f),std::min(limitWidth,limitHeight));
 }
 // Derive the effect envelope from the FINAL displayed glyph geometry, never
 // the normal-camera panel dimensions. All units are world-space.
@@ -46,8 +55,12 @@ inline float compositionLane(float preferred,float glyphWidth,float depth,float 
 }
 inline float instrumentalSize(const Controls& c,bool adaptive,float animation=1.f){
  const float d=std::clamp(finite(c.depth,4.f),2.5f,6.f),ref=adaptive?d:4.f;
- const float desired=std::min(ref*c.target*c.multiplier*c.lens,d*.135f*c.lens)*3.0f;
+ const float desired=softFit(ref*c.target*c.multiplier*c.lens,d*.135f*c.lens)*3.0f;
  return std::clamp(desired*std::clamp(finite(animation,1.f),.5f,1.3f),.02f,d*.48f*c.lens);
+}
+inline float revealAfterCard(float current,float dtMs,bool covered){
+ if(covered)return 0.f;
+ return std::min(1.f,std::max(0.f,finite(current,0.f))+std::clamp(finite(dtMs,0.f),0.f,100.f)/360.f);
 }
 inline float fxGain(float base,float strength,float energy,float vocal){
  return std::clamp(finite(base,0.f)*std::clamp(finite(strength,1.f),0.f,2.f)*
