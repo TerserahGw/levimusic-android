@@ -2443,6 +2443,14 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineInstrumentIntensity","Instrumental FX intensity (%)",20,0,200,false},
     {"cineBeatMotion","Beat camera motion (%)",20,0,100,false},
     {"cineBeatDelay","Beat cut delay (ms)",20,0,500,false},
+    {"cineProcedural","Procedural camera engine",20,0,1,true},
+    {"cineVariation","Procedural variation (%)",20,0,100,false},
+    {"cineRhythmRoll","Rhythmic roll (%)",20,0,100,false},
+    {"cineBassImpact","Bass impact (%)",20,0,100,false},
+    {"cineBeatSway","Beat sway (%)",20,0,100,false},
+    {"cineContinuity","Continuous shot transition",20,0,1,true},
+    {"cinePredictAim","Predictive camera tracking",20,0,1,true},
+    {"cineManual","Manual cinematic mode",20,0,1,true},
     {"cineEnvironmentAware","Environment awareness",20,0,1,true},
     {"cineRollStrength","Roll strength (%)",20,0,100,false},
     {"cineLetterLyrics","Letterbox lyrics",20,0,1,true},
@@ -3525,6 +3533,14 @@ public:
             savedSettings_.try_emplace("cineInstrumentIntensity","100");
             savedSettings_.try_emplace("cineBeatMotion","35");
              savedSettings_.try_emplace("cineBeatDelay","0");
+             savedSettings_.try_emplace("cineProcedural","true");
+             savedSettings_.try_emplace("cineVariation","75");
+             savedSettings_.try_emplace("cineRhythmRoll","20");
+             savedSettings_.try_emplace("cineBassImpact","25");
+             savedSettings_.try_emplace("cineBeatSway","20");
+             savedSettings_.try_emplace("cineContinuity","true");
+             savedSettings_.try_emplace("cinePredictAim","true");
+             savedSettings_.try_emplace("cineManual","false");
             savedSettings_.try_emplace("cineEnvironmentAware","true");
             savedSettings_.try_emplace("cineRollStrength","25");
             savedSettings_.try_emplace("cineLetterLyrics","true");

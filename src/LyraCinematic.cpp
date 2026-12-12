@@ -3,6 +3,7 @@
 #include "CinematicScenes.hpp"
 #include "CinematicMotion.hpp"
 #include "CinematicDirectorCore.hpp"
+#include "CinematicProcedural.hpp"
 #include "LyraCinematic.hpp"
 #include <pl/memory/Hook.hpp>
 #include <android/log.h>
@@ -157,6 +158,8 @@ std::atomic<int> cineAudioAware{1};
 std::atomic<int> cineSmartTiming{1};
 std::atomic<int> cineDynamics{50};
 std::atomic<int> cineBeatDelay{0};
+std::atomic<int> cineProcedural{1},cineVariation{75},cineRhythmRoll{20},cineBassImpact{25},cineBeatSway{20},cineContinuity{1},cinePredictAim{1},cineManual{0};
+std::atomic<uint64_t> manualRequest{0};
 std::atomic<int> cineDirector{1},cineAdaptiveComposition{1},cineFx{1},cineFxScale{1},cineFxIntensity{100},cineInstrumentIntensity{100},cineBeatMotion{35},cineEnvironmentAware{1};
 std::atomic<int> cineRollStrength{25};
 std::atomic<int> cineLetterLyrics{1};
@@ -282,6 +285,10 @@ struct InputTest {
     uint32_t randomState=0x7c39251du;
     lyra_cine_intel::DirectorCore director{};
     lyra_cine::Motion motion{};
+    lyra_cine::ProceduralPath generated{};
+    lyra_cine::RhythmMotion rhythm{};
+    bool proceduralShot=false;
+    uint64_t manualConsumed=0;
     Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
     lyra_terrain::Result terrainSamples{};
     int shotSerial=0;
@@ -358,7 +365,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -402,6 +409,13 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     if(decision.intelligent)log("Director plan phase=%d family=%d beat=%d lyric=%d phrase=%d audio=%d",int(decision.phase),decision.family,decision.timeline.beat,decision.timeline.lyric,decision.timeline.phrase,int(cue.audioValid));
     test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=(randomNext()&1)?1:-1;
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
+    test.proceduralShot=cineProcedural.load()!=0;
+    if(test.proceduralShot){
+        const auto* prior=!entry&&cineContinuity.load()&&test.motion.ready?&test.motion.current:nullptr;
+        test.generated.build(test.scene,test.sceneAzimuth,test.sceneDirection,test.variation,cineVariation.load(),decision.phase,test.randomState,prior);
+        test.sceneMs=std::max(test.sceneMs,test.generated.minimumDuration());
+        log("Procedural shot=%d travel=%.3f duration=%llu continuity=%d",test.scene,test.generated.travel,(unsigned long long)test.sceneMs,int(prior!=nullptr));
+    }
     log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor(),test.director.count(),test.variation.radius,test.variation.height);
 }
 bool poseMoved(const PlayerPose& a,const PlayerPose& b){
@@ -534,10 +548,14 @@ void advanceTest(const Sample& s,uint64_t now){
         test.activityPose=test.player;test.idleCam=test.rawPos;test.idleForward=test.rawForward;test.idleUp=test.rawUp;
         test.idleMode=mode;test.idleSince=now;test.idleValid=true;return;
     }
-    if(now-test.idleSince>=idleMs()&&(!test.consumed||cineResume.load())){
+    const auto request=manualRequest.load();
+    const bool manual=cineManual.load()!=0;
+    const bool enterManual=manual&&request!=test.manualConsumed&&fresh(request,now,30000)&&now-test.idleSince>=800;
+    if(enterManual||(!manual&&now-test.idleSince>=idleMs()&&(!test.consumed||cineResume.load()))){
         // Do not enter a black-cut cinematic unless the overlay is registered
         // and its surface is live. Keep normal gameplay otherwise.
         if(!overlayReady.load()){test.idleSince=now;log("AFK entry postponed: fade overlay unavailable");return;}
+        if(manual)test.manualConsumed=request;
         ++test.session;test.consumed=true;test.round=int(test.session)-1;test.stage=1;test.phaseSince=now;test.start=0;
         test.randomState^=uint32_t(now)|1u;if(!test.randomState)test.randomState=1;
         log("AFK enter session=%u idle_ms=%llu player=%.3f,%.3f,%.3f",test.session,(unsigned long long)(now-test.idleSince),test.player.pos.x,test.player.pos.y,test.player.pos.z);
@@ -625,10 +643,11 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         const Vec focus=test.orbitAnchor;
         // Identical world-space path for all entry perspectives. Transition
         // from/to the settled native third-person pose, no actor or renderer writes.
-        auto shot=lyra_cine::path(test.scene,test.sceneProgress,test.sceneAzimuth,test.sceneDirection,test.variation);
+        auto shot=test.proceduralShot?test.generated.sample(test.sceneProgress):lyra_cine::path(test.scene,test.sceneProgress,test.sceneAzimuth,test.sceneDirection,test.variation);
  const auto motionCue=currentCue(now);
  const float radiusScale=float(cineRadius.load())/40.f;
- const float desiredDolly=cineAudioAware.load()?std::clamp(lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load())-lyra_cine_smart::beatDolly(motionCue,cineBeatMotion.load()),.88f,1.12f):1.f;
+ test.rhythm.update(lyra_music_signal::shared.read(),now,cineAudioAware.load()!=0,cineBassImpact.load(),cineBeatSway.load(),cineRhythmRoll.load());
+ const float desiredDolly=cineAudioAware.load()?std::clamp(lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load())-lyra_cine_smart::beatDolly(motionCue,cineBeatMotion.load())-test.rhythm.dolly(cineBassImpact.load()),.88f,1.12f):1.f;
  const auto motionStamp=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
  const float dollyDt=test.aimAt&&motionStamp>=test.aimAt?std::clamp(float(motionStamp-test.aimAt)*.001f,0.f,100.f):0.f;
  test.dolly=lyra_cine_smart::smooth(test.dolly,desiredDolly,dollyDt,100);
@@ -636,7 +655,8 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const float radius=std::hypot(shot.x,shot.z);if(radius>5.f){shot.x*=5.f/radius;shot.z*=5.f/radius;}
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
- shot.roll*=cineRoll.load()?cineRollStrength.load()*.01f:0.f;
+ shot.framing=std::clamp(shot.framing+test.rhythm.sway,-.5f,.5f);
+ shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f);
         const auto stampUs=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
         const bool hadMotion=test.motion.ready;
         const auto priorQ=test.scratchA;
@@ -662,6 +682,10 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         const auto cue=currentCue(now);
         const float energy=std::isfinite(cue.energy)?std::clamp(cue.energy,0.f,1.f):0.f;
         const float wantedFraming=composition==0&&cineAudioAware.load()?energy*.09f*cineDynamics.load()*.01f:0.f;
+        if(cinePredictAim.load()&&test.proceduralShot&&composition!=1){
+            const auto ahead=test.generated.sample(std::min(1.f,test.sceneProgress+.015f));
+            test.musicFraming=std::clamp(test.musicFraming+(ahead.y-shot.y)*.015f,-.12f,.12f);
+        }
         test.musicFraming=lyra_cine_smart::smooth(test.musicFraming,wantedFraming,aimDt,90);
         const Vec aim{focus.x-desired.x+shot.z/horizontal*frame+test.lyricAim.x,focus.y-desired.y+shot.aimY*scale+test.lyricAim.y+test.musicFraming,focus.z-desired.z-shot.x/horizontal*frame+test.lyricAim.z};
         const auto targetQ=rotated(lookAt(input,aim),0,0,shot.roll);
@@ -765,7 +789,7 @@ bool compatible(){return exactIdentity.load();}
 const char* status(){return available()?"Ready":cameraStatus.load();}
 bool available(){return exactIdentity.load()&&ready.load()&&active.load();}
 bool set(std::string_view key,int value){
- if(key=="cineEnabled"){requested=exactIdentity.load()&&value!=0;syncArmed();return true;}
+ if(key=="cineEnabled"){requested=exactIdentity.load()&&value!=0;if(requested.load()&&cineManual.load())manualRequest=millis();else if(!requested.load())manualRequest=0;syncArmed();return true;}
  if(key=="cineDelay"){cineDelay=std::clamp(value,10,180);return true;}
  if(key=="cineStyle"){cineStyle=std::clamp(value,0,4);return true;}
  if(key=="cineSpeed"){cineSpeed=std::clamp(value,50,200);return true;}
@@ -785,6 +809,14 @@ bool set(std::string_view key,int value){
  if(key=="cineFxIntensity"){cineFxIntensity=std::clamp(value,0,200);return true;}
  if(key=="cineInstrumentIntensity"){cineInstrumentIntensity=std::clamp(value,0,200);return true;}
  if(key=="cineBeatMotion"){cineBeatMotion=std::clamp(value,0,100);return true;}
+ if(key=="cineProcedural"){cineProcedural=std::clamp(value,0,1);return true;}
+ if(key=="cineVariation"){cineVariation=std::clamp(value,0,100);return true;}
+ if(key=="cineRhythmRoll"){cineRhythmRoll=std::clamp(value,0,100);return true;}
+ if(key=="cineBassImpact"){cineBassImpact=std::clamp(value,0,100);return true;}
+ if(key=="cineBeatSway"){cineBeatSway=std::clamp(value,0,100);return true;}
+ if(key=="cineContinuity"){cineContinuity=std::clamp(value,0,1);return true;}
+ if(key=="cinePredictAim"){cinePredictAim=std::clamp(value,0,1);return true;}
+ if(key=="cineManual"){const int n=std::clamp(value,0,1);if(cineManual.exchange(n)!=n)manualRequest=n&&requested.load()?millis():0;return true;}
  if(key=="cineBeatDelay"){cineBeatDelay=std::clamp(value,0,500);return true;}
  if(key=="cineEnvironmentAware"){cineEnvironmentAware=std::clamp(value,0,1);return true;}
  if(key=="cineRollStrength"){cineRollStrength=std::clamp(value,0,100);return true;}
@@ -838,6 +870,14 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineFxIntensity")return cineFxIntensity.load();
  if(key=="cineInstrumentIntensity")return cineInstrumentIntensity.load();
  if(key=="cineBeatMotion")return cineBeatMotion.load();
+ if(key=="cineProcedural")return cineProcedural.load();
+ if(key=="cineVariation")return cineVariation.load();
+ if(key=="cineRhythmRoll")return cineRhythmRoll.load();
+ if(key=="cineBassImpact")return cineBassImpact.load();
+ if(key=="cineBeatSway")return cineBeatSway.load();
+ if(key=="cineContinuity")return cineContinuity.load();
+ if(key=="cinePredictAim")return cinePredictAim.load();
+ if(key=="cineManual")return cineManual.load();
  if(key=="cineBeatDelay")return cineBeatDelay.load();
  if(key=="cineEnvironmentAware")return cineEnvironmentAware.load();
  if(key=="cineRollStrength")return cineRollStrength.load();
