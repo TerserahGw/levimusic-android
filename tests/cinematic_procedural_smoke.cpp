@@ -13,7 +13,7 @@ int main(){
   auto start=polar(prev);ProceduralPath next;next.build((shot+1)%shotCount,-1.f,-1,{},100,lyra_cine_smart::Phase::Quiet,seed,&start);
   auto q=next.sample(0);assert(std::hypot(q.x-prev.x,q.z-prev.z)<.001f&&std::abs(q.y-prev.y)<.001f);
  }
- for(int quality=0;quality<=2;++quality){ProceduralPath p;p.build(18,0,1,{},100,lyra_cine_smart::Phase::Climax,seed,nullptr,quality,0);assert(p.used==pathKnots(quality,0));for(int i=0;i<=100;++i){auto q=p.sample(i*.01f);assert(std::hypot(q.x,q.z)>=2.649f&&std::hypot(q.x,q.z)<=5.001f);}}
+ for(int quality=0;quality<=2;++quality){ProceduralPath p;p.build(18,0,1,{},100,lyra_cine_smart::Phase::Climax,seed,nullptr,quality,0);assert(p.used==pathKnots(quality,0));const auto duration=p.minimumDuration();for(int j=p.used;j<ProceduralPath::count;++j)p.knots[j].angle=99999.f;assert(p.minimumDuration()==duration);for(int i=0;i<=100;++i){auto q=p.sample(i*.01f);assert(std::hypot(q.x,q.z)>=2.649f&&std::hypot(q.x,q.z)<=5.001f);}}
  ProceduralPath p;p.build(0,0,1,{},0,lyra_cine_smart::Phase::Neutral,seed);lyra_terrain::Result terrain;assert(positiveRisk(p,terrain,0,0,0,1,0)==0);terrain.hitKnown[0]=true;terrain.hitBlocks[0]={0,0,0};assert(positiveRisk(p,terrain,0,0,0,1,0)==9);
  TargetLead lead;lead.observe(0,0,0,1000);lead.observe(.05f,0,0,1050);assert(lead.lead(1050).x>0&&lead.lead(1050).x<=.12f);lead.observe(4,0,0,1100);assert(lead.lead(1100).x==0);assert(lead.lead(1500).x==0);
  RhythmMotion rhythm;lyra_music_signal::Sample s{.8f,.2f,.2f,.9f,.7f,120,.9f,1,1000,1000,true};

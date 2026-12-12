@@ -89,7 +89,7 @@ struct ProceduralPath {
  // Conservative bound derived from the steepest spline segment and the quintic time envelope.
  uint64_t minimumDuration()const{
   float need=7.5f;
-  for(int i=0;i+1<count;++i){
+  for(int i=0;i+1<used;++i){
    const auto a=knots[i],b=knots[i+1];
    const float factor=3.75f*float(used-1); // bounds monotone cubic and quintic progress
    need=std::max(need,factor*std::abs(b.angle-a.angle)/1.25f);
