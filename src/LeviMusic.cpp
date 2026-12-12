@@ -1677,12 +1677,15 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,cons
     jmethodID scale=bmp?env->GetStaticMethodID(bmp,"createScaledBitmap","(Landroid/graphics/Bitmap;IIZ)Landroid/graphics/Bitmap;"):nullptr;
     jobject reduced=scale?env->CallStaticObjectMethod(bmp,scale,bitmap,dimension,dimension,JNI_TRUE):nullptr;
     okay=!clearException(env,"scale cover") && reduced!=nullptr;
+    jmethodID recycle=bmp?env->GetMethodID(bmp,"recycle","()V"):nullptr;
+    clearException(env,"cover recycle method");
+    if(recycle&&(!reduced||!env->IsSameObject(bitmap,reduced))){env->CallVoidMethod(bitmap,recycle);clearException(env,"recycle original cover");}
     env->DeleteLocalRef(bitmap);
-    if(!okay){if(bmp)env->DeleteLocalRef(bmp);return false;}
+    if(!okay){if(reduced)env->DeleteLocalRef(reduced);if(bmp)env->DeleteLocalRef(bmp);return false;}
     jintArray pixels=env->NewIntArray(dimension*dimension);
     jmethodID getPixels=bmp?env->GetMethodID(bmp,"getPixels","([IIIIIII)V"):nullptr;
     if(pixels && getPixels)env->CallVoidMethod(reduced,getPixels,pixels,0,dimension,0,0,dimension,dimension);
-    okay=pixels && !clearException(env,"getPixels");
+    okay=pixels && getPixels && !clearException(env,"getPixels");
     std::vector<unsigned char> rgba(dimension*dimension*4);
     if(okay){
         std::vector<jint> argb(dimension*dimension);
@@ -1710,6 +1713,7 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,cons
         }
     }
     if(pixels)env->DeleteLocalRef(pixels);
+    if(recycle){env->CallVoidMethod(reduced,recycle);clearException(env,"recycle scaled cover");}
     env->DeleteLocalRef(reduced);
     if(bmp)env->DeleteLocalRef(bmp);
     if(okay)lm_oreui::rememberPalette(url,rgba);
