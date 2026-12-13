@@ -1,5 +1,7 @@
 name: Aurelis Lyra 1.9.3 Stable dual package
 on:
+  push:
+    branches: ['work/1.9.3-stable']
   workflow_dispatch:
     inputs:
       publish:
@@ -492,7 +494,7 @@ jobs:
           retention-days: 30
 
       - name: Publish approved stable dual package
-        if: inputs.publish == true
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ steps.package.outputs.file }}
