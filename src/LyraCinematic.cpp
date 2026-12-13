@@ -287,7 +287,7 @@ struct InputTest {
     uint64_t sceneFade=800,observedInput=0,phraseExtra=0;bool phraseChecked=false;
     uint32_t randomState=0x7c39251du;
     lyra_cine_intel::DirectorCore director{};
-    lyra_cine_smart::Cue frameCue{};
+    lyra_cine_smart::Cue frameCue{},pendingCue{};
     lyra_cine::Motion motion{};
     lyra_cine::ProceduralPath generated{};
     lyra_cine::RhythmMotion rhythm{};
@@ -736,12 +736,12 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         if(!validQuat(scratch)){++test.rejected;stopTest("invalid cinematic quaternion");return b;}
         test.requestedShift={(desired.x-p.x)*test.orbitBlend,(desired.y-p.y)*test.orbitBlend,(desired.z-p.z)*test.orbitBlend};
         test.orbitDesired={p.x+test.requestedShift.x,p.y+test.requestedShift.y,p.z+test.requestedShift.z};
-        test.pendingOutput=a;test.pendingEpoch=trace.setup;post=true;++test.appliedA;
+        test.pendingCue=motionCue;test.pendingOutput=a;test.pendingEpoch=trace.setup;post=true;++test.appliedA;
     }else{
         // Use identical quaternion for both native calls in the same epoch.
         if(test.matrixEpoch!=trace.setup){++test.rejected;stopTest("combined output epoch mismatch");return b;}
         scratch=test.scratchA;
-        ++test.appliedB;test.expectedAt=now;test.frameCue=motionCue;
+        ++test.appliedB;test.expectedAt=now;test.frameCue=test.pendingCue;
         test.originalForward=f0;test.expectedForward=forward(scratch);
         test.originalUp=u0;test.expectedUp=up(scratch);test.expectedSetup=trace.setup;
         test.appliedStage=test.stage;test.appliedRound=test.round;
