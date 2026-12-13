@@ -2765,6 +2765,7 @@ inline Rect settingsContentRow(const UI& l,int index){
     const float step=std::max(34*u,(content.h-12*u)/7.f);
     return {content.x+6*u,content.y+6*u+index*step,content.w-12*u,step-5*u};
 }
+inline Rect settingsResetCamera(const UI& l){const float u=l.m;return {l.outer.x+20*u,l.outer.y+l.outer.h-43*u,155*u,30*u};}
 inline Rect settingsAdvanced(const UI& l){
     const float u=l.m;return {l.outer.x+l.outer.w-180*u,
         l.outer.y+l.outer.h-43*u,155*u,30*u};
@@ -2995,6 +2996,7 @@ class LeviMusic {
     struct WebCommand {std::string action,setting,value;};
     std::deque<WebCommand> webCommands_;
     bool settingsOpen_=false;int settingsPage_=4,settingsScroll_=0;
+    int cameraResetPage_=-1;std::chrono::steady_clock::time_point cameraResetUntil_{};
     std::array<int,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> classicSettingScroll_{};
     std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{true};
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false},externalAudioPlaying_{false};
@@ -3354,6 +3356,10 @@ public:
             return extensionCommand("extensionSet",setting,value);
         }
         if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"||action=="extensionStream"||action=="extensionPriority"||action=="extensionProbe"))return extensionCommand(action,setting,value);
+        if(web&&action=="resetCameraPage"){
+            if(value!="confirm"||setting.size()!=2||setting[0]!='2'||setting[1]<'0'||setting[1]>'6')return false;
+            return resetCameraPage(20+setting[1]-'0');
+        }
         if(action=="setting"){
             if(web){
                 if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
@@ -4209,6 +4215,20 @@ private:
             lyricPending_=true;
         }
         lyricCv_.notify_one();
+    }
+    bool resetCameraPage(int page){
+        if(!cameraSettingsPage(page)||!lyra_camera::compatible())return false;
+        for(const auto& row:quickSettings){
+            if(row.page!=page)continue;
+            const std::string_view key=row.key;
+            for(const auto& def:lm_defaults::cameraProfile)if(key==def[0]){
+                const int n=row.toggle?int(std::string_view(def[1])=="true"):std::stoi(def[1]);
+                if(lyra_camera::get(key)!=n)setConfig(key,def[1]);
+                else persistSetting(key,def[1]);
+                break;
+            }
+        }
+        return true;
     }
     void setConfig(std::string_view k,std::string_view v){
         if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
@@ -5800,8 +5820,13 @@ private:
         }
         if(settingsOpen){
             if(l.close.contains(e.x,e.y)||!l.outer.contains(e.x,e.y)){
-                {std::lock_guard lock(mu_);settingsOpen_=false;bindingAction_=-1;classicExtensionEdit_=-1;typing_=false;}
+                {std::lock_guard lock(mu_);settingsOpen_=false;cameraResetPage_=-1;bindingAction_=-1;classicExtensionEdit_=-1;typing_=false;}
                 pl::input::hideKeyboard();
+            }else if(cameraSettingsPage(settingsPage)&&lyra_camera::compatible()&&settingsResetCamera(l).contains(e.x,e.y)){
+                bool confirmed=false;const auto now=std::chrono::steady_clock::now();
+                {std::lock_guard lock(mu_);confirmed=cameraResetPage_==settingsPage&&now<cameraResetUntil_;
+                    cameraResetPage_=confirmed?-1:settingsPage;cameraResetUntil_=now+std::chrono::seconds(4);}
+                if(confirmed)resetCameraPage(settingsPage);
             }else if(settingsAdvanced(l).contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);settingsOpen_=false;open_=false;
                     panelToggled_=std::chrono::steady_clock::now();}
@@ -5810,7 +5835,7 @@ private:
                 bool category=false;
                 for(int row=0;row<settingsVisibleRows(settingsPage);++row)if(settingsCategoryRow(l,row,settingsPage).contains(e.x,e.y)){
                     const int page=settingsSidebarPage(settingsPage,row);if(page<0)continue;
-                    {std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;settingsScroll_=classicSettingScroll_[size_t(page)];
+                    {std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;cameraResetPage_=-1;settingsScroll_=classicSettingScroll_[size_t(page)];
                     classicExtensionEdit_=-1;typing_=false;bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();}
                     pl::input::hideKeyboard();
                     category=true;break;
@@ -5890,7 +5915,7 @@ private:
             {std::lock_guard lock(mu_);open_=false;typing_=false;panelToggled_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
         }else if(l.settings.contains(e.x,e.y)){
-            {std::lock_guard lock(mu_);settingsOpen_=true;
+            {std::lock_guard lock(mu_);settingsOpen_=true;cameraResetPage_=-1;
                 typing_=false;contentChanged_=std::chrono::steady_clock::now();}
             pl::input::hideKeyboard();
         }else if(l.pair.contains(e.x,e.y)){addJob(Action::Radio);
@@ -6765,6 +6790,11 @@ private:
                 text(content.x+content.w-104*u,content.y+content.h-5*u,
                     "SCROLL "+std::to_string(settingsScroll+1)+" / "+
                     std::to_string(categoryCount),8.7f*u,C_DIM,22);
+            if(cameraSettingsPage(settingsPage)&&lyra_camera::compatible()){
+                bool confirming=false;{std::lock_guard lock(mu_);confirming=cameraResetPage_==settingsPage&&std::chrono::steady_clock::now()<cameraResetUntil_;}
+                const Rect reset=settingsResetCamera(l);box(reset,withAlpha(confirming?ambientAccent:ambientCard,238),9.f);
+                text(reset.x+10*u,reset.y+20*u,confirming?"TAP TO CONFIRM":"RESET THIS SECTION",9.5f*u,C_TEXT,23);
+            }
             const Rect advanced=settingsAdvanced(l);
             box(advanced,withAlpha(ambientCard,238),9.f);
             icon("settings-2",advanced.x+10*u,advanced.y+6*u,17*u);
