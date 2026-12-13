@@ -95,6 +95,15 @@ struct ShotMemory {
    }
    if(previous>=0&&family==lyra_cine::family(previous))score-=.65f;
    if(previous>=0&&motionSignature(i)==motionSignature(previous))score-=1.15f;
+   // A strong repeated motion pattern can feel repetitive even when the
+   // shot IDs differ. Encourage a complementary movement after two alike.
+   const int prior=recent[(cursor-2+int(recent.size()))%int(recent.size())];
+   if(previous>=0&&prior>=0&&motionSignature(previous)==motionSignature(prior)&&motionSignature(i)==motionSignature(previous))score-=2.5f;
+   // Protect lyric-heavy sections from oscillating movement; keep an
+   // instrumental/climax choice expressive without forcing a fixed path.
+   const int signature=motionSignature(i);
+   if(phase==Phase::Dense&&signature==5)score-=1.2f;
+   if(phase==Phase::Instrumental&&(signature==1||signature==4))score+=.45f;
    for(int age=0;age<3;++age){const int last=recent[(cursor-1-age+int(recent.size()))%int(recent.size())];if(last>=0&&motionSignature(i)==motionSignature(last))score-=.30f*float(3-age);}
    if((phase==Phase::Quiet||phase==Phase::Dense)&&(i==7||i==19||i==25||i==26||i==30))score+=1.3f;
    if((phase==Phase::Intro||phase==Phase::Outro)&&(i==8||i==15||i==27||i==31))score+=1.2f;
