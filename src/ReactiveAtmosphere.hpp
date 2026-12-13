@@ -53,6 +53,23 @@ inline float clockGain(unsigned effect,const Look& l,float band,float build){
  const unsigned i=std::min(effect,4U);
  return std::clamp(1.f+(l.flow-1.f)*weights[i]+unit(band)*weights[i]*.30f+unit(build)*anticipations[i],.65f,1.65f);
 }
+// Blend toward the new choreography, not away from the existing manual
+// reactivity settings. Zero choreography keeps the previous animation.
+inline float effectClock(unsigned effect,const Look& l,float band,float build,float strength){
+ const float legacy=1.f+.55f*unit(band);
+ return legacy+(clockGain(effect,l,band,build)-legacy)*unit(strength);
+}
+struct CelestialPose {float size=1.f,arc=1.f,glow=1.f;};
+inline CelestialPose celestialPose(unsigned effect,float band,float build,float strength){
+ const float b=unit(band),a=unit(build),s=unit(strength);
+ switch(effect){
+ case 1:return {1.f+s*.15f*b,1.f+s*.10f*a,1.f+s*.16f*b};
+ case 2:return {1.f+s*.09f*b,1.f+s*.07f*a,1.f+s*.12f*b};
+ case 3:return {1.f+s*.12f*b,1.f+s*.16f*b,1.f+s*.14f*a};
+ case 4:return {1.f+s*.10f*b,1.f+s*(.08f*b+.05f*a),1.f+s*.12f*b};
+ default:return {};
+ }
+}
 inline float auroraFold(float angle,float clock,int layer,int segments,float bass,float build){
  const float harmonics=segments>=48?5.f:segments>=24?3.f:2.f;
  return (.012f+.025f*unit(bass)+.012f*unit(build))*std::sin(angle*harmonics-clock*.37f+layer*1.7f);

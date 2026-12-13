@@ -23,6 +23,14 @@ int main(){
  const auto look=phaseLook(P::Climax,100,true);
  assert(clockGain(1,look,.5f,.5f)>clockGain(0,look,.5f,.5f));
  assert(shotFocus(12,0,0)>shotFocus(6,1,1));
+ assert(std::abs(effectClock(1,look,.5f,.5f,0.f)-1.275f)<.0001f);
+ for(unsigned i=0;i<5;++i){
+  const auto off=celestialPose(i,1,1,0);
+  assert(off.size==1&&off.arc==1&&off.glow==1);
+  const auto on=celestialPose(i,1,1,1);
+  assert(on.size>=1&&on.size<=1.16f&&on.arc>=1&&on.arc<=1.17f&&on.glow>=1&&on.glow<=1.17f);
+ }
+ assert(celestialPose(3,1,0,1).arc>celestialPose(2,1,0,1).arc);
  const auto g=groundLook(look,1,1,1,1);
  assert(g.radius>1&&g.radius<1.12f&&g.height>1&&g.width>1);
  const auto neutral=groundLook(look,1,1,1,0);
