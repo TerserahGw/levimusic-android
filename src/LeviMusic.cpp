@@ -4279,7 +4279,7 @@ private:
     }
     void setConfig(std::string_view k,std::string_view v){
         if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
-        if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra 1.9.2 Beta5\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::effectivePressure()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
+        if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra " LEVI_BUILD_VERSION "\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::effectivePressure()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
         if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches
         const int qualityIndex=lyra_quality::index(k);
         if(k=="globalVisualQuality"||qualityIndex>=0){

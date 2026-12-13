@@ -1034,6 +1034,16 @@ int main(){
     pose.world=0;beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
     pose.world=0x2345678;pose.time=nowMs();
     ambientEnvironment=false;beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
+    // Recover a raster on the same cue without requiring a seek or new lyric.
+    publish("RASTER RECOVERY",0,4000,500,false,{}, {},0,{},"raster recovery");
+    const auto beforeRaster=lyricSerial;
+    GlyphMesh recoveredMesh;recoveredMesh.pixels=glyphs("RASTER");
+    const auto recovered=std::make_shared<const std::vector<GlyphMesh>>(std::vector<GlyphMesh>{recoveredMesh});
+    publish("RASTER RECOVERY",0,4000,500,false,{}, {},0,{},"raster recovery",false,0,0,{},0,recovered);
+    assert(currentMeshes==recovered&&lyricSerial==beforeRaster+1);
+    publish("RASTER RECOVERY",0,4000,500,false,{}, {},0,{},"raster recovery",false,0,0,{},0,recovered);
+    assert(lyricSerial==beforeRaster+1);
+    publish("");assert(!currentMeshes);
     const auto indexed=glyphs("ABC");
     assert(std::any_of(indexed.begin(),indexed.end(),[](const Pixel& p){return p.group==2;}));
     return 0;

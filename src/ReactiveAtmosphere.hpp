@@ -17,6 +17,9 @@ inline float motionDetail(float speed,bool glide){
  const float travel=unit((std::max(0.f,std::isfinite(speed)?speed:0.f)-12.f)/30.f);
  return 1.f-(glide?.55f:.28f)*travel;
 }
+// Secondary silhouette layers are optional; fade them separately from the
+// primary particle so fast flight never reduces the base field's density.
+inline float secondaryDetail(float travelDetail,float qualityBlend){return unit((unit(travelDetail)-.45f)/.55f)*unit(qualityBlend);}
 // Reduce optional glow/trail detail rapidly during travel and restore it
 // gradually after landing. Avoid visible jumps when the glide latch changes.
 struct TravelDetail {

@@ -26,6 +26,9 @@ int main(){
  assert(effectGain(.72f,50)>.72f&&effectGain(.72f,50)<1.f);
  assert(motionDetail(0,true)==1.f&&motionDetail(42,true)<motionDetail(42,false));
  assert(motionDetail(150,true)>=.44f);
+ assert(secondaryDetail(1.f,1.f)==1.f&&secondaryDetail(.45f,1.f)==0.f);
+ assert(secondaryDetail(1.f,0.f)==0.f&&secondaryDetail(NAN,1.f)==0.f);
+ assert(secondaryDetail(motionDetail(42,true),1.f)<secondaryDetail(motionDetail(42,false),1.f));
  TravelDetail travel;
  const float flightDetail=travel.update(42.f,true,true,.1f,false);
  assert(flightDetail<1.f&&flightDetail>motionDetail(42.f,true));
