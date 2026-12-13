@@ -17,6 +17,18 @@ inline float motionDetail(float speed,bool glide){
  const float travel=unit((std::max(0.f,speed)-12.f)/30.f);
  return 1.f-(glide?.55f:.28f)*travel;
 }
+// Reduce optional glow/trail detail rapidly during travel and restore it
+// gradually after landing. Avoid visible jumps when the glide latch changes.
+struct TravelDetail {
+ float value=1.f;
+ float update(float speed,bool glide,bool enabled,float dt,bool reset){
+  const float wanted=enabled?motionDetail(speed,glide):1.f;
+  if(reset||!enabled){value=wanted;return value;}
+  const float step=std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f);
+  value+=(wanted-value)*(1.f-std::exp(-step/(wanted<value?.16f:.65f)));
+  return value;
+ }
+};
 inline Look phaseLook(lyra_cine_smart::Phase phase,int strength,bool enabled){
  if(!enabled)return {};
  using P=lyra_cine_smart::Phase;
