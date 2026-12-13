@@ -2741,19 +2741,20 @@ inline Rect settingsSidebar(const UI& l){
     const float u=l.m;
     return {l.outer.x+20*u,l.outer.y+82*u,std::min(158*u,l.outer.w*.25f),l.outer.h-130*u};
 }
-inline constexpr const char* settingsTopNames[]={"AUDIO","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","VISUAL EFFECTS","GENERAL / HUD","ADVANCED","CAMERA SETTINGS"};
-inline constexpr int settingsTopCount=8,settingsSubCount=7,settingsSidebarCount=settingsTopCount+settingsSubCount;
-inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1},{8,12,1,2,9,13,-1},{16,-1,-1,-1,-1,-1,-1},{10,17,18,19,14,11,-1},{3,-1,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26}};
+inline constexpr const char* settingsTopNames[]={"AUDIO","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","ENVIRONMENT VISUAL","GENERAL / HUD","ADVANCED","CAMERA SETTINGS"};
+inline constexpr int settingsTopCount=8,settingsSubCount=9,settingsSidebarCount=settingsTopCount+settingsSubCount;
+inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1,-1,-1},{8,12,1,2,9,13,10,14,11},{16,-1,-1,-1,-1,-1,-1,-1,-1},{17,18,19,-1,-1,-1,-1,-1,-1},{3,-1,-1,-1,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26,-1,-1}};
 inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY","CINEMATIC AFK","CAMERA MOVEMENT","MUSIC REACTIVITY","SMART SHOT DIRECTOR","CINEMATIC LYRICS","TRANSITIONS / BARS","STABILIZATION"};
 inline constexpr bool cameraSettingsPage(int page){return page>=20&&page<=26;}
 inline int settingsGroupFor(int page){for(int g=0;g<settingsTopCount;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
 inline int settingsSidebarPage(int current,int row){if(row<0||row>=settingsSidebarCount)return -1;const int p=row<settingsTopCount?settingsSubPages[row][0]:settingsSubPages[settingsGroupFor(current)][row-settingsTopCount];return cameraSettingsPage(p)&&!lyra_camera::compatible()?-1:p;}
-inline Rect settingsCategoryRow(const UI& l,int index){
+inline int settingsVisibleRows(int page){int n=settingsTopCount;for(int p:settingsSubPages[settingsGroupFor(page)])if(p>=0)++n;return n;}
+inline Rect settingsCategoryRow(const UI& l,int index,int page){
     const float u=l.m;const Rect side=settingsSidebar(l);
     // All current categories always fit; on shorter surfaces the rows compact
     // themselves instead of disappearing below the panel.
-    const float step=std::max(10*u,std::min(36*u,(side.h-12*u)/float(settingsSidebarCount)));
-    return {side.x+6*u,side.y+6*u+index*step,side.w-12*u,step-5*u};
+    const float step=std::max(1.f,std::min(36*u,(side.h-12*u)/float(settingsVisibleRows(page))));
+    return {side.x+6*u,side.y+6*u+index*step,side.w-12*u,std::max(1.f,step-std::min(5*u,step*.18f))};
 }
 inline Rect settingsContent(const UI& l){
     const float u=l.m;const Rect side=settingsSidebar(l);
@@ -5877,7 +5878,7 @@ private:
                 pl::modmenu::requestOpenMenu();
             }else{
                 bool category=false;
-                for(int row=0;row<settingsSidebarCount;++row)if(settingsCategoryRow(l,row).contains(e.x,e.y)){
+                for(int row=0;row<settingsVisibleRows(settingsPage);++row)if(settingsCategoryRow(l,row,settingsPage).contains(e.x,e.y)){
                     const int page=settingsSidebarPage(settingsPage,row);if(page<0)continue;
                     {std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;settingsScroll_=classicSettingScroll_[size_t(page)];
                     classicExtensionEdit_=-1;typing_=false;bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();}
@@ -6701,12 +6702,12 @@ private:
             text(sidebar.x+10*u,sidebar.y-9*u,"CATEGORY",8.8f*u,C_DIM,12);
             text(content.x+10*u,content.y-9*u,settingsPageNames[settingsPage],8.8f*u,C_MINT,22);
             if(cameraSettingsPage(settingsPage))text(content.x+content.w*.44f,content.y-9*u,lyra_camera::status(),8.2f*u,C_DIM,32);
-            for(int n=0;n<settingsSidebarCount;++n){
+            for(int n=0;n<settingsVisibleRows(settingsPage);++n){
                 const int target=settingsSidebarPage(settingsPage,n);if(target<0)continue;
-                Rect tab=settingsCategoryRow(l,n);const bool active=n<settingsTopCount?settingsGroupFor(settingsPage)==n:target==settingsPage;
+                Rect tab=settingsCategoryRow(l,n,settingsPage);const bool active=n<settingsTopCount?settingsGroupFor(settingsPage)==n:target==settingsPage;
                 box(tab,active?withAlpha(ambientAccent,180):withAlpha(ambientCard,205),9.f);
-                if(active)box({tab.x,tab.y+5*u,3*u,tab.h-10*u},ambientSoft,2.f);
-                text(tab.x+11*u,tab.y+tab.h*.61f,n<settingsTopCount?settingsTopNames[n]:settingsPageNames[target],9.2f*u,
+                if(active)box({tab.x,tab.y+tab.h*.15f,3*u,tab.h*.7f},ambientSoft,2.f);
+                text(tab.x+11*u,tab.y+tab.h*.61f,n<settingsTopCount?settingsTopNames[n]:settingsPageNames[target],std::min(9.2f*u,tab.h*.68f),
                      active?C_TEXT:C_DIM,20);
             }
             static constexpr const char* keyLabels[]={"Open + Search","Focus Search","Next Song",
