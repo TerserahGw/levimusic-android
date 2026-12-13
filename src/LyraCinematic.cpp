@@ -394,13 +394,19 @@ lyra_cine_smart::Cue currentCue(uint64_t now,lyra_music_signal::Sample* frame=nu
  static thread_local lyra_cine_smart::Cue cached{};
  static thread_local lyra_music_signal::Sample music{};
  static thread_local uint64_t cachedAt=0,lastRead=0;
+ if(frame)*frame={};
+ if(!playingMusic.load()){
+  cached={};music={};cachedAt=lastRead=0;return {};
+ }
  if(!lastRead||now<lastRead||now-lastRead>=33){
-  std::unique_lock lock(cueMutex,std::try_to_lock);
-  if(lock){cached=songCue;cachedAt=cueAt;lastRead=now;}
+  lastRead=now;
+  // Bound both nonblocking read attempts even under contention. Never
+  // hold the lyric-cue mutex while reading the separate audio bus.
+  {std::unique_lock lock(cueMutex,std::try_to_lock);
+   if(lock){cached=songCue;cachedAt=cueAt;}}
   lyra_music_signal::shared.tryRead(music);
  }
- if(frame)*frame={};
- if(!fresh(cachedAt,now,750)||!playingMusic.load())return {};
+ if(!fresh(cachedAt,now,750))return {};
  auto c=cached;
  // Bounded elapsed projection corrects the age of the copied visual cue.
  // This is not a calibrated audio output / Bluetooth latency measurement.
@@ -1025,7 +1031,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const bool live=armed.load()&&!uiBlocked.load()&&!testFinished.load()&&fresh(renderHeartbeat.load(),now,PresentationGraceMs)&&overlayReady.load();
                         const int alpha=live&&cineFade.load()?std::clamp(fadeAlpha.load(),0,255):0;
                         const float barDt=barAt&&now>=barAt?float(std::min<uint64_t>(now-barAt,100)):0.f;barAt=now;
-                        const auto barCue=currentCue(now);
+                        const auto barCue=live?currentCue(now):lyra_cine_smart::Cue{};
                         const auto barDirection=barDirector.update(barCue,barDt,!live);
                         const float barTarget=live&&cineDynamicBars.load()&&cineLetterLyrics.load()&&barCue.hudLyrics?lyra_cine_type::barScale(barDirection,barCue.vocal,barCue.hudTextLoad):1.f;
                         if(!live)barFactor=1.f;else barFactor+=(barTarget-barFactor)*(1.f-std::exp(-barDt/300.f));
