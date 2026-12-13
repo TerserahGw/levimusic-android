@@ -1,8 +1,8 @@
-# Aurelis Lyra — 1.9.3 Stable
+# Aurelis Lyra — Source & Development
 
 Formerly LeviMusic – Aurelis Online. A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android and the LeviMC Android package ecosystem (ARM64).
 
-Download [1.9.3 Stable](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.9.3) for Android ARM64. Choose one package: [LeviPack](https://github.com/TerserahGw/levimusic-android/releases/download/v1.9.3/Aurelis-Lyra-1.9.3-arm64-v8a.levipack) or [MCMod](https://github.com/TerserahGw/levimusic-android/releases/download/v1.9.3/Aurelis-Lyra-1.9.3-arm64-v8a.mcmod).
+Official Stable distribution: [Aurelis-Lyra releases](https://github.com/TerserahGw/Aurelis-Lyra/releases/latest). Previous download links and [original 1.9.3 release](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.9.3) remain available. This repository hosts the source code, build workflows, beta artifacts and original approved builds.
 
 ## Highlights
 

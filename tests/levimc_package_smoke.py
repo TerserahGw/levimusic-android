@@ -8,10 +8,10 @@ import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-meta = tomllib.loads((ROOT / "lip.toml").read_text())
+meta = tomllib.loads((ROOT / "metadata/levimc.toml").read_text())
 version = (ROOT / "VERSION").read_text().strip()
 assert meta["format"] == 4 and meta["version"] == version
-assert meta["id"] == "github.com/TerserahGw/levimusic-android"
+assert meta["id"] == "github.com/TerserahGw/Aurelis-Lyra"
 entry, = meta["variants"][""]
 assert entry["side"] == "client" and entry["platform"] == "android-arm64"
 assert entry["deps"]["github.com/LiteLDev/minecraft"] == "1.26.52 || 1.26.60 || 1.26.62-patch.1 || 1.26.66-patch.1 || 1.26.70-patch.3"
