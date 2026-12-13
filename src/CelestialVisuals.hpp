@@ -58,6 +58,25 @@ inline Palette effectPalette(const Palette& base,int mode){
  for(size_t i=0;i<p.size();++i)p[i]=rgb({wrap(h+float(i)*.045f),.72f,.75f+.10f*float(i)});
  return p;
 }
+// Preserve the cover's chromatic identity. Each effect gets a modest
+// analogous accent, with brightness bounded by the user's graded palette.
+inline Palette harmonicPalette(const Palette& base,unsigned effect,float amount,float anticipation){
+ amount=unit(amount);anticipation=unit(anticipation);
+ if(amount<=.0001f)return base;
+ constexpr std::array<float,8> offsets{.045f,-.065f,.035f,-.025f,.055f,-.04f,.025f,-.015f};
+ const float offset=offsets[std::min<size_t>(effect,offsets.size()-1)];
+ Palette out=base;
+ for(size_t i=0;i<out.size();++i){
+  auto x=hsv(base[i]);
+  if(x.s<.03f||x.v<.01f)continue;
+  const float drift=offset*(i==1?-0.65f:1.f)*amount;
+  x.h=wrap(x.h+drift);
+  x.s=unit(x.s+(1.f-x.s)*amount*(.12f+.08f*anticipation));
+  x.v=std::min(x.v*(1.f-.08f*amount*(i==0?1.f:0.f)),1.f);
+  out[i]=rgb(x);
+ }
+ return out;
+}
 inline void smoothEffectPalette(Palette& current,const Palette& target,float dt,bool reset){
  if(reset){current=target;return;}if(current==target)return;
  const float k=1.f-std::exp(-std::clamp(dt,0.f,.2f)/.24f);
@@ -156,6 +175,20 @@ inline int nebulaLayers(size_t remaining,int wedges,int visible,int wanted){
  if(remaining<size_t(wedges))return 0;
  if(remaining<=reserve)return 1;
  return std::clamp(int((remaining-reserve)/size_t(wedges)),1,std::max(1,wanted));
+}
+struct NebulaPlan{int clouds=0,layers=0,wedges=0,rings=1;size_t cost=0;};
+inline NebulaPlan nebulaPlan(size_t quota,int visible,int desiredLayers,int wedges,bool detailed){
+ if(visible<=0||wedges<=0||desiredLayers<=0)return {};
+ const int clouds=std::min(visible,int(quota/size_t(wedges)));
+ if(!clouds)return {};
+ const size_t row=size_t(clouds)*size_t(wedges);
+ const int layers=std::min(desiredLayers,int(quota/row));
+ const int rings=detailed&&layers>=2&&quota>=row*size_t(layers)*2?2:1;
+ return {clouds,layers,wedges,rings,row*size_t(layers)*size_t(rings)};
+}
+inline float nebulaRim(float angle,float seed,float depth,float clock,float amount){
+ return 1.f+.13f*std::sin(angle*3.f+seed+depth)+.05f*std::sin(angle*5.f-seed+depth*2.f)
+     +.045f*unit(amount)*std::sin(angle*2.f+clock*.17f+depth);
 }
 inline float volumeAlpha(float opacity,int layers){return 1.f-std::pow(1.f-unit(opacity),1.f/float(std::max(1,layers)));}
 inline float periodic(float t,float period){return t/period-std::floor(t/period);}

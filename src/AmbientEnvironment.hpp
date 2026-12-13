@@ -100,10 +100,13 @@ struct GroundGate{
 // followed. World/actor/session discontinuities reset the containing Field.
 template<class V> struct AuroraFollow{
  V center{};bool ready=false;
- V update(V target,float dt){
+ V update(V target,float dt,float speed=0.f){
   if(!ready){center=target;ready=true;return center;}
   const V d=target-center;
-  center.x+=d.x*response(dt,.24f);center.z+=d.z*response(dt,.24f);
+  const float travel=fade((std::max(0.f,speed)-10.f)/28.f);
+  const float tau=.24f-.12f*travel;
+  const float k=response(dt,tau);
+  center.x+=d.x*k;center.z+=d.z*k;
   return center;
  }
 };

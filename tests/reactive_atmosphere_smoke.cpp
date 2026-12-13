@@ -1,5 +1,8 @@
 #include "../src/ReactiveAtmosphere.hpp"
 #include <cassert>
+#include "../src/CelestialVisuals.hpp"
+#include "../src/AmbientEnvironment.hpp"
+struct V{float x=0,y=0,z=0; V operator-(V o)const{return {x-o.x,y-o.y,z-o.z};}};
 int main(){
  using namespace lyra_atmosphere;
  lyra_cine_smart::Cue c{};c.timed=true;c.vocal=true;c.audioValid=true;c.energy=.9f;
@@ -28,6 +31,21 @@ int main(){
  assert(timelineJump(100,3000)&&timelineJump(1000,200)&&!timelineJump(100,200));
  assert(std::abs(auroraFold(1,2,1,24,1,1))<=.0491f);
  assert(waveGroundY(10,9.5f,true)>9.5f&&waveGroundY(10,4,true)>10);
+ const auto base=lyra_sky::fallback;
+ assert(lyra_sky::harmonicPalette(base,0,0,1)==base);
+ const auto graded=lyra_sky::harmonicPalette(base,0,.5f,.5f);
+ assert(graded!=base);
+ for(size_t i=0;i<3;++i)assert(lyra_sky::hsv(graded[i]).v<=lyra_sky::hsv(base[i]).v+.0001f);
+ for(size_t quota=0;quota<=600;++quota){
+  const auto plan=lyra_sky::nebulaPlan(quota,6,5,8,true);
+  assert(plan.cost<=quota&&plan.clouds<=6&&plan.layers<=5);
+ }
+ assert(lyra_sky::nebulaPlan(96,3,2,8,true).rings==2);
+ lyra_ambient::AuroraFollow<V> slow,fast;
+ slow.update({0,5,0},0);fast.update({0,5,0},0);
+ const auto slowP=slow.update({20,100,0},.1f,0);
+ const auto fastP=fast.update({20,100,0},.1f,40);
+ assert(fastP.x>slowP.x&&fastP.x<20&&fastP.y==5);
  Waves w;w.update(1,true,.8f,0,0,0,.1f,false);
  w.update(2,true,.8f,1,2,3,.1f,false);assert(w.waves[0].energy>.7f);assert(activeWaveReserve(2,w)==32);
  w.update(2,true,.8f,1,2,3,.1f,false);assert(Waves::opacity(w.waves[0])>0.f);
