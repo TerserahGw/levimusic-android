@@ -2438,6 +2438,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineDirector","Intelligent director",20,0,1,true},
     {"cineAdaptiveComposition","Adaptive composition",20,0,1,true},
     {"cineTypography","Intelligent Typography",20,0,1,true},
+    {"cineTypeFlyby","Cinematic lyric fly-by",20,0,1,true},
     {"cineTypeSpatial","Spatial word composition",20,0,1,true},
     {"cineTypeMotion","Typography motion intensity (%)",20,0,100,false},
     {"cineTypeProtect","Lyric readability protection",20,0,1,true},
@@ -3535,6 +3536,7 @@ public:
             savedSettings_.try_emplace("cineDirector","true");
             savedSettings_.try_emplace("cineAdaptiveComposition","true");
             savedSettings_.try_emplace("cineTypography","true");
+            savedSettings_.try_emplace("cineTypeFlyby","true");
             savedSettings_.try_emplace("cineTypeSpatial","true");
             savedSettings_.try_emplace("cineTypeMotion","65");
             savedSettings_.try_emplace("cineTypeProtect","true");

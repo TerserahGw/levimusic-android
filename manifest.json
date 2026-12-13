@@ -4,5 +4,7 @@
   "author": "Liliyana Rea de Aurelis",
   "version": "1.9.3",
   "entry": "liblevimusic.so",
-  "minecraft_versions": []
+  "minecraft_versions": [],
+  "icon": "icon.jpg",
+  "description": "Music, synchronized 3D lyrics and cinematic visuals for Minecraft Bedrock on Android."
 }

@@ -14,6 +14,7 @@ assert meta["format"] == 4 and meta["version"] == version
 assert meta["id"] == "github.com/TerserahGw/levimusic-android"
 entry, = meta["variants"][""]
 assert entry["side"] == "client" and entry["platform"] == "android-arm64"
+assert entry["deps"]["github.com/LiteLDev/minecraft"] == "1.26.52 || 1.26.60 || 1.26.62-patch.1 || 1.26.66-patch.1 || 1.26.70-patch.3"
 asset, = entry["assets"]
 assert asset["type"] == "mcmod"
 assert asset["urls"][0].replace("{{version}}", version).endswith(f"/v{version}/Aurelis-Lyra-{version}-arm64-v8a.mcmod")
@@ -31,6 +32,7 @@ def verify(levi, mcmod):
         for name in a.namelist():
             if name != "manifest.json":
                 assert a.read(name) == b.read(name)
+        assert old["icon"] == new["icon"] == "icon.jpg"
         assert b.read("icon.jpg") == icon.read_bytes()
 
 if len(sys.argv) == 3:
@@ -47,5 +49,5 @@ elif len(sys.argv) == 1:
         subprocess.run([sys.executable, str(ROOT / "scripts/pack_mcmod.py"), str(levi), str(mcmod), str(icon)], check=True)
         verify(levi, mcmod)
 else:
-    raise SystemExit("usage: levimc_package_smoke.py [LEV I MCMOD]")
+    raise SystemExit("usage: levimc_package_smoke.py [LEVIPACK MCMOD]")
 print("LeviMC metadata and dual archive payload verified")

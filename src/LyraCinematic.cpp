@@ -163,7 +163,7 @@ std::atomic<int> cineProcedural{1},cineVariation{75},cineRhythmRoll{20},cineBass
 std::atomic<uint64_t> manualRequest{0};
 std::atomic<int> cameraQuality{2},cameraPressure{0};
 std::atomic<int> cineDirector{1},cineAdaptiveComposition{1},cineFx{1},cineFxScale{1},cineFxIntensity{100},cineInstrumentIntensity{100},cineBeatMotion{35},cineEnvironmentAware{1};
-std::atomic<int> cineTypography{1},cineTypeSpatial{1},cineTypeMotion{65},cineTypeProtect{1},cineDynamicBars{1},cineInstrumentDirector{1},cineVisualSync{1};
+std::atomic<int> cineTypography{1},cineTypeSpatial{1},cineTypeMotion{65},cineTypeProtect{1},cineDynamicBars{1},cineInstrumentDirector{1},cineVisualSync{1},cineTypeFlyby{1};
 std::atomic<int> cineRollStrength{25};
 std::atomic<int> cineLetterLyrics{1};
 std::atomic<int> cineLetterSize{100};
@@ -297,7 +297,7 @@ struct InputTest {
     bool lastSafeCameraValid=false;
     bool proceduralShot=false;
 
-    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
+    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f,lyricFlyby=0.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
     lyra_terrain::Result terrainSamples{};
     int shotSerial=0;
     bool shotFade=true;
@@ -373,7 +373,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.lyricFlyby=0.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -683,13 +683,17 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const auto motionStamp=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
  const float dollyDt=test.aimAt&&motionStamp>=test.aimAt?std::clamp(float(motionStamp-test.aimAt)*.001f,0.f,100.f):0.f;
  test.dolly=lyra_cine_smart::smooth(test.dolly,desiredDolly,dollyDt,100);
- shot.x*=radiusScale*test.dolly;shot.z*=radiusScale*test.dolly;
+ const bool flybyEnabled=cineTypeFlyby.load()&&cineTypography.load()&&cineAware.load()&&cineLyrics.load()&&cineAdaptiveComposition.load()&&cineComposition.load()==0&&test.proceduralShot&&!test.terrainRestricted;
+ const float flybyWanted=flybyEnabled&&fresh(test.lyricTargetAt,now,250)?lyra_cine_type::flybyTarget(motionCue,test.sceneProgress,test.lyricVisibility,dist(test.lyricTarget,focus),cineTypeMotion.load(),cameraPressure.load()):0.f;
+ test.lyricFlyby=lyra_cine_smart::smooth(test.lyricFlyby,flybyWanted,dollyDt,85);
+ const float flybyRadius=1.f-.07f*test.lyricFlyby;
+ shot.x*=radiusScale*test.dolly*flybyRadius;shot.z*=radiusScale*test.dolly*flybyRadius;
  const float radius=std::hypot(shot.x,shot.z);if(radius>5.f){shot.x*=5.f/radius;shot.z*=5.f/radius;}
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
  if(composition!=1)shot.framing=std::clamp(shot.framing+test.rhythm.sway,-.5f,.5f);
  const auto compositionGains=lyra_cine::compositionGain(motionCue,test.proceduralShot&&cineAware.load()&&cineAdaptiveComposition.load()&&composition==0);
- shot.framing*=compositionGains.framing;
+ shot.framing=std::clamp(shot.framing*compositionGains.framing+.06f*test.lyricFlyby*test.variation.side,-.5f,.5f);
  shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll;
         const auto stampUs=motionStamp;
         const bool hadMotion=test.motion.ready;
@@ -845,6 +849,7 @@ bool set(std::string_view key,int value){
  if(key=="cineSmartTiming"){cineSmartTiming=std::clamp(value,0,1);return true;}
  if(key=="cineDynamics"){cineDynamics=std::clamp(value,0,100);return true;}
  if(key=="cineDirector"){cineDirector=std::clamp(value,0,1);return true;}
+ if(key=="cineTypeFlyby"){cineTypeFlyby=std::clamp(value,0,1);return true;}
  if(key=="cineTypography"){cineTypography=std::clamp(value,0,1);return true;}
  if(key=="cineTypeSpatial"){cineTypeSpatial=std::clamp(value,0,1);return true;}
  if(key=="cineTypeMotion"){cineTypeMotion=std::clamp(value,0,100);return true;}
@@ -913,6 +918,7 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineSmartTiming")return cineSmartTiming.load();
  if(key=="cineDynamics")return cineDynamics.load();
  if(key=="cineDirector")return cineDirector.load();
+ if(key=="cineTypeFlyby")return cineTypeFlyby.load();
  if(key=="cineTypography")return cineTypography.load();
  if(key=="cineTypeSpatial")return cineTypeSpatial.load();
  if(key=="cineTypeMotion")return cineTypeMotion.load();

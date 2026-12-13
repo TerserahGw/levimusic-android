@@ -64,6 +64,15 @@ inline float instrumentGain(const Direction& d){
 inline float ambientGain(const Direction& d,float visible){
  return std::clamp(1.f-.30f*unit(visible)+.12f*unit(d.instrument)*(1.f-unit(d.anticipation))*unit(d.energy),.70f,1.12f);
 }
+// Lyric fly-by is a bounded modulation of an already validated path, never
+// a new free-camera position. Fade the envelope at shot boundaries.
+inline float flybyTarget(const lyra_cine_smart::Cue& c,float progress,float visibility,float distance,int strength,int pressure){
+ if(!c.timed||!c.vocal||!std::isfinite(distance)||distance<.5f||distance>3.5f||pressure>=2)return 0.f;
+ const float t=unit(progress);
+ const float envelope=unit(std::min(t,1.f-t)/.22f);
+ const float density=unit(lyra_cine_smart::density(c)/4.f);
+ return envelope*envelope*(3.f-2.f*envelope)*unit(visibility)*(1.f-.85f*density)*std::clamp(strength,0,100)*.01f*(pressure==1?.5f:1.f);
+}
 inline float barScale(const Direction& d,bool hasText){
  return hasText?1.f+.12f*unit(d.density):1.f-.12f*unit(d.instrument);
 }

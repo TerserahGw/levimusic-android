@@ -14,6 +14,10 @@ int main(){
  assert(anchorWeight(1,1,1.2f,true)==0);
  assert(anchorWeight(1,1,3.f,true)==1);
  assert(fitScale(1,100,20,3,1)<=.02f);
+ assert(flybyTarget(c,0.f,1.f,2.f,65,0)==0.f);
+ assert(flybyTarget(c,.5f,1.f,2.f,65,0)>0.f);
+ assert(flybyTarget(c,.5f,1.f,4.f,65,0)==0.f);
+ assert(flybyTarget(c,.5f,1.f,2.f,65,2)==0.f);
  assert(rowSpacing(d,65,0)>=.24f);assert(barScale(d,true)>1.f);
  c.vocal=false;c.next=1000;c.elapsed=500;d=director.update(c,16,true);
  assert(d.instrument==1&&d.anticipation>0);assert(instrumentGain(d)>1);

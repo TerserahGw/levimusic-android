@@ -12,3 +12,5 @@ Before Stable:
 5. Test installation and updates through the actual catalog. A successful local ZIP test alone does not establish listing or launcher compatibility.
 
 No Beta release/tag is created by the artifact workflow.
+
+The client game dependency uses the five supported native profile families from the current README, with exact patch identifiers where known. The launcher resolves these against its instance version; exact native binary identity checks still apply. The icon is also declared in the native manifest for local mod lists.
