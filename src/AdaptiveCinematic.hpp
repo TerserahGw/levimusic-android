@@ -40,6 +40,20 @@ inline float lyricHandoff(int cardAlpha){
  const float t=1.f-unit(float(cardAlpha)/96.f);
  return t*t*(3.f-2.f*t);
 }
+// A hidden world anchor may be replaced once per shot, but never while
+// any appreciable world attachment is still visible. No extra ray queries.
+struct AnchorRecovery {
+ int shot=-1;float hiddenMs=0.f;bool used=false;
+ bool update(int nextShot,bool wanted,float visibility,float weight,float dtMs){
+  if(nextShot!=shot){shot=nextShot;hiddenMs=0.f;used=false;}
+  if(nextShot<0||!wanted||used||unit(visibility)>.15f||unit(weight)>.02f){
+   hiddenMs=0.f;return false;
+  }
+  hiddenMs=std::min(600.f,hiddenMs+std::clamp(std::isfinite(dtMs)?dtMs:0.f,0.f,100.f));
+  if(hiddenMs<600.f)return false;
+  used=true;hiddenMs=0.f;return true;
+ }
+};
 struct Focus {float lyrics=0.f, spectacle=0.f, anticipation=0.f;};
 inline Focus focus(const lyra_cine_smart::Cue& c){
  const float density=c.timed&&c.vocal?unit(lyra_cine_smart::density(c)/5.f):0.f;
