@@ -1,0 +1,51 @@
+"""Verify catalog metadata and both archive layouts without Android tooling."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+meta = tomllib.loads((ROOT / "lip.toml").read_text())
+version = (ROOT / "VERSION").read_text().strip()
+assert meta["format"] == 4 and meta["version"] == version
+assert meta["id"] == "github.com/TerserahGw/levimusic-android"
+entry, = meta["variants"][""]
+assert entry["side"] == "client" and entry["platform"] == "android-arm64"
+asset, = entry["assets"]
+assert asset["type"] == "mcmod"
+assert asset["urls"][0].replace("{{version}}", version).endswith(f"/v{version}/Aurelis-Lyra-{version}-arm64-v8a.mcmod")
+icon = ROOT / "assets/icon.jpg"
+
+def verify(levi, mcmod):
+    with zipfile.ZipFile(levi) as a, zipfile.ZipFile(mcmod) as b:
+        assert a.testzip() is None and b.testzip() is None
+        assert set(a.namelist()) == set(b.namelist())
+        old, new = (json.loads(z.read("manifest.json")) for z in (a, b))
+        assert old["name"] == "Aurelis Lyra" and new["name"] == "Aurelis-Lyra"
+        assert old["version"] == new["version"] == version
+        assert new["type"] == "preload-native" and new["entry"] == "liblevimusic.so"
+        assert {**old, "name": new["name"]} == new
+        for name in a.namelist():
+            if name != "manifest.json":
+                assert a.read(name) == b.read(name)
+        assert b.read("icon.jpg") == icon.read_bytes()
+
+if len(sys.argv) == 3:
+    verify(*sys.argv[1:])
+elif len(sys.argv) == 1:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        levi, mcmod = root / "test.levipack", root / "test.mcmod"
+        with zipfile.ZipFile(levi, "w") as z:
+            z.write(ROOT / "manifest.json", "manifest.json")
+            z.write(icon, "icon.jpg")
+            for name in ("liblevimusic.so", "browser.dex", "LICENSE", "THIRD_PARTY_LICENSES.md"):
+                z.writestr(name, name.encode())
+        subprocess.run([sys.executable, str(ROOT / "scripts/pack_mcmod.py"), str(levi), str(mcmod), str(icon)], check=True)
+        verify(levi, mcmod)
+else:
+    raise SystemExit("usage: levimc_package_smoke.py [LEV I MCMOD]")
+print("LeviMC metadata and dual archive payload verified")

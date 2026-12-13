@@ -1,0 +1,14 @@
+# LeviMC Android distribution
+
+The beta workflow produces separate .levipack and .mcmod artifacts from the same ARM64 preload-native library. Choose one; never install both. The catalog requires a safe mod directory name, so .mcmod uses Aurelis-Lyra while the legacy .levipack retains Aurelis Lyra. Back up settings, library and offline music before switching formats; the launcher may treat them as different installations. Do not delete the old config until verified.
+
+The root lip.toml targets client/android-arm64 only. This is not a Windows or LeviLamina server mod. The provided icon is a 96x96 JPEG thumbnail of the author's artwork. The catalog logo resolves from the matching release tag.
+
+Before Stable:
+1. Build both formats, verify the .mcmod imports on LeviLauncher Android and test migration from the legacy package.
+2. Ensure lip.toml version matches VERSION and the stable v<version> tag.
+3. Ensure the stable release workflow publishes both exact filenames (including the .mcmod URL in lip.toml).
+4. Publish the stable tag and release only after approval; verify the asset URL and catalog listing. See https://levimc.org/tutorials/develop/publish-a-package/ .
+5. Test installation and updates through the actual catalog. A successful local ZIP test alone does not establish listing or launcher compatibility.
+
+No Beta release/tag is created by the artifact workflow.

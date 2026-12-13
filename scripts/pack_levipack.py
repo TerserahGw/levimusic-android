@@ -3,6 +3,7 @@ from pathlib import Path
 import sys, zipfile, hashlib
 root=Path(sys.argv[1]); output=Path(sys.argv[2])
 names=["manifest.json","liblevimusic.so","THIRD_PARTY_LICENSES.md","LICENSE","browser.dex"]
+if (root/"icon.jpg").is_file(): names.append("icon.jpg")
 with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED,compresslevel=9,allowZip64=False) as z:
     for name in names:
         info=zipfile.ZipInfo(name,(2020,1,1,0,0,0))

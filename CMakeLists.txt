@@ -87,6 +87,14 @@ add_custom_target(levipack
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/THIRD_PARTY_LICENSES.md" "${PACK_DIR}/THIRD_PARTY_LICENSES.md"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${PACK_DIR}/LICENSE"
     COMMAND ${CMAKE_COMMAND} -E copy "${BROWSER_DEX}" "${PACK_DIR}/browser.dex"
+    COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg" "${PACK_DIR}/icon.jpg"
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pack_levipack.py" "${PACK_DIR}" "${PACK_FILE}"
     DEPENDS levimusic
+    VERBATIM)
+
+# Same native library and embedded runtime, catalog-compatible root manifest.
+set(MCMOD_FILE "${CMAKE_CURRENT_BINARY_DIR}/Aurelis-Lyra-${LEVI_PACK_VERSION}-${ANDROID_ABI}.mcmod")
+add_custom_target(mcmod
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pack_mcmod.py" "${PACK_FILE}" "${MCMOD_FILE}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg"
+    DEPENDS levipack
     VERBATIM)

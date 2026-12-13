@@ -1,0 +1,18 @@
+format = 4
+id = "github.com/TerserahGw/levimusic-android"
+version = "1.9.3"
+
+[info]
+name = "Aurelis Lyra"
+description = "Embedded music player, synchronized 3D lyrics, immersive ambient visuals and experimental cinematic camera for Minecraft Bedrock on LeviLauncher Android."
+tags = ["utility", "game-mechanics"]
+logo = "https://raw.githubusercontent.com/TerserahGw/levimusic-android/v{{version}}/assets/icon.jpg"
+
+[[variants.""]]
+side = "client"
+platform = "android-arm64"
+preserve = ["mods/Aurelis-Lyra/config/"]
+
+[[variants."".assets]]
+type = "mcmod"
+urls = ["https://github.com/TerserahGw/levimusic-android/releases/download/v{{version}}/Aurelis-Lyra-{{version}}-arm64-v8a.mcmod"]

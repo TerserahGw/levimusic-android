@@ -84,6 +84,8 @@ jobs:
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/cinematic_procedural_smoke.cpp -o /tmp/lyra-procedural && /tmp/lyra-procedural
       - name: Verify Beta1 shared music signal, timeline and shot scoring
         run: g++ -std=c++20 -Wall -Wextra -Werror -pthread tests/cinematic_intelligence_smoke.cpp -o /tmp/lyra-cine-intel && /tmp/lyra-cine-intel
+      - name: Verify dual packaging and LeviMC metadata
+        run: python3 tests/levimc_package_smoke.py
       - name: Verify cinematic typography director
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/cinematic_typography_smoke.cpp -o /tmp/lyra-cine-type && /tmp/lyra-cine-type
       - name: Verify cinematic paths and director
@@ -431,8 +433,8 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
             -DCMAKE_BUILD_TYPE=Release
 
-      - name: Compile and package unified .levipack
-        run: cmake --build build --target levipack --parallel 2
+      - name: Compile and package unified LeviPack and MCMod
+        run: cmake --build build --target mcmod --parallel 2
 
       - name: Name and verify the installable package
         id: package
@@ -458,6 +460,11 @@ jobs:
           unzip -p "$release_file" liblevimusic.so | python3 -c 'import sys,pathlib; assert pathlib.Path("build/embedded-engine.jar").read_bytes() in sys.stdin.buffer.read(), "Embedded engine archive missing from ELF"'
           unzip -p "$release_file" LICENSE | grep -F 'GNU GENERAL PUBLIC LICENSE'
           unzip -p "$release_file" manifest.json | python3 -c 'import json,os,sys; data=json.load(sys.stdin); assert data["version"]==os.environ["MANIFEST_VERSION"], data'
+          mcmod="build/Aurelis-Lyra-${VERSION}-arm64-v8a.mcmod"
+          test -s "$mcmod"
+          unzip -t "$mcmod"
+          python3 tests/levimc_package_smoke.py "$release_file" "$mcmod"
+          echo "mcmod=$mcmod" >> "$GITHUB_OUTPUT"
           echo "file=$release_file" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifact for every successful build
@@ -469,3 +476,11 @@ jobs:
           retention-days: 30
 
 
+
+      - name: Upload MCMod artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aurelis-Lyra-${{ steps.version.outputs.display_version }}-android-mcmod
+          path: ${{ steps.package.outputs.mcmod }}
+          if-no-files-found: error
+          retention-days: 30
