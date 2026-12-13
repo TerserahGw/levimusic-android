@@ -2438,6 +2438,10 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineSmartTiming","Smart shot timing",20,0,1,true},
     {"cineDynamics","Camera dynamics (%)",20,0,100,false},
     {"cineDirector","Intelligent director",20,0,1,true},
+    {"cineMoodStyle","Cinematic style",20,0,5,false},
+    {"cinePredictBeat","Predictive beat tracking",20,0,1,true},
+    {"cineOrchestrate","Visual orchestration",20,0,1,true},
+    {"cineSmartType","Adaptive 3D typography",20,0,1,true},
     {"cineAdaptiveComposition","Adaptive composition",20,0,1,true},
     {"cineTypography","Intelligent Typography",20,0,1,true},
     {"cineTypeFlyby","Cinematic lyric fly-by",20,0,1,true},
@@ -3542,6 +3546,10 @@ public:
             savedSettings_.try_emplace("cineSmartTiming","true");
             savedSettings_.try_emplace("cineDynamics","50");
             savedSettings_.try_emplace("cineDirector","true");
+            savedSettings_.try_emplace("cineMoodStyle","0");
+            savedSettings_.try_emplace("cinePredictBeat","true");
+            savedSettings_.try_emplace("cineOrchestrate","true");
+            savedSettings_.try_emplace("cineSmartType","true");
             savedSettings_.try_emplace("cineAdaptiveComposition","true");
             savedSettings_.try_emplace("cineTypography","true");
             savedSettings_.try_emplace("cineTypeFlyby","true");
@@ -5272,7 +5280,7 @@ private:
     }
     bool visibleSettingRow(const SettingRow& row)const{
         const std::string_view extKey=row.key;
-        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineManual"||extKey=="cineProcedural"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineDirector"||extKey=="cineAdaptiveComposition"||extKey=="cineFx"||extKey=="cineLetterLyrics"||extKey=="cineTrackTransition");
+        if(extKey.starts_with("cine"))return lyra_camera::compatible()&&(settingsAdvancedMode_||extKey=="cineEnabled"||extKey=="cineDelay"||extKey=="cineManual"||extKey=="cineProcedural"||extKey=="cineStyle"||extKey=="cineSpeed"||extKey=="cineSmoothing"||extKey=="cineTransitionMs"||extKey=="cineDuration"||extKey=="cineMusicOnly"||extKey=="cineResume"||extKey=="cineFade"||extKey=="cineBars"||extKey=="cineLyrics"||extKey=="cineLyricSize"||extKey=="cineLyricAdaptive"||extKey=="cineLyricTarget"||extKey=="cineLyricLens"||extKey=="cinePlacement"||extKey=="cineAware"||extKey=="cineDirector"||extKey=="cineMoodStyle"||extKey=="cineAdaptiveComposition"||extKey=="cineFx"||extKey=="cineLetterLyrics"||extKey=="cineTrackTransition");
         if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
@@ -6776,6 +6784,7 @@ private:
                         const std::string_view settingKey=item.key;
                         std::string displayValue=std::to_string(value);
                         if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,9>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave","Impact","Elastic","Drift"}[size_t(std::clamp(value,0,8))];
+                        else if(settingKey=="cineMoodStyle")displayValue=std::array<const char*,6>{"Adaptive","Emotional","Energetic","Dreamscape","Epic","Minimal"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricV2Entrance")displayValue=std::array<const char*,6>{"Fade","Impact","Elastic","Slide","Rise","Typewriter"}[size_t(std::clamp(value,0,5))];
                          else if(settingKey=="lyricV2Idle")displayValue=std::array<const char*,5>{"Static","Floating","Wave","Breath","Pulse"}[size_t(std::clamp(value,0,4))];
                          else if(settingKey=="lyricV2Exit")displayValue=std::array<const char*,5>{"Fade","Drift","Shrink","Dissolve","Scatter"}[size_t(std::clamp(value,0,4))];
