@@ -25,4 +25,8 @@ int main(){
  assert(seasonalDate(2027,12,25)==0);
  assert(std::isfinite(lyra_cine_lyrics::compositionLane(.32f,4.f,NAN,NAN)));
  assert(lyra_cine_lyrics::compositionLane(.32f,100.f,4.f,1.f)==0.f);
+ assert(lyra_cine_lyrics::compositionSide(.01f,1.f,2,false)==1.f);
+ assert(lyra_cine_lyrics::compositionSide(.1f,1.f,2,false)==-1.f);
+ assert(lyra_cine_lyrics::compositionSide(-.1f,-1.f,2,false)==1.f);
+ assert(lyra_cine_lyrics::compositionSide(0.f,1.f,2,true)==-1.f);
 }

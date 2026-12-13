@@ -17,6 +17,11 @@ inline Style style(int id){
  }
 }
 inline int scaleStrength(int base,float factor){return std::clamp(int(std::lround(std::clamp(base,0,100)*factor)),0,100);}
+// Mood influences authored path variation only in automatic director mode.
+inline int pathStrength(int base,int mood){return scaleStrength(base,style(mood).motion);}
+// Single atomic publication carries a coherent quantized visibility and time.
+inline uint64_t visibilityStamp(float opacity,uint64_t now){return (now<<8)|uint64_t(std::lround(unit(opacity)*255.f));}
+inline float freshVisibility(uint64_t packed,uint64_t now){const auto stamp=packed>>8;return stamp&&now>=stamp&&now-stamp<=250?float(packed&255u)/255.f:0.f;}
 inline int paceSpeed(int speed,int id){return std::clamp(int(std::lround(std::clamp(speed,50,200)/style(id).pace)),50,200);}
 inline float lyricMotion(float density,bool reading,float flight){
  return (reading?.65f:1.f)*(1.f-.45f*unit(density))*(1.f-.50f*unit(flight));

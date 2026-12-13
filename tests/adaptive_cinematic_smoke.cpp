@@ -32,6 +32,10 @@ int main(){
  assert(visibleLyricFocus(true,0.f,false)==1.f);
  assert(visibleLyricFocus(false,.6f,true)==.6f);
  assert(visibleLyricFocus(false,NAN,true)==0.f);
+ assert(pathStrength(80,0)==80&&pathStrength(80,5)<pathStrength(80,1)&&pathStrength(80,2)==100);
+ const auto published=visibilityStamp(.6f,1000);
+ assert(std::abs(freshVisibility(published,1100)-.6f)<.005f);
+ assert(freshVisibility(published,1251)==0.f&&freshVisibility(published,999)==0.f&&freshVisibility(0,1000)==0.f);
  AnchorRecovery recovery;
  for(int i=0;i<5;++i)assert(!recovery.update(1,true,0.f,0.f,100.f));
  assert(recovery.update(1,true,0.f,0.f,100.f));

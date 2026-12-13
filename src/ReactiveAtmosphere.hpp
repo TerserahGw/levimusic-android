@@ -142,7 +142,7 @@ struct ShotLook {
 inline ShotLook shotLook(int shot,float lyricVisibility,float density,float strength){
  if(shot<0)return {};
  const int family=shot<24?shot/6:(shot-24)%4;
- const float g=unit(strength),v=unit(lyricVisibility),d=unit(density);
+ const float g=unit(strength),v=unit(lyricVisibility),d=unit(density)*v;
  const float sky=family==2?1.12f:family==1?.82f:1.f;
  const float particles=family==1?.75f:family==3?1.08f:.95f;
  const float ground=family==2?.92f:family==3?1.08f:1.f;

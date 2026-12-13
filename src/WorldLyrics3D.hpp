@@ -1929,7 +1929,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool cardCovered=lyra_camera::trackTransitionVisible();
     cardReveal=lyra_cine_lyrics::revealAfterCard(cardReveal,float(now-cardFrame),cardCovered);
     cardFrame=now;
-    if(cardCovered){lastDraw=0;return;}
+    if(cardCovered){lyra_camera::publishLyricVisibility(0.f);lastDraw=0;return;}
     lyra_perf::Scope timing(lyra_perf::Lyrics);
     const auto cpuStart=Clock::now();
     renderStage=1;
@@ -3100,7 +3100,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float measured=std::clamp(dot(subject-cineCam,cineForward),2.5f,6.f);
         if(identityReset||cineLastShot!=cinematicView.shot){
             const float avatarX=dot(subject-cineCam,cineRight)/measured;
-            cineWantedSide=std::abs(avatarX)>.055f?(avatarX>0?-1.f:1.f):((cinematicView.shot%2)?1.f:-1.f);
+            cineWantedSide=lyra_cine_lyrics::compositionSide(avatarX,cineWantedSide,cinematicView.shot,identityReset||!cineControls.ready);
             cineLastShot=cinematicView.shot;
         }
         const int shotFamily=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
@@ -3239,8 +3239,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }
                 return samples;
             };
-            size_t samples=sampleCount();
-            if(cinematicFx){
+            // Particle-only plans do not need to scan every glyph pixel.
+            size_t samples=mask?sampleCount():0;
+            if(cinematicFx&&mask){
                 const auto stride=lm_lyrics_fx::cinematicStride(panel.fxStride,samples,mask,room>32?room-32:room);
                 if(stride>panel.fxStride){panel.fxStride=stride;samples=sampleCount();}
             }
@@ -3665,15 +3666,18 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(panel.drawSelected)draw(panel,panel.visibleAlpha,panel.lastEntryLift);
     }
     if(cinematicLyrics){
-        Vec3 target{};float sum=0.f;
+        Vec3 target{};float sum=0.f,drawnOpacity=0.f;
         for(const auto& panel:scene.panels){
-            if(panel.reading||!panel.drawSelected||!panel.cineWorldReady||panel.cineDrawStamp!=now||panel.experienceStage!=0)continue;
+            if(panel.reading||!panel.drawSelected||panel.cineDrawStamp!=now||panel.experienceStage!=0)continue;
+            drawnOpacity=std::max(drawnOpacity,lyra_music::unit(panel.visibleAlpha*playbackOpacity));
+            if(!panel.cineWorldReady)continue;
             const bool sung=panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
             const float w=panel.cineDrawWeight*panel.visibleAlpha*(sung?1.f:panel.partIndex==currentPart?.65f:.18f);
             if(w<.01f)continue;
             target=target+panel.cineDrawAnchor*w;
             sum+=w;
         }
+        lyra_camera::publishLyricVisibility(drawnOpacity);
         if(sum>.01f){target=target*(1.f/sum);lyra_camera::targetLyrics(target.x,target.y,target.z,std::min(1.f,sum));}
         else lyra_camera::targetLyrics(0,0,0,0);
     }

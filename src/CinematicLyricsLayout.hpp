@@ -49,6 +49,13 @@ inline FxEnvelope fxEnvelope(float scale,float glyphWidth,float glyphHeight){
 }
 // Reserve a safe lateral lane for the actual glyph width, including a
 // small FX margin. Long lines stay in frame rather than crossing the edge.
+// Keep the previous side when the player is near center; avoid alternating
+// sides merely because a new shot has an opposite index parity.
+inline float compositionSide(float avatarX,float previous,int shot,bool reset){
+ const float x=finite(avatarX,0.f);
+ if(std::abs(x)>.085f)return x>0.f?-1.f:1.f;
+ return reset?((shot%2)?1.f:-1.f):(previous<0.f?-1.f:1.f);
+}
 inline float compositionLane(float preferred,float glyphWidth,float depth,float lens){
  const float safeDepth=std::max(.01f,finite(depth,4.f)*std::max(.01f,finite(lens,1.f)));
  const float space=std::max(0.f,.75f-std::max(0.f,finite(glyphWidth,0.f))/(2.f*safeDepth));

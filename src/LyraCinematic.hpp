@@ -35,6 +35,7 @@ void updateTrackCard(TrackCard);
 bool trackTransitionVisible();
 void setCue(const lyra_cine_smart::Cue&,LetterCue);
 void targetLyrics(float,float,float,float);
+void publishLyricVisibility(float);
 bool letterboxLyrics();
 void activity();
 bool hideHud();
@@ -65,6 +66,7 @@ inline void updateTrackCard(TrackCard){}
 inline bool trackTransitionVisible(){return false;}
 inline void setCue(const lyra_cine_smart::Cue&,LetterCue){}
 inline void targetLyrics(float,float,float,float){}
+inline void publishLyricVisibility(float){}
 inline bool letterboxLyrics(){return false;}
 inline void activity(){}
 inline bool hideHud(){return false;}

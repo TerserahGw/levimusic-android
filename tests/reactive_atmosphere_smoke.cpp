@@ -74,6 +74,7 @@ int main(){
  const auto wide=shotLook(12,0,0,1);
  const auto close=shotLook(6,1,1,1);
  assert(wide.sky>1&&close.sky<1&&close.particles<wide.particles);
+ assert(shotLook(6,0,1,1).particles==shotLook(6,0,0,1).particles);
  const auto neutralShot=shotLook(6,1,1,0);
  assert(neutralShot.sky==1&&neutralShot.particles==1&&neutralShot.ground==1);
  ShotBlend shot;
