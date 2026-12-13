@@ -37,7 +37,8 @@ int main(){
  assert(gate.update(1,3,true,true,100)==0);
  assert(smoothLane(.30f,.34f,16,false)>.30f&&smoothLane(.30f,.34f,16,false)<.34f);
  assert(smoothLane(.30f,.34f,16,true)==.34f);
- assert(rowSpacing(d,65,0)>=.24f);assert(barScale(d,true)>1.f);
+ assert(rowSpacing(d,65,0)>=.24f);assert(barScale(d,true)>1.f);assert(barScale(d,true,1.f)>barScale(d,true,0.f));
+ assert(rowSlot(-1)==2&&rowSlot(0)==0&&rowSlot(3)==0);
  c.vocal=false;c.next=1000;c.elapsed=500;d=director.update(c,16,true);
  assert(d.instrument==1&&d.anticipation>0);assert(instrumentGain(d)>1);assert(instrumentHandoff(d)<1.f&&instrumentHandoff(d)>=.65f);
  assert(ambientGain(d,1)>=.70f&&ambientGain(d,0)<=1.12f);

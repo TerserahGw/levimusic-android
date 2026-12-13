@@ -3030,11 +3030,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool cineAdaptive=cinematicLyrics&&lyra_camera::get("cineLyricAdaptive")!=0;
     const bool cineEnvironmentAware=cinematicLyrics&&lyra_camera::get("cineEnvironmentAware")!=0;
     const auto cineTerrain=cineEnvironmentAware?lm_immersive::snapshot(view.player,view.world,now).terrain:lyra_terrain::Result{};
+    std::array<int,3> cineRowOwner{-1,-1,-1};
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Three vertically stacked segments leave room for readable lyric glyphs.
         const bool sungNow=!leaving&&!panel.reading&&panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
         if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-2))&&!sungNow)return;
         if(cinematicLyrics&&leaving&&latestPart>=0)return;
+        const int rowSlot=lyra_cine_type::rowSlot(panel.partIndex);
+        if(cinematicLyrics&&!leaving){
+            const int owner=cineRowOwner[size_t(rowSlot)];
+            if(panel.reading?owner!=panel.partIndex:owner>=0&&owner!=panel.partIndex)return;
+        }
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
         if(!cinematicLyrics&&panel.playerSpatial&&dot(panel.visualAnchor-cam,rawBasis.forward)<.10f)return;
@@ -3082,6 +3088,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         if(visible>quadBudget-count)return;
         panel.drawSelected=true;
+        if(cinematicLyrics&&!leaving&&!panel.reading)cineRowOwner[size_t(rowSlot)]=panel.partIndex;
         count+=visible;
         if(!leaving&&!panel.reading)currentPart=std::max(currentPart,panel.partIndex);
     };
@@ -3092,7 +3099,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 reservePanel(panel,false);
         }
         for(auto it=scene.panels.rbegin();it!=scene.panels.rend();++it)
-            if(!it->drawSelected&&it->appeared&&pageOpacity(*it)>0.f)reservePanel(*it,false);
+            if(!it->drawSelected&&it->appeared&&pageOpacity(*it)>0.f&&(!cinematicLyrics||!it->reading))reservePanel(*it,false);
+        if(cinematicLyrics)for(auto& panel:scene.panels)if(panel.reading&&panel.appeared&&pageOpacity(panel)>0.f)reservePanel(panel,false);
     }
     if(fading&&lyricV2PreviousOpacity.load()>0)for(auto& panel:scene.previous)if(panel.appeared&&
         panel.transitionAlpha>0.f&&transitionFade(now,scene.previousFadeStart,
@@ -3241,7 +3249,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
             const bool adaptiveComposition=lyra_camera::get("cineAdaptiveComposition")!=0;
             const float lane=cineLane;
-            const float row=float((panel.partIndex%3+3)%3);
+            const float row=float(lyra_cine_type::rowSlot(panel.partIndex));
             // Side is already smoothed and chosen opposite the subject in cineControls.
             anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*lyra_cine_type::rowSpacing(typeDirection,typeStrength,pressure)-(panel.reading?.105f:0.f))*cineControls.lens);
             // The original 0.112-depth width cap canceled almost every slider

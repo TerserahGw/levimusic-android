@@ -6432,6 +6432,7 @@ private:
                     letter.width=hudWidth(letter.line,1.f);letter.readingWidth=hudWidth(letter.reading,1.f);letter.sungWidth=hudWidth(letter.sung,1.f);
                     const float bar=l.h*lyra_camera::get("cineBarSize")*.01f;
                     const float em=l.w*.90f/std::max(1.f,bar*.70f*lyra_camera::get("cineLetterSize")*.01f);
+                    cue.hudTextLoad=std::clamp(std::max(letter.width,letter.readingWidth*.75f)/std::max(1.f,em)-.65f,0.f,1.f);
                     if(bar>=24.f&&letter.width>em*1.55f){
                         struct LetterWrapCache{std::string text;float width=0;std::vector<lm_hud_layout::Row> rows;};
                         static thread_local LetterWrapCache cached;
@@ -6441,6 +6442,7 @@ private:
                         if(rows.size()==2){
                             const auto sungSize=letter.sung.size();
                             auto prefix=[&](const auto& row){return row.text.substr(0,lm_hud_layout::safePrefix(row.text,sungSize>row.offset?sungSize-row.offset:0));};
+                            cue.hudTextLoad=1.f;
                             letter.line=rows[0].text;letter.line2=rows[1].text;letter.sung=prefix(rows[0]);letter.sung2=prefix(rows[1]);
                             letter.width=hudWidth(letter.line,1.f);letter.width2=hudWidth(letter.line2,1.f);
                             letter.sungWidth=hudWidth(letter.sung,1.f);letter.sungWidth2=hudWidth(letter.sung2,1.f);

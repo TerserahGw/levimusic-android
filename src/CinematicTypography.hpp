@@ -120,7 +120,8 @@ inline Passage passage(float x,float z,float targetX,float targetZ,float gain){
  return {tx*lateral,tz*lateral};
 }
 inline float instrumentWidth(const Direction& d){return 1.f+.12f*unit(d.energy)*unit(d.instrument)*(1.f-unit(d.anticipation));}
-inline float barScale(const Direction& d,bool hasText){
- return hasText?1.f+.12f*unit(d.density):1.f-.12f*unit(d.instrument);
+inline int rowSlot(int part){return (part%3+3)%3;}
+inline float barScale(const Direction& d,bool hasText,float textLoad=0.f){
+ return hasText?1.f+.12f*unit(d.density)+.18f*unit(textLoad):1.f-.12f*unit(d.instrument);
 }
 }

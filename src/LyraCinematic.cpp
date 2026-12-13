@@ -995,7 +995,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const float barDt=barAt&&now>=barAt?float(std::min<uint64_t>(now-barAt,100)):0.f;barAt=now;
                         const auto barCue=currentCue(now);
                         const auto barDirection=barDirector.update(barCue,barDt,!live);
-                        const float barTarget=live&&cineDynamicBars.load()&&cineLetterLyrics.load()&&barCue.hudLyrics?lyra_cine_type::barScale(barDirection,barCue.vocal):1.f;
+                        const float barTarget=live&&cineDynamicBars.load()&&cineLetterLyrics.load()&&barCue.hudLyrics?lyra_cine_type::barScale(barDirection,barCue.vocal,barCue.hudTextLoad):1.f;
                         if(!live)barFactor=1.f;else barFactor+=(barTarget-barFactor)*(1.f-std::exp(-barDt/300.f));
                         const int bars=live&&cineBars.load()?int(std::round(size.height*std::clamp(float(cineBarSize.load())*barFactor,3.f,15.f)*.01f*letterboxAmount.load()*.001f)):0;
                         const int cardAlpha=live?int(transitionAlpha(now)*255.f):0;
