@@ -18,6 +18,15 @@ int main(){
  assert(flybyTarget(c,.5f,1.f,2.f,65,0)>0.f);
  assert(flybyTarget(c,.5f,1.f,4.f,65,0)==0.f);
  assert(flybyTarget(c,.5f,1.f,2.f,65,2)==0.f);
+ assert(rasterTier(4,0,true)==2&&rasterTier(4,1,true)==1&&rasterTier(4,2,true)==0);
+ assert(rasterTier(4,0,false)==0&&rasterTier(1,0,true)==0);
+ const auto route=passage(3,0,0,2,1);
+ assert(std::abs(route.x)<.001f&&route.z>0&&route.z<=.38f);
+ assert(passage(3,0,0,2,0).z==0&&passage(3,0,0,10,1).z==0);
+ const auto still=phraseMotion(d,3,1,0,0,65,2);
+ assert(still.scale==1&&still.offset==0&&still.tilt==0);
+ const auto entry=phraseMotion(d,3,1,0,0,65,0);
+ assert(entry.scale<1&&std::abs(entry.offset)<=.07f);
  AnchorGate gate;
  assert(gate.update(1,3,false,true,100)==0);
  assert(gate.update(1,3,false,true,100)==0);

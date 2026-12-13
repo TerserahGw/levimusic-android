@@ -688,12 +688,14 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  test.lyricFlyby=lyra_cine_smart::smooth(test.lyricFlyby,flybyWanted,dollyDt,85);
  const float flybyRadius=1.f-.07f*test.lyricFlyby;
  shot.x*=radiusScale*test.dolly*flybyRadius;shot.z*=radiusScale*test.dolly*flybyRadius;
+ const auto corridor=lyra_cine_type::passage(shot.x,shot.z,test.lyricTarget.x-focus.x,test.lyricTarget.z-focus.z,flybyEnabled?test.lyricFlyby:0.f);
+ shot.x+=corridor.x;shot.z+=corridor.z;
  const float radius=std::hypot(shot.x,shot.z);if(radius>5.f){shot.x*=5.f/radius;shot.z*=5.f/radius;}
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
  if(composition!=1)shot.framing=std::clamp(shot.framing+test.rhythm.sway,-.5f,.5f);
  const auto compositionGains=lyra_cine::compositionGain(motionCue,test.proceduralShot&&cineAware.load()&&cineAdaptiveComposition.load()&&composition==0);
- shot.framing=std::clamp(shot.framing*compositionGains.framing+.06f*test.lyricFlyby*test.variation.side,-.5f,.5f);
+ shot.framing=std::clamp(shot.framing*compositionGains.framing+.06f*(flybyEnabled?test.lyricFlyby:0.f)*test.variation.side,-.5f,.5f);
  shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll;
         const auto stampUs=motionStamp;
         const bool hadMotion=test.motion.ready;

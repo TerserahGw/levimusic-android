@@ -4,6 +4,7 @@
 #include <pl/Input.hpp>
 #include "LucideIcons.hpp"
 #include "WorldLyrics3D.hpp"
+#include "CinematicTypography.hpp"
 #include "HudLyricLayout.hpp"
 #include "DefaultSettings.hpp"
 #include "LyraMigration.hpp"
@@ -283,7 +284,7 @@ std::string fromJava(JNIEnv* env, jstring value) {
 // font fallback (including complex shaping) before we turn coverage into quads.
 bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                         std::span<const lm_timing::WordCue> words,
-                        std::vector<lm_world3d::GlyphMesh>& result,int characters=3,int groupWords=1,bool phrase=false,bool compactRaster=false){
+                        std::vector<lm_world3d::GlyphMesh>& result,int characters=3,int groupWords=1,bool phrase=false,bool compactRaster=false,int hdTier=0){
     result.clear();
     const auto timedGroups=lm_world3d::timedGroups(line,words,groupWords,phrase);
     auto parts=lm_world3d::unicodeParts(line,words,characters,groupWords,phrase);
@@ -326,7 +327,8 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     const bool minecraft=font==0;
     const bool unicodeLine=std::any_of(line.begin(),line.end(),[](unsigned char c){return c>=128;});
     // Latin was sampled at 36 cells/em; use 60 for HD, and keep existing Unicode density.
-    const float rasterEm=minecraft||compactRaster||unicodeLine?72.f:60.f;
+    const float rasterEm=minecraft||compactRaster?72.f:hdTier>=2?80.f:hdTier==1?72.f:unicodeLine?72.f:60.f;
+    const int baseline=rasterEm>72.f?92:80;
     const int hdStep=compactRaster?2:1;
     // The Minecraft option keeps the proven v1.7.0 Latin renderer. Unsupported
     // scripts switch per-part to the Unicode fallback introduced in v1.7.1.
@@ -373,7 +375,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
         if(!std::isfinite(measured)||measured<0.f){ok=false;measured=0.f;}
         if(measured>880.f){env->CallVoidMethod(paint,setScale,(minecraft?(complex?.94f:1.f):.82f)*880.f/measured);measured=env->CallFloatMethod(paint,measure,text);}
         const int width=std::clamp(int(std::ceil(measured))+18,18,900);
-        constexpr int height=100;
+        const int height=baseline+20;
         jobject bitmap=ok?env->CallStaticObjectMethod(bitmapClass,bitmapCreate,
             width,height,config):nullptr;
         jobject canvas=bitmap?env->NewObject(canvasClass,canvasCtor,bitmap):nullptr;
@@ -381,7 +383,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
         if(!bitmap||!canvas||!pixels||clearException(env,"world font bitmap"))ok=false;
         lm_world3d::GlyphMesh mesh;
         if(ok){
-            env->CallVoidMethod(canvas,draw,text,8.f,80.f,paint);
+            env->CallVoidMethod(canvas,draw,text,8.f,float(baseline),paint);
             env->CallVoidMethod(bitmap,getPixels,pixels,0,width,0,0,width,height);
             if(clearException(env,"world font draw"))ok=false;
             else {
@@ -409,7 +411,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                             }else clearException(env,"glyph advance allocation");
                         }
                     }
-                    mesh=lm_world3d::rasterMesh(alpha,width,height,80,sampleStep,ends);
+                    mesh=lm_world3d::rasterMesh(alpha,width,height,baseline,sampleStep,ends);
                     if(minecraft&&complex)mesh.outline.clear();
                     mesh.scale*=2.f/3.f*(minecraft?1.f:72.f/rasterEm); // preserve apparent world size
                     if(mesh.pixels.empty())ok=false;
@@ -6534,12 +6536,14 @@ private:
             const int font=worldFont_.load();
             if(rasterCacheTrack_!=visualTrack){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();}
             if(worldLine.empty()){rasterCache_.clear();rasterCachePixels_=0;lastRaster_.reset();lastRasterWords_.clear();lastRasterText_.clear();}
-            const size_t cacheLimit=lm_world3d::runtimePressure.load()>=2?56000:100000;
-            const size_t cacheEntries=lm_world3d::runtimePressure.load()>=2?2:5;
+            const int rasterPressure=lm_world3d::effectivePressure();
+            const int hdTier=font==0?0:lyra_cine_type::rasterTier(lm_world3d::lyricQualityProfile.load(),rasterPressure,lyra_camera::get("cineEnabled")&&lyra_camera::get("cineLyrics"));
+            const size_t cacheLimit=rasterPressure>=2?48000:rasterPressure==1?72000:100000;
+            const size_t cacheEntries=rasterPressure>=2?2:rasterPressure==1?3:5;
             while(!rasterCache_.empty()&&(rasterCachePixels_>cacheLimit||rasterCache_.size()>cacheEntries)){rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();}
             const int characters=lm_world3d::lyricV2Chars.load(),groupWords=lm_world3d::lyricV2Words.load();
             const bool phrase=lm_world3d::lyricV2Phrase.load();
-            const auto style=lm_world3d::compositionStyle(font,characters,groupWords,phrase);
+            const auto style=lm_world3d::compositionStyle(font,characters,groupWords,phrase)|(uint32_t(hdTier)<<20);
             auto cachedRaster=[&](const std::string& line,const std::vector<lm_timing::WordCue>* cues)
                 ->std::shared_ptr<const std::vector<lm_world3d::GlyphMesh>>{
                 if(line.empty())return {};
@@ -6558,7 +6562,7 @@ private:
                 EnvScope scope(vm_);
                 if(!scope||!rasterizeWorldText(scope.env,line,font,
                     cues?std::span<const lm_timing::WordCue>(*cues):std::span<const lm_timing::WordCue>{},
-                    generated,characters,groupWords,phrase))return {};
+                    generated,characters,groupWords,phrase,false,hdTier))return {};
                 size_t pixels=0;for(auto& m:generated){m.pixels.shrink_to_fit();m.outline.shrink_to_fit();pixels+=m.pixels.capacity()+m.outline.capacity();}
                 auto result=std::make_shared<const std::vector<lm_world3d::GlyphMesh>>(std::move(generated));
                 lastRaster_=result;lastRasterText_=line;lastRasterStyle_=style;lastRasterWords_=cues?*cues:std::vector<lm_timing::WordCue>{};

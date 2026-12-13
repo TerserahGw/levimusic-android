@@ -3016,7 +3016,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto typeCue=cinematicView.cue;
     const bool typeSync=cinematicLyrics&&lyra_camera::get("cineVisualSync")!=0;
     if(!typeSync){typeCue.audioValid=false;typeCue.energy=typeCue.onset=0.f;}
-    const auto typeDirection=typeDirector.update(typeCue,scene.frameMs,identityReset||!cinematicLyrics);
+    const auto typeDirection=typeDirector.update(typeCue,scene.frameMs,hardReset||identityReset||!cinematicLyrics);
     const bool typeEnabled=cinematicLyrics&&lyra_camera::get("cineTypography")!=0;
     const bool typeSpatial=typeEnabled&&lyra_camera::get("cineTypeSpatial")!=0;
     const bool typeProtect=cinematicLyrics&&lyra_camera::get("cineTypeProtect")!=0;
@@ -3225,7 +3225,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         tilt*=motionDamping;scale=baseScale+(scale-baseScale)*motionDamping;
         if((panel.layoutMode==1||panel.layoutMode==6||panel.layoutMode==8)&&!panel.reading&&panel.experienceStage==0&&!leaving)
             tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricSpatialRotation.load()*.01f)*(.35f+.65f*panelFlight*lyricV5Cinematic.load()*.01f);
-        if(cinematicLyrics)tilt=std::clamp(tilt,-.025f,.025f);
+        const int typeFamily=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
+        const auto phrasePose=typeEnabled&&!panel.reading&&panel.experienceStage==0?lyra_cine_type::phraseMotion(typeDirection,typeFamily,panel.partIndex,panel.animationAge,exitProgress,typeStrength,pressure):lyra_cine_type::PhraseMotion{};
+        if(cinematicLyrics){tilt=std::clamp(tilt+phrasePose.tilt,-.045f,.045f);scale*=phrasePose.scale;}
         const Vec3 basisUp=cinematicLyrics?cineUp:(panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp);
         const Vec3 panelRight=cinematicLyrics?cineRight:panel.right;
         const Vec3 drawFacing=cinematicLyrics?cineForward*(-1.f):panel.facing;
@@ -3254,6 +3256,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float fittedLane=lyra_cine_lyrics::compositionLane(lane,glyphWidth*scale,depth,cineControls.lens);
                 anchor=anchor+cineRight*(cineControls.side*depth*(fittedLane-lane)*cineControls.lens);
             }
+            anchor=anchor+cineRight*(phrasePose.offset*depth*cineControls.lens);
             if(panel.cinePlacement<0||(!leaving&&panel.cineRequestedMode!=cineMode)){
                 panel.cineRequestedMode=cineMode;
                 panel.cinePlacement=lyra_cine_smart::placement(cineMode,family,cineChance,panel.partIndex,std::max(0.f,cineDensity),panel.experienceStage!=0,uint32_t(panel.cueStart));
@@ -3494,7 +3497,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f*(typeInstrument?lyra_cine_type::instrumentGain(typeDirection)*lyra_cine_type::instrumentHandoff(typeDirection):1.f):1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
                 const auto s=cinematicFx?lm_lyrics_visualizer::cinematicSegment(panel.experienceStyle,i,panel.visualSegments,panel.visualSignal,panel.animationAge*.001f,spectrum?std::clamp((rb+rm+rt)/3.f,0.f,1.f):0.f):lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
-                const Vec3 a=center+right*(s.x0*size)+up*(s.y0*size),b=center+right*(s.x1*size)+up*(s.y1*size);
+                const float widthGain=typeInstrument?lyra_cine_type::instrumentWidth(typeDirection):1.f;
+                const Vec3 a=center+right*(s.x0*size*widthGain)+up*(s.y0*size),b=center+right*(s.x1*size*widthGain)+up*(s.y1*size);
                 const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=(cinematicLyrics?.016f:.010f)*size/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
                 auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(std::max<size_t>(1,panel.visualSegments-1)));

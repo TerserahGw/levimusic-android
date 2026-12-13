@@ -96,6 +96,30 @@ inline float flybyTarget(const lyra_cine_smart::Cue& c,float progress,float visi
  const float density=unit(lyra_cine_smart::density(c)/4.f);
  return envelope*envelope*(3.f-2.f*envelope)*unit(visibility)*(1.f-.85f*density)*std::clamp(strength,0,100)*.01f*(pressure==1?.5f:1.f);
 }
+inline int rasterTier(int quality,int pressure,bool cinematic){
+ if(!cinematic||pressure>=2||quality==1)return 0;
+ return pressure==0&&quality>=3?2:1;
+}
+struct PhraseMotion{float scale=1.f,offset=0.f,tilt=0.f;};
+inline PhraseMotion phraseMotion(const Direction& d,int family,int part,float age,float exit,int strength,int pressure){
+ const float g=expression(d,strength,pressure);
+ const float enter=unit(age/420.f),out=unit(exit);
+ const float fade=(1.f-enter)*(1.f-enter),end=out*out;
+ const float sign=(part&1)?1.f:-1.f;
+ const float direction=family==2?sign:family==3?-sign:sign*.5f;
+ return {1.f-g*.13f*fade+g*.045f*unit(d.accent)*(1.f-fade)*(1.f-end)-g*.12f*end,
+         direction*g*(.07f*fade-.035f*end),direction*g*.025f*(fade+end)};
+}
+struct Passage{float x=0.f,z=0.f;};
+// Tangential steering toward a lyric corridor before native path bounds.
+inline Passage passage(float x,float z,float targetX,float targetZ,float gain){
+ const float radius=std::hypot(x,z),distance=std::hypot(targetX,targetZ);
+ if(!std::isfinite(radius)||!std::isfinite(distance)||radius<.5f||distance<.5f||distance>3.5f)return {};
+ const float tx=-z/radius,tz=x/radius;
+ const float lateral=std::clamp((targetX*tx+targetZ*tz)*.16f,-.38f,.38f)*unit(gain);
+ return {tx*lateral,tz*lateral};
+}
+inline float instrumentWidth(const Direction& d){return 1.f+.12f*unit(d.energy)*unit(d.instrument)*(1.f-unit(d.anticipation));}
 inline float barScale(const Direction& d,bool hasText){
  return hasText?1.f+.12f*unit(d.density):1.f-.12f*unit(d.instrument);
 }
