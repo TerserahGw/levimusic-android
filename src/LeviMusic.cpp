@@ -2507,6 +2507,9 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientReactivity","Music reactivity",17,0,1,true},
     {"ambientMusicMode","Music mode: Manual / Adaptive / Hybrid",17,0,2,false},
     {"ambientMusicStrength","Music reaction strength (%)",17,0,100,false},
+    {"ambientAtmosphereDirector","Dynamic music atmosphere",17,0,1,true},
+    {"ambientAtmosphereStrength","Atmosphere choreography (%)",17,0,100,false},
+    {"ambientBeatWaves","Spatial beat waves",17,0,1,true},
     {"ambientMusicSensitivity","Beat sensitivity (%)",17,0,100,false},
     {"ambientMusicSmoothing","Music smoothing (%)",17,0,100,false},
     {"ambientMusicAurora","Aurora music response (%)",17,0,100,false},
@@ -3505,6 +3508,9 @@ public:
             savedSettings_.erase("native26703Stage"); // retired diagnostic selector
             lm_defaults::seedFresh(savedSettings_);
             savedSettings_.try_emplace("ambientEnvironment","true");
+            savedSettings_.try_emplace("ambientAtmosphereDirector","true");
+            savedSettings_.try_emplace("ambientAtmosphereStrength","70");
+            savedSettings_.try_emplace("ambientBeatWaves","true");
             savedSettings_.try_emplace("cineEnabled","false");
             savedSettings_.try_emplace("cineDelay","30");
             savedSettings_.try_emplace("cineStyle","0");
@@ -4767,6 +4773,12 @@ private:
             lm_world3d::ambientReactivity=v=="true"||v=="1";
         } else if(k=="ambientMusicMode") {
             try{lm_world3d::ambientMusicMode=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="ambientAtmosphereDirector") {
+            lm_world3d::ambientAtmosphereDirector=v=="true"||v=="1";
+        } else if(k=="ambientAtmosphereStrength") {
+            try{lm_world3d::ambientAtmosphereStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientBeatWaves") {
+            lm_world3d::ambientBeatWaves=v=="true"||v=="1";
         } else if(k=="ambientMusicStrength") {
             try{lm_world3d::ambientMusicStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="ambientMusicSensitivity") {
@@ -5543,6 +5555,9 @@ private:
         if(k=="ambientGroundRadius")return lm_world3d::ambientGroundRadius;
         if(k=="ambientReactivity")return lm_world3d::ambientReactivity;
         if(k=="ambientMusicMode")return lm_world3d::ambientMusicMode.load();
+        if(k=="ambientAtmosphereDirector")return lm_world3d::ambientAtmosphereDirector.load();
+        if(k=="ambientAtmosphereStrength")return lm_world3d::ambientAtmosphereStrength.load();
+        if(k=="ambientBeatWaves")return lm_world3d::ambientBeatWaves.load();
         if(k=="ambientMusicStrength")return lm_world3d::ambientMusicStrength.load();
         if(k=="ambientMusicSensitivity")return lm_world3d::ambientMusicSensitivity.load();
         if(k=="ambientMusicSmoothing")return lm_world3d::ambientMusicSmoothing.load();

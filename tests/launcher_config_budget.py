@@ -133,8 +133,10 @@ beta4_music = {"ambientMusicMode", "ambientMusicStrength", "ambientMusicSensitiv
 assert beta4_music.issubset(ambient), f"Missing Beta4 music settings: {beta4_music - ambient}"
 beta4_colors = {f"ambient{effect}Color" for effect in ("Aurora","Nebula","Meteor","Constellation","Halo","Stream","Ground")}
 assert beta4_colors.issubset(ambient)
-assert len(ambient - beta4_music - beta4_colors) == 87, f"Expected 87 original Ambient controls, got {len(ambient - beta4_music - beta4_colors)}"
-assert len(ambient) == 105, f"Expected 105 Ambient controls, got {len(ambient)}"
+beta193_environment={"ambientAtmosphereDirector","ambientAtmosphereStrength","ambientBeatWaves"}
+assert beta193_environment.issubset(ambient)
+assert len(ambient - beta4_music - beta4_colors - beta193_environment) == 87, f"Expected 87 original Ambient controls, got {len(ambient - beta4_music - beta4_colors - beta193_environment)}"
+assert len(ambient) == 108, f"Expected 108 Ambient controls, got {len(ambient)}"
 assert "ambientAuroraRadius" in ambient
 import json
 sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
