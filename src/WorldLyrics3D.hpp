@@ -20,6 +20,7 @@
 #include "LyricsVisualizer.hpp"
 #include "AmbientEnvironment.hpp"
 #include "ReactiveAtmosphere.hpp"
+#include "AdaptiveCinematic.hpp"
 #include "LyraCinematic.hpp"
 #include "CinematicLyricsLayout.hpp"
 #include "CinematicTypography.hpp"
@@ -1543,7 +1544,16 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float playbackGain=lyra_ambient::fade(f.alpha);
  const float cineAmbientTarget=cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?(lyra_camera::get("cineVisualSync")&&lyra_camera::get("cineInstrumentDirector")?lyra_cine_type::ambientGain(lyra_cine_type::target(cinematic.cue),visibleCue):1.f-.30f*visibleCue):1.f;
  const float shotStrength=atmosphereEnabled&&cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?atmosphereStrength*.01f:0.f;
- const auto shotLook=f.shotBlend.update(lyra_atmosphere::shotLook(cinematic.valid?cinematic.shot:-1,visibleCue,lyra_cine_smart::density(atmosphereCue)/5.f,shotStrength),dt,reset);
+ auto shotTarget=lyra_atmosphere::shotLook(cinematic.valid?cinematic.shot:-1,visibleCue,lyra_cine_smart::density(atmosphereCue)/5.f,shotStrength);
+ if(shotStrength>0.f&&sharedCinematic&&lyra_camera::get("cineDirector")&&lyra_camera::get("cineStyle")==0&&lyra_camera::get("cineAudioAware")){
+  auto focus=lyra_cine_adaptive::focus(atmosphereCue);
+  // Only visible lyrics (including enabled letterbox text) compete for composition.
+  focus.lyrics*=std::max(visibleCue,atmosphereCue.hudLyrics?.7f:0.f);
+  const int adaptivePressure=f.tier==0?2:f.tier==1?1:0;
+  const auto look=lyra_cine_adaptive::target(focus,0.f,int(shotStrength*100.f),adaptivePressure);
+  shotTarget.sky*=look.sky;shotTarget.particles*=look.particles;shotTarget.ground*=look.ground;
+ }
+ const auto shotLook=f.shotBlend.update(shotTarget,dt,reset);
   f.cineAmbientGain+=(cineAmbientTarget-f.cineAmbientGain)*lyra_ambient::response(dt,.6f);
   const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain*f.cineAmbientGain*(1.f+(trackGain-1.f)*(ambientAtmosphereDirector.load()&&ambientReactivity.load()&&musicMode!=0?atmosphereStrength*.01f:0.f));
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
