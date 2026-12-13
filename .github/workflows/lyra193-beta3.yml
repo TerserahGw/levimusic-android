@@ -84,6 +84,8 @@ jobs:
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/cinematic_procedural_smoke.cpp -o /tmp/lyra-procedural && /tmp/lyra-procedural
       - name: Verify Beta1 shared music signal, timeline and shot scoring
         run: g++ -std=c++20 -Wall -Wextra -Werror -pthread tests/cinematic_intelligence_smoke.cpp -o /tmp/lyra-cine-intel && /tmp/lyra-cine-intel
+      - name: Verify non-destructive config migration
+        run: python3 tests/mod_config_migration_smoke.py
       - name: Verify dual packaging and LeviMC metadata
         run: python3 tests/levimc_package_smoke.py
       - name: Verify cinematic typography director

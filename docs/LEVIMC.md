@@ -14,3 +14,8 @@ Before Stable:
 No Beta release/tag is created by the artifact workflow.
 
 The client game dependency uses the five supported native profile families from the current README, with exact patch identifiers where known. The launcher resolves these against its instance version; exact native binary identity checks still apply. The icon is also declared in the native manifest for local mod lists.
+
+## Offline migration (optional)
+Stop Minecraft and the launcher, and back up the old config. Run `python scripts/migrate_mod_config.py OLD_CONFIG NEW_CONFIG` to preview, then append `--apply` to copy missing files. Existing target files are preserved; no source files are deleted. Resolve conflicts manually from your backup. Android permissions may require copying the folders to accessible storage first.
+
+The stable dual workflow is manual-only, restricted to work/1.9.3-stable and stable version markers. The release step runs only when explicitly selected. Device compatibility and catalog ingestion are separate tests.
