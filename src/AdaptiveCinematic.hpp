@@ -36,6 +36,10 @@ inline uint32_t blendRgb(uint32_t from,uint32_t to,float t){
  }
  return out;
 }
+// Only actually visible lyric surfaces may attenuate the cinematic look.
+inline float visibleLyricFocus(bool letterbox,float world,bool worldFresh){
+ return std::max(letterbox?1.f:0.f,worldFresh?unit(world):0.f);
+}
 inline float lyricHandoff(int cardAlpha){
  const float t=1.f-unit(float(cardAlpha)/96.f);
  return t*t*(3.f-2.f*t);

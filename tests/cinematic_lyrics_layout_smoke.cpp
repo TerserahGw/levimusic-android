@@ -23,4 +23,6 @@ int main(){
  assert(seasonalDate(2026,12,23)==0&&seasonalDate(2026,12,24)==1&&seasonalDate(2026,12,26)==1&&seasonalDate(2026,12,27)==0);
  assert(seasonalDate(2026,12,30)==0&&seasonalDate(2026,12,31)==2&&seasonalDate(2027,1,1)==2&&seasonalDate(2027,1,2)==0);
  assert(seasonalDate(2027,12,25)==0);
+ assert(std::isfinite(lyra_cine_lyrics::compositionLane(.32f,4.f,NAN,NAN)));
+ assert(lyra_cine_lyrics::compositionLane(.32f,100.f,4.f,1.f)==0.f);
 }

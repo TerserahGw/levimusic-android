@@ -116,6 +116,10 @@ struct ShotMemory {
    // instrumental/climax choice expressive without forcing a fixed path.
    const int signature=motionSignature(i);
    if(phase==Phase::Dense&&signature==5)score-=1.2f;
+   // Favor legible motion during vocal passages; avoid abrupt direction reversals.
+   if(phase==Phase::Vocal&&signature==5)score-=.65f;
+   if((phase==Phase::Dense||phase==Phase::Quiet)&&signature==6)score+=.45f;
+   if(phase==Phase::Climax&&signature==4)score+=.40f;
    if(phase==Phase::Instrumental&&(signature==1||signature==4))score+=.45f;
    for(int age=0;age<3;++age){const int last=recent[(cursor-1-age+int(recent.size()))%int(recent.size())];if(last>=0&&motionSignature(i)==motionSignature(last))score-=.30f*float(3-age);}
    if((phase==Phase::Quiet||phase==Phase::Dense)&&(i==7||i==19||i==25||i==26||i==30))score+=1.3f;

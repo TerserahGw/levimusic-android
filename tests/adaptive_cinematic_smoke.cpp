@@ -28,6 +28,10 @@ int main(){
  assert(blendRgb(0xff000000u,0xffffffffu,.5f)==0xff808080u);
  assert(blendRgb(0xff123456u,0xffabcdefu,0.f)==0xff123456u);
  assert(lyricHandoff(0)==1.f&&lyricHandoff(96)==0.f&&lyricHandoff(48)==.5f);
+ assert(visibleLyricFocus(false,.9f,false)==0.f);
+ assert(visibleLyricFocus(true,0.f,false)==1.f);
+ assert(visibleLyricFocus(false,.6f,true)==.6f);
+ assert(visibleLyricFocus(false,NAN,true)==0.f);
  AnchorRecovery recovery;
  for(int i=0;i<5;++i)assert(!recovery.update(1,true,0.f,0.f,100.f));
  assert(recovery.update(1,true,0.f,0.f,100.f));

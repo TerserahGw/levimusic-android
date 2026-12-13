@@ -24,6 +24,8 @@ class DirectorCore {
  lyra_cine_smart::PhaseLatch latch_{};
 public:
  void resetStory(){story_.reset();latch_={};}
+ // A cover card may hold a completed path, not restart it repeatedly.
+ static bool shouldAdvance(uint64_t age,uint64_t end,bool covered){return !covered&&age>=end;}
  Phase phase()const{return story_.phase;}
  int cursor()const{return bag_.cursor;}
  int count()const{return bag_.count;}
@@ -49,11 +51,14 @@ public:
  }
  Decision choose(uint32_t& seed,const lyra_cine_smart::Cue& cue,const lyra_music_signal::Sample& signal,uint64_t now,int previous,const Settings& s){
   Decision d;
+  auto effective=cue;
+  if(!s.audioAware){effective.audioValid=false;effective.energy=0.f;effective.onset=0.f;effective.futureEnergy=-1.f;}
   d.intelligent=s.intelligent&&s.group==0;
-  if(d.intelligent)story_.update(cue,now);
+  if(d.intelligent)story_.update(effective,now);
+  else resetStory();
   d.phase=story_.phase;
-  d.family=s.preferred>=0?s.preferred:(d.intelligent?story_.family(cue):lyra_cine_smart::preferredFamily(cue));
-  d.timeline=d.intelligent?plan(cue,signal,now,d.family):Timeline{};
+  d.family=s.preferred>=0?s.preferred:(d.intelligent?story_.family(effective):lyra_cine_smart::preferredFamily(effective));
+  d.timeline=d.intelligent?plan(effective,signal,now,d.family):Timeline{};
   if(d.timeline.beat>=0&&s.audioAware){
    const int64_t shifted=int64_t(d.timeline.beat)+std::clamp(s.beatDelayMs,0,500);
    d.timeline.beat=shifted<=std::numeric_limits<int>::max()&&(cue.trackDuration<=0||shifted<=cue.trackDuration)?int(shifted):-1;
@@ -61,7 +66,7 @@ public:
   d.shot=d.intelligent?memory_.select(seed,d.family,d.phase,s.terrainRestricted,previous,s.mood):bag_.next(seed,s.group,d.family);
   latch_.reset(d.family,now);
   const int duration=std::clamp(s.duration+int(lyra_cine::randomNext(seed)%7)-3,8,60);
-  const float pace=lyra_cine_smart::durationFactor(cue,s.dynamics)*(s.intelligent?lyra_cine_smart::phasePace(cue):1.f);
+  const float pace=lyra_cine_smart::durationFactor(effective,s.dynamics)*(d.intelligent?lyra_cine_smart::phasePace(effective):1.f);
   const int speed=std::clamp(int(std::lround(s.speed/pace)),50,200);
   d.duration=lyra_cine::shotDuration(duration,speed,lyra_cine::angularTravel(d.shot)*1.08f,4.5f);
   if(d.intelligent&&s.audioAware){

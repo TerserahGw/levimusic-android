@@ -14,7 +14,7 @@ struct Look {
 inline float effectGain(float gain,int strength){return 1.f+(gain-1.f)*std::clamp(strength,0,100)*.01f;}
 inline float effectAmount(float amount,int strength){return amount*std::clamp(strength,0,100)*.01f;}
 inline float motionDetail(float speed,bool glide){
- const float travel=unit((std::max(0.f,speed)-12.f)/30.f);
+ const float travel=unit((std::max(0.f,std::isfinite(speed)?speed:0.f)-12.f)/30.f);
  return 1.f-(glide?.55f:.28f)*travel;
 }
 // Reduce optional glow/trail detail rapidly during travel and restore it

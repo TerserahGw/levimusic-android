@@ -50,7 +50,8 @@ inline FxEnvelope fxEnvelope(float scale,float glyphWidth,float glyphHeight){
 // Reserve a safe lateral lane for the actual glyph width, including a
 // small FX margin. Long lines stay in frame rather than crossing the edge.
 inline float compositionLane(float preferred,float glyphWidth,float depth,float lens){
- const float space=std::max(0.f,.75f-finite(glyphWidth,0.f)/(2.f*std::max(.01f,depth*lens)));
+ const float safeDepth=std::max(.01f,finite(depth,4.f)*std::max(.01f,finite(lens,1.f)));
+ const float space=std::max(0.f,.75f-std::max(0.f,finite(glyphWidth,0.f))/(2.f*safeDepth));
  return std::clamp(finite(preferred,.32f),0.f,space);
 }
 inline float instrumentalSize(const Controls& c,bool adaptive,float animation=1.f){

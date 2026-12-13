@@ -101,4 +101,5 @@ int main(){
  w.update(20,true,.8f,0,0,0,.1f,false);w.update(21,true,.8f,0,0,0,.1f,false);assert(activeWaves(w)==1);
  w.update(1,true,.8f,0,0,0,.1f,false);assert(activeWaves(w)==0);
  assert(waveReserve(3,true)==144&&waveReserve(0,false)==0);
+ assert(lyra_atmosphere::motionDetail(NAN,true)==1.f);
 }

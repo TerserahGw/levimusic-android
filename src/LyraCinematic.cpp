@@ -552,9 +552,10 @@ void advanceTest(const Sample& s,uint64_t now){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
         const auto newTrack=trackReady.load();
+        const bool covered=lyra_camera::trackTransitionVisible();
         if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;test.director.resetStory();selectScene(now);}
         auto age=now-test.sceneSince;
-        if(cineDirector.load()&&cineStyle.load()==0&&!lyra_camera::trackTransitionVisible()){
+        if(cineDirector.load()&&cineStyle.load()==0&&!covered){
             const auto cue=currentCue(now);
             const int stable=test.director.earlyCut(cue,now,age,test.sceneMs,test.scene);
             if(stable>=0){
@@ -565,7 +566,7 @@ void advanceTest(const Sample& s,uint64_t now){
         const uint64_t travelEnd=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
         // Once the path has almost completed, hold its endpoint rather than
         // rescale the running progress (which would rewind the camera).
-        if(!test.phraseChecked&&age>=travelEnd){
+        if(!covered&&!test.phraseChecked&&age>=travelEnd){
             test.phraseChecked=true;
             if(cineSmartTiming.load()&&age<travelEnd+100){
                 lyra_music_signal::Sample signal{};
@@ -578,7 +579,7 @@ void advanceTest(const Sample& s,uint64_t now){
                 }
             }
         }
-        if(age>=test.sceneMs+overhead+test.phraseExtra){
+        if(lyra_cine_intel::DirectorCore::shouldAdvance(age,test.sceneMs+overhead+test.phraseExtra,covered)){
             selectScene(now);age=0;
         }
         const uint64_t end=test.sceneMs+(test.shotFade?test.sceneFade+lyra_cine::blackHoldMs:0);
@@ -712,9 +713,11 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const int adaptiveStrength=lyra_cine_adaptive::scaleStrength(cineDynamics.load(),moodStyle.motion);
  const bool timelineJump=test.adaptiveLook.ready&&(int64_t(motionCue.elapsed)-test.adaptiveLook.position>2500||int64_t(test.adaptiveLook.position)-motionCue.elapsed>250);
  const bool predict=adaptiveEnabled&&cinePredictBeat.load()&&adaptivePressure<2&&motionCue.audioValid&&!timelineJump;
- if(!predict||!musicFrame.tempoReady(now))test.prebeat=0.f;
+ if(!predict)test.prebeat=0.f;
+ else if(!musicFrame.tempoReady(now))test.prebeat=lyra_cine_adaptive::prebeatEnvelope(test.prebeat,0.f,dollyDt);
  else test.prebeat=lyra_cine_adaptive::prebeatEnvelope(test.prebeat,lyra_cine_adaptive::beatPreparation(motionCue,musicFrame,now),dollyDt);
- const auto adaptiveTarget=adaptiveEnabled?lyra_cine_adaptive::target(lyra_cine_adaptive::focus(motionCue),0.f,adaptiveStrength,adaptivePressure):lyra_cine_adaptive::Look{};
+ const float lyricFocus=lyra_cine_adaptive::visibleLyricFocus(letterboxVisible.load()&&motionCue.hudLyrics,test.lyricVisibility,cineLyrics.load()&&fresh(test.lyricTargetAt,now,300));
+ const auto adaptiveTarget=adaptiveEnabled?lyra_cine_adaptive::target(lyra_cine_adaptive::focus(motionCue,lyricFocus),0.f,adaptiveStrength,adaptivePressure):lyra_cine_adaptive::Look{};
  const auto adaptive=test.adaptiveLook.update(adaptiveTarget,motionCue.elapsed,dollyDt,!adaptiveEnabled||adaptivePressure>=2);
  const float instrumentDolly=cineInstrumentDirector.load()&&cineVisualSync.load()&&cineAudioAware.load()&&!directorReset?lyra_cine_type::instrumentalDolly(visualDirection,cineTypeMotion.load(),cameraPressure.load()):1.f;
  test.dolly=lyra_cine_smart::smooth(test.dolly,std::clamp(desiredDolly*instrumentDolly*adaptive.dolly,.88f,1.12f),dollyDt,100);
@@ -1189,7 +1192,7 @@ void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
 void finishTrackChange(){std::lock_guard lock(trackMutex);if(!trackStart.load()||trackReady.load())return;const auto now=millis();trackDeadline=now+1000;trackReady=now;++trackRevision;}
 void cancelTrackChange(){if(trackStart.load()||trackDeadline.load())clearTrack();}
-void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(!trackStart.load()||card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
+void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(!trackStart.load()||transitionAlpha(millis())<=0.f||card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.title==trackCard.title&&card.artist==trackCard.artist&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
 bool trackTransitionVisible(){return presentationLive(millis())&&transitionAlpha(millis())>.001f;}
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();if(visibility<=0.f){test.lyricTargetAt=0;test.lyricVisibility=0;test.lead.reset();return;}test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}
