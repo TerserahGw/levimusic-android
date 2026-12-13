@@ -80,15 +80,28 @@ inline int motionSignature(int shot){
  default:return 0; // orbit
  }
 }
+// Mood bias is deliberately smaller than safety and repetition penalties.
+inline float moodShotBias(int mood,int shot,Phase phase){
+ const int signature=motionSignature(shot),family=lyra_cine::family(shot);
+ const bool dense=phase==Phase::Dense;
+ switch(mood){
+ case 1:return signature==6||signature==3?.75f:signature==5?-.70f:0.f;
+ case 2:return dense?0.f:signature==2||signature==4?.70f:0.f;
+ case 3:return family==2||signature==1?.70f:signature==5?-.55f:0.f;
+ case 4:return dense?0.f:signature==1||signature==4?.80f:0.f;
+ case 5:return signature==6||signature==0?.65f:signature==5?-1.f:0.f;
+ default:return 0.f;
+ }
+}
 struct ShotMemory {
  std::array<int,6> recent{{-1,-1,-1,-1,-1,-1}};
  int cursor=0;
- int select(uint32_t& seed,int preferred,Phase phase,bool terrainRestricted,int previous){
+ int select(uint32_t& seed,int preferred,Phase phase,bool terrainRestricted,int previous,int mood=0){
   int best=-1;float bestScore=-std::numeric_limits<float>::infinity();
   for(int i=0;i<lyra_cine::shotCount;++i){
    if(i==previous)continue;
    const int family=lyra_cine::family(i);
-   float score=family==preferred?2.4f:0.f;
+   float score=(family==preferred?2.4f:0.f)+moodShotBias(mood,i,phase);
    for(int j=0;j<int(recent.size());++j)if(recent[j]==i){
     const int age=(cursor-1-j+int(recent.size()))%int(recent.size());
     score-=3.2f-.30f*age;
