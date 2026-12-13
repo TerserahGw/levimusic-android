@@ -4227,9 +4227,13 @@ private:
     }
     static bool canResetSettingsPage(int page){
         if(cameraSettingsPage(page))return lyra_camera::compatible();
-        for(const auto& row:quickSettings)
-            if(row.page==page&&!lm_defaults::ordinaryResetValue(row.key).empty())return true;
-        return false;
+        static const auto supported=[](){
+            std::array<bool,20> pages{};
+            for(const auto& row:quickSettings)
+                if(row.page>=0&&row.page<int(pages.size())&&!lm_defaults::ordinaryResetValue(row.key).empty())pages[size_t(row.page)]=true;
+            return pages;
+        }();
+        return page>=0&&page<int(supported.size())&&supported[size_t(page)];
     }
     bool resetOrdinarySettings(std::string_view selection,int page=-1){
         // Native whitelist; never accept reset values from the WebView.
@@ -6519,25 +6523,25 @@ private:
             const std::vector<lm_timing::WordCue>* wordCues=nullptr;
             int worldIndex=-1;
             int cueStart=std::max(0,visualElapsed-500),cueEnd=visualElapsed+3000;
-            // Find the last active cue first; do not scan word timestamps of every past line.
-            for(size_t remaining=visualLyrics.size();remaining>0;--remaining){
-                const size_t i=remaining-1;
+            // Lyrics snapshots are timestamp ordered; select the last cue at or
+            // before playback position, including equal-timestamp groups.
+            const auto activeWorld=std::upper_bound(visualLyrics.begin(),visualLyrics.end(),visualElapsed,
+                [](int value,const Lyric& item){return value<item.ms;});
+            if(activeWorld!=visualLyrics.begin()){
+                const auto i=size_t(activeWorld-visualLyrics.begin()-1);
                 const auto& item=visualLyrics[i];
-                if(item.ms<=visualElapsed){
-                    worldIndex=int(i);
-                    worldLine=item.line;
-                    wordCues=&item.words;
-                    cueStart=item.ms;
-                    cueEnd=i+1<visualLyrics.size()?visualLyrics[i+1].ms:
-                        (visualTotal>item.ms?visualTotal:item.ms+3500);
-                    int lastStart=-1,lastEnd=-1;
-                    for(const auto& word:item.words)if(word.endMs>lastEnd){lastStart=word.startMs;lastEnd=word.endMs;}
-                    // LRC line-only timing is not evidence of an instrumental break.
-                    // An explicit final end is used only with an upcoming cue.
-                    const int explicitEnd=i+1<visualLyrics.size()?item.endMs:0;
-                    cueEnd=lm_lyrics_experience::vocalEnd(item.ms,cueEnd,explicitEnd,lastStart,lastEnd);
-                    break;
-                }
+                worldIndex=int(i);
+                worldLine=item.line;
+                wordCues=&item.words;
+                cueStart=item.ms;
+                cueEnd=i+1<visualLyrics.size()?visualLyrics[i+1].ms:
+                    (visualTotal>item.ms?visualTotal:item.ms+3500);
+                int lastStart=-1,lastEnd=-1;
+                for(const auto& word:item.words)if(word.endMs>lastEnd){lastStart=word.startMs;lastEnd=word.endMs;}
+                // LRC line-only timing is not evidence of an instrumental break.
+                // An explicit final end is used only with an upcoming cue.
+                const int explicitEnd=i+1<visualLyrics.size()?item.endMs:0;
+                cueEnd=lm_lyrics_experience::vocalEnd(item.ms,cueEnd,explicitEnd,lastStart,lastEnd);
             }
             // During a real instrumental gap, replace the expired vocal line
             // with a gentle musical interlude instead of leaving stale words.
