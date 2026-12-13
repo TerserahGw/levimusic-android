@@ -26,6 +26,20 @@ inline float prebeatEnvelope(float current,float target,float dtMs){
  current=unit(current);target=unit(target);
  return current+(target-current)*(1.f-std::exp(-dt/(target>current?45.f:150.f)));
 }
+// Cover metadata may arrive after the card is visible. Interpolate RGB in
+// bounded storage; no new images, render hooks or per-frame allocations.
+inline uint32_t blendRgb(uint32_t from,uint32_t to,float t){
+ t=unit(t);uint32_t out=0xff000000u;
+ for(unsigned shift: {0u,8u,16u}){
+  const float a=float((from>>shift)&255u),b=float((to>>shift)&255u);
+  out|=uint32_t(std::lround(a+(b-a)*t))<<shift;
+ }
+ return out;
+}
+inline float lyricHandoff(int cardAlpha){
+ const float t=1.f-unit(float(cardAlpha)/96.f);
+ return t*t*(3.f-2.f*t);
+}
 struct Focus {float lyrics=0.f, spectacle=0.f, anticipation=0.f;};
 inline Focus focus(const lyra_cine_smart::Cue& c){
  const float density=c.timed&&c.vocal?unit(lyra_cine_smart::density(c)/5.f):0.f;
