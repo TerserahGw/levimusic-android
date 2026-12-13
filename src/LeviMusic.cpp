@@ -7,6 +7,7 @@
 #include "CinematicTypography.hpp"
 #include "HudLyricLayout.hpp"
 #include "DefaultSettings.hpp"
+#include "SettingsReset.hpp"
 #include "LyraMigration.hpp"
 #include "LyraLibraryStorage.hpp"
 #include "LyraRecommendations.hpp"
@@ -3034,6 +3035,7 @@ class LeviMusic {
     std::string webSession_; // game-process lifetime only, never persisted to disk
     mutable std::mutex settingsFileMu_;
     bool settingsWritePending_=true; // guarded by settingsFileMu_
+    inline static thread_local bool deferSettingWrites_=false;
     std::atomic<int> hudLyricReadingSize_{70},hudLyricTransition_{270},hudLyricSlide_{20},hudLyricMaxChars_{70},hudLyricCorner_{50},hudPanelOpacity_{100};
     std::atomic<bool> animation_{true};
     std::atomic<bool> browserEnabled_{false},worldLyrics3D_{true},romanizeLyrics_{true};
@@ -3357,6 +3359,7 @@ public:
             return extensionCommand("extensionSet",setting,value);
         }
         if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"||action=="extensionStream"||action=="extensionPriority"||action=="extensionProbe"))return extensionCommand(action,setting,value);
+        if(web&&action=="resetOrdinarySettings")return setting=="confirm"&&resetOrdinarySettings(value);
         if(web&&action=="resetCameraPage"){
             if(value!="confirm"||setting.size()!=2||setting[0]!='2'||setting[1]<'0'||setting[1]>'6')return false;
             return resetCameraPage(20+setting[1]-'0');
@@ -3821,7 +3824,7 @@ private:
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
-            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage";});
+            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings";});
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
         }catch(...){}
@@ -3879,7 +3882,7 @@ private:
         }
         webVisible_=false;webAttempted_=false;webSearchWanted_=false;
         if(releaseClass)webStopping_=false;
-        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage";});
+        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings";});
     }
     void tickWebPanel() {
         bool opened,search,canOpen;
@@ -3891,7 +3894,7 @@ private:
         }
         // Commit accepted settings even when the panel closes before the draw tick.
         for(auto& cmd:pending){
-            if(cmd.action!="setting"&&cmd.action!="resetCameraPage"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
+            if(cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
             try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
             catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
         }
@@ -3970,7 +3973,8 @@ private:
         const auto it=savedSettings_.find(std::string(k));
         if(!settingsWritePending_&&it!=savedSettings_.end()&&it->second==v)return;
         savedSettings_[std::string(k)]=std::string(v);
-        writeSettingsLocked();
+        settingsWritePending_=true;
+        if(!deferSettingWrites_)writeSettingsLocked();
     }
     void writeSettingsLocked(){
         settingsWritePending_=true;
@@ -4220,6 +4224,46 @@ private:
             lyricPending_=true;
         }
         lyricCv_.notify_one();
+    }
+    static bool canResetSettingsPage(int page){
+        if(cameraSettingsPage(page))return lyra_camera::compatible();
+        for(const auto& row:quickSettings)
+            if(row.page==page&&!lm_defaults::ordinaryResetValue(row.key).empty())return true;
+        return false;
+    }
+    bool resetOrdinarySettings(std::string_view selection,int page=-1){
+        // Native whitelist; never accept reset values from the WebView.
+        std::vector<const SettingRow*> selected;
+        if(page>=0){
+            for(const auto& row:quickSettings)
+                if(row.page==page&&!lm_defaults::ordinaryResetValue(row.key).empty())selected.push_back(&row);
+        }else{
+            if(selection.empty()||selection.size()>2048)return false;
+            while(!selection.empty()){
+                const auto comma=selection.find(',');
+                const auto key=selection.substr(0,comma);
+                if(!lm_defaults::ordinaryResetValue(key).empty()){
+                    const auto it=std::find_if(quickSettings.begin(),quickSettings.end(),[&](const SettingRow& row){return key==row.key;});
+                    if(it!=quickSettings.end()&&std::find(selected.begin(),selected.end(),&*it)==selected.end())selected.push_back(&*it);
+                }
+                if(comma==selection.npos)break;
+                selection.remove_prefix(comma+1);
+            }
+        }
+        if(selected.empty()||selected.size()>64||deferSettingWrites_)return false;
+        bool ok=true;
+        deferSettingWrites_=true;
+        try{
+            for(const auto* row:selected){
+                const auto v=lm_defaults::ordinaryResetValue(row->key);
+                const int n=row->toggle?int(v=="true"):std::stoi(std::string(v));
+                if(n<row->low||n>row->high){ok=false;continue;}
+                if(quickValue(*row)!=n)setConfig(row->key,v);
+            }
+        }catch(...){ok=false;}
+        deferSettingWrites_=false;
+        {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
+        return ok;
     }
     bool resetCameraPage(int page){
         if(!cameraSettingsPage(page)||!lyra_camera::compatible())return false;
@@ -5840,11 +5884,11 @@ private:
             if(l.close.contains(e.x,e.y)||!l.outer.contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);settingsOpen_=false;cameraResetPage_=-1;bindingAction_=-1;classicExtensionEdit_=-1;typing_=false;}
                 pl::input::hideKeyboard();
-            }else if(cameraSettingsPage(settingsPage)&&lyra_camera::compatible()&&settingsResetCamera(l).contains(e.x,e.y)){
+            }else if(canResetSettingsPage(settingsPage)&&settingsResetCamera(l).contains(e.x,e.y)){
                 bool confirmed=false;const auto now=std::chrono::steady_clock::now();
                 {std::lock_guard lock(mu_);confirmed=cameraResetPage_==settingsPage&&now<cameraResetUntil_;
                     cameraResetPage_=confirmed?-1:settingsPage;cameraResetUntil_=now+std::chrono::seconds(4);}
-                if(confirmed)resetCameraPage(settingsPage);
+                if(confirmed){if(cameraSettingsPage(settingsPage))resetCameraPage(settingsPage);else resetOrdinarySettings({},settingsPage); }
             }else if(settingsAdvanced(l).contains(e.x,e.y)){
                 {std::lock_guard lock(mu_);settingsOpen_=false;open_=false;
                     panelToggled_=std::chrono::steady_clock::now();}
@@ -6808,10 +6852,10 @@ private:
                 text(content.x+content.w-104*u,content.y+content.h-5*u,
                     "SCROLL "+std::to_string(settingsScroll+1)+" / "+
                     std::to_string(categoryCount),8.7f*u,C_DIM,22);
-            if(cameraSettingsPage(settingsPage)&&lyra_camera::compatible()){
+            if(canResetSettingsPage(settingsPage)){
                 bool confirming=false;{std::lock_guard lock(mu_);confirming=cameraResetPage_==settingsPage&&std::chrono::steady_clock::now()<cameraResetUntil_;}
                 const Rect reset=settingsResetCamera(l);box(reset,withAlpha(confirming?ambientAccent:ambientCard,238),9.f);
-                text(reset.x+10*u,reset.y+20*u,confirming?"TAP TO CONFIRM":"RESET THIS SECTION",9.5f*u,C_TEXT,23);
+                text(reset.x+10*u,reset.y+20*u,confirming?"TAP TO CONFIRM":"RESET PREFERENCES",9.5f*u,C_TEXT,23);
             }
             const Rect advanced=settingsAdvanced(l);
             box(advanced,withAlpha(ambientCard,238),9.f);
