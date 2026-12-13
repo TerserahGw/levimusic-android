@@ -1,6 +1,6 @@
 # LeviMC Android distribution
 
-The beta workflow produces separate .levipack and .mcmod artifacts from the same ARM64 preload-native library. Choose one; never install both. The catalog requires a safe mod directory name, so .mcmod uses Aurelis-Lyra while the legacy .levipack retains Aurelis Lyra. Back up settings, library and offline music before switching formats; the launcher may treat them as different installations. Do not delete the old config until verified.
+The dual-package workflow produces separate .levipack and .mcmod artifacts from the same ARM64 preload-native library. Choose one; never install both. The catalog requires a safe mod directory name, so .mcmod uses Aurelis-Lyra while the legacy .levipack retains Aurelis Lyra. Back up settings, library and offline music before switching formats; the launcher may treat them as different installations. Do not delete the old config until verified.
 
 The root lip.toml targets client/android-arm64 only. This is not a Windows or LeviLamina server mod. The provided icon is a 128x128 JPEG thumbnail of the author's artwork. The catalog logo resolves from the matching release tag.
 
@@ -18,4 +18,4 @@ The client game dependency uses the five supported native profile families from 
 ## Offline migration (optional)
 Stop Minecraft and the launcher, and back up the old config. Run `python scripts/migrate_mod_config.py OLD_CONFIG NEW_CONFIG` to preview, then append `--apply` to copy missing files. Existing target files are preserved; no source files are deleted. Resolve conflicts manually from your backup. Android permissions may require copying the folders to accessible storage first.
 
-The stable dual workflow is manual-only, restricted to work/1.9.3-stable and stable version markers. The release step runs only when explicitly selected. Device compatibility and catalog ingestion are separate tests.
+The stable dual workflow validates pushes to work/1.9.3-stable and supports manual dispatch; it requires stable version markers. The release step runs only when explicitly selected. Device compatibility and catalog ingestion are separate tests.
