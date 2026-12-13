@@ -20,6 +20,12 @@ int main(){
  const auto look=phaseLook(P::Climax,100,true);
  assert(clockGain(1,look,.5f,.5f)>clockGain(0,look,.5f,.5f));
  assert(shotFocus(12,0,0)>shotFocus(6,1,1));
+ const auto g=groundLook(look,1,1,1,1);
+ assert(g.radius>1&&g.radius<1.12f&&g.height>1&&g.width>1);
+ const auto neutral=groundLook(look,1,1,1,0);
+ assert(neutral.radius==1&&neutral.height==1&&neutral.width==1&&neutral.rotation==1);
+ assert(clockStep(2,.1f,1)>2&&clockStep(2,0,1)==2);
+ assert(timelineJump(100,3000)&&timelineJump(1000,200)&&!timelineJump(100,200));
  assert(std::abs(auroraFold(1,2,1,24,1,1))<=.0491f);
  assert(waveGroundY(10,9.5f,true)>9.5f&&waveGroundY(10,4,true)>10);
  Waves w;w.update(1,true,.8f,0,0,0,.1f,false);

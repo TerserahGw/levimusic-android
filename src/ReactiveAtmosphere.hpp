@@ -63,6 +63,15 @@ inline float nebulaPulse(float clock,float seed,float bass,float build){
 inline float particleLift(float phase,float clock,float treble,float beat){
  return (.025f+.08f*unit(treble))*std::sin(phase+clock*.85f)+.06f*unit(beat);
 }
+struct GroundLook {float radius=1.f,height=1.f,width=1.f,rotation=1.f;};
+inline GroundLook groundLook(const Look& look,float bass,float mid,float beat,float strength){
+ const float g=unit(strength);
+ return {1.f+g*(.07f*unit(bass)+.045f*unit(beat)),1.f+g*(.17f*unit(mid)+.08f*unit(beat)),1.f+g*.18f*unit(bass),1.f+g*(look.flow-1.f)*.65f};
+}
+inline float clockStep(float clock,float dt,float speed){
+ return clock+std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)*std::clamp(std::isfinite(speed)?speed:0.f,0.f,5.f);
+}
+inline bool timelineJump(int prior,int current){return prior>=0&&current>=0&&(int64_t(current)-prior>2200||int64_t(prior)-current>300);}
 inline float shotFocus(int shot,float visible,float density){
  if(shot<0)return 1.f;
  const int family=shot<24?shot/6:(shot-24)%4;
