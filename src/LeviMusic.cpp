@@ -3821,7 +3821,7 @@ private:
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
-            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting";});
+            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage";});
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
         }catch(...){}
@@ -3879,7 +3879,7 @@ private:
         }
         webVisible_=false;webAttempted_=false;webSearchWanted_=false;
         if(releaseClass)webStopping_=false;
-        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting";});
+        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage";});
     }
     void tickWebPanel() {
         bool opened,search,canOpen;
@@ -3891,7 +3891,7 @@ private:
         }
         // Commit accepted settings even when the panel closes before the draw tick.
         for(auto& cmd:pending){
-            if(cmd.action!="setting"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
+            if(cmd.action!="setting"&&cmd.action!="resetCameraPage"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
             try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
             catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
         }
