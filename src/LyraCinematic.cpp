@@ -684,7 +684,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const float desiredDolly=cineAudioAware.load()?std::clamp(lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load())-lyra_cine_smart::beatDolly(motionCue,cineBeatMotion.load())-test.rhythm.dolly(cineBassImpact.load()),.88f,1.12f):1.f;
  const auto motionStamp=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
  const float dollyDt=test.aimAt&&motionStamp>=test.aimAt?std::clamp(float(motionStamp-test.aimAt)*.001f,0.f,100.f):0.f;
- const bool directorReset=!playingMusic.load()||trackTransitionVisible();
+ const bool directorReset=!playingMusic.load()||uiBlocked.load()||lyra_camera::trackTransitionVisible();
  const auto visualDirection=test.visualDirector.update(motionCue,dollyDt,directorReset);
  const float instrumentDolly=cineInstrumentDirector.load()&&cineVisualSync.load()&&cineAudioAware.load()&&!directorReset?lyra_cine_type::instrumentalDolly(visualDirection,cineTypeMotion.load(),cameraPressure.load()):1.f;
  test.dolly=lyra_cine_smart::smooth(test.dolly,std::clamp(desiredDolly*instrumentDolly,.88f,1.12f),dollyDt,100);
