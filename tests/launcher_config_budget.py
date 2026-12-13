@@ -150,7 +150,7 @@ print("Ambient Environment: internal controls and default-on wiring verified")
 
 # Beta1 camera settings remain internal and are gated on a verified native build.
 cine=set(re.findall(r'\{"(cine[^"]+)"\s*,',source))
-assert len(cine)==67 and cine.isdisjoint(keys)
+assert len(cine)==71 and cine.isdisjoint(keys)
 assert 'cineBeatDelay' in cine
 assert {'cineTrackTransition','cineTrackDuration','cineTrackCover','cineTrackAmbient','cineTrackStyle'}.issubset(cine)
 assert {'cineDirector','cineAdaptiveComposition','cineFx','cineFxScale','cineFxIntensity','cineInstrumentIntensity','cineBeatMotion','cineEnvironmentAware'}.issubset(cine)
@@ -162,7 +162,7 @@ assert 'im.profile->name!="1.26.70.3"' in native
 assert 'exactIdentity.load()&&value!=0' in native
 assert 'ready.load()&&requested.load()&&active.load()' in native
 assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineDynamicBars","cineInstrumentDirector","cineVisualSync"}.issubset(cine)
-print("Cinematic settings: 67 internal controls, exact profile and default-off gate")
+print("Cinematic settings: 71 internal controls, exact profile and default-off gate")
 
 assert '"CAMERA SETTINGS"' in source and 'Camera Settings' in ui
 assert '"cineEnabled","Cinematic AFK View (Experimental)",20,' in source
