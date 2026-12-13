@@ -4223,16 +4223,29 @@ private:
     }
     bool resetCameraPage(int page){
         if(!cameraSettingsPage(page)||!lyra_camera::compatible())return false;
+        // Camera defaults never arm or manually trigger the experimental camera.
+        // Apply runtime values first, then commit the section in one atomic file replacement.
+        std::vector<std::pair<std::string,std::string>> updates;
         for(const auto& row:quickSettings){
             if(row.page!=page)continue;
             const std::string_view key=row.key;
             for(const auto& def:lm_defaults::cameraProfile)if(key==def[0]){
                 const int n=row.toggle?int(std::string_view(def[1])=="true"):std::stoi(def[1]);
-                if(lyra_camera::get(key)!=n)setConfig(key,def[1]);
-                else persistSetting(key,def[1]);
+                if(n<row.low||n>row.high)return false;
+                if(lyra_camera::get(key)!=n&&!lyra_camera::set(key,n))return false;
+                const int actual=lyra_camera::get(key);
+                updates.emplace_back(row.key,row.toggle?(actual?"true":"false"):std::to_string(actual));
                 break;
             }
         }
+        if(updates.empty())return false;
+        std::lock_guard lock(settingsFileMu_);
+        bool changed=settingsWritePending_;
+        for(const auto& [key,value]:updates){
+            const auto it=savedSettings_.find(key);
+            if(it==savedSettings_.end()||it->second!=value){savedSettings_[key]=value;changed=true;}
+        }
+        if(changed)writeSettingsLocked();
         return true;
     }
     void setConfig(std::string_view k,std::string_view v){
