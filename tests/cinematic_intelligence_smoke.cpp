@@ -36,6 +36,14 @@ int main(){
  settings.group=2;auto manual=director.choose(directorSeed,c,s,1350,first.shot,settings);assert(lyra_cine::family(manual.shot)==1&&!manual.intelligent);
  director.resetStory();assert(director.phase()==lyra_cine_smart::Phase::Neutral);
  assert(lyra_cine_intel::motionSignature(5)==lyra_cine_intel::motionSignature(12));assert(lyra_cine_intel::motionSignature(7)!=lyra_cine_intel::motionSignature(15));
+ using lyra_cine_intel::moodShotBias;
+ using Phase=lyra_cine_intel::Phase;
+ assert(moodShotBias(0,5,Phase::Build)==0.f);
+ assert(moodShotBias(1,19,Phase::Quiet)>moodShotBias(1,23,Phase::Quiet));
+ assert(moodShotBias(2,6,Phase::Climax)>0.f&&moodShotBias(2,6,Phase::Dense)==0.f);
+ assert(moodShotBias(3,12,Phase::Instrumental)>0.f);
+ assert(moodShotBias(4,5,Phase::Build)>0.f);
+ assert(moodShotBias(5,23,Phase::Quiet)<0.f);
  lyra_cine_intel::ShotMemory memory;uint32_t seed=17;int last=-1;
  for(int i=0;i<200;++i){int shot=memory.select(seed,2,lyra_cine_smart::Phase::Intro,false,last);assert(shot>=0&&shot<lyra_cine::shotCount&&shot!=last);last=shot;}
 }
