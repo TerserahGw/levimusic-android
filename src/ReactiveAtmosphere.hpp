@@ -118,13 +118,34 @@ inline float shotFocus(int shot,float visible,float density){
  const int family=shot<24?shot/6:(shot-24)%4;
  return std::clamp((family==2?1.12f:family==1?.86f:1.f)*(1.f-.22f*unit(visible)-.10f*unit(density)),.68f,1.12f);
 }
+struct ShotLook {
+ float sky=1.f,particles=1.f,ground=1.f;
+};
+inline ShotLook shotLook(int shot,float lyricVisibility,float density,float strength){
+ if(shot<0)return {};
+ const int family=shot<24?shot/6:(shot-24)%4;
+ const float g=unit(strength),v=unit(lyricVisibility),d=unit(density);
+ const float sky=family==2?1.12f:family==1?.82f:1.f;
+ const float particles=family==1?.75f:family==3?1.08f:.95f;
+ const float ground=family==2?.92f:family==3?1.08f:1.f;
+ return {1.f+g*(sky-1.f-.10f*v),1.f+g*(particles-1.f-.17f*v-.07f*d),1.f+g*(ground-1.f-.08f*v)};
+}
+struct ShotBlend {
+ ShotLook value{};
+ ShotLook update(ShotLook t,float dt,bool reset){
+  if(reset){value=t;return value;}
+  const float k=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)/.48f);
+  value.sky+=(t.sky-value.sky)*k;value.particles+=(t.particles-value.particles)*k;value.ground+=(t.ground-value.ground)*k;
+  return value;
+ }
+};
 struct Director {
  Look value{};PhaseHold phase;int position=-1;bool ready=false;
- Look update(const lyra_cine_smart::Cue& c,int strength,bool enabled,float dt,bool reset){
+ Look update(const lyra_cine_smart::Cue& c,int strength,bool enabled,float dt,bool reset,bool trackChanged=false){
   const bool discontinuity=reset||!ready||int64_t(c.elapsed)-position>2200||int64_t(position)-c.elapsed>300;
-  const auto selected=phase.update(enabled?lyra_cine_smart::phase(c):lyra_cine_smart::Phase::Neutral,dt,discontinuity||!enabled);
+  const auto selected=phase.update(enabled?lyra_cine_smart::phase(c):lyra_cine_smart::Phase::Neutral,dt,discontinuity||trackChanged||!enabled);
   const auto t=phaseLook(selected,strength,enabled);
-  if(discontinuity){value=t;ready=true;}
+  if(discontinuity&&(!trackChanged||!ready)){value=t;ready=true;}
   else {
    const float a=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)/.75f);
    auto f=[&](float& x,float y){x+=(y-x)*a;};
