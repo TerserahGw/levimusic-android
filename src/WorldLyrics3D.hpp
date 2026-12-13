@@ -1546,9 +1546,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float shotStrength=atmosphereEnabled&&cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?atmosphereStrength*.01f:0.f;
  auto shotTarget=lyra_atmosphere::shotLook(cinematic.valid?cinematic.shot:-1,visibleCue,lyra_cine_smart::density(atmosphereCue)/5.f,shotStrength);
  if(shotStrength>0.f&&sharedCinematic&&lyra_camera::get("cineOrchestrate")&&lyra_camera::get("cineDirector")&&lyra_camera::get("cineStyle")==0&&lyra_camera::get("cineAudioAware")){
-  auto focus=lyra_cine_adaptive::focus(atmosphereCue);
   // Only visible lyrics (including enabled letterbox text) compete for composition.
-  focus.lyrics*=std::max(visibleCue,atmosphereCue.hudLyrics?.7f:0.f);
+  const bool bars=lyra_camera::get("cineBars")!=0;
+  const bool lyricSurface=atmosphereCue.hudLyrics&&(bars?lyra_camera::get("cineLetterLyrics")!=0:lyra_camera::get("cineHideHud")==0);
+  const auto focus=lyra_cine_adaptive::focus(atmosphereCue,std::max(visibleCue,lyricSurface?.7f:0.f));
   const int adaptivePressure=f.tier==0?2:f.tier==1?1:0;
   const auto style=lyra_cine_adaptive::style(lyra_camera::get("cineMoodStyle"));
   const auto look=lyra_cine_adaptive::target(focus,0.f,lyra_cine_adaptive::scaleStrength(int(shotStrength*100.f),style.environment),adaptivePressure);
