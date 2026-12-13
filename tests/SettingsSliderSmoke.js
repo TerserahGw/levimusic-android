@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('webui/index.html','utf8');
-const setting=(name)=>{const line=html.split('\n').find(v=>v.startsWith('allSettings.set("'+name+'",'));assert(line,name);return JSON.parse(line.slice(line.indexOf(',')+1,line.lastIndexOf(')')));};
+const setting=(name)=>{const line=html.split('\n').find(v=>v.trimStart().startsWith('allSettings.set("'+name+'",'));assert(line,name);return JSON.parse(line.slice(line.indexOf(',')+1,line.lastIndexOf(')')));};
 assert.deepStrictEqual(setting('globalVisualQuality')[3],['Low','Medium','High','Custom','Ultra']);
 assert.strictEqual(setting('lyricQualityProfile')[3][4],'Ultra');
 assert.strictEqual(setting('lyricFxQuality')[3][3],'Ultra');
