@@ -695,7 +695,8 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const int adaptivePressure=cameraPressure.load();
  const auto moodStyle=lyra_cine_adaptive::style(adaptiveEnabled?cineMoodStyle.load():0);
  const int adaptiveStrength=lyra_cine_adaptive::scaleStrength(cineDynamics.load(),moodStyle.motion);
- const bool predict=adaptiveEnabled&&cinePredictBeat.load()&&adaptivePressure<2&&motionCue.audioValid;
+ const bool timelineJump=test.adaptiveLook.ready&&(int64_t(motionCue.elapsed)-test.adaptiveLook.position>2500||int64_t(test.adaptiveLook.position)-motionCue.elapsed>250);
+ const bool predict=adaptiveEnabled&&cinePredictBeat.load()&&adaptivePressure<2&&motionCue.audioValid&&!timelineJump;
  if(!predict||!musicFrame.tempoReady(now))test.prebeat=0.f;
  else test.prebeat=lyra_cine_adaptive::prebeatEnvelope(test.prebeat,lyra_cine_adaptive::beatPreparation(motionCue,musicFrame,now),dollyDt);
  const auto adaptiveTarget=adaptiveEnabled?lyra_cine_adaptive::target(lyra_cine_adaptive::focus(motionCue),0.f,adaptiveStrength,adaptivePressure):lyra_cine_adaptive::Look{};
