@@ -3264,7 +3264,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float fittedLane=lyra_cine_lyrics::compositionLane(lane,glyphWidth*scale,depth,cineControls.lens);
                 anchor=anchor+cineRight*(cineControls.side*depth*(fittedLane-lane)*cineControls.lens);
             }
-            anchor=anchor+cineRight*(phrasePose.offset*depth*cineControls.lens);
+            // Reserve horizontal clearance for motion as well as the final glyph footprint.
+            const float motionLane=lyra_cine_lyrics::compositionLane(.45f,glyphWidth*scale*1.16f,depth,cineControls.lens);
+            const float finalLane=std::clamp(dot(anchor-cineCam,cineRight)/std::max(.01f,depth*cineControls.lens)+phrasePose.offset,-motionLane,motionLane);
+            anchor=anchor+cineRight*(finalLane*depth*cineControls.lens-dot(anchor-cineCam,cineRight));
             if(panel.cinePlacement<0||(!leaving&&panel.cineRequestedMode!=cineMode)){
                 panel.cineRequestedMode=cineMode;
                 panel.cinePlacement=lyra_cine_smart::placement(cineMode,family,cineChance,panel.partIndex,std::max(0.f,cineDensity),panel.experienceStage!=0,uint32_t(panel.cueStart));
@@ -3557,12 +3560,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         Vec3 target{};float sum=0.f;
         for(const auto& panel:scene.panels){
             if(panel.reading||!panel.drawSelected||!panel.cineWorldReady||panel.cineDrawStamp!=now||panel.experienceStage!=0)continue;
-            const float w=panel.cineDrawWeight*panel.visibleAlpha*(panel.partIndex==currentPart?1.f:.25f);
+            const bool sung=panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
+            const float w=panel.cineDrawWeight*panel.visibleAlpha*(sung?1.f:panel.partIndex==currentPart?.65f:.18f);
             if(w<.01f)continue;
             target=target+panel.cineDrawAnchor*w;
             sum+=w;
         }
         if(sum>.01f){target=target*(1.f/sum);lyra_camera::targetLyrics(target.x,target.y,target.z,std::min(1.f,sum));}
+        else lyra_camera::targetLyrics(0,0,0,0);
     }
     if(previewPixels){
         float width=0.f,maxHeight=0.f;

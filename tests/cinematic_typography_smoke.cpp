@@ -27,6 +27,17 @@ int main(){
  assert(still.scale==1&&still.offset==0&&still.tilt==0);
  const auto entry=phraseMotion(d,3,1,0,0,65,0);
  assert(entry.scale<1&&std::abs(entry.offset)<=.07f);
+ RasterQualityLatch quality;
+ assert(quality.update(2,100,false)==2);
+ assert(quality.update(1,100,false)==1);
+ assert(quality.update(2,100,false)==1);
+ assert(quality.update(2,200,false)==2);
+ CorridorMotion corridor;
+ const auto first=corridor.update({.3f,0.f},16,false);
+ assert(first.x>0.f&&first.x<.3f);
+ assert(corridor.update({},16,false).x<first.x);
+ assert(corridor.update({.3f,0.f},16,true).x==0.f);
+ assert(instrumentalDolly(d,100,2)==1.f);
  AnchorGate gate;
  assert(gate.update(1,3,false,true,100)==0);
  assert(gate.update(1,3,false,true,100)==0);
@@ -40,7 +51,7 @@ int main(){
  assert(rowSpacing(d,65,0)>=.24f);assert(barScale(d,true)>1.f);assert(barScale(d,true,1.f)>barScale(d,true,0.f));
  assert(rowSlot(-1)==2&&rowSlot(0)==0&&rowSlot(3)==0);
  c.vocal=false;c.next=1000;c.elapsed=500;d=director.update(c,16,true);
- assert(d.instrument==1&&d.anticipation>0);assert(instrumentGain(d)>1);assert(instrumentHandoff(d)<1.f&&instrumentHandoff(d)>=.65f);
+ assert(d.instrument==1&&d.anticipation>0);assert(instrumentGain(d)>1);assert(instrumentHandoff(d)<1.f&&instrumentHandoff(d)>=.65f);assert(instrumentalDolly(d,100,0)>1.f);
  assert(ambientGain(d,1)>=.70f&&ambientGain(d,0)<=1.12f);
  c.audioValid=false;c.energy=std::numeric_limits<float>::quiet_NaN();c.elapsed=4000;
  d=director.update(c,16,false);assert(d.energy==0&&d.accent==0&&d.anticipation==0);

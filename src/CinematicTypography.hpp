@@ -100,6 +100,15 @@ inline int rasterTier(int quality,int pressure,bool cinematic){
  if(!cinematic||pressure>=2||quality==1)return 0;
  return pressure==0&&quality>=3?2:1;
 }
+// Upgrade on cue boundaries only; promptly degrade under sustained pressure.
+struct RasterQualityLatch {
+ int tier=0,cue=-1;bool initialized=false;
+ int update(int wanted,int nextCue,bool reset){
+  wanted=std::clamp(wanted,0,2);
+  if(reset||!initialized||nextCue!=cue||wanted<tier){tier=wanted;initialized=true;}
+  cue=nextCue;return tier;
+ }
+};
 struct PhraseMotion{float scale=1.f,offset=0.f,tilt=0.f;};
 inline PhraseMotion phraseMotion(const Direction& d,int family,int part,float age,float exit,int strength,int pressure){
  const float g=expression(d,strength,pressure);
@@ -118,6 +127,20 @@ inline Passage passage(float x,float z,float targetX,float targetZ,float gain){
  const float tx=-z/radius,tz=x/radius;
  const float lateral=std::clamp((targetX*tx+targetZ*tz)*.16f,-.38f,.38f)*unit(gain);
  return {tx*lateral,tz*lateral};
+}
+struct CorridorMotion {
+ Passage value{};
+ Passage update(Passage target,float dt,bool reset){
+  if(reset){value={};return value;}
+  const float a=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,100.f)/240.f);
+  value.x+=(target.x-value.x)*a;value.z+=(target.z-value.z)*a;
+  return value;
+ }
+};
+// Instrumental camera breath: no new offsets, only a modest, smooth dolly
+// within the native camera's existing safety envelope.
+inline float instrumentalDolly(const Direction& d,int strength,int pressure){
+ return 1.f+.05f*unit(d.instrument)*(1.f-unit(d.anticipation))*(.35f+.65f*unit(d.energy))*std::clamp(strength,0,100)*.01f*(pressure>=2?0.f:pressure==1?.5f:1.f);
 }
 inline float instrumentWidth(const Direction& d){return 1.f+.12f*unit(d.energy)*unit(d.instrument)*(1.f-unit(d.anticipation));}
 inline int rowSlot(int part){return (part%3+3)%3;}

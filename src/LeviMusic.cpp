@@ -6539,13 +6539,16 @@ private:
             if(rasterCacheTrack_!=visualTrack){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();}
             if(worldLine.empty()){rasterCache_.clear();rasterCachePixels_=0;lastRaster_.reset();lastRasterWords_.clear();lastRasterText_.clear();}
             const int rasterPressure=lm_world3d::effectivePressure();
-            const int hdTier=font==0?0:lyra_cine_type::rasterTier(lm_world3d::lyricQualityProfile.load(),rasterPressure,lyra_camera::get("cineEnabled")&&lyra_camera::get("cineLyrics"));
+            const int wantedHd=font==0?0:lyra_cine_type::rasterTier(lm_world3d::lyricQualityProfile.load(),rasterPressure,lyra_camera::get("cineEnabled")&&lyra_camera::get("cineLyrics"));
+            static thread_local lyra_cine_type::RasterQualityLatch rasterQuality;
+            const int hdTier=rasterQuality.update(wantedHd,cueStart,worldLine.empty()||wantedHd==0);
             const size_t cacheLimit=rasterPressure>=2?48000:rasterPressure==1?72000:100000;
             const size_t cacheEntries=rasterPressure>=2?2:rasterPressure==1?3:5;
             while(!rasterCache_.empty()&&(rasterCachePixels_>cacheLimit||rasterCache_.size()>cacheEntries)){rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();}
             const int characters=lm_world3d::lyricV2Chars.load(),groupWords=lm_world3d::lyricV2Words.load();
             const bool phrase=lm_world3d::lyricV2Phrase.load();
-            const auto style=lm_world3d::compositionStyle(font,characters,groupWords,phrase)|(uint32_t(hdTier)<<20);
+            const bool compact=font!=0&&rasterPressure>=2;
+            const auto style=lm_world3d::compositionStyle(font,characters,groupWords,phrase)|(uint32_t(hdTier)<<20)|(compact?1U<<22:0U);
             auto cachedRaster=[&](const std::string& line,const std::vector<lm_timing::WordCue>* cues)
                 ->std::shared_ptr<const std::vector<lm_world3d::GlyphMesh>>{
                 if(line.empty())return {};
@@ -6558,13 +6561,14 @@ private:
                 auto hit=std::find_if(rasterCache_.begin(),rasterCache_.end(),same);
                 if(hit!=rasterCache_.end()){
                     auto entry=std::move(*hit);rasterCache_.erase(hit);rasterCache_.push_back(std::move(entry));
+                    lastRaster_=rasterCache_.back().meshes;lastRasterText_=line;lastRasterStyle_=style;lastRasterWords_=cues?*cues:std::vector<lm_timing::WordCue>{};
                     return rasterCache_.back().meshes;
                 }
                 std::vector<lm_world3d::GlyphMesh> generated;
                 EnvScope scope(vm_);
                 if(!scope||!rasterizeWorldText(scope.env,line,font,
                     cues?std::span<const lm_timing::WordCue>(*cues):std::span<const lm_timing::WordCue>{},
-                    generated,characters,groupWords,phrase,false,hdTier))return {};
+                    generated,characters,groupWords,phrase,compact,hdTier))return {};
                 size_t pixels=0;for(auto& m:generated){m.pixels.shrink_to_fit();m.outline.shrink_to_fit();pixels+=m.pixels.capacity()+m.outline.capacity();}
                 auto result=std::make_shared<const std::vector<lm_world3d::GlyphMesh>>(std::move(generated));
                 lastRaster_=result;lastRasterText_=line;lastRasterStyle_=style;lastRasterWords_=cues?*cues:std::vector<lm_timing::WordCue>{};

@@ -288,6 +288,8 @@ struct InputTest {
     uint32_t randomState=0x7c39251du;
     lyra_cine_intel::DirectorCore director{};
     lyra_cine_smart::Cue frameCue{},pendingCue{};
+    lyra_cine_type::Director visualDirector{};
+    lyra_cine_type::CorridorMotion corridorMotion{};
     lyra_cine::Motion motion{};
     lyra_cine::ProceduralPath generated{};
     lyra_cine::RhythmMotion rhythm{};
@@ -373,7 +375,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.lyricFlyby=0.f;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.lyricFlyby=0.f;test.visualDirector={};test.corridorMotion={};test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -682,13 +684,18 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const float desiredDolly=cineAudioAware.load()?std::clamp(lyra_cine_smart::dollyTarget(motionCue,cineDynamics.load())-lyra_cine_smart::beatDolly(motionCue,cineBeatMotion.load())-test.rhythm.dolly(cineBassImpact.load()),.88f,1.12f):1.f;
  const auto motionStamp=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
  const float dollyDt=test.aimAt&&motionStamp>=test.aimAt?std::clamp(float(motionStamp-test.aimAt)*.001f,0.f,100.f):0.f;
- test.dolly=lyra_cine_smart::smooth(test.dolly,desiredDolly,dollyDt,100);
+ const bool directorReset=!playingMusic.load()||trackTransitionVisible();
+ const auto visualDirection=test.visualDirector.update(motionCue,dollyDt,directorReset);
+ const float instrumentDolly=cineInstrumentDirector.load()&&cineVisualSync.load()&&cineAudioAware.load()&&!directorReset?lyra_cine_type::instrumentalDolly(visualDirection,cineTypeMotion.load(),cameraPressure.load()):1.f;
+ test.dolly=lyra_cine_smart::smooth(test.dolly,std::clamp(desiredDolly*instrumentDolly,.88f,1.12f),dollyDt,100);
  const bool flybyEnabled=cineTypeFlyby.load()&&cineTypography.load()&&cineAware.load()&&cineLyrics.load()&&cineAdaptiveComposition.load()&&cineComposition.load()==0&&test.proceduralShot&&!test.terrainRestricted;
  const float flybyWanted=flybyEnabled&&fresh(test.lyricTargetAt,now,250)?lyra_cine_type::flybyTarget(motionCue,test.sceneProgress,test.lyricVisibility,dist(test.lyricTarget,focus),cineTypeMotion.load(),cameraPressure.load()):0.f;
- test.lyricFlyby=lyra_cine_smart::smooth(test.lyricFlyby,flybyWanted,dollyDt,85);
+ if(!flybyEnabled||directorReset||cameraPressure.load()>=2)test.lyricFlyby=0.f;
+ else test.lyricFlyby=lyra_cine_smart::smooth(test.lyricFlyby,flybyWanted,dollyDt,85);
  const float flybyRadius=1.f-.07f*test.lyricFlyby;
  shot.x*=radiusScale*test.dolly*flybyRadius;shot.z*=radiusScale*test.dolly*flybyRadius;
- const auto corridor=lyra_cine_type::passage(shot.x,shot.z,test.lyricTarget.x-focus.x,test.lyricTarget.z-focus.z,flybyEnabled?test.lyricFlyby:0.f);
+ const auto corridorTarget=flybyWanted>0.f?lyra_cine_type::passage(shot.x,shot.z,test.lyricTarget.x-focus.x,test.lyricTarget.z-focus.z,test.lyricFlyby):lyra_cine_type::Passage{};
+ const auto corridor=test.corridorMotion.update(corridorTarget,dollyDt,!flybyEnabled||directorReset||cameraPressure.load()>=2);
  shot.x+=corridor.x;shot.z+=corridor.z;
  const float radius=std::hypot(shot.x,shot.z);if(radius>5.f){shot.x*=5.f/radius;shot.z*=5.f/radius;}
  shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
@@ -1135,7 +1142,7 @@ void finishTrackChange(){std::lock_guard lock(trackMutex);if(!trackStart.load()|
 void cancelTrackChange(){if(trackStart.load()||trackDeadline.load())clearTrack();}
 void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(!trackStart.load()||card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
 bool trackTransitionVisible(){return presentationLive(millis())&&transitionAlpha(millis())>.001f;}
-void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}
+void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();if(visibility<=0.f){test.lyricTargetAt=0;test.lyricVisibility=0;test.lead.reset();return;}test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}
 void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}
