@@ -3033,6 +3033,7 @@ class LeviMusic {
     std::atomic<int> hudInactiveOpacity_{35},hudHighlightMs_{140},hudKaraokeStyle_{1},hudPresetSlot_{1};
     std::string webSession_; // game-process lifetime only, never persisted to disk
     mutable std::mutex settingsFileMu_;
+    bool settingsWritePending_=true; // guarded by settingsFileMu_
     std::atomic<int> hudLyricReadingSize_{70},hudLyricTransition_{270},hudLyricSlide_{20},hudLyricMaxChars_{70},hudLyricCorner_{50},hudPanelOpacity_{100};
     std::atomic<bool> animation_{true};
     std::atomic<bool> browserEnabled_{false},worldLyrics3D_{true},romanizeLyrics_{true};
@@ -3966,10 +3967,13 @@ private:
     void persistSetting(std::string_view k,std::string_view v){
         if(restoringSettings_||k=="bridgeKey"||k.size()>40||v.size()>350||v.find('\n')!=v.npos)return;
         std::lock_guard lock(settingsFileMu_);
+        const auto it=savedSettings_.find(std::string(k));
+        if(!settingsWritePending_&&it!=savedSettings_.end()&&it->second==v)return;
         savedSettings_[std::string(k)]=std::string(v);
         writeSettingsLocked();
     }
     void writeSettingsLocked(){
+        settingsWritePending_=true;
         try{
             std::filesystem::create_directories(self_.getConfigDir());
             auto path=self_.getConfigDir()/"settings.conf";
@@ -3982,6 +3986,7 @@ private:
             if(std::filesystem::exists(path))std::filesystem::copy_file(path,backup,std::filesystem::copy_options::overwrite_existing);
             // POSIX rename atomically replaces the old settings file.
             std::filesystem::rename(tmp,path);
+            settingsWritePending_=false;
         }catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Could not persist settings; previous file retained");}
     }
     bool readLocalPlaylists(const std::filesystem::path& path){
