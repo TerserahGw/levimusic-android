@@ -26,6 +26,16 @@ int main(){
  assert(effectGain(.72f,50)>.72f&&effectGain(.72f,50)<1.f);
  assert(motionDetail(0,true)==1.f&&motionDetail(42,true)<motionDetail(42,false));
  assert(motionDetail(150,true)>=.44f);
+ TravelDetail travel;
+ const float flightDetail=travel.update(42.f,true,true,.1f,false);
+ assert(flightDetail<1.f&&flightDetail>motionDetail(42.f,true));
+ for(int i=0;i<15;++i)travel.update(42.f,true,true,.1f,false);
+ const float beforeLand=travel.value;
+ const float afterLand=travel.update(0.f,false,true,.1f,false);
+ assert(afterLand>beforeLand&&afterLand<.7f);
+ for(int i=0;i<40;++i)travel.update(0.f,false,true,.1f,false);
+ assert(travel.value>.99f);
+ assert(travel.update(42.f,true,false,.1f,false)==1.f);
  for(int style=0;style<8;++style)for(unsigned i=0;i<560;++i)
   assert(lyra_sky::particle(lyra_sky::fallback,style,i)==lyra_sky::particle(lyra_sky::fallback,style,i%21));
  assert(clockGain(1,look,.5f,.5f)>clockGain(0,look,.5f,.5f));
