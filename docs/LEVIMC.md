@@ -2,7 +2,7 @@
 
 The beta workflow produces separate .levipack and .mcmod artifacts from the same ARM64 preload-native library. Choose one; never install both. The catalog requires a safe mod directory name, so .mcmod uses Aurelis-Lyra while the legacy .levipack retains Aurelis Lyra. Back up settings, library and offline music before switching formats; the launcher may treat them as different installations. Do not delete the old config until verified.
 
-The root lip.toml targets client/android-arm64 only. This is not a Windows or LeviLamina server mod. The provided icon is a 96x96 JPEG thumbnail of the author's artwork. The catalog logo resolves from the matching release tag.
+The root lip.toml targets client/android-arm64 only. This is not a Windows or LeviLamina server mod. The provided icon is a 128x128 JPEG thumbnail of the author's artwork. The catalog logo resolves from the matching release tag.
 
 Before Stable:
 1. Build both formats, verify the .mcmod imports on LeviLauncher Android and test migration from the legacy package.
