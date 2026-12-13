@@ -1,6 +1,6 @@
-# Aurelis Lyra — Feature Guide (1.9.1 Stable)
+# Aurelis Lyra — Feature Guide (1.9.3 Stable)
 
-Lyra 1.9.1 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
+Lyra 1.9.3 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
 ## Library & discovery
 
@@ -21,7 +21,7 @@ Save supported online audio with available synchronized lyrics and romanization;
 
 Equalizer bands: 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz. Each supports -12 to +12 dB. Presets: Flat, Bass Boost, Vocal, Rock and Pop. PCM DSP requires Embedded Media3; the legacy MediaPlayer fallback does not provide the same DSP.
 
-Quality profiles (Auto, Low, Normal, High) select supported stream bitrates; Auto is a selection heuristic, not continuous network-adaptive streaming. Crossfade is experimental (fresh settings may enable it), with 1–10 second duration (default 5 seconds). Playback preparation, prefetch and recovery reduce interruptions but do not guarantee true gapless transitions.
+Quality profiles (Auto, Low, Normal, High) select supported stream bitrates; Auto is a selection heuristic, not continuous network-adaptive streaming. Crossfade is available in the Embedded engine (fresh settings may enable it), with 1–10 second duration (default 5 seconds). Playback preparation, prefetch and recovery reduce interruptions but do not guarantee true gapless transitions.
 
 Immersive Sound includes Auto/Cave/Underwater modes. Automatic detection requires compatible native game bindings. Loudness normalization and reactive ambient also depend on the active audio processor.
 
@@ -92,3 +92,7 @@ Settings, playlists and histories are stored locally. Keep backups before updati
 Exact audited ARM64 Minecraft 1.26.70.3 support joins the existing 1.26.52, 1.26.60, 1.26.62.1 and 1.26.66.1 native profiles. Native bindings fail closed on incompatible binaries. No game library is bundled.
 
 Keep a backup of settings, playlists and downloads before upgrading. LMPL3 reads older library formats, but older builds cannot read LMPL3. Bridge-private files and unsupported IDs are not automatically migrated. Live provider availability, Minecraft profile support and real-device performance are not guaranteed by host tests.
+
+## Camera Settings (1.9.3)
+
+On the exact audited Minecraft 1.26.70.3 profile, Camera Settings is a top-level category in Classic and Modern UI, with Cinematic AFK, Camera Movement, Music Reactivity, Smart Shot Director, Cinematic Lyrics, Transitions & Bars and Stabilization pages. Cinematic AFK View remains experimental and off by default. The navigation changes preserve existing setting keys and ranges. 3D effects are grouped with 3D lyrics and atmosphere settings with Environment Visual.
