@@ -1,8 +1,8 @@
-# Aurelis Lyra — 1.9.2 Stable
+# Aurelis Lyra — 1.9.3 Stable
 
-Formerly LeviMusic – Aurelis Online. A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android (ARM64).
+Formerly LeviMusic – Aurelis Online. A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android and the LeviMC Android package ecosystem (ARM64).
 
-Download the unified .levipack from [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
+Download the .levipack or .mcmod (choose one) from [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
 
 ## Highlights
 
@@ -14,16 +14,18 @@ Download the unified .levipack from [GitHub Releases](https://github.com/Tersera
 - Incremental terrain and water detection for compatible native profiles; PCM-driven Manual / Adaptive / Hybrid music reaction and optional Capsule Music Glow.
 
 - Experimental Cinematic AFK View (off by default; exact Minecraft 1.26.70.3 only): music-aware shots, adaptive 3D lyrics and instrumental effects, letterbox lyrics and track transitions.
+- Music-aware cinematic director, procedural shot variations, predictive beat tracking, lyric composition and coordinated atmosphere.
+- Dedicated Camera Settings with seven subcategories in Classic and Modern UI; separate Environment Visual and 3D effects.
 - Sharper non-Minecraft 3D font, crossfade, adaptive rendering budgets and lower retained glyph/cover memory.
 
 ## Compatibility
 
 Minecraft 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1 and the audited ARM64 1.26.70.3 build are supported native profiles. Modern UI and world effects depend on the matching binary; unsupported or modified builds may use a safe fallback. Modern UI auto-selection follows the device tier on eligible profiles. Actual frame rate and provider availability vary.
 
-See the [feature guide](FEATURES.md) and [1.9.2 release notes](release-notes/v1.9.2.md).
+See the [feature guide](FEATURES.md) and [1.9.3 release notes](release-notes/v1.9.3.md).
 
 ## Installation and migration
 
-Install the unified .levipack in a compatible ARM64 LeviLauncher. No Bridge APK is needed. Back up settings, playlists and downloads before upgrading or downgrading. Existing Embedded paths and mod ID are retained. LMPL3 can read older libraries, but older builds cannot read LMPL3. To migrate supported online tracks from Bridge, export its playlist backup and place `LeviMusic-playlists-backup.json` in the existing mod configuration folder. Bridge-private media and unsupported IDs may not migrate; keep the original export.
+Install the .levipack in a compatible ARM64 LeviLauncher, or import the .mcmod where supported. See [LeviMC distribution and migration](docs/LEVIMC.md). Do not install both formats at once. On-device import and catalog availability must be verified separately. No Bridge APK is needed. Back up settings, playlists and downloads before upgrading or downgrading. Existing Embedded paths and mod ID are retained. LMPL3 can read older libraries, but older builds cannot read LMPL3. To migrate supported online tracks from Bridge, export its playlist backup and place `LeviMusic-playlists-backup.json` in the existing mod configuration folder. Bridge-private media and unsupported IDs may not migrate; keep the original export.
 
 GPLv3. Respect media rights and provider terms. Not affiliated with Mojang or Microsoft.
