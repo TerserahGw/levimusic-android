@@ -7,6 +7,8 @@ int main(){
  auto instrumental=focus(c);assert(instrumental.spectacle>.6f&&instrumental.anticipation>.5f);
  c.timed=true;c.vocal=true;c.localDensity=5.f;
  auto vocal=focus(c);assert(vocal.lyrics==1.f&&vocal.spectacle<instrumental.spectacle);
+ auto hidden=focus(c,0.f);assert(hidden.lyrics==0.f&&hidden.spectacle==instrumental.spectacle);
+ auto partial=focus(c,.5f);assert(partial.lyrics==.5f&&partial.spectacle>vocal.spectacle&&partial.spectacle<hidden.spectacle);
  auto a=target(vocal,0.f,100,0);assert(a.roll<1.f&&a.particles<1.f);
  auto b=target(instrumental,0.f,100,0);assert(b.sky>1.f&&b.particles>1.f);
  auto neutral=target(vocal,1.f,100,2);assert(neutral.dolly==1.f&&neutral.roll==1.f&&neutral.particles==1.f);
