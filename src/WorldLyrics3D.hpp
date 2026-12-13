@@ -1568,7 +1568,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   p.age+=dt;const int s=style==8?lyra_ambient::mixedStyle(custom,unsigned(i)):style==7?lyra_ambient::mixedStyle(23U,unsigned(i)):style;
   if(!s)continue;
   const float drift=(s==2?.27f:s==5?.17f:s==3?.16f:.08f)*particleSpeed*look.flow;
-  p.x+=std::cos(p.phase+f.t*(s==3?.55f:.21f))*dt*drift;p.z+=std::sin(p.phase+f.t*(s==3?.43f:.23f))*dt*drift;p.y+=dt*particleSpeed*((s==2?-.12f:s==3?.07f*std::sin(f.t*.7f+p.phase):.035f)+(atmosphereEnabled?lyra_atmosphere::particleLift(p.phase,f.t,treble,f.beat)*atmosphereStrength*.01f*effectControls[0]*.01f:0.f));
+  p.x+=std::cos(p.phase+f.t*(s==3?.55f:.21f))*dt*drift;p.z+=std::sin(p.phase+f.t*(s==3?.43f:.23f))*dt*drift;p.y+=dt*particleSpeed*((s==2?-.12f:s==3?.07f*std::sin(f.t*.7f+p.phase):.035f)+(atmosphereEnabled?lyra_atmosphere::particleLift(p.phase,f.t,treble,f.beat)*atmosphereStrength*.01f:0.f));
   // Advance every particle's lifetime/position, but stop expensive geometry
   // and visibility calculations when the pass has exhausted its quota.
   if(count>=limit)continue;
@@ -1593,7 +1593,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   else {billboard(pos,size,1.f,rgb,a);if(detail&&(s==1||s==7)){billboard(pos,size*.25f,3.f,rgb,a*.65f*nearGain);billboard(pos,size*1.8f,.14f,rgb,a*.55f*nearGain);}}
   if(detail&&particleGlow&&(s==1||s==3||s==7)){
    billboard(pos,size*1.8f,1.f,rgb,a*.14f*f.detailBlend*nearGain*motionDetail);
-   if(f.tier==3&&motionDetail>.70f)billboard(pos,size*2.7f,1.f,rgb,a*.06f*nearGain*motionDetail);
+   if(f.tier==3)billboard(pos,size*2.7f,1.f,rgb,a*.06f*nearGain*lyra_ambient::fade((motionDetail-.55f)/.45f));
   }
   if(detail&&particleTrails&&speed>4.f&&i%5==0){const Vec3 tail=particleTail,side=basis.right*(size*.4f);emit(pos-side,pos+side,pos-tail+side*.2f,pos-tail-side*.2f,rgb,a*.4f*nearGain*motionDetail*lyra_ambient::fade((speed-4.f)/5.f));}
  }
@@ -1609,7 +1609,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    const float h=lyra_sky::curtainHeight(lyra_ambient::auroraRadius(50.f,k),k,f.skyHeight),height=lyra_sky::auroraBase(f.auroraBase,k);
    struct Edge{Vec3 base;float rise,alpha;};
    auto edge=[&](float ang){
-    const float rr=radius*(1.f+lyra_sky::curtainFold(ang,f.waveTime,k,segments)*(1.f+.4f*reaction[0])*std::clamp(auroraGain,.85f,1.2f)+(atmosphereEnabled?lyra_atmosphere::auroraFold(ang,f.waveTime,k,segments,reaction[0],f.atmosphereBuild)*atmosphereStrength*.01f:0.f));
+    const float rr=radius*(1.f+lyra_sky::curtainFold(ang,f.waveTime,k,segments)*(1.f+.4f*reaction[0])*std::clamp(auroraGain,.85f,1.2f)+(atmosphereEnabled?lyra_atmosphere::auroraFold(ang,f.waveTime,k,segments,reaction[0],f.atmosphereBuild)*atmosphereStrength*.01f*effectControls[0]*.01f:0.f));
     const float y=height+std::min(radius,90.f)*lyra_sky::curtainLift(ang,f.waveTime,k,segments);
     const Vec3 base=center+Vec3{std::cos(ang)*rr,y,std::sin(ang)*rr};
     const float rise=h*(.80f+.16f*std::sin(ang*(segments>=24?5.f:2.f)+f.waveTime*.24f)+.04f*std::sin(ang*2.f-f.waveTime*.13f+k))*(1.f+.10f*reaction[0])*std::clamp(auroraGain,.85f,1.2f);
