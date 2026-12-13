@@ -129,6 +129,7 @@ inline lyra_ambient::Palette ambientTargetPalette=lyra_sky::fallback;
 inline void publishAmbientPalette(const lyra_ambient::Palette& p){std::lock_guard lock(ambientPaletteMutex);ambientTargetPalette=p;}
 // -1 unknown, 0 instrumental/gap estimate, 1 active timed vocal.
 inline std::atomic<int> ambientVocal{-1},ambientSongPosition{-1},ambientSongDuration{0};
+inline std::atomic<uint64_t> ambientTrackKey{0};
 inline std::atomic<int> ambientDensity{100},ambientRadius{100},ambientAuroraRadius{100},ambientSpread{100},ambientSize{100},ambientGroundRadius{24};
 inline std::atomic<int> ambientMusicMode{2},ambientMusicStrength{60},ambientMusicSensitivity{50},ambientMusicSmoothing{75};
 inline std::atomic<bool> ambientAtmosphereDirector{true},ambientBeatWaves{true};
@@ -1368,12 +1369,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music_signal::Sample lastMusic{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime);
  const float dt=reset?0.f:std::clamp(float(now-f.last)*.001f,0.f,.2f);
- if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;{std::lock_guard lock(ambientPaletteMutex);f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),0.f,4.f);f.colors=f.palette.current;}}
+ if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;{std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock)f.rawPalette=ambientTargetPalette;f.gradedPalette=lyra_sky::grade(f.rawPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f);f.palette.update(f.gradedPalette,0.f,4.f);f.colors=f.palette.current;}}
  f.motion.update(view.position,view.time,now,dt,reset);
  f.velocity=f.motion.velocity;f.fieldCenter=ambientMotionStabilizer.load()?f.motion.center:view.position;
  f.last=now;f.prev=view.position;f.poseTime=view.time;f.t+=dt;
@@ -1415,7 +1416,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }else if(!fresh){atmosphereCue.audioValid=false;atmosphereCue.energy=atmosphereCue.onset=0.f;atmosphereCue.futureEnergy=-1.f;}
  const bool atmosphereEnabled=ambientAtmosphereDirector.load()&&ambientReactivity.load()&&musicMode!=0&&ambientPlaying.load()&&(fresh||atmosphereCue.timed);
  const int atmosphereStrength=ambientAtmosphereStrength.load()*ambientMusicStrength.load()/100;
- const bool timelineReset=reset||lyra_atmosphere::timelineJump(f.atmospherePosition,atmosphereCue.elapsed);
+ const bool trackChanged=f.trackTransition.changed(ambientTrackKey.load());
+ const bool timelineReset=reset||trackChanged||lyra_atmosphere::timelineJump(f.atmospherePosition,atmosphereCue.elapsed);
+ const float trackGain=f.trackTransition.update(dt);
  f.atmospherePosition=atmosphereCue.elapsed;
  const auto look=f.atmosphere.update(atmosphereCue,atmosphereStrength,atmosphereEnabled,dt,timelineReset);
  const float buildTarget=atmosphereEnabled?lyra_atmosphere::anticipation(atmosphereCue)*atmosphereStrength*.01f:0.f;
@@ -1447,7 +1450,16 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.radius=reset?budget.radius:std::min(budget.radius,f.radius+(budget.radius-f.radius)*lyra_ambient::response(dt,.7f));
  f.height=reset?budget.height:std::min(budget.height,f.height+(budget.height-f.height)*lyra_ambient::response(dt,.7f));
  budget.radius=std::max(.1f,f.radius);budget.height=std::max(.1f,f.height);
- {std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock){f.palette.update(lyra_sky::grade(ambientTargetPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f),dt,float(ambientColorSeconds.load()));f.colors=f.palette.current;}}
+ {
+  bool dirty=false;
+  {std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock&&f.rawPalette!=ambientTargetPalette){f.rawPalette=ambientTargetPalette;dirty=true;}}
+  const std::array<int,4> settings{ambientColorMode.load(),ambientVibrancy.load(),ambientSaturation.load(),ambientBrightness.load()};
+  if(dirty||f.paletteSettings!=settings){
+   f.paletteSettings=settings;
+   f.gradedPalette=lyra_sky::grade(f.rawPalette,settings[0],settings[1]*.01f,settings[2]*.01f,settings[3]*.01f);
+  }
+  f.palette.update(f.gradedPalette,dt,float(ambientColorSeconds.load()));f.colors=f.palette.current;
+ }
  // Calendar state is sampled infrequently and never persists user preferences.
  const auto calendar=seasonClock();
  f.seasonFade.update(calendar.kind,dt);
@@ -1497,7 +1509,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const size_t cap=curtain.cap-seasonReserve;
  const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
  const size_t ribbonReserve=auraStyle&&f.skyGain>.008f?curtain.reserve*size_t(std::clamp(ambientAuroraLayers.load(),1,3))/3:0;
- const bool waveEnabled=ambientBeatWaves.load()&&fresh&&ambientMusicStrength.load()>0&&ambientMusicEffect[6].load()>0&&!flight&&!water&&f.groundAlpha>.05f;
+ const bool waveEnabled=ambientBeatWaves.load()&&fresh&&!trackChanged&&ambientMusicStrength.load()>0&&ambientMusicEffect[6].load()>0&&!flight&&!water&&f.groundAlpha>.05f;
  const bool waveGroundKnown=environment.groundKnown&&std::abs(view.position.x-(environment.groundOrigin.x+.5f))<=1.f&&std::abs(view.position.z-(environment.groundOrigin.z+.5f))<=1.f;
  const float waveY=lyra_atmosphere::waveGroundY(f.fieldCenter.y,float(environment.groundY),waveGroundKnown);
  f.beatWaves.update(music.serial,waveEnabled,music.onset,f.fieldCenter.x,waveY,f.fieldCenter.z,dt,timelineReset);
@@ -1528,7 +1540,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float cineAmbientTarget=cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?(lyra_camera::get("cineVisualSync")&&lyra_camera::get("cineInstrumentDirector")?lyra_cine_type::ambientGain(lyra_cine_type::target(cinematic.cue),visibleCue):1.f-.30f*visibleCue):1.f;
  const float shotGain=atmosphereEnabled&&cinematic.valid&&lyra_camera::get("cineEnvironmentAware")?lyra_atmosphere::shotFocus(cinematic.shot,visibleCue,lyra_cine_smart::density(atmosphereCue)/5.f):1.f;
   f.cineAmbientGain+=(cineAmbientTarget*shotGain-f.cineAmbientGain)*lyra_ambient::response(dt,.6f);
-  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain*f.cineAmbientGain;
+  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain*f.cineAmbientGain*(ambientAtmosphereDirector.load()&&ambientReactivity.load()&&musicMode!=0?trackGain:1.f);
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
  const float speed=std::sqrt(magnitude2(f.velocity));
  // A minimum fade avoids popping on fast particle recycling during glide.

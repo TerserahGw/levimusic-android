@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 #include "CinematicSmart.hpp"
 #include "SharedMusicSignal.hpp"
 namespace lyra_atmosphere {
@@ -88,6 +89,29 @@ inline GroundLook groundLook(const Look& look,float bass,float mid,float beat,fl
 inline float clockStep(float clock,float dt,float speed){
  return clock+std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)*std::clamp(std::isfinite(speed)?speed:0.f,0.f,5.f);
 }
+inline uint64_t trackKey(std::string_view track){
+ if(track.empty())return 0;
+ uint64_t hash=14695981039346656037ULL;
+ for(unsigned char c:track){hash^=c;hash*=1099511628211ULL;}
+ return hash?hash:1;
+}
+struct TrackTransition {
+ uint64_t track=0;float gain=1.f,hold=0.f;
+ bool changed(uint64_t next){
+  if(!next)return false;
+  const bool different=track&&track!=next;
+  track=next;
+  if(different)hold=.36f;
+  return different;
+ }
+ float update(float dt){
+  dt=std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f);
+  const float target=hold>0.f?.72f:1.f;
+  gain+=(target-gain)*(1.f-std::exp(-dt/(hold>0.f?.16f:.85f)));
+  hold=std::max(0.f,hold-dt);
+  return gain;
+ }
+};
 inline bool timelineJump(int prior,int current){return prior>=0&&current>=0&&(int64_t(current)-prior>2200||int64_t(prior)-current>300);}
 inline float shotFocus(int shot,float visible,float density){
  if(shot<0)return 1.f;
@@ -117,7 +141,7 @@ struct Waves {
   dt=std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f);
   cooldown=std::max(0.f,cooldown-dt);
   for(auto& w:waves)w.age=std::min(2.f,w.age+dt);
-  if(!ready||nextSerial<serial){serial=nextSerial;ready=true;return;}
+  if(!ready||nextSerial<serial){if(ready){waves={};cooldown=0;cursor=0;}serial=nextSerial;ready=true;return;}
   if(nextSerial==serial)return;
   serial=nextSerial;
   if(!cooldown&&unit(onset)>.18f&&std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z)){

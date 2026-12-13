@@ -6417,6 +6417,7 @@ private:
                 if(it!=timedLyrics.begin()){const auto& line=*(it-1);const int next=it!=timedLyrics.end()?it->ms:std::max(line.ms+5000,total);const int end=line.endMs>line.ms?std::min(line.endMs,next):std::min(next,line.ms+6000);if(elapsed<end&&!line.line.empty())vocal=1;}
             }
             lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
+            if(playing&&!worldTrack.empty())lm_world3d::ambientTrackKey=lyra_atmosphere::trackKey(worldTrack);
         }
         if(lyra_camera::trackTransitionVisible()&&playing&&!worldTrack.empty()){
             lyra_camera::TrackCard card{worldTrack,title,artist,coverImage,hudWidth(title,1.f),hudWidth(artist,1.f)};

@@ -54,9 +54,19 @@ int main(){
  const auto slowP=slow.update({20,100,0},.1f,0);
  const auto fastP=fast.update({20,100,0},.1f,40);
  assert(fastP.x>slowP.x&&fastP.x<20&&fastP.y==5);
+ TrackTransition track;
+ assert(!track.changed(trackKey("first")));
+ assert(!track.changed(0)&&!track.changed(trackKey("first")));
+ assert(track.changed(trackKey("second")));
+ assert(track.update(.1f)<1.f);
+ for(int i=0;i<30;++i)track.update(.1f);
+ assert(track.gain>.98f);
+ assert(trackKey("first")!=trackKey("second")&&trackKey("")==0);
  Waves w;w.update(1,true,.8f,0,0,0,.1f,false);
  w.update(2,true,.8f,1,2,3,.1f,false);assert(w.waves[0].energy>.7f);assert(activeWaveReserve(2,w)==32);
  w.update(2,true,.8f,1,2,3,.1f,false);assert(Waves::opacity(w.waves[0])>0.f);
  w.update(3,false,.8f,0,0,0,.1f,false);assert(Waves::opacity(w.waves[0])==0.f);
+ w.update(20,true,.8f,0,0,0,.1f,false);w.update(21,true,.8f,0,0,0,.1f,false);assert(activeWaves(w)==1);
+ w.update(1,true,.8f,0,0,0,.1f,false);assert(activeWaves(w)==0);
  assert(waveReserve(3,true)==144&&waveReserve(0,false)==0);
 }
