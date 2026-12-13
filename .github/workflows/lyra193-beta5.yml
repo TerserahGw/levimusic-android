@@ -308,41 +308,41 @@ jobs:
           mkdir -p /tmp/lyra-offline-preview
           javac -d /tmp/lyra-offline-preview embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/OfflineEnergyProfile.java tests/OfflineEnergyProfileSmoke.java
           java -cp /tmp/lyra-offline-preview com.reaaurelis.levimusic.embedded.OfflineEnergyProfileSmoke
-      - name: Restore verified Embedded Engine from successful Beta6
-        if: false
+      - name: Restore verified unchanged Embedded Engine from successful Beta4
         id: reuse_engine
         continue-on-error: true
         timeout-minutes: 4
         env:
           GH_TOKEN: ${{ github.token }}
-          BASE_SHA: 3002da16e3dabc4e52b7cc780738bf29c6d0c11e
-          ARTIFACT_ID: '16590150271'
-          ARCHIVE_SHA256: ec9290cc0c563330ec3539e8f2bca3639ea5998781e5c1bc143e6b0e78cef2ba
+          BASE_SHA: 716b39a725f02d1d04b4d9463961a4f79fc8204b
+          ARTIFACT_ID: '16663494016'
+          ARCHIVE_SHA256: e0cf59420b1f5dfdf35cb83530ae96f49c7c200f7fae6ef5cfd3d828ae28c0f5
         shell: bash
         run: |
           set -euo pipefail
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
           git diff --exit-code "$BASE_SHA" HEAD -- embedded_engine shared
           # The isolated engine has its own fixed versionName and versionCode.
           # Reject any unexpected source/build input changes beyond this native-only release.
-          git diff --name-only "$BASE_SHA" HEAD | python3 -c 'import sys; allowed={".github/workflows/lyra192-stable-release.yml",".github/workflows/lyra193-beta1.yml","BETA_ITERATION","README.md","RELEASE_CHANNEL","VERSION","manifest.json","release-notes/v1.9.2.md","release-notes/v1.9.3-beta1.md","src/LeviMusic.cpp","src/WorldLyrics3D.hpp","src/LyraCinematic.cpp","src/SharedMusicSignal.hpp","src/CinematicIntelligence.hpp","tests/cinematic_intelligence_smoke.cpp"}; assert set(sys.stdin.read().splitlines())<=allowed'
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48912200643" --jq '[.head_sha,.conclusion]|@tsv' | grep -Fx "$(printf '%s\tsuccess' "$BASE_SHA")"
+          git diff --name-only "$BASE_SHA" HEAD | python3 -c 'import sys; allowed={".github/workflows/lyra193-beta5.yml","BETA_ITERATION","release-notes/v1.9.3-beta5.md","src/AdaptiveCinematic.hpp","src/CinematicDirectorCore.hpp","src/CinematicIntelligence.hpp","src/LeviMusic.cpp","src/LyraCinematic.cpp","src/ReactiveAtmosphere.hpp","src/WorldLyrics3D.hpp","tests/adaptive_cinematic_smoke.cpp","tests/cinematic_intelligence_smoke.cpp","tests/launcher_config_budget.py","tests/reactive_atmosphere_smoke.cpp","webui/index.html"}; assert set(sys.stdin.read().splitlines())<=allowed'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49085604612" --jq '[.head_sha,.conclusion]|@tsv' | grep -Fx "$(printf '%s\tsuccess' "$BASE_SHA")"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > /tmp/lyra-engine-artifact.json
           python3 - <<'PY'
           import json,os
           a=json.load(open('/tmp/lyra-engine-artifact.json'))
           assert a['id']==int(os.environ['ARTIFACT_ID']) and not a['expired']
-          assert a['workflow_run']['id']==48912200643 and a['workflow_run']['head_sha']==os.environ['BASE_SHA']
+          assert a['workflow_run']['id']==49085604612 and a['workflow_run']['head_sha']==os.environ['BASE_SHA']
           assert a['digest']=='sha256:'+os.environ['ARCHIVE_SHA256']
           PY
           mkdir -p build
           curl --fail --silent --show-error --location --retry 2 --max-time 120 \
             -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o /tmp/lyra-beta6.zip
-          printf '%s  %s\n' "$ARCHIVE_SHA256" /tmp/lyra-beta6.zip | sha256sum --check
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o /tmp/lyra-beta4.zip
+          printf '%s  %s\n' "$ARCHIVE_SHA256" /tmp/lyra-beta4.zip | sha256sum --check
           python3 - <<'PY'
           import io,zipfile,struct,subprocess
           from pathlib import Path
-          with zipfile.ZipFile('/tmp/lyra-beta6.zip') as z:
+          with zipfile.ZipFile('/tmp/lyra-beta4.zip') as z:
               assert z.testzip() is None
               names=[n for n in z.namelist() if n.endswith('.levipack')]
               assert len(names)==1
@@ -351,7 +351,7 @@ jobs:
               assert z.testzip() is None
               elf=z.read('liblevimusic.so')
           assert elf[:6]==b'\x7fELF\x02\x01' and struct.unpack_from('<H',elf,18)[0]==183
-          p=Path('/tmp/lyra-beta6.so');p.write_bytes(elf)
+          p=Path('/tmp/lyra-beta4.so');p.write_bytes(elf)
           # Read the exact linked .incbin interval, never guess at ZIP signatures.
           symbols={}
           for line in subprocess.check_output(['readelf','-sW',str(p)],text=True).splitlines():
