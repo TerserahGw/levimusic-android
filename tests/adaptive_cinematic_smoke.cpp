@@ -1,0 +1,25 @@
+#include "../src/AdaptiveCinematic.hpp"
+#include <cassert>
+#include <cmath>
+int main(){
+ using namespace lyra_cine_adaptive;
+ lyra_cine_smart::Cue c;c.elapsed=20000;c.trackDuration=100000;c.audioValid=true;c.energy=.7f;c.futureEnergy=.9f;
+ auto instrumental=focus(c);assert(instrumental.spectacle>.6f&&instrumental.anticipation>.5f);
+ c.timed=true;c.vocal=true;c.localDensity=5.f;
+ auto vocal=focus(c);assert(vocal.lyrics==1.f&&vocal.spectacle<instrumental.spectacle);
+ auto a=target(vocal,0.f,100,0);assert(a.roll<1.f&&a.particles<1.f);
+ auto b=target(instrumental,0.f,100,0);assert(b.sky>1.f&&b.particles>1.f);
+ auto neutral=target(vocal,1.f,100,2);assert(neutral.dolly==1.f&&neutral.roll==1.f&&neutral.particles==1.f);
+ auto off=target(vocal,1.f,0,0);assert(off.dolly==1.f&&off.sky==1.f);
+ lyra_music_signal::Sample s{};s.valid=true;s.stamp=1000;s.beatAt=600;s.bpm=120.f;s.confidence=.9f;
+ assert(beatPreparation(c,s,1000)>0.f);assert(beatPreparation(c,s,1400)==0.f);
+ s.confidence=.4f;assert(beatPreparation(c,s,1000)==0.f);
+ s.confidence=.9f;c.trackDuration=20050;assert(beatPreparation(c,s,1000)==0.f);c.trackDuration=100000;
+ c.audioValid=false;c.futureEnergy=NAN;assert(focus(c).anticipation==0.f&&beatPreparation(c,s,1000)==0.f);
+ c.vocal=false;c.next=20100;assert(focus(c).lyrics>0.f);c.next=-1;assert(focus(c).lyrics==0.f);
+ Blend blend;assert(blend.update(a,1000,16.f,false).roll==1.f);
+ for(int i=1;i<=30;++i)blend.update(a,1000+i*16,16.f,false);
+ assert(blend.value.roll<.9f&&blend.value.roll>a.roll);
+ assert(blend.update(a,20,16.f,false).roll==1.f);
+ assert(blend.update(a,40,16.f,true).roll==1.f);
+}
