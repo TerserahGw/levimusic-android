@@ -171,11 +171,16 @@ assert 'Experimental Crossfade' not in source and 'Experimental crossfade' not i
 assert 'bool compatible(){return exactIdentity.load();}' in native
 assert 'configureIdentity(exact26703)' in renderer
 
-# 1.9.3 Beta5 cinematic controls use the internal router only.
+# 1.9.3 cinematic controls use the internal router and centralized defaults.
+defaults = Path("src/DefaultSettings.hpp").read_text()
+profile = dict(re.findall(r'\{"(cine[^"]+)","([^"]+)"\}', defaults))
+assert set(profile) == cine and len(profile) == 71
+assert profile["cineEnabled"] == "false" and profile["cineManual"] == "false"
+assert "lm_defaults::seedCamera(savedSettings_)" in source
 cam = Path("src/LyraCinematic.cpp").read_text()
 for key in ("cineMoodStyle","cinePredictBeat","cineOrchestrate","cineSmartType"):
     assert key not in keys and f'{{"{key}",' in source
-    assert f'savedSettings_.try_emplace("{key}"' in source
+    assert f'{{"{key}",' in defaults
     assert f'allSettings.set("{key}"' in ui
     assert cam.count(f'if(key=="{key}")') == 2
 print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
