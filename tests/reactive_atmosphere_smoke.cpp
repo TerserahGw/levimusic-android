@@ -21,6 +21,13 @@ int main(){
  c.energy=.3f;c.futureEnergy=.7f;assert(anticipation(c)>.9f);
  c.audioValid=false;assert(anticipation(c)==0.f);
  const auto look=phaseLook(P::Climax,100,true);
+ assert(effectGain(look.aurora,0)==1.f&&effectAmount(look.palette,0)==0.f);
+ assert(effectGain(look.aurora,100)==look.aurora);
+ assert(effectGain(.72f,50)>.72f&&effectGain(.72f,50)<1.f);
+ assert(motionDetail(0,true)==1.f&&motionDetail(42,true)<motionDetail(42,false));
+ assert(motionDetail(150,true)>=.44f);
+ for(int style=0;style<8;++style)for(unsigned i=0;i<560;++i)
+  assert(lyra_sky::particle(lyra_sky::fallback,style,i)==lyra_sky::particle(lyra_sky::fallback,style,i%21));
  assert(clockGain(1,look,.5f,.5f)>clockGain(0,look,.5f,.5f));
  assert(shotFocus(12,0,0)>shotFocus(6,1,1));
  assert(std::abs(effectClock(1,look,.5f,.5f,0.f)-1.275f)<.0001f);

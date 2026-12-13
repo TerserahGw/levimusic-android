@@ -11,6 +11,12 @@ inline float unit(float v){return std::isfinite(v)?std::clamp(v,0.f,1.f):0.f;}
 struct Look {
  float aurora=1.f,nebula=1.f,celestial=1.f,particles=1.f,ground=1.f,flow=1.f,palette=0.f;
 };
+inline float effectGain(float gain,int strength){return 1.f+(gain-1.f)*std::clamp(strength,0,100)*.01f;}
+inline float effectAmount(float amount,int strength){return amount*std::clamp(strength,0,100)*.01f;}
+inline float motionDetail(float speed,bool glide){
+ const float travel=unit((std::max(0.f,speed)-12.f)/30.f);
+ return 1.f-(glide?.55f:.28f)*travel;
+}
 inline Look phaseLook(lyra_cine_smart::Phase phase,int strength,bool enabled){
  if(!enabled)return {};
  using P=lyra_cine_smart::Phase;
