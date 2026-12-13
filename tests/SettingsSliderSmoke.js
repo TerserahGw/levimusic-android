@@ -38,3 +38,24 @@ for(const k of ['Nebula','Meteor','Constellation','Halo','Stream'])assert.deepSt
 assert.deepStrictEqual(setting('ambientComposition')[3],['Custom','Aurora Dream','Cosmic Dream','Silent Night','Celestial Symphony']);
 assert.deepStrictEqual(setting('ambientGroundMix').slice(2),[100,100,0]);
 for(const k of ['Nebula','Meteor','Constellation','Halo','Stream']){assert.deepStrictEqual(setting('ambient'+k+'Speed').slice(2),[100,200,0]);assert.deepStrictEqual(setting('ambient'+k+'Density').slice(2),[100,100,10]);}
+
+
+ // Stable: every existing camera control has exactly one corresponding page in both UIs.
+const cameraNames=['Cinematic AFK','Camera Movement','Music Reactivity','Smart Shot Director','Cinematic Lyrics','Transitions & Bars','Stabilization'];
+const native=fs.readFileSync('src/LeviMusic.cpp','utf8');
+const cameraRows=Array.from(native.matchAll(/\{"(cine\w+)","[^"]+",(\d+),-?\d+,-?\d+,(?:true|false)\}/g));
+assert.strictEqual(cameraRows.length,71);
+assert.strictEqual(new Set(cameraRows.map(m=>m[1])).size,71);
+for(const [i,name] of cameraNames.entries()){
+  const line=html.split('\n').find(v=>v.startsWith('["'+name+'",'));
+  assert(line,name);
+  const keys=JSON.parse(line.replace(/,$/,'')).at(2);
+  assert.deepStrictEqual(keys,cameraRows.filter(m=>Number(m[2])===20+i).map(m=>m[1]));
+  for(const k of keys)assert.strictEqual(setting(k)[0],k);
+}
+assert.strictEqual(setting('cineEnabled')[2],false);
+assert(html.includes("settingsSections.slice(0,(state.settings||{}).cineCompatible?8:7)"));
+assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
+assert(native.includes('settingsVisibleRows(settingsPage)'));
+assert(Buffer.byteLength(html,'utf8')<160000);
+console.log('Stable camera settings coverage and Classic/Modern parity passed');
