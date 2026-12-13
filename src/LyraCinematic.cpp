@@ -173,11 +173,12 @@ std::atomic<int> cineLetterRoman{75};
 std::atomic<int> cineLetterKaraoke{1};
 std::atomic<int> cineLetterOpacity{100};
 std::mutex cueMutex;lyra_cine_smart::Cue songCue;lyra_camera::LetterCue letterCue;uint64_t cueAt=0;std::atomic<uint64_t> letterStamp{0},letterRevision{0},cueEpoch{0};std::atomic<bool> letterboxVisible{false};
+std::atomic<bool> letterboxInk{false};
 // Release owned lyric text on stop/disable; invalidate each consumer's
 // thread-local copy without waiting on a render thread.
 void clearCue(){
  std::lock_guard lock(cueMutex);
- songCue={};letterCue={};cueAt=0;letterStamp=0;
+ songCue={};letterCue={};cueAt=0;letterStamp=0;letterboxInk=false;
  ++letterRevision;++cueEpoch;
 }
 std::atomic<int> cineTransitionMs{1800};
@@ -554,7 +555,7 @@ void advanceTest(const Sample& s,uint64_t now){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
         const auto newTrack=trackReady.load();
-        const bool covered=lyra_camera::trackTransitionVisible();
+        const bool covered=lyra_cine_smart::trackCardActive(now,trackStart.load(),trackReady.load(),cineTrackDuration.load(),cineTrackTransition.load());
         if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;test.director.resetStory();selectScene(now);}
         auto age=now-test.sceneSince;
         if(cineDirector.load()&&cineStyle.load()==0&&!covered){
@@ -719,7 +720,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  else if(!musicFrame.tempoReady(now))test.prebeat=lyra_cine_adaptive::prebeatEnvelope(test.prebeat,0.f,dollyDt);
  else test.prebeat=lyra_cine_adaptive::prebeatEnvelope(test.prebeat,lyra_cine_adaptive::beatPreparation(motionCue,musicFrame,now),dollyDt);
  const float drawnFocus=cineLyrics.load()?lyra_cine_adaptive::freshVisibility(drawnLyricVisibility.load(),now):0.f;
- const float lyricFocus=lyra_cine_adaptive::visibleLyricFocus(letterboxVisible.load()&&motionCue.hudLyrics,drawnFocus,true);
+ const float lyricFocus=lyra_cine_adaptive::visibleLyricFocus(letterboxInk.load()&&motionCue.hudLyrics,drawnFocus,true);
  const auto adaptiveTarget=adaptiveEnabled?lyra_cine_adaptive::target(lyra_cine_adaptive::focus(motionCue,lyricFocus),0.f,adaptiveStrength,adaptivePressure):lyra_cine_adaptive::Look{};
  const auto adaptive=test.adaptiveLook.update(adaptiveTarget,motionCue.elapsed,dollyDt,!adaptiveEnabled||adaptivePressure>=2);
  const float instrumentDolly=cineInstrumentDirector.load()&&cineVisualSync.load()&&cineAudioAware.load()&&!directorReset?lyra_cine_type::instrumentalDolly(visualDirection,cineTypeMotion.load(),cameraPressure.load()):1.f;
@@ -1070,7 +1071,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const std::array<int,4> settings{cineLetterSize.load(),cineLetterRoman.load(),cineLetterKaraoke.load(),cineLetterOpacity.load()};
                         if(cardAlpha!=previousTrack||oldPalette!=cardPalette||(cardAlpha&&(cardRevision!=previousTrackRevision||cardStyle!=previousTrackStyle||cardCover!=previousTrackCover||cardAmbient!=previousTrackAmbient))||alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics!=wasLyrics||(lyrics&&(revision!=previousRevision||cueFresh!=previousFresh||settings!=previousSettings))){
                             std::array<pl::modmenu::DrawCommand,20> commands{};
-                            size_t n=0;
+                            size_t n=0;bool hasInk=false;
                             auto rect=[&](float y,float height,uint32_t color){
                                 auto& command=commands[n++];command.type=pl::modmenu::DrawCommandType::RectFilled;
                                 command.y=y;command.w=size.width;command.h=height;command.color=color;
@@ -1080,6 +1081,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 if(revision!=previousRevision||!previousFresh){std::lock_guard lock(cueMutex);cachedLetter=letterCue;}
                                 const auto& cue=cachedLetter;
                                 const float opacity=std::clamp(cue.alpha,0.f,1.f)*cineLetterOpacity.load()*.01f*lyra_cine_adaptive::lyricHandoff(cardAlpha);
+                                hasInk=opacity>.025f&&(!cue.line.empty()||!cue.line2.empty()||!cue.reading.empty());
                                 auto label=[&](const std::string& value,float width,float fs,float x,float y,uint32_t rgb){if(value.empty()||width<=0||n>=commands.size())return;auto& c=commands[n++];c.type=pl::modmenu::DrawCommandType::Text;c.x=x;c.y=y;c.size=fs;c.text=value;c.color=(uint32_t(opacity*255.f)<<24)|rgb;};
                                 const bool split=!cue.line2.empty();
                                 const float font=std::min({float(bars)*(split?.39f:.70f)*cineLetterSize.load()*.01f,float(bars)*(split?.43f:.82f),size.width*.90f/std::max({.1f,cue.width,cue.width2})});
@@ -1123,11 +1125,11 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             previousTrack=cardAlpha;previousTrackRevision=cardRevision;previousTrackStyle=cardStyle;previousTrackCover=cardCover;previousTrackAmbient=cardAmbient;
                             pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(commands.data(),n));
                             previous=alpha;previousBars=bars;oldW=size.width;oldH=size.height;
-                            previousRevision=revision;previousFresh=cueFresh;previousSettings=settings;letterboxVisible=lyrics;
+                            previousRevision=revision;previousFresh=cueFresh;previousSettings=settings;letterboxVisible=lyrics;letterboxInk=hasInk;
                         }
                         std::this_thread::sleep_for(std::chrono::milliseconds(armed.load()?(live?25:50):200));
                     }
-                    overlayReady=false;letterboxVisible=false;pl::modmenu::submitDrawCommands(FadeModule,{});
+                    overlayReady=false;letterboxVisible=false;letterboxInk=false;pl::modmenu::submitDrawCommands(FadeModule,{});
                 });
 
  }
@@ -1198,7 +1200,7 @@ void cancelTrackChange(){if(trackStart.load()||trackDeadline.load())clearTrack()
 void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(!trackStart.load()||transitionAlpha(millis())<=0.f||card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.title==trackCard.title&&card.artist==trackCard.artist&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
 bool trackTransitionVisible(){return presentationLive(millis())&&transitionAlpha(millis())>.001f;}
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();if(visibility<=0.f){test.lyricTargetAt=0;test.lyricVisibility=0;test.lead.reset();return;}test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}
-void publishLyricVisibility(float opacity){if(armed.load())drawnLyricVisibility=lyra_cine_adaptive::visibilityStamp(opacity,millis());}
+void publishLyricVisibility(float opacity){if(armed.load()&&playingMusic.load()&&!uiBlocked.load())drawnLyricVisibility=lyra_cine_adaptive::visibilityStamp(opacity,millis());}
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}
 void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);if(!requested.load()||!playingMusic.load())return;songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}

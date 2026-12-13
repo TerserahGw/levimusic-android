@@ -33,4 +33,9 @@ int main(){
  float a=0,b=0;for(int i=0;i<30;++i)a=smooth(a,1,1000.f/30,85);for(int i=0;i<60;++i)b=smooth(b,1,1000.f/60,85);assert(std::abs(a-b)<.0001f);
  lyra_cine::Director d;uint32_t seed=73;bool seen[32]={};int first=d.next(seed,0,2);assert(lyra_cine::family(first)==2);seen[first]=true;
  for(int i=1;i<32;++i){int shot=d.next(seed,0,2);assert(!seen[shot]);seen[shot]=true;}
+ assert(lyra_cine_smart::trackCardActive(1000,1000,0,3000,true));
+ assert(lyra_cine_smart::trackCardAlpha(1000,1000,0,3000,true)==0.f);
+ assert(!lyra_cine_smart::trackCardActive(5000,1000,2000,3000,true));
+ assert(!lyra_cine_smart::trackCardActive(17000,1000,0,3000,true));
+ assert(!lyra_cine_smart::trackCardActive(1000,1000,0,3000,false));
 }

@@ -14,6 +14,8 @@ int main(){
  assert(anchorWeight(1,1,1.2f,true)==0);
  assert(anchorWeight(1,1,3.f,true)==1);
  assert(fitScale(1,100,20,3,1)<=.02f);
+ assert(std::isfinite(fitScale(1,NAN,NAN,3,1)));
+ assert(fitScale(1,100,NAN,3,1)<=.02f);
  assert(flybyTarget(c,0.f,1.f,2.f,65,0)==0.f);
  assert(flybyTarget(c,.5f,1.f,2.f,65,0)>0.f);
  assert(flybyTarget(c,.5f,1.f,4.f,65,0)==0.f);

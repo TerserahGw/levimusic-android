@@ -75,7 +75,7 @@ inline float fitScale(float scale,float width,float height,float depth,float len
  if(!std::isfinite(scale)||scale<=0.f)return 0.f;
  if(!std::isfinite(depth)||depth<=.65f)return scale;
  const float extent=std::max(.01f,std::isfinite(lens)?lens:1.f);
- const float cap=std::min(depth*.62f*extent/std::max(1.f,width),depth*.15f*extent/std::max(1.f,height));
+ const float cap=std::min(depth*.62f*extent/std::max(1.f,std::isfinite(width)?width:1.f),depth*.15f*extent/std::max(1.f,std::isfinite(height)?height:1.f));
  return std::min(scale,cap);
 }
 inline float rowSpacing(const Direction& d,int strength,int pressure){

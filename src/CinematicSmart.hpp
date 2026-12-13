@@ -102,6 +102,11 @@ inline bool restrictedTerrain(const lyra_terrain::Result& t,bool water){
 inline bool cameraTerrainRestricted(const lyra_terrain::Result& t){
  return t.kind==lyra_terrain::Kind::Room||t.kind==lyra_terrain::Kind::Cave||t.kind==lyra_terrain::Kind::Covered;
 }
+// Unlike alpha, this includes the first zero-alpha frame of the card.
+inline bool trackCardActive(uint64_t now,uint64_t start,uint64_t ready,int duration,bool enabled){
+ if(!enabled||!start||now<start||now-start>=16000)return false;
+ return ready<start||now<ready||now-ready<uint64_t(std::clamp(duration,1000,6000));
+}
 inline float trackCardAlpha(uint64_t now,uint64_t start,uint64_t ready,int duration,bool enabled){
  if(!enabled||!start||now<start||now-start>=16000)return 0.f;
  const auto age=now-start;

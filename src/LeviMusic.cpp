@@ -6560,12 +6560,13 @@ private:
                 wordCues=nullptr;instrumental=false;
             }
             const int font=worldFont_.load();
-            if(rasterCacheTrack_!=visualTrack){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();}
+            const bool rasterTrackChanged=rasterCacheTrack_!=visualTrack;
+            if(rasterTrackChanged){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();}
             if(worldLine.empty()){rasterCache_.clear();rasterCachePixels_=0;lastRaster_.reset();lastRasterWords_.clear();lastRasterText_.clear();}
             const int rasterPressure=lm_world3d::effectivePressure();
             const int wantedHd=font==0?0:lyra_cine_type::rasterTier(lm_world3d::lyricQualityProfile.load(),rasterPressure,lyra_camera::get("cineEnabled")&&lyra_camera::get("cineLyrics"));
             static thread_local lyra_cine_type::RasterQualityLatch rasterQuality;
-            const int hdTier=rasterQuality.update(wantedHd,cueStart,worldLine.empty()||wantedHd==0);
+            const int hdTier=rasterQuality.update(wantedHd,cueStart,worldLine.empty()||wantedHd==0||rasterTrackChanged);
             const size_t cacheLimit=rasterPressure>=2?48000:rasterPressure==1?72000:100000;
             const size_t cacheEntries=rasterPressure>=2?2:rasterPressure==1?3:5;
             while(!rasterCache_.empty()&&(rasterCachePixels_>cacheLimit||rasterCache_.size()>cacheEntries)){rasterCachePixels_-=rasterCache_.front().pixels;rasterCache_.pop_front();}
@@ -6590,9 +6591,12 @@ private:
                 }
                 std::vector<lm_world3d::GlyphMesh> generated;
                 EnvScope scope(vm_);
-                if(!scope||!rasterizeWorldText(scope.env,line,font,
-                    cues?std::span<const lm_timing::WordCue>(*cues):std::span<const lm_timing::WordCue>{},
-                    generated,characters,groupWords,phrase,compact,hdTier))return {};
+                if(!scope)return {};
+                const auto timed=cues?std::span<const lm_timing::WordCue>(*cues):std::span<const lm_timing::WordCue>{};
+                if(!rasterizeWorldText(scope.env,line,font,timed,generated,characters,groupWords,phrase,compact,hdTier)){
+                    // HD is optional: keep shaped Unicode text with one bounded baseline retry.
+                    if(hdTier==0||!rasterizeWorldText(scope.env,line,font,timed,generated,characters,groupWords,phrase,compact,0))return {};
+                }
                 size_t pixels=0;for(auto& m:generated){m.pixels.shrink_to_fit();m.outline.shrink_to_fit();pixels+=m.pixels.capacity()+m.outline.capacity();}
                 auto result=std::make_shared<const std::vector<lm_world3d::GlyphMesh>>(std::move(generated));
                 lastRaster_=result;lastRasterText_=line;lastRasterStyle_=style;lastRasterWords_=cues?*cues:std::vector<lm_timing::WordCue>{};
