@@ -3,6 +3,7 @@
 #include "CinematicScenes.hpp"
 #include "CinematicMotion.hpp"
 #include "CinematicDirectorCore.hpp"
+#include "AdaptiveCinematic.hpp"
 #include "CinematicProcedural.hpp"
 #include "LyraCinematic.hpp"
 #include "CinematicTypography.hpp"
@@ -289,6 +290,7 @@ struct InputTest {
     lyra_cine_intel::DirectorCore director{};
     lyra_cine_smart::Cue frameCue{},pendingCue{};
     lyra_cine_type::Director visualDirector{};
+    lyra_cine_adaptive::Blend adaptiveLook{};
     lyra_cine_type::CorridorMotion corridorMotion{};
     lyra_cine::Motion motion{};
     lyra_cine::ProceduralPath generated{};
@@ -375,7 +377,7 @@ void stopTest(const char* why){
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
-    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.lyricFlyby=0.f;test.visualDirector={};test.corridorMotion={};test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.dolly=1.f;test.lyricFlyby=0.f;test.visualDirector={};test.adaptiveLook={};test.corridorMotion={};test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -686,8 +688,12 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  const float dollyDt=test.aimAt&&motionStamp>=test.aimAt?std::clamp(float(motionStamp-test.aimAt)*.001f,0.f,100.f):0.f;
  const bool directorReset=!playingMusic.load()||uiBlocked.load()||lyra_camera::trackTransitionVisible();
  const auto visualDirection=test.visualDirector.update(motionCue,dollyDt,directorReset);
+ const bool adaptiveEnabled=cineDirector.load()&&cineStyle.load()==0&&cineAudioAware.load()&&cineVisualSync.load()&&!directorReset&&!test.terrainRestricted;
+ const int adaptivePressure=cameraPressure.load();
+ const auto adaptiveTarget=adaptiveEnabled?lyra_cine_adaptive::target(lyra_cine_adaptive::focus(motionCue),lyra_cine_adaptive::beatPreparation(motionCue,musicFrame,now),cineDynamics.load(),adaptivePressure):lyra_cine_adaptive::Look{};
+ const auto adaptive=test.adaptiveLook.update(adaptiveTarget,motionCue.elapsed,dollyDt,!adaptiveEnabled||adaptivePressure>=2);
  const float instrumentDolly=cineInstrumentDirector.load()&&cineVisualSync.load()&&cineAudioAware.load()&&!directorReset?lyra_cine_type::instrumentalDolly(visualDirection,cineTypeMotion.load(),cameraPressure.load()):1.f;
- test.dolly=lyra_cine_smart::smooth(test.dolly,std::clamp(desiredDolly*instrumentDolly,.88f,1.12f),dollyDt,100);
+ test.dolly=lyra_cine_smart::smooth(test.dolly,std::clamp(desiredDolly*instrumentDolly*adaptive.dolly,.88f,1.12f),dollyDt,100);
  const bool flybyEnabled=cineTypeFlyby.load()&&cineTypography.load()&&cineAware.load()&&cineLyrics.load()&&cineAdaptiveComposition.load()&&cineComposition.load()==0&&test.proceduralShot&&!test.terrainRestricted;
  const float flybyWanted=flybyEnabled&&fresh(test.lyricTargetAt,now,250)?lyra_cine_type::flybyTarget(motionCue,test.sceneProgress,test.lyricVisibility,dist(test.lyricTarget,focus),cineTypeMotion.load(),cameraPressure.load()):0.f;
  if(!flybyEnabled||directorReset||cameraPressure.load()>=2)test.lyricFlyby=0.f;
@@ -703,7 +709,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  if(composition!=1)shot.framing=std::clamp(shot.framing+test.rhythm.sway,-.5f,.5f);
  const auto compositionGains=lyra_cine::compositionGain(motionCue,test.proceduralShot&&cineAware.load()&&cineAdaptiveComposition.load()&&composition==0);
  shot.framing=std::clamp(shot.framing*compositionGains.framing+.06f*(flybyEnabled?test.lyricFlyby:0.f)*test.variation.side,-.5f,.5f);
- shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll;
+ shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll*adaptive.roll;
         const auto stampUs=motionStamp;
         const bool hadMotion=test.motion.ready;
         const auto priorQ=test.scratchA;
