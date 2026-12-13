@@ -48,6 +48,29 @@ inline float anchorWeight(float blend,float visibility,float depth,bool protecti
  const float near=protection?unit((depth-1.2f)/1.4f):1.f;
  return std::min(unit(blend),unit(visibility*2.f))*near;
 }
+// Recovery hysteresis: don't reattach to an unstable edge every frame.
+// Immediate fallback remains mandatory for blocked or out-of-view anchors.
+struct AnchorGate {
+ bool attached=false;float stableMs=0.f;
+ float update(float visibility,float depth,bool blocked,bool wanted,float dt){
+  const float v=unit(visibility),step=std::clamp(std::isfinite(dt)?dt:0.f,0.f,100.f);
+  if(blocked||!wanted||!std::isfinite(depth)||depth<1.2f||v<.18f){attached=false;stableMs=0.f;return 0.f;}
+  if(!attached){
+   if(v>=.72f&&depth>=2.6f)stableMs=std::min(320.f,stableMs+step);else stableMs=0.f;
+   if(stableMs>=240.f)attached=true;
+  }
+  return attached?v:0.f;
+ }
+};
+inline float smoothLane(float previous,float next,float dt,bool reset){
+ next=std::clamp(std::isfinite(next)?next:.32f,0.f,.45f);
+ if(reset||!std::isfinite(previous))return next;
+ return previous+(next-previous)*(1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,100.f)/260.f));
+}
+inline float instrumentHandoff(const Direction& d){
+ const float t=unit(d.anticipation);
+ return 1.f-.35f*t*t*(3.f-2.f*t);
+}
 inline float fitScale(float scale,float width,float height,float depth,float lens){
  if(!std::isfinite(scale)||scale<=0.f)return 0.f;
  if(!std::isfinite(depth)||depth<=.65f)return scale;

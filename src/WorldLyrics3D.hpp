@@ -907,7 +907,7 @@ struct Panel{
     size_t letters=0;
     float width=0;
     float cineGlyphHeight=0.f,cineGlyphWidth=0.f,cineGlyphCenterX=0.f,cineGlyphCenterY=0.f;
-    Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineDrawWeight=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;
+    Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineDrawWeight=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;lyra_cine_type::AnchorGate cineAnchorGate{};
 };
 struct Scene{
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
@@ -2306,7 +2306,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.appeared=old->appeared;panel.appearedPosition=old->appearedPosition;panel.animationAge=old->animationAge;panel.visibleAlpha=old->visibleAlpha;panel.wordEmphasis=old->wordEmphasis;panel.wordEmphases=old->wordEmphases;
                 panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.screenContinuity=old->screenContinuity;panel.finalProjection=old->finalProjection;panel.screenFit=old->screenFit;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
                 panel.directorBand=old->directorBand;panel.directorDriven=old->directorDriven;panel.entryStrength=old->entryStrength;panel.instrumentHandoff=old->instrumentHandoff;
-                if(keepFixedSizeAnchors){panel.cinePlacement=old->cinePlacement;panel.cineWorldAnchor=old->cineWorldAnchor;panel.cineWorldBlend=old->cineWorldBlend;panel.cineWorldReady=old->cineWorldReady;panel.cineWorldScale=old->cineWorldScale;panel.cineWorldDepth=old->cineWorldDepth;panel.cineRequestedMode=old->cineRequestedMode;}
+                if(keepFixedSizeAnchors){panel.cinePlacement=old->cinePlacement;panel.cineWorldAnchor=old->cineWorldAnchor;panel.cineWorldBlend=old->cineWorldBlend;panel.cineWorldReady=old->cineWorldReady;panel.cineWorldScale=old->cineWorldScale;panel.cineWorldDepth=old->cineWorldDepth;panel.cineRequestedMode=old->cineRequestedMode;panel.cineAnchorGate=old->cineAnchorGate;}
                 panel.recoveryLocal=old->recoveryLocal;panel.recoveryWorld=old->recoveryWorld;panel.recoveryScale=old->recoveryScale;panel.recovering=old->recovering;
                 panel.trailAnchor=old->trailAnchor;panel.trailPrevious=old->trailPrevious;panel.trailStamp=old->trailStamp;panel.trailReady=old->trailReady;
                 if(old->motionOffsetValid){panel.motionOffset=old->motionOffset;panel.motionOffsetValid=true;panel.apparentScale=old->apparentScale;panel.apparentScaleKnown=old->apparentScaleKnown;panel.motionScale=old->motionScale;panel.flightWeight=old->flightWeight;}
@@ -2995,9 +2995,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     // Filter only cinematic depth; normal placement retains its own motion solver.
     static thread_local lyra_cine_lyrics::Controls cineControls;
     static thread_local int cineLastShot=-1;
-    static thread_local float cineWantedSide=1.f;
+    static thread_local float cineWantedSide=1.f,cineLane=.32f;
     if(cinematicChanged){
-        for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group){panel.cinePlacement=-1;panel.cineRequestedMode=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;}
+        for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group){panel.cinePlacement=-1;panel.cineRequestedMode=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;panel.cineAnchorGate={};}
     }
     if(cinematicLyrics){
         const Vec3 subject=view.position+Vec3{0,1.25f,0};
@@ -3007,6 +3007,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             cineWantedSide=std::abs(avatarX)>.055f?(avatarX>0?-1.f:1.f):((cinematicView.shot%2)?1.f:-1.f);
             cineLastShot=cinematicView.shot;
         }
+        const int shotFamily=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
+        const float nextLane=lyra_camera::get("cineAdaptiveComposition")?(shotFamily==2?.30f:shotFamily==1?.34f:.32f):.32f;
+        cineLane=lyra_cine_type::smoothLane(cineLane,nextLane,scene.frameMs,identityReset);
         cineControls.update(measured,lyra_camera::get("cineLyricSize"),lyra_camera::get("cineLyricTarget"),lyra_camera::get("cineLyricLens"),cineWantedSide,scene.frameMs,identityReset);
     } else cineControls.ready=false;
     static thread_local lyra_cine_type::Director typeDirector;
@@ -3029,7 +3032,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const auto cineTerrain=cineEnvironmentAware?lm_immersive::snapshot(view.player,view.world,now).terrain:lyra_terrain::Result{};
     auto reservePanel=[&](Panel& panel,bool leaving){
         // Three vertically stacked segments leave room for readable lyric glyphs.
-        if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-2)))return;
+        const bool sungNow=!leaving&&!panel.reading&&panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
+        if(cinematicLyrics&&(!leaving&&panel.partIndex<std::max(0,latestPart-2))&&!sungNow)return;
         if(cinematicLyrics&&leaving&&latestPart>=0)return;
         // Only discard words behind the camera, not words behind the player.
         // No approximate FOV side culling: the game owns the actual projection.
@@ -3054,21 +3058,35 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(glyphEffect)for(size_t i=0;i<panel.frameGroups.size();++i)panel.frameGroups[i]=glyphMotion(panel,unsigned(i));
         else panel.frameGroups.fill(lm_lyrics_animation::GroupMotion{});
         panel.detailTier=lm_flight::detailTier(panel.detailTier,scene.frameMs,cinematicLyrics?cineControls.depth:std::sqrt(magnitude2(panel.visualAnchor-cam)));
-        const bool active=!leaving&&!panel.reading&&panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
+        const bool active=sungNow;
         panel.outlineStride=active?1U:(panel.detailTier==2?3U:panel.detailTier==1?2U:1U);
         size_t visible=0;
         auto visiblePixel=[&](const Pixel& pixel){
             return panel.frameWordAlpha[pixel.word]>0.f&&panel.frameGroups[std::min<unsigned>(pixel.group,63)].alpha>0.f;
         };
         for(const auto& pixel:panel.pixels)if(visiblePixel(pixel))++visible;
-        if(typography!=3)for(size_t i=0;i<panel.outline.size();++i)if(i%panel.outlineStride==0&&visiblePixel(panel.outline[i]))++visible;
-        if(!visible||visible>quadBudget-count)return;
+        const size_t baseVisible=visible;
+        if(!baseVisible||baseVisible>quadBudget-count)return;
+        auto countOutline=[&](){
+            size_t total=0;
+            if(typography!=3)for(size_t i=0;i<panel.outline.size();i+=panel.outlineStride)if(visiblePixel(panel.outline[i]))++total;
+            return total;
+        };
+        visible=baseVisible+countOutline();
+        if(cinematicLyrics&&visible>quadBudget-count){
+            // Keep every base glyph cell; use only remaining room for outlines.
+            for(unsigned stride=std::max(2U,panel.outlineStride+1);stride<=8&&visible>quadBudget-count;++stride){
+                panel.outlineStride=stride;visible=baseVisible+countOutline();
+            }
+            if(visible>quadBudget-count){panel.outlineStride=0;visible=baseVisible;}
+        }
+        if(visible>quadBudget-count)return;
         panel.drawSelected=true;
         count+=visible;
         if(!leaving&&!panel.reading)currentPart=std::max(currentPart,panel.partIndex);
     };
     if(activeFade>0.f){
-        if(readability>.2f&&newestWord>=0)for(auto& panel:scene.panels){
+        if((cinematicLyrics||readability>.2f)&&newestWord>=0)for(auto& panel:scene.panels){
             const int last=panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
             if(!panel.reading&&panel.appeared&&pageOpacity(panel)>0.f&&panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<last)
                 reservePanel(panel,false);
@@ -3220,7 +3238,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float depth=cineControls.depth;
             const int family=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
             const bool adaptiveComposition=lyra_camera::get("cineAdaptiveComposition")!=0;
-            const float lane=adaptiveComposition?(family==2?.30f:family==1?.34f:.32f):.32f;
+            const float lane=cineLane;
             const float row=float((panel.partIndex%3+3)%3);
             // Side is already smoothed and chosen opposite the subject in cineControls.
             anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*lyra_cine_type::rowSpacing(typeDirection,typeStrength,pressure)-(panel.reading?.105f:0.f))*cineControls.lens);
@@ -3246,7 +3264,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float side=(panel.partIndex%2?1.f:-1.f)*cineControls.side;
                 panel.cineWorldAnchor=panel.cinePlacement==3?anchor+cineRight*(side*.36f*spread)+cineForward*(float(panel.partIndex%3)*.26f*spread):anchor;
                 panel.cineWorldScale=scale/std::max(.5f,animation);panel.cineWorldDepth=depth;
-                panel.cineWorldReady=true;
+                panel.cineWorldReady=true;panel.cineAnchorGate={};
                 // First world frame starts exactly at screen position; only spatial offset eases in.
                 panel.cineWorldBlend=0.f;
             }
@@ -3257,7 +3275,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.cineWorldScale=lyra_cine_smart::smooth(panel.cineWorldScale,worldScale,scene.frameMs,cineSmooth);
                 const float visibility=lyra_cine_smart::visibleWeight(dot(rel,cineForward),dot(rel,cineRight),dot(rel,cineUp),cineControls.lens,glyphWidth*panel.cineWorldScale*(typeProtect?.60f:.5f),glyphHeight*panel.cineWorldScale*(typeProtect?.64f:.5f));
                 const bool blocked=cineEnvironmentAware&&lyra_terrain::cameraObstructed(cineTerrain,cineCam.x,cineCam.y,cineCam.z,panel.cineWorldAnchor.x,panel.cineWorldAnchor.y,panel.cineWorldAnchor.z);
-                const float wanted=worldWanted&&!blocked?visibility:0.f;
+                const float gated=typeProtect?panel.cineAnchorGate.update(visibility,dot(rel,cineForward),blocked,worldWanted,scene.frameMs):(worldWanted&&!blocked?visibility:0.f);
+                if(!typeProtect)panel.cineAnchorGate={};
+                const float wanted=gated;
                 panel.cineWorldBlend=lyra_cine_smart::smooth(panel.cineWorldBlend,wanted,scene.frameMs,cineSmooth);
                 const float weight=blocked?0.f:lyra_cine_type::anchorWeight(panel.cineWorldBlend,visibility,dot(rel,cineForward),typeProtect);
                 if(blocked)panel.cineWorldBlend=0.f;
@@ -3382,7 +3402,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const auto origin=anchor-cam+up*(lift-(cinematicLyrics?panel.cineGlyphCenterY:panel.glyphCenterY)*scale)-right*(cinematicLyrics?panel.cineGlyphCenterX*scale:0.f)+drawFacing*(outline?0.f:.001f)+shadowShift;
             const auto& pixels=outline?panel.outline:panel.pixels;
             for(size_t pixelIndex=0;pixelIndex<pixels.size();++pixelIndex){
-                if(outline&&pixelIndex%panel.outlineStride!=0)continue;
+                if(outline&&(!panel.outlineStride||pixelIndex%panel.outlineStride!=0))continue;
                 const auto& p=pixels[pixelIndex];
                 const float reveal=panel.frameWordAlpha[p.word];
                 if(reveal<=0.f)continue;
@@ -3471,13 +3491,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(cinematicLyrics)visualControls.depth=std::clamp(dot(anchor-cineCam,cineForward),2.5f,6.f);
             const float size=cinematicLyrics?lyra_cine_lyrics::instrumentalSize(visualControls,cineAdaptive,std::clamp(scale/std::max(.0001f,lyra_cine_lyrics::glyphScale(cineControls,panel.cineGlyphWidth,panel.cineGlyphHeight,panel.reading,cineAdaptive,1.f)),.5f,1.3f)):(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit;
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
-            const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f*(typeInstrument?lyra_cine_type::instrumentGain(typeDirection):1.f):1.f;
+            const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f*(typeInstrument?lyra_cine_type::instrumentGain(typeDirection)*lyra_cine_type::instrumentHandoff(typeDirection):1.f):1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
                 const auto s=cinematicFx?lm_lyrics_visualizer::cinematicSegment(panel.experienceStyle,i,panel.visualSegments,panel.visualSignal,panel.animationAge*.001f,spectrum?std::clamp((rb+rm+rt)/3.f,0.f,1.f):0.f):lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
                 const Vec3 a=center+right*(s.x0*size)+up*(s.y0*size),b=center+right*(s.x1*size)+up*(s.y1*size);
                 const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=(cinematicLyrics?.016f:.010f)*size/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
-                auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(panel.visualSegments-1));
+                auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(std::max<size_t>(1,panel.visualSegments-1)));
                 if(panel.visualLayers>1){
                     const Vec3 halo=n*2.6f;
                     tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.23f*instrumentGain*fxStrength,0.f,1.f));
