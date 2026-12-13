@@ -26,6 +26,16 @@ int main(){
  assert(blendRgb(0xff000000u,0xffffffffu,.5f)==0xff808080u);
  assert(blendRgb(0xff123456u,0xffabcdefu,0.f)==0xff123456u);
  assert(lyricHandoff(0)==1.f&&lyricHandoff(96)==0.f&&lyricHandoff(48)==.5f);
+ AnchorRecovery recovery;
+ for(int i=0;i<5;++i)assert(!recovery.update(1,true,0.f,0.f,100.f));
+ assert(recovery.update(1,true,0.f,0.f,100.f));
+ for(int i=0;i<10;++i)assert(!recovery.update(1,true,0.f,0.f,100.f));
+ for(int i=0;i<10;++i)assert(!recovery.update(2,true,.8f,0.f,100.f));
+ for(int i=0;i<10;++i)assert(!recovery.update(2,true,0.f,.1f,100.f));
+ for(int i=0;i<5;++i)assert(!recovery.update(2,true,0.f,0.f,100.f));
+ assert(!recovery.update(2,false,0.f,0.f,100.f));
+ for(int i=0;i<5;++i)assert(!recovery.update(2,true,0.f,0.f,100.f));
+ assert(recovery.update(2,true,0.f,0.f,100.f));
  Blend blend;assert(blend.update(a,1000,16.f,false).roll==1.f);
  for(int i=1;i<=30;++i)blend.update(a,1000+i*16,16.f,false);
  assert(blend.value.roll<.9f&&blend.value.roll>a.roll);
