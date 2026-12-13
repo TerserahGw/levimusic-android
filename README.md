@@ -2,7 +2,7 @@
 
 Formerly LeviMusic – Aurelis Online. A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android and the LeviMC Android package ecosystem (ARM64).
 
-Download the .levipack or .mcmod (choose one) from [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
+Download [1.9.3 Stable](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.9.3) for Android ARM64. Choose one package: [LeviPack](https://github.com/TerserahGw/levimusic-android/releases/download/v1.9.3/Aurelis-Lyra-1.9.3-arm64-v8a.levipack) or [MCMod](https://github.com/TerserahGw/levimusic-android/releases/download/v1.9.3/Aurelis-Lyra-1.9.3-arm64-v8a.mcmod).
 
 ## Highlights
 
@@ -15,7 +15,7 @@ Download the .levipack or .mcmod (choose one) from [GitHub Releases](https://git
 
 - Experimental Cinematic AFK View (off by default; exact Minecraft 1.26.70.3 only): music-aware shots, adaptive 3D lyrics and instrumental effects, letterbox lyrics and track transitions.
 - Music-aware cinematic director, procedural shot variations, predictive beat tracking, lyric composition and coordinated atmosphere.
-- Dedicated Camera Settings with seven subcategories in Classic and Modern UI; separate Environment Visual and 3D effects.
+- Dedicated Camera Settings with seven subcategories in Classic and Modern UI; separate Environment Visual and 3D effects, with confirmed per-section preference resets that preserve saved presets and library data.
 - Sharper non-Minecraft 3D font, crossfade, adaptive rendering budgets and lower retained glyph/cover memory.
 
 ## Compatibility
