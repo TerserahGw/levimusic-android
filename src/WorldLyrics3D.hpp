@@ -912,7 +912,7 @@ struct Panel{
     size_t letters=0;
     float width=0;
     float cineGlyphHeight=0.f,cineGlyphWidth=0.f,cineGlyphCenterX=0.f,cineGlyphCenterY=0.f;
-    Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineDrawWeight=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;lyra_cine_type::AnchorGate cineAnchorGate{};
+    Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineDrawWeight=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;lyra_cine_type::AnchorGate cineAnchorGate{};lyra_cine_adaptive::AnchorRecovery cineAnchorRecovery{};
 };
 struct Scene{
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
@@ -2398,7 +2398,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.appeared=old->appeared;panel.appearedPosition=old->appearedPosition;panel.animationAge=old->animationAge;panel.visibleAlpha=old->visibleAlpha;panel.wordEmphasis=old->wordEmphasis;panel.wordEmphases=old->wordEmphases;
                 panel.visualAnchor=old->visualAnchor;panel.continuity=old->continuity;panel.relativeContinuity=old->relativeContinuity;panel.continuityScale=old->continuityScale;panel.screenContinuity=old->screenContinuity;panel.finalProjection=old->finalProjection;panel.screenFit=old->screenFit;panel.lastRenderedScale=old->lastRenderedScale;panel.renderedScaleKnown=old->renderedScaleKnown;
                 panel.directorBand=old->directorBand;panel.directorDriven=old->directorDriven;panel.entryStrength=old->entryStrength;panel.instrumentHandoff=old->instrumentHandoff;
-                if(keepFixedSizeAnchors){panel.cinePlacement=old->cinePlacement;panel.cineWorldAnchor=old->cineWorldAnchor;panel.cineWorldBlend=old->cineWorldBlend;panel.cineWorldReady=old->cineWorldReady;panel.cineWorldScale=old->cineWorldScale;panel.cineWorldDepth=old->cineWorldDepth;panel.cineRequestedMode=old->cineRequestedMode;panel.cineAnchorGate=old->cineAnchorGate;}
+                if(keepFixedSizeAnchors){panel.cinePlacement=old->cinePlacement;panel.cineWorldAnchor=old->cineWorldAnchor;panel.cineWorldBlend=old->cineWorldBlend;panel.cineWorldReady=old->cineWorldReady;panel.cineWorldScale=old->cineWorldScale;panel.cineWorldDepth=old->cineWorldDepth;panel.cineRequestedMode=old->cineRequestedMode;panel.cineAnchorGate=old->cineAnchorGate;panel.cineAnchorRecovery=old->cineAnchorRecovery;}
                 panel.recoveryLocal=old->recoveryLocal;panel.recoveryWorld=old->recoveryWorld;panel.recoveryScale=old->recoveryScale;panel.recovering=old->recovering;
                 panel.trailAnchor=old->trailAnchor;panel.trailPrevious=old->trailPrevious;panel.trailStamp=old->trailStamp;panel.trailReady=old->trailReady;
                 if(old->motionOffsetValid){panel.motionOffset=old->motionOffset;panel.motionOffsetValid=true;panel.apparentScale=old->apparentScale;panel.apparentScaleKnown=old->apparentScaleKnown;panel.motionScale=old->motionScale;panel.flightWeight=old->flightWeight;}
@@ -3089,7 +3089,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     static thread_local int cineLastShot=-1;
     static thread_local float cineWantedSide=1.f,cineLane=.32f;
     if(cinematicChanged){
-        for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group){panel.cinePlacement=-1;panel.cineRequestedMode=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;panel.cineAnchorGate={};}
+        for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group){panel.cinePlacement=-1;panel.cineRequestedMode=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;panel.cineAnchorGate={};panel.cineAnchorRecovery={};}
     }
     if(cinematicLyrics){
         const Vec3 subject=view.position+Vec3{0,1.25f,0};
@@ -3391,8 +3391,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float weight=blocked?0.f:lyra_cine_type::anchorWeight(panel.cineWorldBlend,visibility,dot(rel,cineForward),typeProtect);
                 if(blocked)panel.cineWorldBlend=0.f;
                 panel.cineDrawWeight=weight;
-                anchor=anchor+(panel.cineWorldAnchor-anchor)*weight;
-                scale=scale+(panel.cineWorldScale*animation-scale)*weight;
+                // Re-home a completely hidden automatic anchor once per shot.
+                // The existing visibility and terrain gates still validate its
+                // new location before allowing any world attachment.
+                const bool recover=smartType&&cineMode==0&&!leaving&&!panel.reading&&panel.experienceStage==0&&pressure<2;
+                if(panel.cineAnchorRecovery.update(cinematicView.shot,recover&&worldWanted,blocked?0.f:visibility,weight,scene.frameMs)){
+                    panel.cineWorldAnchor=anchor;panel.cineWorldScale=scale/std::max(.5f,animation);
+                    panel.cineWorldDepth=depth;panel.cineWorldBlend=0.f;panel.cineAnchorGate={};panel.cineDrawWeight=0.f;
+                }else{
+                    anchor=anchor+(panel.cineWorldAnchor-anchor)*weight;
+                    scale=scale+(panel.cineWorldScale*animation-scale)*weight;
+                }
             }
         }
         if(classic)
