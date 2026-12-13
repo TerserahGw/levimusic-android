@@ -184,3 +184,18 @@ for key in ("cineMoodStyle","cinePredictBeat","cineOrchestrate","cineSmartType")
     assert f'allSettings.set("{key}"' in ui
     assert cam.count(f'if(key=="{key}")') == 2
 print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
+
+# Stable ordinary preference reset must remain inside the registered UI surface.
+reset_source = Path("src/SettingsReset.hpp").read_text()
+ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
+assert len(ordinary) == 338 and len(dict(ordinary)) == len(ordinary)
+registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
+for k,v in ordinary:
+    assert k in registered
+    lo,hi,t = registered[k]
+    n = int(v=="true") if t=="true" else int(v)
+    assert lo <= n <= hi
+    assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
+assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
+assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
+print("Stable ordinary reset: 338 bounded preferences; saved presets and per-track data protected")
