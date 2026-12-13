@@ -55,14 +55,14 @@ struct AnchorRecovery {
  }
 };
 struct Focus {float lyrics=0.f, spectacle=0.f, anticipation=0.f;};
-inline Focus focus(const lyra_cine_smart::Cue& c){
+inline Focus focus(const lyra_cine_smart::Cue& c,float visibility=1.f){
  const float density=c.timed&&c.vocal?unit(lyra_cine_smart::density(c)/5.f):0.f;
- const float lyrics=c.timed&&c.vocal?.55f+.45f*density:0.f;
+ const float lyrics=c.timed&&c.vocal?(.55f+.45f*density)*unit(visibility):0.f;
  const float e=c.audioValid?unit(c.energy):0.f;
  const float future=c.audioValid&&std::isfinite(c.futureEnergy)&&c.futureEnergy>=0.f?unit((c.futureEnergy-e)/.35f):0.f;
  const int64_t gap=int64_t(c.next)-c.elapsed;
  const float approaching=c.timed&&!c.vocal&&gap>0&&gap<=1800?1.f-float(gap)/1800.f:0.f;
- return {std::max(lyrics,.5f*approaching),e*(1.f-.75f*lyrics),future};
+ return {std::max(lyrics,.5f*approaching*unit(visibility)),e*(1.f-.75f*lyrics),future};
 }
 inline float beatPreparation(const lyra_cine_smart::Cue& c,const lyra_music_signal::Sample& s,uint64_t now){
  if(!c.audioValid||!s.tempoReady(now))return 0.f;
