@@ -8,6 +8,7 @@ struct Settings {
  bool intelligent=true,audioAware=true,terrainRestricted=false;
  int beatDelayMs=0;
  uint64_t entryOverhead=0;
+ int mood=0;
 };
 struct Decision {
  int shot=-1,family=-1;
@@ -57,7 +58,7 @@ public:
    const int64_t shifted=int64_t(d.timeline.beat)+std::clamp(s.beatDelayMs,0,500);
    d.timeline.beat=shifted<=std::numeric_limits<int>::max()&&(cue.trackDuration<=0||shifted<=cue.trackDuration)?int(shifted):-1;
   }
-  d.shot=d.intelligent?memory_.select(seed,d.family,d.phase,s.terrainRestricted,previous):bag_.next(seed,s.group,d.family);
+  d.shot=d.intelligent?memory_.select(seed,d.family,d.phase,s.terrainRestricted,previous,s.mood):bag_.next(seed,s.group,d.family);
   latch_.reset(d.family,now);
   const int duration=std::clamp(s.duration+int(lyra_cine::randomNext(seed)%7)-3,8,60);
   const float pace=lyra_cine_smart::durationFactor(cue,s.dynamics)*(s.intelligent?lyra_cine_smart::phasePace(cue):1.f);
