@@ -144,7 +144,7 @@ std::atomic<bool> forceThird{false};
 std::atomic<int> fadeAlpha{0},letterboxAmount{0};
 std::atomic<uint64_t> sessionGeneration{0};
 std::atomic<bool> overlayReady{false};
-std::atomic<uint64_t> drawnLyricVisibility{0};
+std::atomic<uint64_t> drawnLyricVisibility{0},transportEpoch{0};
 constexpr std::string_view FadeModule="levimusic.cinematic.overlay";
 std::atomic<bool> exactIdentity{false},ready{false},runtime{false},playingMusic{false},uiBlocked{false},requested{false};
 std::atomic<uint64_t> lastInput{0};
@@ -311,7 +311,7 @@ struct InputTest {
     bool lastSafeCameraValid=false;
     bool proceduralShot=false;
 
-    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f,lyricFlyby=0.f;uint64_t terrainChecked=0,lastTrackReady=0;bool terrainRestricted=false,waterReported=false;
+    Vec lyricTarget{},lyricAim{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f,lyricFlyby=0.f;uint64_t terrainChecked=0,lastTrackReady=0,seenTransportEpoch=0;bool terrainRestricted=false,waterReported=false;
     lyra_terrain::Result terrainSamples{};
     int shotSerial=0;
     bool shotFade=true;
@@ -382,7 +382,7 @@ Input lookAt(Input native,Vec direction){
 }
 void clearAngles(){test.yaw=0;test.pitch=0;test.roll=0;test.shift=0;test.requestedShift={};test.pairOk=false;test.pendingOutput=0;}
 void stopTest(const char* why){
-    forceThird=false;clearTrack();fadeAlpha=0;letterboxAmount=0;testFinished=true;test.stage=4;clearAngles();
+    drawnLyricVisibility=0;letterboxInk=false;forceThird=false;clearTrack();fadeAlpha=0;letterboxAmount=0;testFinished=true;test.stage=4;clearAngles();
     log("AFK fatal stop: %s A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu input_rejects=%llu; renderer position writes=0",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected,(unsigned long long)test.rejected);
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
@@ -554,9 +554,15 @@ void advanceTest(const Sample& s,uint64_t now){
         if(!forceThird.load()||!fresh(lastForcedAt.load(),now,2000)){
             leaveCinematic("native perspective changed or override stale",now);return;
         }
+        const auto transport=transportEpoch.load();
+        if(transport!=test.seenTransportEpoch){
+            test.seenTransportEpoch=transport;test.director.resetStory();test.rhythm.reset();test.lead.reset();test.lyricTargetAt=0;test.lyricVisibility=0.f;test.prebeat=0.f;test.adaptiveLook={};test.visualDirector={};
+            test.phraseExtra=0;test.phraseChecked=true;
+        }
         const auto newTrack=trackReady.load();
-        const bool covered=lyra_cine_smart::trackCardActive(now,trackStart.load(),trackReady.load(),cineTrackDuration.load(),cineTrackTransition.load());
-        if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;test.director.resetStory();selectScene(now);}
+        const auto trackBegin=trackStart.load();
+        const bool covered=lyra_cine_smart::trackCardActive(now,trackBegin,newTrack,cineTrackDuration.load(),cineTrackTransition.load());
+        if(lyra_cine_smart::readyTrack(now,trackBegin,newTrack,test.lastTrackReady)){test.lastTrackReady=newTrack;test.director.resetStory();selectScene(now);}
         auto age=now-test.sceneSince;
         if(cineDirector.load()&&cineStyle.load()==0&&!covered){
             const auto cue=currentCue(now);
@@ -1197,6 +1203,7 @@ void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
 void finishTrackChange(){std::lock_guard lock(trackMutex);if(!trackStart.load()||trackReady.load())return;const auto now=millis();trackDeadline=now+1000;trackReady=now;++trackRevision;}
 void cancelTrackChange(){if(trackStart.load()||trackDeadline.load())clearTrack();}
+void notifySeek(){drawnLyricVisibility=0;clearCue();++transportEpoch;}
 void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(!trackStart.load()||transitionAlpha(millis())<=0.f||card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.title==trackCard.title&&card.artist==trackCard.artist&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
 bool trackTransitionVisible(){return presentationLive(millis())&&transitionAlpha(millis())>.001f;}
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();if(visibility<=0.f){test.lyricTargetAt=0;test.lyricVisibility=0;test.lead.reset();return;}test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}

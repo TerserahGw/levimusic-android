@@ -1953,7 +1953,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
      experienceStage=currentExperienceStage;experienceStyle=currentExperienceStyle;start=cueStartMs.load();end=cueEndMs.load();sampledPosition=cuePositionMs.load();sampledAt=cueSampleAt.load();playing=cuePlaying.load();}
     const float playbackOpacity=(experienceStage==4?1.f:std::clamp(playbackVisualAlpha.load(),0.f,1.f))*cardReveal;
     if(playbackOpacity<=.001f){
-        if(!playing&&(!scene.panels.empty()||!scene.previous.empty()))scene=Scene{};
+        if(!playing&&(!scene.panels.empty()||!scene.previous.empty()||!scene.words.empty()))scene=Scene{};
         lastDraw=0;return;
     }
     if(text.empty())renderStage=2;

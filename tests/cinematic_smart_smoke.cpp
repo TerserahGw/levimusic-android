@@ -38,4 +38,11 @@ int main(){
  assert(!lyra_cine_smart::trackCardActive(5000,1000,2000,3000,true));
  assert(!lyra_cine_smart::trackCardActive(17000,1000,0,3000,true));
  assert(!lyra_cine_smart::trackCardActive(1000,1000,0,3000,false));
+ assert(lyra_cine_smart::readyTrack(1200,1000,1100,0));
+ assert(!lyra_cine_smart::readyTrack(1200,0,1100,0));
+ assert(!lyra_cine_smart::readyTrack(1200,1000,1300,0));
+ assert(!lyra_cine_smart::readyTrack(1200,1000,900,0));
+ assert(!lyra_cine_smart::readyTrack(1200,1000,1100,1100));
+ const auto finiteCard=lyra_cine_smart::cardLayout(800,450,100,NAN,NAN);
+ assert(std::isfinite(finiteCard.side)&&std::isfinite(finiteCard.y));
 }

@@ -8355,7 +8355,7 @@ private:
                         player.setVolume(env,v);break;
                     }
                     case Action::Seek:
-                        if(job.positionMs>=0){player.seek(env,job.positionMs);autoNextQueued=false;}
+                        if(job.positionMs>=0){lyra_camera::cancelTrackChange();lyra_camera::notifySeek();player.seek(env,job.positionMs);autoNextQueued=false;}
                         break;
                     case Action::OpenBrowser:
 #if defined(LEVI_STANDALONE)

@@ -31,6 +31,7 @@ void expectTrackChange();
 void beginTrackChange(TrackCard);
 void finishTrackChange();
 void cancelTrackChange();
+void notifySeek();
 void updateTrackCard(TrackCard);
 bool trackTransitionVisible();
 void setCue(const lyra_cine_smart::Cue&,LetterCue);
@@ -62,6 +63,7 @@ inline void expectTrackChange(){}
 inline void beginTrackChange(TrackCard){}
 inline void finishTrackChange(){}
 inline void cancelTrackChange(){}
+inline void notifySeek(){}
 inline void updateTrackCard(TrackCard){}
 inline bool trackTransitionVisible(){return false;}
 inline void setCue(const lyra_cine_smart::Cue&,LetterCue){}

@@ -23,7 +23,11 @@ icon = ROOT / "assets/icon.jpg"
 def verify(levi, mcmod):
     with zipfile.ZipFile(levi) as a, zipfile.ZipFile(mcmod) as b:
         assert a.testzip() is None and b.testzip() is None
+        assert len(a.namelist()) == len(set(a.namelist()))
+        assert len(b.namelist()) == len(set(b.namelist()))
         assert set(a.namelist()) == set(b.namelist())
+        assert {"manifest.json", "liblevimusic.so", "icon.jpg", "LICENSE"} <= set(a.namelist())
+        assert a.getinfo("liblevimusic.so").file_size > 0
         old, new = (json.loads(z.read("manifest.json")) for z in (a, b))
         assert old["name"] == "Aurelis Lyra" and new["name"] == "Aurelis-Lyra"
         assert old["version"] == new["version"] == version
