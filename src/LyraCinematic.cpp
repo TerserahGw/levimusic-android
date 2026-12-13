@@ -426,7 +426,7 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     const uint64_t entryOverhead=cineFade.load()!=0&&entry?fadeMs()+lyra_cine::blackHoldMs:0;
     const int mood=cineDirector.load()&&cineStyle.load()==0?cineMoodStyle.load():0;
     const auto style=lyra_cine_adaptive::style(mood);
-    const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),lyra_cine_adaptive::paceSpeed(cineSpeed.load(),mood),lyra_cine_adaptive::scaleStrength(cineDynamics.load(),style.motion),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load(),entryOverhead};
+    const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),lyra_cine_adaptive::paceSpeed(cineSpeed.load(),mood),lyra_cine_adaptive::scaleStrength(cineDynamics.load(),style.motion),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load(),entryOverhead,mood};
     const auto decision=test.director.choose(test.randomState,cue,signal,now,test.scene,settings);
     test.scene=decision.shot;test.sceneMs=decision.duration;
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
@@ -545,7 +545,7 @@ void advanceTest(const Sample& s,uint64_t now){
         const auto newTrack=trackReady.load();
         if(newTrack&&newTrack!=test.lastTrackReady){test.lastTrackReady=newTrack;test.director.resetStory();selectScene(now);}
         auto age=now-test.sceneSince;
-        if(cineDirector.load()&&cineStyle.load()==0){
+        if(cineDirector.load()&&cineStyle.load()==0&&!lyra_camera::trackTransitionVisible()){
             const auto cue=currentCue(now);
             const int stable=test.director.earlyCut(cue,now,age,test.sceneMs,test.scene);
             if(stable>=0){
