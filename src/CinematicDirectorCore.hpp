@@ -31,10 +31,11 @@ public:
  int count()const{return bag_.count;}
  int earlyCut(const lyra_cine_smart::Cue& c,uint64_t now,uint64_t age,uint64_t duration,int currentShot){
   if(currentShot<0||currentShot>=lyra_cine::shotCount)return -1;
+  const bool initial=!story_.last;
   const bool seek=story_.last&&(int64_t(c.elapsed)+250<story_.position||int64_t(c.elapsed)-story_.position>2500);
   story_.update(c,now);
   const int family=story_.family(c);
-  if(seek){latch_.reset(family,now);return -1;}
+  if(initial||seek){latch_.reset(lyra_cine::family(currentShot),now);return -1;}
   const int stable=latch_.update(family,now);
   return lyra_cine_smart::adaptiveCut(c,age,duration,lyra_cine::family(currentShot),stable)?stable:-1;
  }

@@ -35,6 +35,11 @@ int main(){
  settings.entryOverhead=960;auto entry=director.choose(directorSeed,c,s,1300,first.shot,settings);assert(entry.duration>=7500);
  settings.group=2;auto manual=director.choose(directorSeed,c,s,1350,first.shot,settings);assert(lyra_cine::family(manual.shot)==1&&!manual.intelligent);
  director.resetStory();assert(director.phase()==lyra_cine_smart::Phase::Neutral);
+ // Fresh director state after seek/pause must not immediately interrupt a path.
+ lyra_cine_smart::Cue afterSeek{};afterSeek.elapsed=30000;afterSeek.trackDuration=100000;afterSeek.audioValid=true;afterSeek.energy=.95f;
+ assert(director.earlyCut(afterSeek,5000,15000,30000,7)==-1);
+ assert(director.earlyCut(afterSeek,5100,15100,30000,7)==-1);
+ director.resetStory();
  assert(!lyra_cine_intel::DirectorCore::shouldAdvance(30000,20000,true));
  assert(!lyra_cine_intel::DirectorCore::shouldAdvance(19999,20000,false));
  assert(lyra_cine_intel::DirectorCore::shouldAdvance(20000,20000,false));

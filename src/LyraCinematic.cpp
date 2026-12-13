@@ -556,7 +556,7 @@ void advanceTest(const Sample& s,uint64_t now){
         }
         const auto transport=transportEpoch.load();
         if(transport!=test.seenTransportEpoch){
-            test.seenTransportEpoch=transport;test.director.resetStory();test.rhythm.reset();test.lead.reset();test.lyricTargetAt=0;test.lyricVisibility=0.f;test.prebeat=0.f;test.adaptiveLook={};test.visualDirector={};
+            test.seenTransportEpoch=transport;test.director.resetStory();test.rhythm.reset();test.lead.reset();test.lyricTargetAt=0;test.lyricVisibility=0.f;test.aimAt=0;test.lyricAim={};test.lyricFlyby=0.f;test.corridorMotion={};test.prebeat=0.f;test.adaptiveLook={};test.visualDirector={};
             test.phraseExtra=0;test.phraseChecked=true;
         }
         const auto newTrack=trackReady.load();
@@ -1198,14 +1198,14 @@ void observe(void* p,float x,float y,float z,float pitch,float yaw,uintptr_t wor
 void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
  const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true,test.frameCue};}
-void setPlayback(bool playing,bool blocked){const bool was=playingMusic.exchange(playing);uiBlocked=blocked;if(was&&!playing){drawnLyricVisibility=0;clearCue();}if(blocked){drawnLyricVisibility=0;clearTrack();}}
+void setPlayback(bool playing,bool blocked){const bool was=playingMusic.exchange(playing);uiBlocked=blocked;if(was&&!playing){drawnLyricVisibility=0;clearCue();++transportEpoch;}if(blocked){drawnLyricVisibility=0;clearTrack();}}
 void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex);if(presentationLive(now)&&forceThird.load()&&!uiBlocked.load())trackDeadline=now+1500;}
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
 void finishTrackChange(){std::lock_guard lock(trackMutex);if(!trackStart.load()||trackReady.load())return;const auto now=millis();trackDeadline=now+1000;trackReady=now;++trackRevision;}
 void cancelTrackChange(){if(trackStart.load()||trackDeadline.load())clearTrack();}
 void notifySeek(){drawnLyricVisibility=0;clearCue();++transportEpoch;}
 void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(!trackStart.load()||transitionAlpha(millis())<=0.f||card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.title==trackCard.title&&card.artist==trackCard.artist&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
-bool trackTransitionVisible(){return presentationLive(millis())&&transitionAlpha(millis())>.001f;}
+bool trackTransitionVisible(){const auto now=millis();return presentationLive(now)&&transitionAlpha(now)>.001f;}
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();if(visibility<=0.f){test.lyricTargetAt=0;test.lyricVisibility=0;test.lead.reset();return;}test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}
 void publishLyricVisibility(float opacity){if(armed.load()&&playingMusic.load()&&!uiBlocked.load())drawnLyricVisibility=lyra_cine_adaptive::visibilityStamp(opacity,millis());}
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}

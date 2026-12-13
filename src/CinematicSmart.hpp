@@ -151,9 +151,9 @@ inline bool holdForPhrase(const Cue& c,uint64_t overdue){
 }
 // Extend only before the fade begins, never shorten a validated path.
 inline uint64_t phraseExtension(const Cue& c,uint64_t remaining,uint64_t budget){
- const int boundary=c.phraseEnd>c.elapsed?std::min(c.phraseEnd,c.end):c.end;
+ const int boundary=c.phraseEnd>c.elapsed?(c.end>c.elapsed?std::min(c.phraseEnd,c.end):c.phraseEnd):c.end;
  if(!c.timed||!c.vocal||!budget||remaining>2200||boundary<=c.elapsed)return 0;
- const uint64_t until=uint64_t(boundary-c.elapsed);
+ const uint64_t until=uint64_t(int64_t(boundary)-c.elapsed);
  if(until<=remaining||until>remaining+2200)return 0;
  return std::min(budget,until-remaining);
 }

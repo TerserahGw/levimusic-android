@@ -17,6 +17,9 @@ int main(){
  const auto p=wordPhrase(words,700,5000);
  assert(p.end==1200&&p.density>0);
  c.phraseEnd=1500;assert(phraseExtension(c,0,2200)==500);
+ c.end=-1;assert(phraseExtension(c,0,2200)==500);
+ c.end=1300;assert(phraseExtension(c,0,2200)==300);
+ c.end=2000;
  c.localDensity=2;assert(density(c)==2);
  assert(wordPhrase(std::vector<Word>{},100,500).end==500);
  assert(placement(0,2,100,3,5,false)==1);
