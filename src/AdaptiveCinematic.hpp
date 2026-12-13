@@ -4,6 +4,28 @@
 namespace lyra_cine_adaptive {
 // Pure bounded choreography. No additional hooks, allocations or audio reads.
 inline float unit(float x){return lyra_music_signal::unit(x);}
+// Independent style profiles; do not replace manual shot family or user settings.
+struct Style {float motion=1.f,pace=1.f,typography=1.f,environment=1.f;};
+inline Style style(int id){
+ switch(id){
+ case 1:return {.65f,1.18f,.80f,.80f}; // Emotional
+ case 2:return {1.25f,.88f,1.15f,1.10f}; // Energetic
+ case 3:return {.80f,1.12f,.90f,1.25f}; // Dreamscape
+ case 4:return {1.10f,.95f,1.05f,1.20f}; // Epic
+ case 5:return {.35f,1.22f,.45f,.35f}; // Minimal
+ default:return {};
+ }
+}
+inline int scaleStrength(int base,float factor){return std::clamp(int(std::lround(std::clamp(base,0,100)*factor)),0,100);}
+inline int paceSpeed(int speed,int id){return std::clamp(int(std::lround(std::clamp(speed,50,200)/style(id).pace)),50,200);}
+inline float lyricMotion(float density,bool reading,float flight){
+ return (reading?.65f:1.f)*(1.f-.45f*unit(density))*(1.f-.50f*unit(flight));
+}
+inline float prebeatEnvelope(float current,float target,float dtMs){
+ const float dt=std::clamp(std::isfinite(dtMs)?dtMs:0.f,0.f,100.f);
+ current=unit(current);target=unit(target);
+ return current+(target-current)*(1.f-std::exp(-dt/(target>current?45.f:150.f)));
+}
 struct Focus {float lyrics=0.f, spectacle=0.f, anticipation=0.f;};
 inline Focus focus(const lyra_cine_smart::Cue& c){
  const float density=c.timed&&c.vocal?unit(lyra_cine_smart::density(c)/5.f):0.f;
