@@ -4,16 +4,17 @@
 #include <cmath>
 #include <cstdint>
 #include "CinematicSmart.hpp"
+#include "SharedMusicSignal.hpp"
 namespace lyra_atmosphere {
 inline float unit(float v){return std::isfinite(v)?std::clamp(v,0.f,1.f):0.f;}
 struct Look {
  float aurora=1.f,nebula=1.f,celestial=1.f,particles=1.f,ground=1.f,flow=1.f,palette=0.f;
 };
-inline Look target(const lyra_cine_smart::Cue& c,int strength,bool enabled){
+inline Look phaseLook(lyra_cine_smart::Phase phase,int strength,bool enabled){
  if(!enabled)return {};
  using P=lyra_cine_smart::Phase;
  Look l;
- switch(lyra_cine_smart::phase(c)){
+ switch(phase){
  case P::Intro:case P::Quiet:l={.83f,.95f,.85f,.72f,.78f,.74f,.16f};break;
  case P::Dense:case P::Vocal:l={.90f,.88f,.82f,.75f,.92f,.88f,.10f};break;
  case P::Build:l={1.12f,1.08f,1.15f,1.12f,1.16f,1.25f,.38f};break;
@@ -25,11 +26,55 @@ inline Look target(const lyra_cine_smart::Cue& c,int strength,bool enabled){
  const float gain=std::clamp(strength,0,100)*.01f;
  return {1+(l.aurora-1)*gain,1+(l.nebula-1)*gain,1+(l.celestial-1)*gain,1+(l.particles-1)*gain,1+(l.ground-1)*gain,1+(l.flow-1)*gain,l.palette*gain};
 }
+inline Look target(const lyra_cine_smart::Cue& c,int strength,bool enabled){return phaseLook(lyra_cine_smart::phase(c),strength,enabled);}
+// Hold phase changes long enough to ignore brief peaks. The PCM beat
+// envelope still reacts immediately, independently of the slower atmosphere.
+struct PhaseHold {
+ using P=lyra_cine_smart::Phase;
+ P current=P::Neutral,pending=P::Neutral;float dwell=0;bool ready=false;
+ P update(P next,float dt,bool reset){
+  if(reset||!ready){current=pending=next;dwell=0;ready=true;return current;}
+  if(next!=pending){pending=next;dwell=0;}
+  if(next==current){dwell=0;return current;}
+  dwell+=std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f);
+  const float hold=next==P::Climax?.35f:next==P::Dense||next==P::Vocal?.28f:.75f;
+  if(dwell>=hold){current=next;dwell=0;}
+  return current;
+ }
+};
+// Forward prediction is accepted only from measured audio analysis.
+inline float anticipation(const lyra_cine_smart::Cue& c){
+ if(!c.audioValid||!std::isfinite(c.futureEnergy)||c.futureEnergy<0)return 0.f;
+ return unit((c.futureEnergy-unit(c.energy))/.35f);
+}
+inline float clockGain(unsigned effect,const Look& l,float band,float build){
+ constexpr std::array<float,5> weights{.30f,1.0f,.25f,.65f,.85f};
+ constexpr std::array<float,5> anticipations{.10f,.04f,.02f,.14f,.15f};
+ const unsigned i=std::min(effect,4U);
+ return std::clamp(1.f+(l.flow-1.f)*weights[i]+unit(band)*weights[i]*.30f+unit(build)*anticipations[i],.65f,1.65f);
+}
+inline float auroraFold(float angle,float clock,int layer,int segments,float bass,float build){
+ const float harmonics=segments>=48?5.f:segments>=24?3.f:2.f;
+ return (.012f+.025f*unit(bass)+.012f*unit(build))*std::sin(angle*harmonics-clock*.37f+layer*1.7f);
+}
+inline float nebulaPulse(float clock,float seed,float bass,float build){
+ return 1.f+(.025f+.045f*unit(bass))*std::sin(clock*.31f+seed)+.045f*unit(build);
+}
+inline float particleLift(float phase,float clock,float treble,float beat){
+ return (.025f+.08f*unit(treble))*std::sin(phase+clock*.85f)+.06f*unit(beat);
+}
+inline float shotFocus(int shot,float visible,float density){
+ if(shot<0)return 1.f;
+ const int family=shot<24?shot/6:(shot-24)%4;
+ return std::clamp((family==2?1.12f:family==1?.86f:1.f)*(1.f-.22f*unit(visible)-.10f*unit(density)),.68f,1.12f);
+}
 struct Director {
- Look value{};int position=-1;bool ready=false;
+ Look value{};PhaseHold phase;int position=-1;bool ready=false;
  Look update(const lyra_cine_smart::Cue& c,int strength,bool enabled,float dt,bool reset){
-  const auto t=target(c,strength,enabled);
-  if(reset||!ready||int64_t(c.elapsed)-position>2200||int64_t(position)-c.elapsed>300){value=t;ready=true;}
+  const bool discontinuity=reset||!ready||int64_t(c.elapsed)-position>2200||int64_t(position)-c.elapsed>300;
+  const auto selected=phase.update(enabled?lyra_cine_smart::phase(c):lyra_cine_smart::Phase::Neutral,dt,discontinuity||!enabled);
+  const auto t=phaseLook(selected,strength,enabled);
+  if(discontinuity){value=t;ready=true;}
   else {
    const float a=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)/.75f);
    auto f=[&](float& x,float y){x+=(y-x)*a;};
@@ -56,6 +101,9 @@ struct Waves {
  static float opacity(const Wave& w){const float p=unit(w.age/1.3f);return w.age>=1.3f?0.f:unit(w.age/.12f)*(1.f-p)*(1.f-p)*w.energy;}
  static float radius(const Wave& w,float maxRadius){return std::max(.1f,maxRadius)*(.08f+.92f*unit(w.age/1.3f));}
 };
+inline size_t activeWaves(const Waves& waves){size_t n=0;for(const auto& w:waves.waves)if(w.energy>0&&w.age<1.3f)++n;return n;}
 inline int waveSegments(int tier){return std::array<int,4>{12,20,32,48}[std::clamp(tier,0,3)];}
 inline size_t waveReserve(int tier,bool enabled){return enabled?size_t(3*waveSegments(tier)):0;}
+inline size_t activeWaveReserve(int tier,const Waves& waves){return activeWaves(waves)*size_t(waveSegments(tier));}
+inline float waveGroundY(float feetY,float groundY,bool known){return known&&std::isfinite(groundY)&&std::abs(feetY-groundY)<=1.5f?groundY+.07f:feetY+.07f;}
 }
