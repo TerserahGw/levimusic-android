@@ -1,6 +1,8 @@
 #pragma once
 #include "AstronomyCatalog.hpp"
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 namespace lyra_astronomy {
@@ -25,5 +27,30 @@ inline float magnitudeSize(float mag){return std::clamp(1.4f-.14f*mag,.38f,1.7f)
 inline V starColor(float bv){
     const float t=std::clamp((bv+.35f)/2.15f,0.f,1.f);
     return {std::lerp(.65f,1.f,std::min(t*2.f,1.f)),std::lerp(.76f,.70f,t),std::lerp(1.f,.42f,t)};
+}
+// J2000 Galactic plane, basis vectors from the standard ICRS-to-Galactic rotation.
+// The band is an artistic emission model, not a photographic sky survey.
+inline V galactic(double longitude,double latitude){
+    const double x=std::cos(latitude)*std::cos(longitude),y=std::cos(latitude)*std::sin(longitude),z=std::sin(latitude);
+    return {float(-.0548755604*x+.4941094279*y-.8676661490*z),
+            float(-.4838350155*x+.7469822445*y+.4559837762*z),
+            float(-.8734370902*x-.4448296300*y-.1980763734*z)};
+}
+inline float galacticGlow(double longitude){
+    return float(.26+.74*std::pow(.5+.5*std::cos(longitude),3.));
+}
+// More catalog stars than the original small five-star figures, still bounded
+// by the overall renderer cap and other environment reservations.
+inline std::size_t skyBudget(int tier,unsigned mask,std::size_t available,bool astronomy){
+    constexpr std::array<std::size_t,4> legacy{60,160,320,540},expanded{100,300,650,1250};
+    const auto q=std::clamp(tier,0,3);
+    return mask?std::min(available,astronomy?expanded[q]:legacy[q]):0;
+}
+inline std::size_t starShare(std::size_t reserve,unsigned mask,unsigned effect){
+    if(effect>=5||!(mask&(1U<<effect)))return 0;
+    constexpr std::array<unsigned,5> weights{3,2,8,1,1};
+    unsigned total=0,before=0;
+    for(unsigned i=0;i<5;++i)if(mask&(1U<<i)){total+=weights[i];if(i<effect)before+=weights[i];}
+    return reserve*(before+weights[effect])/total-reserve*before/total;
 }
 }
