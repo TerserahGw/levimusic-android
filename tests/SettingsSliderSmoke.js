@@ -33,6 +33,9 @@ rail.events.pointerdown(ev(50,0));rail.events.pointermove(ev(80,2));rail.events.
 w.children[1].children[0].click();assert.deepStrictEqual(sent,[80,79]);console.log('Scroll-safe slider gesture smoke passed');
 
 assert.strictEqual(setting('ambientAdaptiveGround')[2],false);
+assert.strictEqual(setting('ambientMusicalTrails')[2],false);
+assert.deepStrictEqual(setting('ambientMusicStrength').slice(2),[60,200,0]);
+assert.deepStrictEqual(setting('ambientTrailCount').slice(2),[3,6,1]);
 for(const k of ['Nebula','Meteor','Constellation','Halo','Stream'])assert.deepStrictEqual(setting('ambient'+k+'Mix').slice(2),[100,100,0]);
 
 assert.deepStrictEqual(setting('ambientComposition')[3],['Custom','Aurora Dream','Cosmic Dream','Silent Night','Celestial Symphony']);
