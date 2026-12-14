@@ -996,6 +996,31 @@ int main(){
     assert(std::any_of(flightVertices.begin(),flightVertices.end(),[](const Vec3& v){return std::hypot(v.x,v.z)>65.f;}));
     assert(std::any_of(flightVertices.begin(),flightVertices.end(),[](const Vec3& v){return v.y>10.f;}));
     assert(shader[0]==.2f&&shader[1]==.3f&&shader[2]==.4f&&shader[3]==.5f);
+    // Direct overhead view: require an actual nonzero horizontal area from
+    // submitted aurora geometry, not just a successful mesh counter.
+    ambientNebula=false;ambientMeteor=false;ambientConstellation=false;ambientHalo=false;ambientStream=false;
+    ambientRealAuroraVolume=1;ambientRealAuroraGlow=100;ambientSkyEnvironment=false;
+    pose.pitch=-89.f;pose.position={100,65,200};flightVertices.clear();
+    const int overheadStart=meshes;
+    for(int i=0;i<14;++i){
+        std::this_thread::sleep_for(std::chrono::milliseconds(35));
+        pose.position.x+=12.f;pose.time=nowMs();
+        cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(declared<=3600*4);
+    }
+    assert(meshes>overheadStart&&!flightVertices.empty());
+    bool underside=false;
+    for(size_t i=0;i+3<flightVertices.size();i+=4){
+        const auto a=flightVertices[i],b=flightVertices[i+1],c=flightVertices[i+2];
+        const float area=std::abs((b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x));
+        if(area>1.f&&a.y>10.f){underside=true;break;}
+    }
+    assert(underside);
+    assert(lyra_ambient::poseJump(Vec3{12,0,0},35));
+    assert(!lyra_ambient::visualDiscontinuity(Vec3{12,0,0},35));
+    assert(lyra_ambient::visualDiscontinuity(Vec3{100,0,0},35));
+    pose.pitch=0;ambientSkyEnvironment=true;
     ambientAuroraMode=1;++ambientEpoch;const int classicStart=meshes;
     for(int i=0;i<12;++i){std::this_thread::sleep_for(std::chrono::milliseconds(30));pose.time=nowMs();renderHook(renderer.data(),screen.data(),nullptr);assert(declared<=3600*4);}
     assert(meshes>classicStart);ambientAuroraMode=0;
