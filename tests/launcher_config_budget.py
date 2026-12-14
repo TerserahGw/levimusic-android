@@ -138,7 +138,7 @@ assert beta193_environment.issubset(ambient)
 cosmos={"ambientAuroraMode","ambientRealAuroraSeed","ambientRealAuroraDistance","ambientRealAuroraAltitude","ambientRealAuroraHeight","ambientRealAuroraDensity"}
 assert cosmos.issubset(ambient)
 beta2_cosmos={k for k in ambient if (k.startswith("ambientRealAurora") or k.startswith("ambientAstronomy") or k in ("ambientMeteorMode","ambientEnvironmentStable","ambientDeepSpaceMode")) and k not in cosmos}
-assert len(beta2_cosmos)==24
+assert len(beta2_cosmos)==26
 beta3_trails={"ambientMusicalTrails","ambientTrailCount","ambientTrailRadius","ambientTrailLength","ambientTrailSize","ambientTrailSpeed","ambientTrailIntensity"}
 assert beta3_trails.issubset(ambient)
 assert len(ambient - beta4_music - beta4_colors - beta193_environment - cosmos - beta2_cosmos - beta3_trails) == 87
