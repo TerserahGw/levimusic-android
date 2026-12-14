@@ -342,8 +342,8 @@ allSettings.set("lyricOutlineStrength",["lyricOutlineStrength","Shadow / outline
 allSettings.set("lyricFocusMode",["lyricFocusMode","Focus mode",2,["Default","Active Word","Spotlight","Progressive","Minimal"]]);
 allSettings.set("lyricFocusStrength",["lyricFocusStrength","Focus strength",65,0,100]);
 allSettings.set("ambientEnvironment",["ambientEnvironment","Ambient Environment",true]);
-allSettings.set("cineEnabled",["cineEnabled","Cinematic AFK View (Experimental)",false]);
-allSettings.set("cineDelay",["cineDelay","AFK delay (seconds)",30,180,10]);
+allSettings.set("cineEnabled",["cineEnabled","Cinematic AFK View",true]);
+allSettings.set("cineDelay",["cineDelay","AFK delay (seconds)",60,180,10]);
 allSettings.set("cineStyle",["cineStyle","Shot family",0,["Mixed","Orbit","Dramatic","Environmental","Artistic"]]);
 allSettings.set("cineSpeed",["cineSpeed","Camera speed (%)",100,200,50]);
 allSettings.set("cineSmoothing",["cineSmoothing","Camera motion smoothing (%)",85,100,0]);
@@ -631,7 +631,7 @@ var categorized=[
 ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
 ['Interface & HUD','Menu renderer and music HUD.',['menuRenderer','compactUi','animation','hud','hudTheme','hudSize','hudX','hudY','hudShowCover','hudShowArtist','hudShowProgress','hudShowEqualizer','hudPanelOpacity','panelTop']],
 ['HUD Lyrics','Independent lyric overlay styling and placement.',['hudLyrics','hudLyricPosition','hudLyricFree','hudLyricX','hudLyricY','hudLyricSize','hudLyricOpacity','hudLyricAlign','hudLyricColor','hudLyricBackdrop','hudLyricCorner','hudLyricOutline','hudLyricRomanized','hudLyricReadingSize','hudLyricReadingGap','hudLyricMotion','hudLyricTransition','hudLyricSlide','hudLyricMaxChars','hudLyricWidth','hudCapsuleLength','hudCapsuleHeight','hudCapsuleOverflow','hudCapsuleIntensity','hudCapsuleMusic','hudCapsuleWeight','hudCapsuleWordHeight','hudCapsuleWordOpacity','hudCapsuleWordColor','hudLyricPadding','hudLyricWrap','hudLyricExitMs','hudLyricEmphasis','hudFullKaraoke','hudInactiveOpacity','hudHighlightMs','hudKaraokeStyle','hudContextLyrics','hudPresetSlot','hudPresetSave','hudPresetApply','hudPresetDelete']],
-["Cinematic AFK","Experimental · Minecraft 1.26.70.3 only.",["cineEnabled","cineDelay","cineMusicOnly","cineResume","cineManual"]],
+["Cinematic AFK","Minecraft 1.26.70.3 only.",["cineEnabled","cineDelay","cineMusicOnly","cineResume","cineManual"]],
 ['Engine & connection','Presets restore Custom settings.',['globalVisualQuality','performanceMode','performanceDiagnostics','performanceReport','uiQualityMode','engineProfile','discoveryMode','engineWarmup','smartPrefetch','asyncPreparation','embeddedMedia3','aurelisFallback','chruServer','embeddedBrowser']],
 ['Keybinds','Android key shortcuts.',['keyOpen','keySearch','keyNext','keyPrevious','keyPlay','keyStop','keyRepeat','keyShuffle','keyVolumeUp','keyVolumeDown','keyLyrics','keyHud']],
 ["Camera Movement","Path and camera motion.",["cineStyle","cineSpeed","cineRadius","cineHeight","cineRoll","cineDynamics","cineProcedural","cineVariation","cineRollStrength"]],
