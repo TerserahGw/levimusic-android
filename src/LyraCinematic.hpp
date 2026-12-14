@@ -37,6 +37,7 @@ bool trackTransitionVisible();
 void setCue(const lyra_cine_smart::Cue&,LetterCue);
 void targetLyrics(float,float,float,float);
 void publishLyricVisibility(float);
+void publishCosmos(unsigned);
 bool letterboxLyrics();
 void activity();
 bool hideHud();
@@ -69,6 +70,7 @@ inline bool trackTransitionVisible(){return false;}
 inline void setCue(const lyra_cine_smart::Cue&,LetterCue){}
 inline void targetLyrics(float,float,float,float){}
 inline void publishLyricVisibility(float){}
+inline void publishCosmos(unsigned){}
 inline bool letterboxLyrics(){return false;}
 inline void activity(){}
 inline bool hideHud(){return false;}
