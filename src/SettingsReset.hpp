@@ -176,7 +176,7 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"ambientAstronomyTime","0"},
     {"ambientAstronomyLatitude","0"},
     {"ambientAstronomyLongitude","0"},
-    {"ambientAstronomyLines","false"},
+    {"ambientAstronomyLines","true"},
     {"ambientAstronomyMilkyWay","true"},
     {"ambientAstronomyNames","false"},
     {"ambientAstronomyBrightness","100"},
