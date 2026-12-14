@@ -30,7 +30,7 @@ public:
         auto id=o.peer;
         actors_[id]=std::move(o);return true;
     }
-    void remove(std::string_view id){actors_.erase(std::string(id));}
+    void remove(std::string_view id){actors_.erase(std::string(id));session_.forget(id);}
     void mute(std::string_view id,bool value){session_.mute(id,value);}
     bool receive(std::span<const std::uint8_t> packet,std::string_view authenticatedPeer,Tick now){
         auto frame=wire::decode(packet);
@@ -45,7 +45,7 @@ public:
     std::optional<Peer> select(Vec listener,Tick now,bool ownPlayback){
         // Remove expired actors, and invalidate their tracks without reusing a replay sequence.
         for(auto it=actors_.begin();it!=actors_.end();){
-            if(!observed(it->second,now))it=actors_.erase(it);else ++it;
+            if(!observed(it->second,now)){session_.forget(it->first);it=actors_.erase(it);}else ++it;
         }
         auto p=session_.select(listener,now,ownPlayback,[&](const Peer& peer)->std::optional<Vec>{
             auto a=actors_.find(peer.frame.peer);
