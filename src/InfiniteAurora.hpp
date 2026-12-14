@@ -22,7 +22,9 @@ inline double noise(double x,std::int64_t lane,std::uint64_t seed){
     const double f=smooth(x-double(i));
     return std::lerp(random(i,lane,seed),random(i+1,lane,seed),f);
 }
-struct Config{int seed=0,distance=384,altitude=150,height=70,density=75,layers=3,length=100,width=100,ray=100;};
+struct Config{int seed=0,distance=384,altitude=150,height=70,density=75,layers=3,length=100,width=100,ray=100,intensity=100;};
+// Fixed setting-dependent world grid. Audio never moves the lane coordinates.
+inline double laneSpacing(const Config& c){return laneWidth*std::lerp(1.45,.60,std::clamp(c.intensity,0,200)/200.);}
 struct Edge{double x,y,z,rise,alpha;};
 inline Edge baseSample(double x,std::int64_t lane,const Config& c){
     const auto seed=std::uint64_t(std::clamp(c.seed,0,9999));
@@ -33,9 +35,9 @@ inline Edge baseSample(double x,std::int64_t lane,const Config& c){
     const double fine=noise(x/15.,lane,seed+97);
     const double activity=noise(x/(280.*length),lane,seed+151);
     const double cutoff=1.-std::clamp(c.density,10,100)*.01;
-    const double envelope=smooth((activity-cutoff)/.34);
+    const double envelope=std::lerp(.16*std::clamp(c.density,10,100)*.01,1.,smooth((activity-cutoff)/.34));
     return {x,double(std::clamp(c.altitude,40,400))+(broad-.5)*19.,
-        double(lane)*laneWidth+(random(0,lane,seed+31)-.5)*46.+((broad-.5)*95.+(fold-.5)*30.)*width,
+        double(lane)*laneSpacing(c)+(random(0,lane,seed+31)-.5)*46.*laneSpacing(c)/laneWidth+((broad-.5)*95.+(fold-.5)*30.)*width,
         double(std::clamp(c.height,20,200))*(.70+.28*fold+.10*fine),
         envelope*(1.-.40*std::clamp(c.ray,0,100)*.01*(1.-fine))};
 }
@@ -43,7 +45,7 @@ inline Edge animated(Edge e,std::int64_t lane,int layer,const Config& c,double p
     const auto seed=std::uint64_t(std::clamp(c.seed,0,9999));
     const double offset=random(0,lane,seed+19)*2.*pi;
     const double wave=std::sin(e.x*.017+offset+phase)*5.+std::sin(e.x*.043+offset-phase*2.)*2.;
-    e.z+=wave*std::clamp(waveStrength,0.,2.)*(1.+.20*std::clamp(reaction,0.,1.))+layer*7.;
+    e.z+=wave*std::clamp(waveStrength,0.,2.)*(1.+.20*std::clamp(reaction,0.,1.))+layer*7.*laneSpacing(c)/laneWidth;
     e.y+=layer*3.;
     e.alpha*=layer==0?1.:layer==1?.36:.18;
     return e;
@@ -52,23 +54,23 @@ inline Edge sample(double x,std::int64_t lane,int layer,const Config& c,double p
     return animated(baseSample(x,lane,c),lane,layer,c,phase,reaction);
 }
 struct Chunk{std::int64_t x{},lane{};double distance{};};
-struct Chunks{std::array<Chunk,225> entries{};std::size_t count=0;};
+struct Chunks{std::array<Chunk,512> entries{};std::size_t count=0;};
 inline bool valid(double v){return std::isfinite(v)&&std::abs(v)<=worldLimit;}
-inline double distanceToChunk(double x,double z,std::int64_t tx,std::int64_t lane){
+inline double distanceToChunk(double x,double z,std::int64_t tx,std::int64_t lane,const Config& c){
     // Conservative bounds include folds and parallel layers.
     const double dx=std::max({double(tx)*tile-x,0.,x-double(tx+1)*tile});
-    const double dz=std::max(0.,std::abs(z-double(lane)*laneWidth)-160.);
+    const double dz=std::max(0.,std::abs(z-double(lane)*laneSpacing(c))-200.);
     return std::hypot(dx,dz);
 }
 inline Chunks nearby(double x,double z,const Config& c){
     Chunks out;
     if(!valid(x)||!valid(z))return out;
     const double radius=std::clamp(c.distance,128,768);
-    const auto tx=std::int64_t(std::floor(x/tile)),tz=std::int64_t(std::floor(z/laneWidth));
-    const int nx=int(std::ceil(radius/tile))+1,nz=int(std::ceil((radius+160.)/laneWidth))+1;
+    const auto tx=std::int64_t(std::floor(x/tile)),tz=std::int64_t(std::floor(z/laneSpacing(c)));
+    const int nx=int(std::ceil(radius/tile))+1,nz=int(std::ceil((radius+200.)/laneSpacing(c)))+1;
     for(int dz=-nz;dz<=nz;++dz)for(int dx=-nx;dx<=nx;++dx){
         const auto a=tx+dx,b=tz+dz;
-        const double d=distanceToChunk(x,z,a,b);
+        const double d=distanceToChunk(x,z,a,b,c);
         if(d>=radius||out.count>=out.entries.size())continue;
         out.entries[out.count++]={a,b,d};
     }
@@ -88,11 +90,11 @@ public:
 private:
     struct Entry{std::int64_t x{},lane{};std::uint64_t used{};Samples points{};};
     std::array<Entry,capacity> items_{};
-    std::array<int,7> signature_{-1,-1,-1,-1,-1,-1,-1};
+    std::array<int,8> signature_{-1,-1,-1,-1,-1,-1,-1,-1};
     std::uint64_t clock_=0;
     std::size_t size_=0;
     void configure(const Config& c){
-        const std::array<int,7> next{c.seed,c.altitude,c.height,c.density,c.length,c.width,c.ray};
+        const std::array<int,8> next{c.seed,c.altitude,c.height,c.density,c.length,c.width,c.ray,c.intensity};
         if(next==signature_)return;
         signature_=next;size_=0;clock_=0;
         for(auto& e:items_)e.used=0;
@@ -127,8 +129,8 @@ public:
         int prepared=0;
         for(std::size_t i=0;i<upcoming.count&&prepared<2;++i){
             const auto& k=upcoming.entries[i];
-            const double dx=(double(k.x)+.5)*tile-x,dz=double(k.lane)*laneWidth-z;
-            if(dx*vx+dz*vz<=0.||distanceToChunk(x,z,k.x,k.lane)<c.distance*.6||contains(k,c))continue;
+            const double dx=(double(k.x)+.5)*tile-x,dz=double(k.lane)*laneSpacing(c)-z;
+            if(dx*vx+dz*vz<=0.||distanceToChunk(x,z,k.x,k.lane,c)<c.distance*.6||contains(k,c))continue;
             get(k,c);++prepared;
         }
         return prepared;
@@ -137,6 +139,11 @@ public:
 inline double distanceFade(const Edge& p,double x,double z,int radius){
     const double r=std::clamp(radius,128,768);
     return 1.-smooth((std::hypot(p.x-x,p.z-z)-r*.68)/(r*.32));
+}
+// Fade an unpaired tile endpoint instead of leaving a visibly cut strip.
+inline double boundaryFade(int j,int n,bool previous,bool next){
+    const double t=double(j)/std::max(1,n);
+    return (previous?1.:smooth(t/.35))*(next?1.:smooth((1.-t)/.35));
 }
 inline int segments(int tier){return 4<<std::clamp(tier,0,3);}
 // Allocate whole strips, never spend the last few quads on an incomplete
