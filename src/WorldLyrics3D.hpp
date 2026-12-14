@@ -1983,7 +1983,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     static thread_local std::vector<Pixel> namePixels;
     if(label&&label!=lastName){namePixels=glyphs(label->name);lastName=label;}
     const size_t labelReserve=label&&namePixels.size()<=(limit-count)/2?namePixels.size():0;
-    const size_t lineReserve=ambientAstronomyLines.load()?std::min((limit-count-labelReserve)/2,size_t(192)):0;
+    const size_t lineReserve=ambientAstronomyLines.load()?std::min((limit-count-labelReserve)*3/5,size_t(448)):0;
     const size_t starLimit=limit-lineReserve-labelReserve;
     const float magLimit=2.0f+4.0f*std::clamp(ambientEffectDensity[effect].load(),10,100)*.01f;
     for(size_t j=0;j<lyra_astronomy::stars.size()&&count<starLimit;++j){
@@ -1997,18 +1997,38 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const Vec3 h=basis.right*w,v=basis.up*w;
      emitGradient(p-h-v,p+h-v,p+h+v,p-h+v,{col.x,col.y,col.z},{gain,gain,gain,gain},{col.x,col.y,col.z},true);
     }
-    if(lineReserve)for(const auto& seg:lyra_astronomy::lines){
-     if(count>=limit-labelReserve)break;
-     auto av=observer.project(seg.a),bv=observer.project(seg.b);
-     if(!lyra_astronomy::clipHorizon(av,bv))continue;
-     if(!lyra_astronomy::clipForward(av,bv,{basis.forward.x,basis.forward.y,basis.forward.z},.015f))continue;
-     const Vec3 a{av.x,av.y,av.z},b{bv.x,bv.y,bv.z};
-     const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,axis=cross(q-p,a+b);
-     if(magnitude2(axis)<.000001f)continue;
-     const Vec3 side=normalized(axis)*lyra_astronomy::lineHalfWidth(skyRadius,ambientAstronomyLineThickness.load());
+    if(lineReserve){
+     // Rank visible segments before submission. Stable catalog order breaks ties;
+     // segments outside the screen cannot consume the entire line budget.
+     struct Candidate{Vec3 a,b;float score;size_t id;};
+     static thread_local std::array<Candidate,lyra_astronomy::lines.size()> candidates{};
+     size_t n=0;
+     for(size_t id=0;id<lyra_astronomy::lines.size();++id){
+      const auto& seg=lyra_astronomy::lines[id];
+      auto av=observer.project(seg.a),bv=observer.project(seg.b);
+      if(!lyra_astronomy::clipHorizon(av,bv)||!lyra_astronomy::clipForward(av,bv,{basis.forward.x,basis.forward.y,basis.forward.z},.015f))continue;
+      const Vec3 a{av.x,av.y,av.z},b{bv.x,bv.y,bv.z};
+      auto coverage=[&](Vec3 v){return lyra_ambient::softView(dot(v,basis.forward),dot(v,basis.right),dot(v,basis.up));};
+      const float score=std::max({coverage(a),coverage(b),coverage((a+b)*.5f)});
+      candidates[n++]={a,b,score,id};
+     }
+     const size_t quota=std::min(n,limit-count-labelReserve);
+     if(quota<n)std::partial_sort(candidates.begin(),candidates.begin()+quota,candidates.begin()+n,[](const Candidate& a,const Candidate& b){
+      // Quantized coverage avoids small rotation changing the priority of
+      // equally visible lines; native clipping handles the screen edges.
+      const int x=int(a.score*8.f),y=int(b.score*8.f);
+      return x==y?a.id<b.id:x>y;
+     });
+     const float halfWidth=lyra_astronomy::lineHalfWidth(skyRadius,ambientAstronomyLineThickness.load());
      const float gain=brightness*lyra_astronomy::lineOpacity(ambientAstronomyLineOpacity.load());
-     const float ga=gain*protect(p+cam),gb=gain*protect(q+cam);
-     emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{ga,gb,gb,ga},{.68f,.79f,1.f},true,true);
+     for(size_t i=0;i<quota;++i){
+      const auto& c=candidates[i];const Vec3 a=c.a,b=c.b;
+      const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,axis=cross(q-p,a+b);
+      if(magnitude2(axis)<.000001f)continue;
+      const Vec3 side=normalized(axis)*halfWidth;
+      const float ga=gain*protect(p+cam),gb=gain*protect(q+cam);
+      emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{ga,gb,gb,ga},{.68f,.79f,1.f},true,true);
+     }
     }
     if(labelReserve&&label){
      const Vec3 p=eye+direction(label->v)*skyRadius;
