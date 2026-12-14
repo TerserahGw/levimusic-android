@@ -9,10 +9,10 @@
 int main(){
  using namespace lyra_cosmos;
  using namespace lyra_cosmos_director;
- const auto observation=stamp(Aurora|Meteor,1000);
- assert(fresh(observation,1200)==(Aurora|Meteor)&&fresh(observation,1400)==0);
+ const auto observation=stamp(Aurora|lyra_cosmos_director::Meteor,1000);
+ assert(fresh(observation,1200)==(Aurora|lyra_cosmos_director::Meteor)&&fresh(observation,1400)==0);
  assert(preferred(Aurora,false,false,0,.5f)==2&&preferred(Aurora,true,false,0,.5f)==-1);
- assert(preferred(Meteor,false,true,0,.9f)==-1&&skyAim(Aurora,false,false,.5f)>0.f);
+ assert(preferred(lyra_cosmos_director::Meteor,false,true,0,.9f)==-1&&skyAim(Aurora,false,false,.5f)>0.f);
  assert(skyAim(Aurora,true,false,1.f)==0.f);
  const auto t0=trail(0.f,.5f,2,8.f,1.4f),t1=trail(6.2831853f,.5f,2,8.f,1.4f);
  assert(std::abs(t0.x-t1.x)<.001f&&std::abs(t0.y-t1.y)<.001f&&std::abs(t0.z-t1.z)<.001f);
@@ -41,7 +41,7 @@ int main(){
  assert(eventClock.update(10300,50)==10250);
  bool found=false;
  for(int i=0;i<20&&!found;++i)for(int j=0;j<20&&!found;++j)for(int t=1000;t<8900&&!found;t+=100){
-   Meteor m{},n{};
+   lyra_cosmos::Meteor m{},n{};
    if(!meteorAt(i,j,0,t,100,15,m)||!meteorAt(i,j,0,t+20,100,15,n))continue;
    assert(n.progress>m.progress&&n.y<m.y&&m.id==n.id);
    auto again=m;assert(meteorAt(i,j,0,t,100,15,again)&&m.x==again.x&&m.z==again.z);
