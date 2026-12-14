@@ -1707,12 +1707,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const double halfWidth=lyra_cosmos::thickness(ambientRealAuroraThickness.load());
   const int auroraColorMode=ambientRealAuroraColor.load();
   const double auroraWave=ambientRealAuroraWave.load()*.01;
+  const float auroraGlow=std::clamp(ambientRealAuroraGlow.load()*.01f,0.f,2.f);
+  const lm_lyrics_fx::Color auroraBaseColor=auroraColorMode==3?lm_lyrics_fx::Color{.24f,.64f,1.f}:lyra_sky::blend({.18f,.91f,.49f},f.colors[0],auroraColorMode==0?0.f:auroraColorMode==2?1.f:.25f);
   std::array<float,6> bandOpacity{};
   for(int j=0;j<=bands;++j)bandOpacity[j]=float(lyra_cosmos::opacity(double(j)/bands));
   // Complete the main curtain before spending its remaining quota on translucent layers.
   const size_t chunkCost=size_t(segments)*size_t(bands+extra);
   static thread_local lyra_cosmos::StableSelection stableTiles;
-  if(reset)stableTiles={};
+  if(motionReset)stableTiles={};
   stableTiles.update(chunks,(limit-count)/chunkCost,visualCam.x,visualCam.z,cfg,dt);
   for(int k=0;k<cfg.layers&&count<limit;++k){
    std::array<lm_lyrics_fx::Color,6> bandColors{};
@@ -1750,8 +1752,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
         emitGradient(point(a,lo,volume?-.32:0.),point(b,lo,volume?-.32:0.),point(b,hi,volume?-.32:0.),point(a,hi,volume?-.32:0.),bandColors[band],{aa*low,ab*low,ab*high,aa*high},bandColors[band+1],true,true);
        }
        if(volume){
-        const float glow=std::clamp(ambientRealAuroraGlow.load()*.01f,0.f,2.f);
-        const lm_lyrics_fx::Color baseColor=ambientRealAuroraColor.load()==3?lm_lyrics_fx::Color{.24f,.64f,1.f}:lyra_sky::blend({.18f,.91f,.49f},f.colors[0],ambientRealAuroraColor.load()==0?0.f:ambientRealAuroraColor.load()==2?1.f:.25f);
+        const float glow=auroraGlow;
+        const auto& baseColor=auroraBaseColor;
         const float ga=aa*.32f*glow,gb=ab*.32f*glow;
         // Soft sloping underside: a nonzero horizontal projected area even at nadir.
         emitGradient(point(a,.06f,-1.),point(b,.06f,-1.),point(b,.12f,0.),point(a,.12f,0.),baseColor,{0.f,0.f,gb,ga},baseColor,true,true);
