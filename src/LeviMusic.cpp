@@ -16,6 +16,7 @@
 #include "LyraDeviceProfile.hpp"
 #include "LyraVisualQuality.hpp"
 #include "LyraRuntimePressure.hpp"
+#include "LyraProximity.hpp"
 #include <dlfcn.h>
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
@@ -2408,7 +2409,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFocusMode","Lyrics focus",13,0,4,false},
     {"lyricFocusStrength","Focus strength (%)",13,0,100,false},
     {"lyricEnvironment","Environmental lyrics",13,0,1,true},
-    {"cineEnabled","Cinematic AFK View (Experimental)",20,0,1,true},
+    {"cineEnabled","Cinematic AFK View",20,0,1,true},
     {"cineDelay","AFK delay (seconds)",20,10,180,false},
     {"cineStyle","Shot family",21,0,4,false},
     {"cineSpeed","Camera speed (%)",21,50,200,false},
