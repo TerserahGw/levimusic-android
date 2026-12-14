@@ -42,7 +42,7 @@ inline SongPhase songPhase(int position,int duration,int cue,bool playing){
 }
 inline float phaseGain(SongPhase phase,int mode,int strength){
  const float delta=phase==SongPhase::Intro?-.18f:phase==SongPhase::Outro?-.24f:phase==SongPhase::InstrumentalGap?.10f:0.f;
- return 1.f+delta*(mode==1?1.f:mode==2?.55f:0.f)*std::clamp(strength,0,100)*.01f;
+ return 1.f+delta*(mode==1?1.f:mode==2?.55f:0.f)*std::clamp(strength,0,200)*.01f;
 }
 // Auto style classification is independent of the user's effect intensity.
 inline int autoStyle(int current,int cover,float analysis,bool active){
@@ -60,7 +60,7 @@ struct Response{
  void update(Input in,float dt,int mode,int strength,int sensitivity,int smoothing){
   dt=std::isfinite(dt)?std::clamp(dt,0.f,.2f):0.f;
   const bool live=in.fresh&&mode!=0;
-  const float scale=std::clamp(strength,0,100)*.01f;
+  const float scale=std::clamp(strength,0,200)*.01f;
   const float smooth=.035f+.32f*std::clamp(smoothing,0,100)*.01f;
   const float sense=.5f+std::clamp(sensitivity,0,100)*.01f;
   const auto level=[&](float x){return live?unit(unit(x)*scale):0.f;};
@@ -75,7 +75,7 @@ struct Response{
   if(in.serial<serial||mode==0||scale==0.f)beat=0.f;
   else beat*=std::exp(-dt/(live?.23f:.10f));
   // One pulse per measured beat; do not retrigger every rendered frame.
-  if(live&&active&&in.serial>serial)beat=std::max(beat,unit(unit(in.onset)*sense)*scale);
+  if(live&&active&&in.serial>serial)beat=std::max(beat,unit(unit(in.onset)*sense*scale));
   serial=in.serial;active=live;
  }
  float effect(unsigned i,int strength,int mode)const{
