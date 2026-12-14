@@ -315,13 +315,83 @@ jobs:
           mkdir -p /tmp/lyra-offline-preview
           javac -d /tmp/lyra-offline-preview embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/OfflineEnergyProfile.java tests/OfflineEnergyProfileSmoke.java
           java -cp /tmp/lyra-offline-preview com.reaaurelis.levimusic.embedded.OfflineEnergyProfileSmoke
+      - name: Restore verified Embedded Engine from successful Cosmos Beta1
+        id: reuse_engine
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: 75823de0e95b38a22d3461a8cf470a7c3118d995
+          ARTIFACT_ID: '16714759251'
+          ARCHIVE_SHA256: 896f4676b2130db8cb89e3c3ba4956dafca9c447779972eab405b0a6d1ca28df
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$BASE_SHA" HEAD -- embedded_engine shared
+          # The isolated engine has its own fixed versionName and versionCode.
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49206582908" --jq '[.head_sha,.conclusion]|@tsv' | grep -Fx "$(printf '%s\tsuccess' "$BASE_SHA")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > /tmp/lyra-engine-artifact.json
+          python3 - <<'PY'
+          import json,os
+          a=json.load(open('/tmp/lyra-engine-artifact.json'))
+          assert a['id']==int(os.environ['ARTIFACT_ID']) and not a['expired']
+          assert a['workflow_run']['id']==49206582908 and a['workflow_run']['head_sha']==os.environ['BASE_SHA']
+          assert a['digest']=='sha256:'+os.environ['ARCHIVE_SHA256']
+          PY
+          mkdir -p build
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" -o /tmp/lyra-cosmos-beta1.zip
+          printf '%s  %s\n' "$ARCHIVE_SHA256" /tmp/lyra-cosmos-beta1.zip | sha256sum --check
+          python3 - <<'PY'
+          import io,zipfile,struct,subprocess
+          from pathlib import Path
+          with zipfile.ZipFile('/tmp/lyra-cosmos-beta1.zip') as z:
+              assert z.testzip() is None
+              names=[n for n in z.namelist() if n.endswith('.levipack')]
+              assert len(names)==1
+              pack=z.read(names[0])
+          with zipfile.ZipFile(io.BytesIO(pack)) as z:
+              assert z.testzip() is None
+              elf=z.read('liblevimusic.so')
+          assert elf[:6]==b'\x7fELF\x02\x01' and struct.unpack_from('<H',elf,18)[0]==183
+          p=Path('/tmp/lyra-cosmos-beta1.so');p.write_bytes(elf)
+          # Read the exact linked .incbin interval, never guess at ZIP signatures.
+          symbols={}
+          for line in subprocess.check_output(['readelf','-sW',str(p)],text=True).splitlines():
+              cols=line.split()
+              if len(cols)>=8 and cols[-1] in ('lm_embedded_start','lm_embedded_end'):
+                  symbols[cols[-1]]=int(cols[1],16)
+          start,end=symbols['lm_embedded_start'],symbols['lm_embedded_end']
+          assert 100000<end-start<=64000000
+          phoff=struct.unpack_from('<Q',elf,32)[0]
+          entsize,num=struct.unpack_from('<HH',elf,54)
+          assert entsize>=56
+          intervals=[]
+          for i in range(num):
+              typ,flags,offset,vaddr,_,filesz,_,_=struct.unpack_from('<IIQQQQQQ',elf,phoff+i*entsize)
+              if typ==1 and vaddr<=start<end<=vaddr+filesz:
+                  a=offset+start-vaddr;b=offset+end-vaddr
+                  assert 0<=a<b<=len(elf)
+                  intervals.append(elf[a:b])
+          assert len(intervals)==1
+          jar=intervals[0]
+          with zipfile.ZipFile(io.BytesIO(jar)) as z:
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+              assert 'classes.dex' in z.namelist()
+          Path('build/embedded-engine.jar').write_bytes(jar)
+          print(f'Restored verified embedded runtime: {len(jar):,} bytes')
+          PY
+
       - name: Set up Gradle for Embedded Engine build
+        if: steps.reuse_engine.outcome != 'success'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
           cache-read-only: false
 
       - name: Build Embedded Engine
+        if: steps.reuse_engine.outcome != 'success'
         timeout-minutes: 14
         shell: bash
         run: |
