@@ -2,7 +2,7 @@
 #include <cassert>
 int main(){
  std::map<std::string,std::string> fresh;lm_defaults::seedFresh(fresh);
- assert(fresh.size()==152&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
+ assert(fresh.size()==153&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
  assert(fresh.at("hudKaraokeStyle")=="3"&&fresh.at("ambientEnvironment")=="true"&&fresh.at("ambientAuroraRadius")=="175"&&fresh.at("ambientFlightAura")=="false"&&fresh.at("ambientGroundOffset")=="-16"&&fresh.at("ambientGroundStyle")=="3");
  assert(fresh.at("ambientAuroraMode")=="0"&&fresh.at("ambientRealAuroraDistance")=="384");
  assert(fresh.at("ambientRealAuroraVolume")=="true"&&fresh.at("ambientRealAuroraIntensity")=="100"&&fresh.at("ambientMeteorMode")=="0"&&fresh.at("ambientAstronomyMode")=="0"&&fresh.at("ambientEnvironmentStable")=="true");
