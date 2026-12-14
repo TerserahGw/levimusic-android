@@ -97,7 +97,7 @@ inline std::mutex ambientPaletteMutex;
 inline std::atomic<int> ambientAuroraAltitude{18};
 inline std::atomic<int> ambientAuroraMode{0},ambientRealAuroraSeed{0},ambientRealAuroraDistance{384},ambientRealAuroraAltitude{150},ambientRealAuroraHeight{70},ambientRealAuroraDensity{75};
 inline std::atomic<int> ambientRealAuroraIntensity{100},ambientRealAuroraThickness{100},ambientRealAuroraLength{100},ambientRealAuroraWidth{100},ambientRealAuroraSpeed{65},ambientRealAuroraWave{100},ambientRealAuroraRays{100},ambientRealAuroraLayers{3},ambientRealAuroraGlow{100},ambientRealAuroraOpacity{75},ambientRealAuroraColor{1},ambientRealAuroraMusic{100},ambientRealAuroraVolume{1},ambientEnvironmentStable{1};
-inline std::atomic<int> ambientMeteorMode{0},ambientAstronomyMode{0},ambientAstronomyTime{0},ambientAstronomyLatitude{0},ambientAstronomyLongitude{0},ambientAstronomyLines{1},ambientAstronomyBrightness{100},ambientAstronomyMilkyWay{1},ambientAstronomyNames{0},ambientDeepSpaceMode{0};
+inline std::atomic<int> ambientMeteorMode{0},ambientAstronomyMode{0},ambientAstronomyTime{0},ambientAstronomyLatitude{0},ambientAstronomyLongitude{0},ambientAstronomyLines{1},ambientAstronomyLineThickness{100},ambientAstronomyLineOpacity{62},ambientAstronomyBrightness{100},ambientAstronomyMilkyWay{1},ambientAstronomyNames{0},ambientDeepSpaceMode{0};
 inline std::atomic<int> ambientNebulaDepth{150};
 inline std::atomic<int> ambientNebulaHeight{18};
 inline std::atomic<int> ambientNebulaRadius{44};
@@ -1557,7 +1557,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const bool cine=cinematic.valid&&lyra_camera::get("cineLyrics");if(cine&&(p.cineDrawShot!=cinematic.shot||now-p.cineDrawStamp>250||!p.cineDrawStamp))continue;const Vec3 rel=(cine?p.cineDrawAnchor:p.visualAnchor)-visualCam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp((cine?p.cineDrawWidth:p.width)/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
  }
  auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;const float x=dot(rel,basis.right)/z,y=dot(rel,basis.up)/z;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];const float dx=x-c.x,dy=y-c.y;gain=std::min(gain,lyra_ambient::lyricClearance(std::sqrt(dx*dx+dy*dy),c.r,c.alpha));}return gain;};
- auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f},bool relative=false){
+ auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f},bool relative=false,bool faceViewer=false){
   if(count>=limit||count>=quads.size()||*std::max_element(alpha.begin(),alpha.end())<=.008f)return;
    const auto finite=[](Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
    if(!finite(a)||!finite(b)||!finite(c)||!finite(d))return;
@@ -1567,6 +1567,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const Vec3 eye=relative?visualCam-cam:visualCam;
   if(dot(a-eye,basis.forward)<-.25f&&dot(b-eye,basis.forward)<-.25f&&dot(c-eye,basis.forward)<-.25f&&dot(d-eye,basis.forward)<-.25f)return;
   for(auto& v:alpha)v=std::clamp(v,0.f,1.f);
+  // Reverse only winding, not gradient rows. Both viewing sides use one quad.
+  if(faceViewer&&dot(cross(b-a,d-a),eye-(a+b+c+d)*.25f)<0.f){std::swap(a,b);std::swap(c,d);std::swap(alpha[0],alpha[1]);std::swap(alpha[2],alpha[3]);}
   const Vec3 origin=relative?Vec3{}:cam;
   quads[count++]={a-origin,b-origin,c-origin,d-origin,rgb,rgbTop[0]<0.f?rgb:rgbTop,alpha};
  };
@@ -1741,17 +1743,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
        for(int band=0;band<bands&&count<limit;++band){
         const float lo=float(band)/bands,hi=float(band+1)/bands;
         const float low=bandOpacity[band],high=bandOpacity[band+1];
-        emitGradient(point(a,lo,volume?-.32:0.),point(b,lo,volume?-.32:0.),point(b,hi,volume?-.32:0.),point(a,hi,volume?-.32:0.),bandColors[band],{aa*low,ab*low,ab*high,aa*high},bandColors[band+1],true);
+        emitGradient(point(a,lo,volume?-.32:0.),point(b,lo,volume?-.32:0.),point(b,hi,volume?-.32:0.),point(a,hi,volume?-.32:0.),bandColors[band],{aa*low,ab*low,ab*high,aa*high},bandColors[band+1],true,true);
        }
        if(volume){
         const float glow=std::clamp(ambientRealAuroraGlow.load()*.01f,0.f,2.f);
         const lm_lyrics_fx::Color baseColor=ambientRealAuroraColor.load()==3?lm_lyrics_fx::Color{.24f,.64f,1.f}:lyra_sky::blend({.18f,.91f,.49f},f.colors[0],ambientRealAuroraColor.load()==0?0.f:ambientRealAuroraColor.load()==2?1.f:.25f);
         const float ga=aa*.32f*glow,gb=ab*.32f*glow;
         // Soft sloping underside: a nonzero horizontal projected area even at nadir.
-        emitGradient(point(a,.06f,-1.),point(b,.06f,-1.),point(b,.12f,0.),point(a,.12f,0.),baseColor,{0.f,0.f,gb,ga},baseColor,true);
-        emitGradient(point(a,.12f,0.),point(b,.12f,0.),point(b,.06f,1.),point(a,.06f,1.),baseColor,{ga,gb,0.f,0.f},baseColor,true);
+        emitGradient(point(a,.06f,-1.),point(b,.06f,-1.),point(b,.12f,0.),point(a,.12f,0.),baseColor,{0.f,0.f,gb,ga},baseColor,true,true);
+        emitGradient(point(a,.12f,0.),point(b,.12f,0.),point(b,.06f,1.),point(a,.06f,1.),baseColor,{ga,gb,0.f,0.f},baseColor,true,true);
         // A second angled curtain gives depth without an opaque box or roof.
-        emitGradient(point(a,.13f,.42),point(b,.13f,.42),point(b,.84f,.12),point(a,.84f,.12),baseColor,{aa*.38f,ab*.38f,0.f,0.f},baseColor,true);
+        emitGradient(point(a,.13f,.42),point(b,.13f,.42),point(b,.84f,.12),point(a,.84f,.12),baseColor,{aa*.38f,ab*.38f,0.f,0.f},baseColor,true,true);
        }
       }
      }
@@ -1999,15 +2001,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      if(count>=limit-labelReserve)break;
      auto av=observer.project(seg.a),bv=observer.project(seg.b);
      if(!lyra_astronomy::clipHorizon(av,bv))continue;
+     if(!lyra_astronomy::clipForward(av,bv,{basis.forward.x,basis.forward.y,basis.forward.z},.015f))continue;
      const Vec3 a{av.x,av.y,av.z},b{bv.x,bv.y,bv.z};
-     const Vec3 mid=normalized(a+b);
-     if(!visible(a)&&!visible(b)&&!visible(mid))continue;
      const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,axis=cross(q-p,a+b);
      if(magnitude2(axis)<.000001f)continue;
-     const Vec3 side=normalized(axis)*skyRadius*.0012f*std::clamp(size,.5f,3.f);
-     const float gain=brightness*.62f;
+     const Vec3 side=normalized(axis)*lyra_astronomy::lineHalfWidth(skyRadius,ambientAstronomyLineThickness.load());
+     const float gain=brightness*lyra_astronomy::lineOpacity(ambientAstronomyLineOpacity.load());
      const float ga=gain*protect(p+cam),gb=gain*protect(q+cam);
-     emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{ga,gb,gb,ga},{.68f,.79f,1.f},true);
+     emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{ga,gb,gb,ga},{.68f,.79f,1.f},true,true);
     }
     if(labelReserve&&label){
      const Vec3 p=eye+direction(label->v)*skyRadius;
