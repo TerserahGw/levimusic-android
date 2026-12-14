@@ -113,6 +113,13 @@ int main(){
  assert(std::abs(lineHalfWidth(80.f,100)-80.f*.0012f/3.f)<.00001f);
  assert(lineHalfWidth(80.f,25)<lineHalfWidth(80.f,100)&&lineHalfWidth(80.f,300)>lineHalfWidth(80.f,100));
  assert(lineOpacity(0)==0.f&&lineOpacity(100)==1.f);
+ assert(angularCoverage(1.f,0.f,0.f)>angularCoverage(1.f,1.f,0.f));
+ assert(angularCoverage(.01f,1.f,0.f)==0.f&&angularCoverage(-1.f,0.f,0.f)==0.f);
+ assert(linePriority(.7f,true)>linePriority(.73f,false));
+ const lyra_cosmos::Relative qa{0,0,0},qb{1,0,0},qc{1,1,.1f},qd{0,1,0};
+ assert(!reverseForEye(qa,qb,qc,qd,lyra_cosmos::Relative{.5f,.5f,5}));
+ assert(reverseForEye(qa,qb,qc,qd,lyra_cosmos::Relative{.5f,.5f,-5}));
+ assert(!reverseForEye(qb,qa,qd,qc,lyra_cosmos::Relative{.5f,.5f,-5}));
  assert(magnitudeAlpha(0)>magnitudeAlpha(5));
  auto center=galactic(0,0);assert(std::abs(center.x+.05487556f)<1e-5f&&std::abs(center.y+.483835f)<1e-5f);
  assert(galacticGlow(0)>galacticGlow(lyra_astronomy::pi));
