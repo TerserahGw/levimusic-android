@@ -342,8 +342,8 @@ allSettings.set("lyricOutlineStrength",["lyricOutlineStrength","Shadow / outline
 allSettings.set("lyricFocusMode",["lyricFocusMode","Focus mode",2,["Default","Active Word","Spotlight","Progressive","Minimal"]]);
 allSettings.set("lyricFocusStrength",["lyricFocusStrength","Focus strength",65,0,100]);
 allSettings.set("ambientEnvironment",["ambientEnvironment","Ambient Environment",true]);
-allSettings.set("cineEnabled",["cineEnabled","Cinematic AFK View (Experimental)",false]);
-allSettings.set("cineDelay",["cineDelay","AFK delay (seconds)",30,180,10]);
+allSettings.set("cineEnabled",["cineEnabled","Cinematic AFK View",true]);
+allSettings.set("cineDelay",["cineDelay","AFK delay (seconds)",60,180,10]);
 allSettings.set("cineStyle",["cineStyle","Shot family",0,["Mixed","Orbit","Dramatic","Environmental","Artistic"]]);
 allSettings.set("cineSpeed",["cineSpeed","Camera speed (%)",100,200,50]);
 allSettings.set("cineSmoothing",["cineSmoothing","Camera motion smoothing (%)",85,100,0]);
@@ -479,6 +479,12 @@ allSettings.set("ambientHaloDensity",["ambientHaloDensity","Halo density (%)",10
 allSettings.set("ambientStreamMix",["ambientStreamMix","Stream intensity (%)",100,100,0]);
 allSettings.set("ambientStreamSpeed",["ambientStreamSpeed","Stream speed (%)",100,200,0]);
 allSettings.set("ambientStreamDensity",["ambientStreamDensity","Stream density (%)",100,100,10]);
+allSettings.set("ambientAuroraMode",["ambientAuroraMode","Aurora Style",0,["Realistic","Classic"]]);
+allSettings.set("ambientRealAuroraSeed",["ambientRealAuroraSeed","Realistic generation seed",0,9999,0]);
+allSettings.set("ambientRealAuroraDistance",["ambientRealAuroraDistance","Realistic render distance (blocks)",384,768,128]);
+allSettings.set("ambientRealAuroraAltitude",["ambientRealAuroraAltitude","Realistic world altitude (Y)",150,400,40]);
+allSettings.set("ambientRealAuroraHeight",["ambientRealAuroraHeight","Realistic curtain height (blocks)",70,200,20]);
+allSettings.set("ambientRealAuroraDensity",["ambientRealAuroraDensity","Realistic curtain density (%)",75,100,10]);
 allSettings.set("ambientAuroraRadius",["ambientAuroraRadius","Aurora radius (%)",175,400,25]);
 allSettings.set("ambientAuroraAltitude",["ambientAuroraAltitude","Aurora base altitude (blocks)",30,160,-20]);
 allSettings.set("ambientNebulaDepth",["ambientNebulaDepth","Nebula depth (%)",150,300,50]);
@@ -614,7 +620,7 @@ var categorized=[
 ["Ambient Environment","Local atmosphere. Default on. Global Visual Quality governs geometry.",["ambientEnvironment","ambientComposition","ambientStyle","ambientIntensity","ambientReactivity","ambientMusicMode","ambientMusicStrength","ambientAtmosphereDirector","ambientAtmosphereStrength","ambientBeatWaves","ambientMusicSensitivity","ambientMusicSmoothing","ambientGlow","ambientMotionStabilizer","ambientLyricsProtection","ambientSmoothQuality"]],
 ["Music response","Per-effect strength. Requires real PCM spectrum.",["ambientMusicAurora","ambientMusicNebula","ambientMusicMeteor","ambientMusicConstellation","ambientMusicHalo","ambientMusicStream","ambientMusicGround"]],
 ["Ambient colors","Vivid world palette, separate from UI.",["ambientColorMode","ambientVibrancy","ambientSaturation","ambientBrightness","ambientColorSeconds","ambientAuroraColor","ambientNebulaColor","ambientMeteorColor","ambientConstellationColor","ambientHaloColor","ambientStreamColor","ambientGroundColor"]],
-["Aurora & sky","Independent altitude, radius and curtain size. Fixed world Y by default.",["ambientAuroraRadius","ambientAuroraAltitude","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientCelestialIntensity"]],
+["Aurora & sky","Realistic world-space curtains or original Classic Aurora.",["ambientAuroraMode","ambientRealAuroraSeed","ambientRealAuroraDistance","ambientRealAuroraAltitude","ambientRealAuroraHeight","ambientRealAuroraDensity","ambientAuroraRadius","ambientAuroraAltitude","ambientAuroraHeight","ambientAuroraSpeed","ambientAuroraBrightness","ambientAuroraLayers","ambientAuroraStabilizer","ambientAuroraContinuity","ambientSkyAltitude","ambientSkyEnvironment","ambientCelestialIntensity"]],
 ["Nebula","Adjust placement and size.",["ambientNebula","ambientNebulaMix","ambientNebulaSpeed","ambientNebulaDensity","ambientNebulaHeight","ambientNebulaRadius","ambientNebulaSize","ambientNebulaDepth"]],
 ["Meteor shower","Adjust placement and size.",["ambientMeteor","ambientMeteorMix","ambientMeteorSpeed","ambientMeteorDensity","ambientMeteorHeight","ambientMeteorRadius","ambientMeteorSize"]],
 ["Constellation","Adjust placement and size.",["ambientConstellation","ambientConstellationMix","ambientConstellationSpeed","ambientConstellationDensity","ambientConstellationHeight","ambientConstellationRadius","ambientConstellationSize"]],
@@ -631,7 +637,7 @@ var categorized=[
 ['Other cameras','Placement in third-person and other views.',['otherDistance','otherHeight','otherVerticalRange','otherFontSize','otherArcSpread','otherPlacement']],
 ['Interface & HUD','Menu renderer and music HUD.',['menuRenderer','compactUi','animation','hud','hudTheme','hudSize','hudX','hudY','hudShowCover','hudShowArtist','hudShowProgress','hudShowEqualizer','hudPanelOpacity','panelTop']],
 ['HUD Lyrics','Independent lyric overlay styling and placement.',['hudLyrics','hudLyricPosition','hudLyricFree','hudLyricX','hudLyricY','hudLyricSize','hudLyricOpacity','hudLyricAlign','hudLyricColor','hudLyricBackdrop','hudLyricCorner','hudLyricOutline','hudLyricRomanized','hudLyricReadingSize','hudLyricReadingGap','hudLyricMotion','hudLyricTransition','hudLyricSlide','hudLyricMaxChars','hudLyricWidth','hudCapsuleLength','hudCapsuleHeight','hudCapsuleOverflow','hudCapsuleIntensity','hudCapsuleMusic','hudCapsuleWeight','hudCapsuleWordHeight','hudCapsuleWordOpacity','hudCapsuleWordColor','hudLyricPadding','hudLyricWrap','hudLyricExitMs','hudLyricEmphasis','hudFullKaraoke','hudInactiveOpacity','hudHighlightMs','hudKaraokeStyle','hudContextLyrics','hudPresetSlot','hudPresetSave','hudPresetApply','hudPresetDelete']],
-["Cinematic AFK","Experimental · Minecraft 1.26.70.3 only.",["cineEnabled","cineDelay","cineMusicOnly","cineResume","cineManual"]],
+["Cinematic AFK","Minecraft 1.26.70.3 only.",["cineEnabled","cineDelay","cineMusicOnly","cineResume","cineManual"]],
 ['Engine & connection','Presets restore Custom settings.',['globalVisualQuality','performanceMode','performanceDiagnostics','performanceReport','uiQualityMode','engineProfile','discoveryMode','engineWarmup','smartPrefetch','asyncPreparation','embeddedMedia3','aurelisFallback','chruServer','embeddedBrowser']],
 ['Keybinds','Android key shortcuts.',['keyOpen','keySearch','keyNext','keyPrevious','keyPlay','keyStop','keyRepeat','keyShuffle','keyVolumeUp','keyVolumeDown','keyLyrics','keyHud']],
 ["Camera Movement","Path and camera motion.",["cineStyle","cineSpeed","cineRadius","cineHeight","cineRoll","cineDynamics","cineProcedural","cineVariation","cineRollStrength"]],
