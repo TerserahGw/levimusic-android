@@ -49,7 +49,7 @@ public final class LocalEngine {
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
     private static void begin(){deadline.set(System.nanoTime()+TimeUnit.SECONDS.toNanos(20));}
-    public static void cancel(){cancelled=true;CatalogRepository.cancel();CatalogExtensions.clearOrigins();InnerTubeClient music=musicClient;if(music!=null)music.cancel();EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
+    public static void cancel(){ProximityRelayClient.cancel();cancelled=true;CatalogRepository.cancel();CatalogExtensions.clearOrigins();InnerTubeClient music=musicClient;if(music!=null)music.cancel();EmbeddedDownloads d=downloads;if(d!=null)d.cancel();OkHttpClient c=http;if(c!=null)c.dispatcher().cancelAll();}
     private static volatile boolean ready;
     private static volatile AsyncPlayback audio;
     private static volatile EmbeddedDownloads downloads;
@@ -66,6 +66,7 @@ public final class LocalEngine {
     }
     private static volatile android.content.Context hostContext;
     public static void setContext(android.content.Context c){if(c!=null){android.content.Context app=c.getApplicationContext();hostContext=app!=null?app:c;AsyncPlayback a=audio;if(a!=null)a.context(hostContext);}}
+    public static String proximityRelay(String input){return cancelled?"":ProximityRelayClient.command(input);}
     public static String playback(String input){
         try{
             JSONObject j=new JSONObject(input);String cmd=j.optString("cmd");AsyncPlayback a=audio;
@@ -436,6 +437,7 @@ public final class LocalEngine {
         return AudioTuning.quality(s.getAverageBitrate(),mode,f.contains("m4a")||f.contains("aac"));
     }
     public static synchronized void close(){
+        ProximityRelayClient.close();
         ready=false;cancel();DiscoveryDispatcher dd=dispatcher;dispatcher=null;if(dd!=null)dd.close();explorer=null;MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();}synchronized(typedProviders){typedProviders.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
