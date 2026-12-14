@@ -21,6 +21,12 @@ int main(){
  const auto encoded=decode(encode({.3f,.8f,-.2f})),expected=unit({.3f,.8f,-.2f});
  assert(std::abs(encoded.x-expected.x)<.02f&&std::abs(encoded.y-expected.y)<.02f&&std::abs(encoded.z-expected.z)<.02f);
  const auto zero=decode(encode({}));assert(zero.x==0.f&&zero.y==0.f&&zero.z==0.f);
+ const auto packet=lyra_cosmos_director::observation(Aurora,{.3f,.8f,-.2f},0xffffff00ULL);
+ const auto snapshot=readObservation(packet,0x100000020ULL);
+ assert(snapshot.mask==Aurora&&std::abs(snapshot.direction.y-expected.y)<.02f);
+ assert(readObservation(packet,0x100000100ULL).mask==0);
+ assert(readObservation(packet,0xfffffeffULL).mask==0);
+ assert(trailWidth(.5f,0.f)>trailWidth(0.f,0.f)&&trailWidth(.5f,1.f)>trailWidth(.5f,0.f));
  assert(lyricRowOffset(Aurora,true,false)<0.f&&lyricRowOffset(Aurora,true,true)==0.f&&lyricRowOffset(Aurora,false,false)==0.f);
  const auto t0=trail(0.f,.5f,2,8.f,1.4f),t1=trail(6.2831853f,.5f,2,8.f,1.4f);
  assert(std::abs(t0.x-t1.x)<.001f&&std::abs(t0.y-t1.y)<.001f&&std::abs(t0.z-t1.z)<.001f);
