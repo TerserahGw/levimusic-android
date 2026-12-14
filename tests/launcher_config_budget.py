@@ -135,8 +135,10 @@ beta4_colors = {f"ambient{effect}Color" for effect in ("Aurora","Nebula","Meteor
 assert beta4_colors.issubset(ambient)
 beta193_environment={"ambientAtmosphereDirector","ambientAtmosphereStrength","ambientBeatWaves"}
 assert beta193_environment.issubset(ambient)
-assert len(ambient - beta4_music - beta4_colors - beta193_environment) == 87, f"Expected 87 original Ambient controls, got {len(ambient - beta4_music - beta4_colors - beta193_environment)}"
-assert len(ambient) == 108, f"Expected 108 Ambient controls, got {len(ambient)}"
+cosmos={"ambientAuroraMode","ambientRealAuroraSeed","ambientRealAuroraDistance","ambientRealAuroraAltitude","ambientRealAuroraHeight","ambientRealAuroraDensity"}
+assert cosmos.issubset(ambient)
+assert len(ambient - beta4_music - beta4_colors - beta193_environment - cosmos) == 87
+assert len(ambient) == 114
 assert "ambientAuroraRadius" in ambient
 import json
 sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
@@ -162,10 +164,10 @@ assert 'im.profile->name!="1.26.70.3"' in native
 assert 'exactIdentity.load()&&value!=0' in native
 assert 'ready.load()&&requested.load()&&active.load()' in native
 assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineDynamicBars","cineInstrumentDirector","cineVisualSync"}.issubset(cine)
-print("Cinematic settings: 71 internal controls, exact profile and default-off gate")
+print("Cinematic settings: 71 internal controls, exact profile gate")
 
 assert '"CAMERA SETTINGS"' in source and 'Camera Settings' in ui
-assert '"cineEnabled","Cinematic AFK View (Experimental)",20,' in source
+assert '"cineEnabled","Cinematic AFK View",20,' in source
 assert 'cineCompatible' in ui and 'lyra_camera::compatible()' in source
 assert 'Experimental Crossfade' not in source and 'Experimental crossfade' not in ui
 assert 'bool compatible(){return exactIdentity.load();}' in native
@@ -175,7 +177,7 @@ assert 'configureIdentity(exact26703)' in renderer
 defaults = Path("src/DefaultSettings.hpp").read_text()
 profile = dict(re.findall(r'\{"(cine[^"]+)","([^"]+)"\}', defaults))
 assert set(profile) == cine and len(profile) == 71
-assert profile["cineEnabled"] == "false" and profile["cineManual"] == "false"
+assert profile["cineEnabled"] == "true" and profile["cineDelay"] == "60" and profile["cineManual"] == "false"
 assert "lm_defaults::seedCamera(savedSettings_)" in source
 cam = Path("src/LyraCinematic.cpp").read_text()
 for key in ("cineMoodStyle","cinePredictBeat","cineOrchestrate","cineSmartType"):
@@ -188,7 +190,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 338 and len(dict(ordinary)) == len(ordinary)
+assert len(ordinary) == 344 and len(dict(ordinary)) == len(ordinary)
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
     assert k in registered
@@ -198,4 +200,4 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 338 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 344 bounded preferences; saved presets and per-track data protected")
