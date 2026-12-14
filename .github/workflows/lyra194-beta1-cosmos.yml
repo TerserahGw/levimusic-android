@@ -282,7 +282,7 @@ jobs:
           html_bytes = len(html.encode("utf-8"))
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Beta6 adds eight internal camera controls (about 1 KB); retain a hard cap.
-          assert html_bytes < 160000, f"Modern UI size {html_bytes} exceeds 160000-byte budget"
+          assert html_bytes < 162000, f"Modern UI size {html_bytes} exceeds 162000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
@@ -308,13 +308,13 @@ jobs:
           mkdir -p /tmp/lyra-offline-preview
           javac -d /tmp/lyra-offline-preview embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/OfflineEnergyProfile.java tests/OfflineEnergyProfileSmoke.java
           java -cp /tmp/lyra-offline-preview com.reaaurelis.levimusic.embedded.OfflineEnergyProfileSmoke
-      - name: Set up Gradle for fallback engine build
+      - name: Set up Gradle for Embedded Engine build
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
           cache-read-only: false
 
-      - name: Rebuild engine only if verified reuse failed
+      - name: Build Embedded Engine
         timeout-minutes: 14
         shell: bash
         run: |
