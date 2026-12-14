@@ -17,6 +17,11 @@ jobs:
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/proximity_core_test.cpp -o /tmp/proximity
           /tmp/proximity
+      - name: Proximity wire and trusted actor tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/proximity_wire_test.cpp -o /tmp/proximity-wire
+          /tmp/proximity-wire
+          python3 -m py_compile scripts/audit_proximity_native_26703.py
       - name: Cinematic defaults regression
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror tests/default_settings_smoke.cpp -o /tmp/defaults
