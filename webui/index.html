@@ -422,6 +422,13 @@ allSettings.set("ambientGroundStyle",["ambientGroundStyle","Ground style",3,["Pu
 allSettings.set("ambientGroundOffset",["ambientGroundOffset","Ground vertical offset (0.1 block)",-16,20,-40]);
 allSettings.set("ambientAdaptiveGround",["ambientAdaptiveGround","Adaptive ground height (Experimental)",false]);
 allSettings.set("ambientTrails",["ambientTrails","Motion trails",true]);
+allSettings.set("ambientMusicalTrails",["ambientMusicalTrails","Musical Trails",false]);
+allSettings.set("ambientTrailCount",["ambientTrailCount","Trail count",3,6,1]);
+allSettings.set("ambientTrailRadius",["ambientTrailRadius","Trail radius (blocks)",8,24,2]);
+allSettings.set("ambientTrailLength",["ambientTrailLength","Trail length (%)",100,200,25]);
+allSettings.set("ambientTrailSize",["ambientTrailSize","Trail width (%)",100,200,25]);
+allSettings.set("ambientTrailSpeed",["ambientTrailSpeed","Trail speed (%)",100,200,0]);
+allSettings.set("ambientTrailIntensity",["ambientTrailIntensity","Trail intensity (%)",80,200,0]);
 allSettings.set("ambientColorSeconds",["ambientColorSeconds","Cover color transition (s)",4,10,1]);
 allSettings.set("ambientGroundHeight",["ambientGroundHeight","Visualizer height (%)",100,200,25]);
 allSettings.set("ambientGroundThickness",["ambientGroundThickness","Visualizer thickness (%)",100,200,25]);
@@ -518,7 +525,7 @@ allSettings.set("ambientSize",["ambientSize","Particle size (%)",100,200,50]);
 allSettings.set("ambientGroundRadius",["ambientGroundRadius","Ground radius (0.1 block)",24,60,10]);
 allSettings.set("ambientReactivity",["ambientReactivity","Music reactivity",false]);
 allSettings.set("ambientMusicMode",["ambientMusicMode","Music mode",2,["Manual","Adaptive","Hybrid"]]);
-allSettings.set("ambientMusicStrength",["ambientMusicStrength","Music reaction strength (%)",60,100,0]);
+allSettings.set("ambientMusicStrength",["ambientMusicStrength","Music reaction strength (%)",60,200,0]);
 allSettings.set("ambientAtmosphereDirector",["ambientAtmosphereDirector","Dynamic music atmosphere",true]);
 allSettings.set("ambientAtmosphereStrength",["ambientAtmosphereStrength","Atmosphere choreography (%)",70,100,0]);
 allSettings.set("ambientBeatWaves",["ambientBeatWaves","Spatial beat waves",true]);
@@ -651,6 +658,7 @@ var categorized=[
 ["Astral halo","Adjust placement and size.",["ambientHalo","ambientHaloMix","ambientHaloSpeed","ambientHaloDensity","ambientHaloHeight","ambientHaloRadius","ambientHaloSize"]],
 ["Celestial stream","Adjust placement and size.",["ambientStream","ambientStreamMix","ambientStreamSpeed","ambientStreamDensity","ambientStreamHeight","ambientStreamRadius","ambientStreamSize"]],
 ["Ambient particles","Local particles, separate from sky objects.",["ambientDensity","ambientRadius","ambientSpread","ambientSize","ambientParticleSpeed","ambientParticleLifetime","ambientTrails","ambientStars","ambientPetals","ambientFireflies","ambientAurora","ambientDust"]],
+["Musical Trails","Optional flowing audio-reactive ribbons.",["ambientMusicalTrails","ambientTrailCount","ambientTrailRadius","ambientTrailLength","ambientTrailSize","ambientTrailSpeed","ambientTrailIntensity"]],
 ["Ground visualizer","Optional surface tracking; legacy offset is the fallback.",["ambientGround","ambientGroundMix","ambientGroundStyle","ambientAdaptiveGround","ambientGroundOffset","ambientGroundHeight","ambientGroundThickness","ambientGroundRotation","ambientGroundBeat","ambientGroundRadius","ambientFlightAura","ambientGroundHideWater","ambientGroundHideGlide","ambientGroundHideFlight"]],
 ['3D effects','Optional visual effects with adaptive render budget.',['lyricFxGlow','lyricFxSplit','lyricFxParticles','lyricFxTrail','lyricFxIntensity','lyricQualityProfile','lyricFxQuality','lyricAdaptiveQuality','lyricV2Shake','lyricV2Pulse','lyricV2Echo','lyricV2Glitch','lyricV2Glow']],
 ['3D placement','Advanced layouts update immediately. Each uses its own visible pattern. Ground is a low camera-relative strip; Legacy keeps the camera-specific layout.',['lyricGlobalScale','lyricLayoutMode','lyricAroundPlayer','lyricTrackingMode','lyricV2Radius','lyricSpacing','lyricTrackingSmoothness','lyricAntiOverlap','lyricSmartDepth','lyricsPreset','lyricTrailFollow']],
