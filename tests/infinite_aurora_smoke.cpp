@@ -48,6 +48,21 @@ int main(){
     assert(warm>=0&&warm<=2&&cache.size()<=ChunkCache::capacity);
     c.seed=567;assert(!cache.contains(first,c)&&cache.size()==0);
     cache.get(first,c);assert(cache.size()==1);
+    for(int tier=0;tier<4;++tier)for(std::size_t quota:{0U,7U,60U,300U,1152U}){
+        auto plan=drawPlan(tier,3,22,quota);
+        assert(plan.segments>=4&&32%plan.segments==0);
+        assert(plan.primaryChunks*std::size_t(plan.segments*plan.bands)<=quota);
+        assert(plan.primaryChunks<=22);
+    }
+    assert(drawPlan(3,3,4,600).segments==32);
+    assert(drawPlan(3,3,20,300).segments==4);
+    Edge distant{29999900.125,150.,-29999900.25,70.,1.};
+    auto rel=relative(distant,.5,29999900.,100.,-29999900.);
+    assert(rel.x==.125f&&rel.y==85.f&&rel.z==-.25f);
+    WaveClock clock;
+    double firstPhase=clock.update(100000,65),nextPhase=clock.update(100000,200);
+    assert(firstPhase==nextPhase);
+    assert(std::abs(std::remainder(clock.update(100001,200)-firstPhase,2.*pi))<.001);
     Config dense=c;dense.density=100;Config sparse=c;sparse.density=10;
     assert(sample(300,1,0,dense,1).alpha>=sample(300,1,0,sparse,1).alpha);
 }
