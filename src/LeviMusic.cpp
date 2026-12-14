@@ -2489,6 +2489,13 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientGroundOffset","Ground vertical offset (0.1 block)",17,-40,20,false},
     {"ambientAdaptiveGround","Adaptive ground height (Experimental)",17,0,1,true},
     {"ambientTrails","Motion trails",17,0,1,true},
+    {"ambientMusicalTrails","Musical Trails",17,0,1,true},
+    {"ambientTrailCount","Trail count",17,1,6,false},
+    {"ambientTrailRadius","Trail radius (blocks)",17,2,24,false},
+    {"ambientTrailLength","Trail length (%)",17,25,200,false},
+    {"ambientTrailSize","Trail width (%)",17,25,200,false},
+    {"ambientTrailSpeed","Trail speed (%)",17,0,200,false},
+    {"ambientTrailIntensity","Trail intensity (%)",17,0,200,false},
     {"ambientColorSeconds","Cover color transition (s)",18,1,10,false},
     {"ambientGroundHeight","Visualizer height (%)",17,25,200,false},
     {"ambientGroundThickness","Visualizer thickness (%)",17,25,200,false},
@@ -2541,7 +2548,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientGroundRadius","Ground radius (0.1 block)",17,10,60,false},
     {"ambientReactivity","Music reactivity",17,0,1,true},
     {"ambientMusicMode","Music mode: Manual / Adaptive / Hybrid",17,0,2,false},
-    {"ambientMusicStrength","Music reaction strength (%)",17,0,100,false},
+    {"ambientMusicStrength","Music reaction strength (%)",17,0,200,false},
     {"ambientAtmosphereDirector","Dynamic music atmosphere",17,0,1,true},
     {"ambientAtmosphereStrength","Atmosphere choreography (%)",17,0,100,false},
     {"ambientBeatWaves","Spatial beat waves",17,0,1,true},
@@ -3555,6 +3562,13 @@ public:
             savedSettings_.erase("native26703Stage"); // retired diagnostic selector
             lm_defaults::seedFresh(savedSettings_);
             savedSettings_.try_emplace("ambientEnvironment","true");
+            savedSettings_.try_emplace("ambientMusicalTrails","false");
+            savedSettings_.try_emplace("ambientTrailCount","3");
+            savedSettings_.try_emplace("ambientTrailRadius","8");
+            savedSettings_.try_emplace("ambientTrailLength","100");
+            savedSettings_.try_emplace("ambientTrailSize","100");
+            savedSettings_.try_emplace("ambientTrailSpeed","100");
+            savedSettings_.try_emplace("ambientTrailIntensity","80");
             savedSettings_.try_emplace("ambientAtmosphereDirector","true");
             savedSettings_.try_emplace("ambientAtmosphereStrength","70");
             savedSettings_.try_emplace("ambientBeatWaves","true");
@@ -4842,6 +4856,20 @@ private:
             lm_world3d::ambientSmoothQuality=v=="true"||v=="1";
         } else if(k=="ambientFlightAura") {
             lm_world3d::ambientFlightAura=v=="true"||v=="1";
+        } else if(k=="ambientMusicalTrails") {
+            lm_world3d::ambientMusicalTrails=v=="true"||v=="1";
+        } else if(k=="ambientTrailCount") {
+            try{lm_world3d::ambientTrailCount=std::clamp(std::stoi(std::string(v)),1,6);}catch(...){}
+        } else if(k=="ambientTrailRadius") {
+            try{lm_world3d::ambientTrailRadius=std::clamp(std::stoi(std::string(v)),2,24);}catch(...){}
+        } else if(k=="ambientTrailLength") {
+            try{lm_world3d::ambientTrailLength=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientTrailSize") {
+            try{lm_world3d::ambientTrailSize=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientTrailSpeed") {
+            try{lm_world3d::ambientTrailSpeed=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientTrailIntensity") {
+            try{lm_world3d::ambientTrailIntensity=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
         } else if(k=="ambientTrails") {
             lm_world3d::ambientTrails=v=="true"||v=="1";
         } else if(k=="ambientDensity") {
@@ -4927,7 +4955,7 @@ private:
         } else if(k=="ambientBeatWaves") {
             lm_world3d::ambientBeatWaves=v=="true"||v=="1";
         } else if(k=="ambientMusicStrength") {
-            try{lm_world3d::ambientMusicStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+            try{lm_world3d::ambientMusicStrength=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
         } else if(k=="ambientMusicSensitivity") {
             try{lm_world3d::ambientMusicSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="ambientMusicSmoothing") {
@@ -5426,6 +5454,7 @@ private:
         const std::string_view k=row.key;
         if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&k!="ambientComposition"&&!lm_world3d::ambientEnvironment.load())return false;
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust")&&lm_world3d::ambientStyle.load()!=8)return false;
+            if(k.starts_with("ambientTrail")&&k!="ambientTrails"&&!lm_world3d::ambientMusicalTrails.load())return false;
             if(k.starts_with("ambientAstronomy")&&k!="ambientAstronomyMode"&&lm_world3d::ambientAstronomyMode.load()==1)return false;
             if(k.starts_with("ambientRealAurora")&&lm_world3d::ambientAuroraMode.load()==1)return false;
             if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraSpeed"||k=="ambientAuroraBrightness"||k=="ambientAuroraLayers"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity"||k=="ambientAuroraColor"||k=="ambientMusicAurora")&&lm_world3d::ambientAuroraMode.load()==0)return false;
@@ -5696,6 +5725,13 @@ private:
         if(k=="ambientGroundHideFlight")return lm_world3d::ambientGroundHideFlight;
         if(k=="ambientSmoothQuality")return lm_world3d::ambientSmoothQuality;
         if(k=="ambientFlightAura")return lm_world3d::ambientFlightAura;
+        if(k=="ambientMusicalTrails")return lm_world3d::ambientMusicalTrails.load();
+        if(k=="ambientTrailCount")return lm_world3d::ambientTrailCount.load();
+        if(k=="ambientTrailRadius")return lm_world3d::ambientTrailRadius.load();
+        if(k=="ambientTrailLength")return lm_world3d::ambientTrailLength.load();
+        if(k=="ambientTrailSize")return lm_world3d::ambientTrailSize.load();
+        if(k=="ambientTrailSpeed")return lm_world3d::ambientTrailSpeed.load();
+        if(k=="ambientTrailIntensity")return lm_world3d::ambientTrailIntensity.load();
         if(k=="ambientTrails")return lm_world3d::ambientTrails;
         if(k=="ambientDensity")return lm_world3d::ambientDensity;
         if(k=="ambientRadius")return lm_world3d::ambientRadius;
