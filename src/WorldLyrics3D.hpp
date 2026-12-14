@@ -97,7 +97,7 @@ inline std::mutex ambientPaletteMutex;
 inline std::atomic<int> ambientAuroraAltitude{18};
 inline std::atomic<int> ambientAuroraMode{0},ambientRealAuroraSeed{0},ambientRealAuroraDistance{384},ambientRealAuroraAltitude{150},ambientRealAuroraHeight{70},ambientRealAuroraDensity{75};
 inline std::atomic<int> ambientRealAuroraIntensity{100},ambientRealAuroraThickness{100},ambientRealAuroraLength{100},ambientRealAuroraWidth{100},ambientRealAuroraSpeed{65},ambientRealAuroraWave{100},ambientRealAuroraRays{100},ambientRealAuroraLayers{3},ambientRealAuroraGlow{100},ambientRealAuroraOpacity{75},ambientRealAuroraColor{1},ambientRealAuroraMusic{100},ambientRealAuroraVolume{1},ambientEnvironmentStable{1};
-inline std::atomic<int> ambientMeteorMode{0},ambientAstronomyMode{0},ambientAstronomyTime{0},ambientAstronomyLatitude{0},ambientAstronomyLongitude{0},ambientAstronomyLines{0},ambientAstronomyBrightness{100},ambientAstronomyMilkyWay{1},ambientAstronomyNames{0},ambientDeepSpaceMode{0};
+inline std::atomic<int> ambientMeteorMode{0},ambientAstronomyMode{0},ambientAstronomyTime{0},ambientAstronomyLatitude{0},ambientAstronomyLongitude{0},ambientAstronomyLines{1},ambientAstronomyBrightness{100},ambientAstronomyMilkyWay{1},ambientAstronomyNames{0},ambientDeepSpaceMode{0};
 inline std::atomic<int> ambientNebulaDepth{150};
 inline std::atomic<int> ambientNebulaHeight{18};
 inline std::atomic<int> ambientNebulaRadius{44};
@@ -1535,18 +1535,20 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const auto curtain=lyra_ambient::curtainPlan(f.tier,ambientAuroraMode.load()==1&&continuity&&ribbonMix<.99f,ambientGlow.load());
  const size_t seasonReserve=f.seasonFade.mix>.008f?std::min(curtain.cap/4,size_t(24+f.tier*24)):0;
  const size_t cap=std::min(quads.size(),curtain.cap-seasonReserve);
- const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
+ size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
  const bool realisticAurora=ambientAuroraMode.load()==0;
- const size_t ribbonReserve=auraStyle&&f.skyGain>.008f?(realisticAurora?std::min(cap/2,std::max(curtain.reserve,cap/3)):curtain.reserve*size_t(std::clamp(ambientAuroraLayers.load(),1,3))/3):0;
+ size_t ribbonReserve=auraStyle&&f.skyGain>.008f?(realisticAurora?std::min(cap/2,std::max(curtain.reserve,cap/3)):curtain.reserve*size_t(std::clamp(ambientAuroraLayers.load(),1,3))/3):0;
  const bool waveEnabled=ambientBeatWaves.load()&&fresh&&!trackChanged&&ambientMusicStrength.load()>0&&ambientMusicEffect[6].load()>0&&!flight&&!water&&f.groundAlpha>.05f;
  const bool waveGroundKnown=environment.groundKnown&&std::abs(view.position.x-(environment.groundOrigin.x+.5f))<=1.f&&std::abs(view.position.z-(environment.groundOrigin.z+.5f))<=1.f;
  const float waveY=lyra_atmosphere::waveGroundY(f.fieldCenter.y,float(environment.groundY),waveGroundKnown);
  f.beatWaves.update(music.serial,waveEnabled,music.onset,f.fieldCenter.x,waveY,f.fieldCenter.z,dt,timelineReset);
- const size_t waveReserve=std::min(cap/5,lyra_atmosphere::activeWaveReserve(f.tier,f.beatWaves));
+ size_t waveReserve=std::min(cap/5,lyra_atmosphere::activeWaveReserve(f.tier,f.beatWaves));
  f.trailMix=lyra_ambient::approach(f.trailMix,ambientMusicalTrails.load()?1.f:0.f,dt,.8f);
- const size_t trailReserve=f.trailMix>.008f?std::min(cap/12,size_t(12+f.tier*18)):0;
- const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve+waveReserve+trailReserve);
+ size_t trailReserve=f.trailMix>.008f?std::min(cap/12,size_t(12+f.tier*18)):0;
  const bool astronomical=(skyMask&4U)&&ambientAstronomyMode.load()==0;
+ const auto fairReserve=lyra_astronomy::protectCatalog(cap,{groundReserve,ribbonReserve,waveReserve,trailReserve},astronomical);
+ groundReserve=fairReserve.ground;ribbonReserve=fairReserve.ribbon;waveReserve=fairReserve.wave;trailReserve=fairReserve.trail;
+ const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve+waveReserve+trailReserve);
  const size_t skyReserve=astronomical?lyra_astronomy::skyBudget(f.tier,skyMask,freeSky,true):lyra_sky::celestialReserve(f.tier,skyMask,freeSky);
  size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve+waveReserve+trailReserve);
  unsigned observedSky=0;
@@ -1556,7 +1558,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
  auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;const float x=dot(rel,basis.right)/z,y=dot(rel,basis.up)/z;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];const float dx=x-c.x,dy=y-c.y;gain=std::min(gain,lyra_ambient::lyricClearance(std::sqrt(dx*dx+dy*dy),c.r,c.alpha));}return gain;};
  auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f},bool relative=false){
-  if(count>=limit||*std::max_element(alpha.begin(),alpha.end())<=.008f)return;
+  if(count>=limit||count>=quads.size()||*std::max_element(alpha.begin(),alpha.end())<=.008f)return;
+   const auto finite=[](Vec3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
+   if(!finite(a)||!finite(b)||!finite(c)||!finite(d))return;
+   for(float v:alpha)if(!std::isfinite(v))return;
   // Reject only quads completely behind the known camera plane. Crossing
   // geometry and the near plane remain for the native renderer to clip.
   const Vec3 eye=relative?visualCam-cam:visualCam;
@@ -1693,7 +1698,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   lod.update(plan.segments,dt);
   const int segments=lod.level,bands=plan.bands;
   const float reactive=f.reactive.effect(0,unsigned(std::clamp(ambientRealAuroraMusic.load(),0,100)),musicMode);
-  const float strength=intensity*shotLook.sky*f.skyGain*ambientRealAuroraIntensity.load()*.01f*ambientRealAuroraOpacity.load()*.01f*(.90f+.18f*reactive);
+  const float strength=intensity*shotLook.sky*f.skyGain*cfg.intensity*.01f*ambientRealAuroraOpacity.load()*.01f*(.90f+.18f*reactive);
   const double halfWidth=lyra_cosmos::thickness(ambientRealAuroraThickness.load());
   const int auroraColorMode=ambientRealAuroraColor.load();
   const double auroraWave=ambientRealAuroraWave.load()*.01;
@@ -2000,8 +2005,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,axis=cross(q-p,a+b);
      if(magnitude2(axis)<.000001f)continue;
      const Vec3 side=normalized(axis)*skyRadius*.0012f*std::clamp(size,.5f,3.f);
-     const float gain=brightness*.62f*std::max(protect(p+cam),protect(q+cam));
-     emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{gain,gain,gain,gain},{.68f,.79f,1.f},true);
+     const float gain=brightness*.62f;
+     const float ga=gain*protect(p+cam),gb=gain*protect(q+cam);
+     emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{ga,gb,gb,ga},{.68f,.79f,1.f},true);
     }
     if(labelReserve&&label){
      const Vec3 p=eye+direction(label->v)*skyRadius;
