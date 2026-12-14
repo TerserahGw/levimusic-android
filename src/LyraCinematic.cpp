@@ -5,6 +5,7 @@
 #include "CinematicDirectorCore.hpp"
 #include "AdaptiveCinematic.hpp"
 #include "CinematicProcedural.hpp"
+#include "CosmosDirector.hpp"
 #include "LyraCinematic.hpp"
 #include "CinematicTypography.hpp"
 #include <pl/memory/Hook.hpp>
@@ -144,7 +145,7 @@ std::atomic<bool> forceThird{false};
 std::atomic<int> fadeAlpha{0},letterboxAmount{0};
 std::atomic<uint64_t> sessionGeneration{0};
 std::atomic<bool> overlayReady{false};
-std::atomic<uint64_t> drawnLyricVisibility{0},transportEpoch{0};
+std::atomic<uint64_t> drawnLyricVisibility{0},transportEpoch{0},cosmosObservation{0};
 constexpr std::string_view FadeModule="levimusic.cinematic.overlay";
 std::atomic<bool> exactIdentity{false},ready{false},runtime{false},playingMusic{false},uiBlocked{false},requested{false};
 std::atomic<uint64_t> lastInput{0};
@@ -437,7 +438,10 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     const uint64_t entryOverhead=cineFade.load()!=0&&entry?fadeMs()+lyra_cine::blackHoldMs:0;
     const int mood=cineDirector.load()&&cineStyle.load()==0?cineMoodStyle.load():0;
     const auto style=lyra_cine_adaptive::style(mood);
-    const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),lyra_cine_adaptive::paceSpeed(cineSpeed.load(),mood),lyra_cine_adaptive::scaleStrength(cineDynamics.load(),style.motion),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load(),entryOverhead,mood};
+    const unsigned sky=lyra_cosmos_director::fresh(cosmosObservation.load(),now);
+     if(preferred<0&&cineEnvironmentAware.load()&&cineDirector.load()&&cineStyle.load()==0&&cineComposition.load()==0)
+         preferred=lyra_cosmos_director::preferred(sky,cue.vocal,test.terrainRestricted,test.scene<0?-1:lyra_cine::family(test.scene),cue.energy);
+     const lyra_cine_intel::Settings settings{cineStyle.load(),preferred,cineDuration.load(),lyra_cine_adaptive::paceSpeed(cineSpeed.load(),mood),lyra_cine_adaptive::scaleStrength(cineDynamics.load(),style.motion),cineDirector.load()!=0,cineAudioAware.load()!=0,test.terrainRestricted,cineBeatDelay.load(),entryOverhead,mood};
     const auto decision=test.director.choose(test.randomState,cue,signal,now,test.scene,settings);
     test.scene=decision.shot;test.sceneMs=decision.duration;
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
@@ -784,7 +788,9 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
             const auto ahead=test.generated.sample(std::min(1.f,test.sceneProgress+.015f));
             wantedFraming+=std::clamp((ahead.y-test.generated.sample(test.sceneProgress).y)*.10f,-.035f,.035f);
         }
-        test.musicFraming=lyra_cine_smart::smooth(test.musicFraming,wantedFraming,aimDt,90);
+        if(composition==0&&cineEnvironmentAware.load()&&cineDirector.load()&&cineStyle.load()==0)
+             wantedFraming+=lyra_cosmos_director::skyAim(lyra_cosmos_director::fresh(cosmosObservation.load(),now),cue.vocal||lyricFocus>.35f,test.terrainRestricted,cue.energy);
+         test.musicFraming=lyra_cine_smart::smooth(test.musicFraming,wantedFraming,aimDt,180);
         const Vec aim{focus.x-desired.x+shot.z/horizontal*frame+test.lyricAim.x,focus.y-desired.y+shot.aimY*scale+test.lyricAim.y+test.musicFraming,focus.z-desired.z-shot.x/horizontal*frame+test.lyricAim.z};
         const auto targetQ=rotated(lookAt(input,aim),0,0,shot.roll);
         test.roll=shot.roll;
@@ -1207,6 +1213,7 @@ void notifySeek(){drawnLyricVisibility=0;clearCue();++transportEpoch;}
 void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(millis())<=0.f)return;std::lock_guard lock(trackMutex);if(!trackStart.load()||transitionAlpha(millis())<=0.f||card.key!=trackCard.key)return;if(card.image==trackCard.image&&card.title==trackCard.title&&card.artist==trackCard.artist&&card.titleWidth==trackCard.titleWidth&&card.artistWidth==trackCard.artistWidth&&card.palette==trackCard.palette)return;trackCard=std::move(card);++trackRevision;}
 bool trackTransitionVisible(){const auto now=millis();return presentationLive(now)&&transitionAlpha(now)>.001f;}
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();if(visibility<=0.f){test.lyricTargetAt=0;test.lyricVisibility=0;test.lead.reset();return;}test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}
+void publishCosmos(unsigned mask){cosmosObservation=lyra_cosmos_director::stamp(mask,millis());}
 void publishLyricVisibility(float opacity){if(armed.load()&&playingMusic.load()&&!uiBlocked.load())drawnLyricVisibility=lyra_cine_adaptive::visibilityStamp(opacity,millis());}
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}
 void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);if(!requested.load()||!playingMusic.load())return;songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
