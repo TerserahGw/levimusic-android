@@ -34,6 +34,22 @@ inline bool clipHorizon(V& a,V& b,float horizon=-.015f){
     }
     return true;
 }
+// Clip against a camera plane, not a guessed horizontal/vertical FOV.
+inline float projection(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline bool clipForward(V& a,V& b,V forward,float nearPlane){
+    const float da=projection(a,forward)-nearPlane,db=projection(b,forward)-nearPlane;
+    if(da<0.f&&db<0.f)return false;
+    if(da<0.f||db<0.f){
+        const float t=da/(da-db);
+        const V p{std::lerp(a.x,b.x,t),std::lerp(a.y,b.y,t),std::lerp(a.z,b.z,t)};
+        if(da<0.f)a=p;else b=p;
+    }
+    return true;
+}
+inline float lineHalfWidth(float radius,int percent){
+    return radius*.0004f*std::clamp(percent,25,300)*.01f;
+}
+inline float lineOpacity(int percent){return std::clamp(percent,0,100)*.01f;}
 inline float magnitudeAlpha(float mag){return std::clamp(std::pow(10.f,-.17f*(mag+1.f)),.055f,1.f);}
 inline float magnitudeSize(float mag){return std::clamp(1.4f-.14f*mag,.38f,1.7f);}
 inline V starColor(float bv){
