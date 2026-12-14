@@ -92,6 +92,13 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
     if(!settings.empty())return;
     static constexpr const char* profile[][2]={
         {"ambientAuroraMode","0"},
+    {"ambientMeteorMode","0"},
+    {"ambientAstronomyMode","0"},
+    {"ambientAstronomyTime","0"},
+    {"ambientAstronomyLatitude","0"},
+    {"ambientAstronomyLongitude","0"},
+    {"ambientAstronomyLines","false"},
+    {"ambientAstronomyBrightness","100"},
     {"ambientRealAuroraIntensity","100"},
     {"ambientRealAuroraThickness","100"},
     {"ambientRealAuroraLength","100"},
