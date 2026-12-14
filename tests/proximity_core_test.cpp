@@ -16,6 +16,13 @@ int main(){
     Frame f{"host","room","song",1,{8,0,0},32,1000,200000,Playback::playing};
     assert(!s.ingest(f,"host",100));
     s.settings.enabled=true;
+    assert(!s.publish({}, "song",1000,200000,Playback::playing,true));
+    s.settings.broadcast=true;
+    assert(!s.publish({}, "song",1000,200000,Playback::playing,false));
+    assert(!s.publish({}, "offline:private.mp3",1000,200000,Playback::playing,true));
+    auto outbound=s.publish({}, "song",1000,200000,Playback::playing,true);
+    assert(outbound&&outbound->peer=="me"&&outbound->sequence==1);
+    assert(s.publish({}, "song",1100,200000,Playback::playing,true)->sequence==2);
     assert(!s.ingest(f,"wrong",100));
     assert(s.ingest(f,"host",100));
     assert(!s.ingest(f,"host",110));
