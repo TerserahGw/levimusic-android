@@ -25,6 +25,15 @@ int main(){
  assert(boundaryFade(0,8,true,true)==1.&&boundaryFade(8,8,true,true)==1.);
  assert(boundaryFade(4,8,false,false)==1.);
  const auto nearDense=nearby(10000.,-10000.,loud);assert(nearDense.count>0&&nearDense.count<=nearDense.entries.size());
+ StableSelection stable;
+ auto selection=nearby(0.,0.,loud);
+ stable.update(selection,8,0.,0.,loud,.1);
+ const auto first=selection.entries[0];const double firstGain=stable.gain(first);
+ assert(firstGain>0.&&firstGain<1.);
+ selection=nearby(1.,1.,loud);stable.update(selection,8,1.,1.,loud,.1);
+ assert(stable.gain(first)>firstGain);
+ selection=nearby(1000.,1000.,loud);stable.update(selection,8,1000.,1000.,loud,.1);
+ assert(stable.gain(first)==0.);
  ChunkCache densityCache;const auto initial=densityCache.get({0,3,0},quiet)[0].z;
  assert(densityCache.get({0,3,0},loud)[0].z!=initial);
  auto a=sample(32.,1,0,c,0.),b=sample(64.,1,0,c,0.);
