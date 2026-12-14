@@ -12,7 +12,9 @@ inline unsigned fresh(uint64_t packed,uint64_t now){
 }
 inline int preferred(unsigned mask,bool vocal,bool restricted,int previous,float energy){
  if(!mask||vocal||restricted)return -1;
- if(mask&(Meteor|Aurora|Constellation))return previous==2?0:2;
+ if(mask&Meteor)return previous==3?2:3;
+ if(mask&Aurora)return previous==2?0:2;
+ if(mask&Constellation)return previous==2?1:2;
  return energy>.65f&&previous!=0?0:-1;
 }
 inline float skyAim(unsigned mask,bool vocal,bool restricted,float energy){
@@ -20,6 +22,29 @@ inline float skyAim(unsigned mask,bool vocal,bool restricted,float energy){
  return (mask&(Aurora|Meteor|Constellation)? .24f:.10f)*(1.f+.35f*std::clamp(energy,0.f,1.f));
 }
 struct Point {float x,y,z;};
+inline Point unit(Point p){
+ const float n=std::sqrt(p.x*p.x+p.y*p.y+p.z*p.z);
+ return std::isfinite(n)&&n>.0001f?Point{p.x/n,p.y/n,p.z/n}:Point{};
+}
+inline unsigned encode(Point p){
+ p=unit(p);
+ auto q=[](float v){return unsigned(std::lround((std::clamp(v,-1.f,1.f)+1.f)*127.f));};
+ return (q(p.x)<<16)|(q(p.y)<<8)|q(p.z);
+}
+inline Point decode(unsigned packed){
+ auto q=[](unsigned v){return float(v&255U)/127.f-1.f;};
+ return unit({q(packed>>16),q(packed>>8),q(packed)});
+}
+inline float targetWeight(unsigned mask,bool vocal,bool restricted,float energy){
+ if(!mask||vocal||restricted)return 0.f;
+ return (mask&Meteor?.55f:mask&Aurora?.42f:mask&Constellation?.32f:.20f)*(1.f+.25f*std::clamp(energy,0.f,1.f));
+}
+inline float lyricRowOffset(unsigned mask,bool adaptive,bool vocal){
+ return adaptive&&!vocal&&(mask&(Aurora|Meteor|Constellation))?-.12f:0.f;
+}
+inline float targetPriority(unsigned mask){
+ return mask&Meteor?1.6f:mask&Aurora?1.25f:mask&Constellation?1.f:.65f;
+}
 // Open flowing arcs; phase is integrated separately from musical gain.
 inline Point trail(float phase,float t,int lane,float radius,float lift){
  const float a=phase+t*1.6f+float(lane)*2.3999632f;
