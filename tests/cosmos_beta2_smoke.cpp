@@ -14,6 +14,14 @@ int main(){
  assert(preferred(Aurora,false,false,0,.5f)==2&&preferred(Aurora,true,false,0,.5f)==-1);
  assert(preferred(lyra_cosmos_director::Meteor,false,true,0,.9f)==-1&&skyAim(Aurora,false,false,.5f)>0.f);
  assert(skyAim(Aurora,true,false,1.f)==0.f);
+ assert(preferred(lyra_cosmos_director::Meteor,false,false,0,.8f)==3);
+ assert(preferred(Constellation,false,false,2,.2f)==1);
+ assert(targetWeight(lyra_cosmos_director::Meteor,false,false,.5f)>targetWeight(Aurora,false,false,.5f));
+ assert(targetWeight(Aurora,true,false,1.f)==0.f&&targetWeight(Aurora,false,true,1.f)==0.f);
+ const auto encoded=decode(encode({.3f,.8f,-.2f})),expected=unit({.3f,.8f,-.2f});
+ assert(std::abs(encoded.x-expected.x)<.02f&&std::abs(encoded.y-expected.y)<.02f&&std::abs(encoded.z-expected.z)<.02f);
+ const auto zero=decode(encode({}));assert(zero.x==0.f&&zero.y==0.f&&zero.z==0.f);
+ assert(lyricRowOffset(Aurora,true,false)<0.f&&lyricRowOffset(Aurora,true,true)==0.f&&lyricRowOffset(Aurora,false,false)==0.f);
  const auto t0=trail(0.f,.5f,2,8.f,1.4f),t1=trail(6.2831853f,.5f,2,8.f,1.4f);
  assert(std::abs(t0.x-t1.x)<.001f&&std::abs(t0.y-t1.y)<.001f&&std::abs(t0.z-t1.z)<.001f);
  assert(trailAlpha(0.f,1.f)==0.f&&trailAlpha(1.f,1.f)==0.f&&trailAlpha(.5f,1.f)>trailAlpha(.5f,0.f));
