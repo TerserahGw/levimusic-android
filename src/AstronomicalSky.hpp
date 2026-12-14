@@ -55,6 +55,18 @@ inline float angularCoverage(float depth,float side,float up){
     const float edge=std::max(x/1.8f,y/1.3f);
     return std::clamp(1.f-edge*.45f,0.f,1.f);
 }
+// A long segment may cross the screen even when both endpoints and the
+// midpoint are outside. In perspective space its projection is a straight line.
+inline float segmentCoverage(V a,V b,V forward,V right,V up){
+    const float za=std::max(projection(a,forward),.015f),zb=std::max(projection(b,forward),.015f);
+    const float ax=projection(a,right)/za,ay=projection(a,up)/za;
+    const float bx=projection(b,right)/zb,by=projection(b,up)/zb;
+    const float dx=bx-ax,dy=by-ay;
+    const float norm=dx*dx+dy*dy;
+    const float t=norm>.000001f?std::clamp(-(ax*dx+ay*dy)/norm,0.f,1.f):0.f;
+    return std::max({angularCoverage(1.f,ax,ay),angularCoverage(1.f,bx,by),
+                     angularCoverage(1.f,ax+t*dx,ay+t*dy)});
+}
 inline float linePriority(float coverage,bool retained){
     return std::clamp(coverage,0.f,1.f)+(retained?.055f:0.f);
 }
