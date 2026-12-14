@@ -24,22 +24,30 @@ inline double noise(double x,std::int64_t lane,std::uint64_t seed){
 }
 struct Config{int seed=0,distance=384,altitude=150,height=70,density=75,layers=3;};
 struct Edge{double x,y,z,rise,alpha;};
-inline Edge sample(double x,std::int64_t lane,int layer,const Config& c,double phase,double reaction=0.){
+inline Edge baseSample(double x,std::int64_t lane,const Config& c){
     const auto seed=std::uint64_t(std::clamp(c.seed,0,9999));
-    const double offset=random(0,lane,seed+19)*2.*pi;
     const double broad=noise(x/360.,lane,seed+41);
     const double fold=noise(x/54.,lane,seed+83);
     const double fine=noise(x/15.,lane,seed+97);
-    const double wave=std::sin(x*.017+offset+phase)*5.+std::sin(x*.043+offset-phase*2.)*2.;
     const double activity=noise(x/280.,lane,seed+151);
     const double cutoff=1.-std::clamp(c.density,10,100)*.01;
     const double envelope=smooth((activity-cutoff)/.34);
-    const double ray=.60+.40*fine;
-    const double z=double(lane)*laneWidth+(random(0,lane,seed+31)-.5)*46.
-        +(broad-.5)*95.+(fold-.5)*30.+wave*(1.+.20*std::clamp(reaction,0.,1.))+layer*7.;
-    return {x,double(std::clamp(c.altitude,40,400))+(broad-.5)*19.+layer*3.,
-        z,double(std::clamp(c.height,20,200))*(.70+.28*fold+.10*fine),
-        envelope*ray*(layer==0?1.:layer==1?.36:.18)};
+    return {x,double(std::clamp(c.altitude,40,400))+(broad-.5)*19.,
+        double(lane)*laneWidth+(random(0,lane,seed+31)-.5)*46.+(broad-.5)*95.+(fold-.5)*30.,
+        double(std::clamp(c.height,20,200))*(.70+.28*fold+.10*fine),
+        envelope*(.60+.40*fine)};
+}
+inline Edge animated(Edge e,std::int64_t lane,int layer,const Config& c,double phase,double reaction=0.){
+    const auto seed=std::uint64_t(std::clamp(c.seed,0,9999));
+    const double offset=random(0,lane,seed+19)*2.*pi;
+    const double wave=std::sin(e.x*.017+offset+phase)*5.+std::sin(e.x*.043+offset-phase*2.)*2.;
+    e.z+=wave*(1.+.20*std::clamp(reaction,0.,1.))+layer*7.;
+    e.y+=layer*3.;
+    e.alpha*=layer==0?1.:layer==1?.36:.18;
+    return e;
+}
+inline Edge sample(double x,std::int64_t lane,int layer,const Config& c,double phase,double reaction=0.){
+    return animated(baseSample(x,lane,c),lane,layer,c,phase,reaction);
 }
 struct Chunk{std::int64_t x{},lane{};double distance{};};
 struct Chunks{std::array<Chunk,225> entries{};std::size_t count=0;};
@@ -69,6 +77,61 @@ inline Chunks nearby(double x,double z,const Config& c){
     });
     return out;
 }
+// Highest-resolution static samples are shared by every LOD and all curtain
+// layers. Only the small, time-dependent deformation is evaluated each frame.
+class ChunkCache {
+public:
+    static constexpr std::size_t capacity=96;
+    using Samples=std::array<Edge,33>;
+private:
+    struct Entry{std::int64_t x{},lane{};std::uint64_t used{};Samples points{};};
+    std::array<Entry,capacity> items_{};
+    std::array<int,4> signature_{-1,-1,-1,-1};
+    std::uint64_t clock_=0;
+    std::size_t size_=0;
+    void configure(const Config& c){
+        const std::array<int,4> next{c.seed,c.altitude,c.height,c.density};
+        if(next==signature_)return;
+        signature_=next;size_=0;clock_=0;
+        for(auto& e:items_)e.used=0;
+    }
+public:
+    std::size_t size()const{return size_;}
+    bool contains(const Chunk& key,const Config& c){
+        configure(c);
+        for(const auto& e:items_)if(e.used&&e.x==key.x&&e.lane==key.lane)return true;
+        return false;
+    }
+    const Samples& get(const Chunk& key,const Config& c){
+        configure(c);
+        Entry* victim=&items_[0];
+        for(auto& e:items_){
+            if(e.used&&e.x==key.x&&e.lane==key.lane){e.used=++clock_;return e.points;}
+            if(e.used<victim->used)victim=&e;
+        }
+        if(!victim->used)++size_;
+        victim->x=key.x;victim->lane=key.lane;victim->used=++clock_;
+        for(std::size_t i=0;i<victim->points.size();++i)
+            victim->points[i]=baseSample(double(key.x)*tile+tile*double(i)/32.,key.lane,c);
+        return victim->points;
+    }
+    // At most two new chunks per call; callers throttle frequency. The
+    // extra samples anticipate Elytra travel without growing the cache.
+    int prefetch(double x,double z,double vx,double vz,const Config& c){
+        const double speed=std::hypot(vx,vz);
+        if(!valid(x)||!valid(z)||!std::isfinite(speed)||speed<12.)return 0;
+        const double lead=std::min(128.,speed*2.);
+        const auto upcoming=nearby(x+vx/speed*lead,z+vz/speed*lead,c);
+        int prepared=0;
+        for(std::size_t i=0;i<upcoming.count&&prepared<2;++i){
+            const auto& k=upcoming.entries[i];
+            const double dx=(double(k.x)+.5)*tile-x,dz=double(k.lane)*laneWidth-z;
+            if(dx*vx+dz*vz<=0.||distanceToChunk(x,z,k.x,k.lane)<c.distance*.6||contains(k,c))continue;
+            get(k,c);++prepared;
+        }
+        return prepared;
+    }
+};
 inline double distanceFade(const Edge& p,double x,double z,int radius){
     const double r=std::clamp(radius,128,768);
     return 1.-smooth((std::hypot(p.x-x,p.z-z)-r*.68)/(r*.32));
