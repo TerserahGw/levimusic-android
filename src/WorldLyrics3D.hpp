@@ -1963,7 +1963,22 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const int timeMode=ambientAstronomyTime.load();
     const double lst=timeMode==1?lyra_astronomy::sidereal(std::time(nullptr),ambientAstronomyLongitude.load()):
        lyra_astronomy::wrap(lyra_astronomy::pi*.5+ambientAstronomyLongitude.load()*lyra_astronomy::rad+(timeMode==2?double(clock)*.007:0.));
-    const lyra_astronomy::Observer observer(ambientAstronomyLatitude.load(),lst);
+    const int latitude=ambientAstronomyLatitude.load();
+    const lyra_astronomy::Observer observer(latitude,lst);
+    // Sky coordinates only depend on latitude and sidereal angle, not
+    // player movement. Cache projections in fixed and real-time modes.
+    struct LineProjection{lyra_astronomy::V a,b;};
+    static thread_local std::array<LineProjection,lyra_astronomy::lines.size()> projectedLines{};
+    static thread_local double projectedLst=100.;
+    static thread_local int projectedLatitude=1000;
+    const bool lineOn=ambientAstronomyLines.load()!=0;
+    if(lineOn&&(reset||projectedLatitude!=latitude||std::abs(lyra_astronomy::wrap(lst-projectedLst))>.0002)){
+     projectedLatitude=latitude;projectedLst=lst;
+     for(size_t i=0;i<projectedLines.size();++i){
+      const auto& seg=lyra_astronomy::lines[i];
+      projectedLines[i]={observer.project(seg.a),observer.project(seg.b)};
+     }
+    }
     const Vec3 eye=visualCam-cam;
     // Nearer celestial sphere limits clipping in the native world pass.
     const float skyRadius=std::clamp(radius,24.f,96.f);
@@ -1994,9 +2009,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     }
     static thread_local const lyra_astronomy::Name* lastName=nullptr;
     static thread_local std::vector<Pixel> namePixels;
+    if(reset){lastName=nullptr;namePixels.clear();}
+    if(label&&lastName){const auto d=direction(lastName->v);if(visible(d)&&dot(d,basis.forward)>.83f&&dot(d,basis.forward)+.035f>=labelScore)label=lastName;}
     if(label&&label!=lastName){namePixels=glyphs(label->name);lastName=label;}
     const size_t labelReserve=label&&namePixels.size()<=(limit-count)/2?namePixels.size():0;
-    const size_t lineReserve=ambientAstronomyLines.load()?std::min((limit-count-labelReserve)*3/5,size_t(448)):0;
+    const size_t lineReserve=lineOn?std::min((limit-count-labelReserve)*3/5,size_t(448)):0;
     const size_t starLimit=limit-lineReserve-labelReserve;
     const float magLimit=2.0f+4.0f*std::clamp(ambientEffectDensity[effect].load(),10,100)*.01f;
     for(size_t j=0;j<lyra_astronomy::stars.size()&&count<starLimit;++j){
@@ -2019,8 +2036,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      if(reset||motionReset)retained.fill(false);
      size_t n=0;
      for(size_t id=0;id<lyra_astronomy::lines.size();++id){
-      const auto& seg=lyra_astronomy::lines[id];
-      auto av=observer.project(seg.a),bv=observer.project(seg.b);
+      auto av=projectedLines[id].a,bv=projectedLines[id].b;
       if(!lyra_astronomy::clipHorizon(av,bv)||!lyra_astronomy::clipForward(av,bv,{basis.forward.x,basis.forward.y,basis.forward.z},.015f))continue;
       const Vec3 a{av.x,av.y,av.z},b{bv.x,bv.y,bv.z};
       auto coverage=[&](Vec3 v){return lyra_astronomy::angularCoverage(dot(v,basis.forward),dot(v,basis.right),dot(v,basis.up));};
