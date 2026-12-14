@@ -22,6 +22,18 @@ struct Observer{
         return {float(-v.x*st+v.z*ct),float(s*v.y+c*meridian),float(s*meridian-c*v.y)};
     }
 };
+// Clip a constellation segment to the visible hemisphere instead of
+// rejecting both ends when only one is below the horizon.
+inline bool clipHorizon(V& a,V& b,float horizon=-.015f){
+    if(a.y<horizon&&b.y<horizon)return false;
+    if(a.y<horizon||b.y<horizon){
+        V& low=a.y<horizon?a:b;
+        const V high=a.y<horizon?b:a;
+        const float t=(horizon-low.y)/(high.y-low.y);
+        low={std::lerp(low.x,high.x,t),horizon,std::lerp(low.z,high.z,t)};
+    }
+    return true;
+}
 inline float magnitudeAlpha(float mag){return std::clamp(std::pow(10.f,-.17f*(mag+1.f)),.055f,1.f);}
 inline float magnitudeSize(float mag){return std::clamp(1.4f-.14f*mag,.38f,1.7f);}
 inline V starColor(float bv){
