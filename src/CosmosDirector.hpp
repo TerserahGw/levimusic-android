@@ -23,8 +23,8 @@ struct Point {float x,y,z;};
 // Open flowing arcs; phase is integrated separately from musical gain.
 inline Point trail(float phase,float t,int lane,float radius,float lift){
  const float a=phase+t*1.6f+float(lane)*2.3999632f;
- const float r=radius*(.78f+.15f*std::sin(a*1.7f+lane));
- return {r*std::cos(a),lift+.55f*std::sin(a*1.3f+lane)+.45f*t,r*std::sin(a)};
+ const float r=radius*(.78f+.15f*std::sin(a*2.f+lane));
+ return {r*std::cos(a),lift+.55f*std::sin(a*3.f+lane)+.45f*t,r*std::sin(a)};
 }
 inline float trailAlpha(float t,float reaction){
  t=std::clamp(t,0.f,1.f);return 4.f*t*(1.f-t)*(.25f+.55f*std::clamp(reaction,0.f,1.f));
