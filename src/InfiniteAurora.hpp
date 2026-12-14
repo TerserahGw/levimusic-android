@@ -137,6 +137,16 @@ inline double distanceFade(const Edge& p,double x,double z,int radius){
     return 1.-smooth((std::hypot(p.x-x,p.z-z)-r*.68)/(r*.32));
 }
 inline int segments(int tier){return 4<<std::clamp(tier,0,3);}
+// Allocate whole strips, never spend the last few quads on an incomplete
+// vertical gradient. Global LOD keeps adjacent chunks on a shared sample grid.
+struct DrawPlan{int segments,bands;std::size_t primaryChunks;};
+inline DrawPlan drawPlan(int tier,int bands,std::size_t visible,std::size_t quota){
+    bands=std::clamp(bands,2,5);
+    if(!visible||quota<std::size_t(bands*4))return {4,bands,0};
+    int n=segments(tier);
+    while(n>4&&std::size_t(n*bands)>quota/visible)n/=2;
+    return {n,bands,std::min(visible,quota/std::size_t(n*bands))};
+}
 inline double phase(std::int64_t nowMs,int speed){
     // Absolute clock avoids restarting the shape on pose/track/renderer resets.
     // Fixed period with integer harmonics gives a seamless wrap.
@@ -144,6 +154,19 @@ inline double phase(std::int64_t nowMs,int speed){
     const double cycles=double(nowMs)/period*std::clamp(speed,0,200)*.01;
     return std::remainder(cycles,1.)*2.*pi;
 }
+// Relative conversion subtracts in double before sending float vertices.
+struct Relative{float x,y,z;};
+inline Relative relative(const Edge& e,double v,double cx,double cy,double cz){
+    return {float(e.x-cx),float(e.y+e.rise*v-cy),float(e.z-cz)};
+}
+struct WaveClock{
+    std::int64_t last=0;double value=0.;bool initialized=false;
+    double update(std::int64_t now,int speed){
+        if(!initialized||now<last){value=phase(now,speed);initialized=true;}
+        else value=std::remainder(value+double(now-last)/120000.*2.*pi*std::clamp(speed,0,200)*.01,2.*pi);
+        last=now;return value;
+    }
+};
 inline double opacity(double v){
     v=std::clamp(v,0.,1.);
     return smooth(v/.10)*(1.-smooth((v-.18)/.82))*(.70+.30*std::exp(-5.*v));
