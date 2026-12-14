@@ -1,4 +1,5 @@
 #pragma once
+#include "InfiniteAurora.hpp"
 // World renderer adapted from World Analysis (Copyright 2026 Ekowat),
 // itself derived from BedrockTools by RadiantByte. GPL-3.0-only.
 #include "WorldLyricsBindings.hpp"
@@ -89,6 +90,7 @@ inline std::atomic<bool> ambientAuroraStabilizer{true},ambientAuroraContinuity{t
 inline std::atomic<float> playbackVisualAlpha{1.f};
 inline std::mutex ambientPaletteMutex;
 inline std::atomic<int> ambientAuroraAltitude{18};
+inline std::atomic<int> ambientAuroraMode{0},ambientRealAuroraSeed{0},ambientRealAuroraDistance{384},ambientRealAuroraAltitude{150},ambientRealAuroraHeight{70},ambientRealAuroraDensity{75};
 inline std::atomic<int> ambientNebulaDepth{150};
 inline std::atomic<int> ambientNebulaHeight{18};
 inline std::atomic<int> ambientNebulaRadius{44};
@@ -1512,7 +1514,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  unsigned skyMask=0;for(size_t i=0;i<enabledSky.size();++i){f.celestialClock[i]=lyra_sky::advanceClock(f.celestialClock[i],dt*lyra_atmosphere::effectClock(unsigned(i),look,reaction[i+1],f.atmosphereBuild,atmosphereEnabled?atmosphereStrength*.01f*ambientMusicEffect[i+1].load()*.01f:0.f),ambientEffectSpeed[i].load());f.celestialFade[i]=lyra_ambient::approach(f.celestialFade[i],enabledSky[i]?std::clamp(ambientEffectMix[i].load(),0,100)*.01f:0.f,dt,.8f);if(f.celestialFade[i]>.008f)skyMask|=1U<<i;}
  f.ribbon.update(skyCenter,f.auroraField*3.f,dt,horizontalSpeed);
  const float ribbonMix=continuity?lyra_ambient::fade(f.ribbon.blend):1.f;
- const auto curtain=lyra_ambient::curtainPlan(f.tier,continuity&&ribbonMix<.99f,ambientGlow.load());
+ const auto curtain=lyra_ambient::curtainPlan(f.tier,ambientAuroraMode.load()==1&&continuity&&ribbonMix<.99f,ambientGlow.load());
  const size_t seasonReserve=f.seasonFade.mix>.008f?std::min(curtain.cap/4,size_t(24+f.tier*24)):0;
  const size_t cap=std::min(quads.size(),curtain.cap-seasonReserve);
  const size_t groundReserve=ambientGround.load()&&ambientGroundMix.load()>0&&f.groundAlpha>.008f?std::min(cap/2,size_t(budget.segments)*6):0;
@@ -1619,7 +1621,47 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.count=budget.count;
  // Exact quota preserves the ground pass; unused curtain capacity is harmless.
  limit=std::min(cap-std::min(cap,groundReserve+skyReserve+waveReserve),count+ribbonReserve);
- if(auraStyle&&f.skyGain>.008f){
+  if(auraStyle&&f.skyGain>.008f&&ambientAuroraMode.load()==0&&ribbonReserve){
+  const lyra_cosmos::Config cfg{ambientRealAuroraSeed.load(),ambientRealAuroraDistance.load(),
+      ambientRealAuroraAltitude.load(),ambientRealAuroraHeight.load(),ambientRealAuroraDensity.load(),
+      std::clamp(ambientAuroraLayers.load(),1,3)};
+  const auto chunks=lyra_cosmos::nearby(visualCam.x,visualCam.z,cfg);
+  const double phase=lyra_cosmos::phase(now,ambientAuroraSpeed.load());
+  const int segments=lyra_cosmos::segments(f.tier),bands=std::clamp(curtain.bands,2,5);
+  const float strength=intensity*shotLook.sky*auroraGain*f.skyGain*ambientAuroraBrightness.load()*.01f*(.68f+.18f*reaction[0]);
+  // Complete the main curtain before spending its remaining quota on translucent layers.
+  for(int k=0;k<cfg.layers&&count<limit;++k){
+   for(size_t i=0;i<chunks.count&&count<limit;++i){
+    const auto& chunk=chunks.entries[i];
+    auto edge=[&](int j){return lyra_cosmos::sample(double(chunk.x)*lyra_cosmos::tile+
+          lyra_cosmos::tile*double(j)/segments,chunk.lane,k,cfg,phase,reaction[0]);};
+    auto point=[](const lyra_cosmos::Edge& e,float v){return Vec3{float(e.x),float(e.y+e.rise*v),float(e.z)};};
+    auto opacity=[&](const lyra_cosmos::Edge& e){return float(e.alpha*lyra_cosmos::distanceFade(e,visualCam.x,visualCam.z,cfg.distance))*strength*protect(point(e,.5f));};
+    auto a=edge(0);
+    for(int j=0;j<segments&&count<limit;++j){
+     auto b=edge(j+1);
+     const float aa=opacity(a),ab=opacity(b);
+     if(std::max(aa,ab)>.012f){
+      const auto pa=point(a,0),pb=point(b,0),ta=point(a,1),tb=point(b,1);
+      if(std::max({dot(pa-visualCam,basis.forward),dot(pb-visualCam,basis.forward),dot(ta-visualCam,basis.forward),dot(tb-visualCam,basis.forward)})>=-.25f){
+       for(int band=0;band<bands&&count<limit;++band){
+        const float lo=float(band)/bands,hi=float(band+1)/bands;
+        const float low=float(lyra_cosmos::opacity(lo)),high=float(lyra_cosmos::opacity(hi));
+        const auto shade=[&](float v){
+          if(ambientEffectColor[0].load()!=0)return lyra_sky::shade(f.effectPalettes[0],k,v);
+          const lm_lyrics_fx::Color green{.17f,.91f,.49f},violet{.56f,.29f,.88f};
+          const auto natural=lyra_sky::blend(green,violet,float(lyra_cosmos::smooth((v-.35f)/.65f)));
+          return lyra_sky::blend(natural,lyra_sky::shade(f.effectPalettes[0],k,v),.20f+.22f*reaction[0]);
+        };
+        emitGradient(point(a,lo),point(b,lo),point(b,hi),point(a,hi),shade(lo),{aa*low,ab*low,ab*high,aa*high},shade(hi));
+       }
+      }
+     }
+     a=b;
+    }
+   }
+  }
+ } else if(auraStyle&&f.skyGain>.008f&&ambientAuroraMode.load()==1){
   const int segments=curtain.segments,bands=curtain.bands;
   for(int k=std::clamp(ambientAuroraLayers.load(),1,3)-1;k>=0;--k)for(int layer=0;layer<2;++layer){
    const float gain=layer==0?1.f-ribbonMix:ribbonMix;if(gain<.01f)continue;
