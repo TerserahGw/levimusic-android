@@ -4,7 +4,7 @@ namespace lyra_cosmos {
 // Small, deterministic world cells, generated on demand rather than saved.
 struct CosmicCloud{double x,y,z,phase,fade,distance;std::uint64_t id;};
 struct CloudSet{std::array<CosmicCloud,64> items{};std::size_t count=0;};
-inline CloudSet cloudsNear(double x,double z,int range,int altitude,int seed){
+inline CloudSet cloudsNear(double x,double z,int range,int altitude,int seed,int density=100){
     CloudSet out;
     if(!valid(x)||!valid(z))return out;
     constexpr double cell=192.;
@@ -14,7 +14,7 @@ inline CloudSet cloudsNear(double x,double z,int range,int altitude,int seed){
     const auto salt=std::uint64_t(std::clamp(seed,0,9999))+0x53e2bULL;
     for(int i=-n;i<=n;++i)for(int j=-n;j<=n;++j){
         const auto a=tx+i,b=tz+j;
-        if(random(a,b,salt)<.25)continue;
+        if(random(a,b,salt)>=.75*std::clamp(density,10,100)*.01)continue;
         const double px=(double(a)+.1+.8*random(a,b,salt+1))*cell;
         const double pz=(double(b)+.1+.8*random(a,b,salt+2))*cell;
         const double d=std::hypot(px-x,pz-z);
