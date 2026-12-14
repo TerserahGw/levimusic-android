@@ -2408,7 +2408,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFocusMode","Lyrics focus",13,0,4,false},
     {"lyricFocusStrength","Focus strength (%)",13,0,100,false},
     {"lyricEnvironment","Environmental lyrics",13,0,1,true},
-    {"cineEnabled","Cinematic AFK View (Experimental)",20,0,1,true},
+    {"cineEnabled","Cinematic AFK View",20,0,1,true},
     {"cineDelay","AFK delay (seconds)",20,10,180,false},
     {"cineStyle","Shot family",21,0,4,false},
     {"cineSpeed","Camera speed (%)",21,50,200,false},
@@ -2505,6 +2505,12 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientSmoothQuality","Smooth Quality Transition",17,0,1,true},
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Particle radius (%)",17,25,100,false},
+    {"ambientAuroraMode","Aurora style (0 Realistic / 1 Classic)",19,0,1,false},
+    {"ambientRealAuroraSeed","Realistic generation seed",19,0,9999,false},
+    {"ambientRealAuroraDistance","Realistic render distance (blocks)",19,128,768,false},
+    {"ambientRealAuroraAltitude","Realistic world altitude (Y)",19,40,400,false},
+    {"ambientRealAuroraHeight","Realistic curtain height (blocks)",19,20,200,false},
+    {"ambientRealAuroraDensity","Realistic curtain density (%)",19,10,100,false},
     {"ambientAuroraRadius","Aurora radius (%)",19,25,400,false},
     {"ambientSpread","Vertical spread (%)",17,25,100,false},
     {"ambientSize","Particle size (%)",17,50,200,false},
@@ -3528,6 +3534,12 @@ public:
             savedSettings_.try_emplace("ambientAtmosphereDirector","true");
             savedSettings_.try_emplace("ambientAtmosphereStrength","70");
             savedSettings_.try_emplace("ambientBeatWaves","true");
+            savedSettings_.try_emplace("ambientAuroraMode","0");
+            savedSettings_.try_emplace("ambientRealAuroraSeed","0");
+            savedSettings_.try_emplace("ambientRealAuroraDistance","384");
+            savedSettings_.try_emplace("ambientRealAuroraAltitude","150");
+            savedSettings_.try_emplace("ambientRealAuroraHeight","70");
+            savedSettings_.try_emplace("ambientRealAuroraDensity","75");
             lm_defaults::seedCamera(savedSettings_);
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
@@ -4788,6 +4800,18 @@ private:
             try{lm_world3d::ambientDensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
         } else if(k=="ambientRadius") {
             try{lm_world3d::ambientRadius=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
+        } else if(k=="ambientAuroraMode") {
+            try{lm_world3d::ambientAuroraMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientRealAuroraSeed") {
+            try{lm_world3d::ambientRealAuroraSeed=std::clamp(std::stoi(std::string(v)),0,9999);}catch(...){}
+        } else if(k=="ambientRealAuroraDistance") {
+            try{lm_world3d::ambientRealAuroraDistance=std::clamp(std::stoi(std::string(v)),128,768);}catch(...){}
+        } else if(k=="ambientRealAuroraAltitude") {
+            try{lm_world3d::ambientRealAuroraAltitude=std::clamp(std::stoi(std::string(v)),40,400);}catch(...){}
+        } else if(k=="ambientRealAuroraHeight") {
+            try{lm_world3d::ambientRealAuroraHeight=std::clamp(std::stoi(std::string(v)),20,200);}catch(...){}
+        } else if(k=="ambientRealAuroraDensity") {
+            try{lm_world3d::ambientRealAuroraDensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
         } else if(k=="ambientAuroraRadius") {
             try{lm_world3d::ambientAuroraRadius=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
         } else if(k=="ambientSpread") {
@@ -5320,7 +5344,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -5576,6 +5600,12 @@ private:
         if(k=="ambientTrails")return lm_world3d::ambientTrails;
         if(k=="ambientDensity")return lm_world3d::ambientDensity;
         if(k=="ambientRadius")return lm_world3d::ambientRadius;
+        if(k=="ambientAuroraMode")return lm_world3d::ambientAuroraMode;
+        if(k=="ambientRealAuroraSeed")return lm_world3d::ambientRealAuroraSeed;
+        if(k=="ambientRealAuroraDistance")return lm_world3d::ambientRealAuroraDistance;
+        if(k=="ambientRealAuroraAltitude")return lm_world3d::ambientRealAuroraAltitude;
+        if(k=="ambientRealAuroraHeight")return lm_world3d::ambientRealAuroraHeight;
+        if(k=="ambientRealAuroraDensity")return lm_world3d::ambientRealAuroraDensity;
         if(k=="ambientAuroraRadius")return lm_world3d::ambientAuroraRadius;
         if(k=="ambientSpread")return lm_world3d::ambientSpread;
         if(k=="ambientSize")return lm_world3d::ambientSize;
