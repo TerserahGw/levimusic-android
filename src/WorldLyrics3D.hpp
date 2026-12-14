@@ -1974,7 +1974,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     static thread_local std::array<LineProjection,lyra_astronomy::lines.size()> projectedLines{};
     static thread_local double projectedLst=100.;
     static thread_local int projectedLatitude=1000;
-    const bool lineOn=ambientAstronomyLines.load()!=0;
+    const int lineOpacity=ambientAstronomyLineOpacity.load();
+    const bool lineOn=ambientAstronomyLines.load()!=0&&lineOpacity>0;
     if(lineOn&&(reset||projectedLatitude!=latitude||std::abs(lyra_astronomy::wrap(lst-projectedLst))>.0002)){
      projectedLatitude=latitude;projectedLst=lst;
      for(size_t i=0;i<projectedLines.size();++i){
@@ -2016,7 +2017,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     if(label&&lastName){const auto d=direction(lastName->v);if(visible(d)&&dot(d,basis.forward)>.83f&&dot(d,basis.forward)+.035f>=labelScore)label=lastName;}
     if(label&&label!=lastName){namePixels=glyphs(label->name);lastName=label;}
     const size_t labelReserve=label&&namePixels.size()<=(limit-count)/2?namePixels.size():0;
-    const size_t lineReserve=lineOn?std::min((limit-count-labelReserve)*3/5,size_t(448)):0;
+    const size_t lineReserve=lyra_astronomy::lineBudget(limit-count-labelReserve,lineOn,lineOpacity);
     const size_t starLimit=limit-lineReserve-labelReserve;
     const float magLimit=2.0f+4.0f*std::clamp(ambientEffectDensity[effect].load(),10,100)*.01f;
     for(size_t j=0;j<lyra_astronomy::stars.size()&&count<starLimit;++j){
@@ -2055,7 +2056,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      });
      retained.fill(false);
      const float halfWidth=lyra_astronomy::lineHalfWidth(skyRadius,ambientAstronomyLineThickness.load());
-     const float gain=brightness*lyra_astronomy::lineOpacity(ambientAstronomyLineOpacity.load());
+     const float gain=brightness*lyra_astronomy::lineOpacity(lineOpacity);
      for(size_t i=0;i<quota;++i){
       const auto& c=candidates[i];const Vec3 a=c.a,b=c.b;
       retained[c.id]=true;
