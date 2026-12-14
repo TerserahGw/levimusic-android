@@ -15,6 +15,11 @@ int main(){
  assert(thickness(300)>thickness(100));
  Config dense=c;dense.length=200;dense.width=150;
  assert(baseSample(123.,1,dense).z!=baseSample(123.,1,c).z);
+ EventClock eventClock;
+ assert(eventClock.update(10000,100)==10000);
+ assert(eventClock.update(10100,200)==10200);
+ assert(eventClock.update(10200,0)==10200);
+ assert(eventClock.update(10300,50)==10250);
  bool found=false;
  for(int i=0;i<20&&!found;++i)for(int j=0;j<20&&!found;++j)for(int t=1000;t<8900&&!found;t+=100){
    Meteor m{},n{};
