@@ -2506,6 +2506,13 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Particle radius (%)",17,25,100,false},
     {"ambientAuroraMode","Aurora style (0 Realistic / 1 Classic)",19,0,1,false},
+    {"ambientMeteorMode","Meteor style",19,0,1,false},
+    {"ambientAstronomyMode","Constellation style",19,0,1,false},
+    {"ambientAstronomyTime","Sky time mode",19,0,2,false},
+    {"ambientAstronomyLatitude","Observer latitude (degrees)",19,-90,90,false},
+    {"ambientAstronomyLongitude","Observer longitude (degrees)",19,-180,180,false},
+    {"ambientAstronomyLines","Constellation lines",19,0,1,true},
+    {"ambientAstronomyBrightness","Star brightness (%)",19,0,200,false},
     {"ambientRealAuroraIntensity","Realistic intensity (%)",19,0,200,false},
     {"ambientRealAuroraThickness","Volume thickness (%)",19,10,300,false},
     {"ambientRealAuroraLength","Curtain length (%)",19,50,200,false},
@@ -3563,6 +3570,13 @@ public:
             savedSettings_.try_emplace("ambientRealAuroraMusic","100");
             savedSettings_.try_emplace("ambientRealAuroraVolume","true");
             savedSettings_.try_emplace("ambientEnvironmentStable","true");
+            savedSettings_.try_emplace("ambientMeteorMode","0");
+            savedSettings_.try_emplace("ambientAstronomyMode","0");
+            savedSettings_.try_emplace("ambientAstronomyTime","0");
+            savedSettings_.try_emplace("ambientAstronomyLatitude","0");
+            savedSettings_.try_emplace("ambientAstronomyLongitude","0");
+            savedSettings_.try_emplace("ambientAstronomyLines","false");
+            savedSettings_.try_emplace("ambientAstronomyBrightness","100");
             savedSettings_.try_emplace("ambientRealAuroraSeed","0");
             savedSettings_.try_emplace("ambientRealAuroraDistance","384");
             savedSettings_.try_emplace("ambientRealAuroraAltitude","150");
@@ -4858,6 +4872,20 @@ private:
             lm_world3d::ambientRealAuroraVolume=int(v=="true"||v=="1");
         } else if(k=="ambientEnvironmentStable") {
             lm_world3d::ambientEnvironmentStable=int(v=="true"||v=="1");
+        } else if(k=="ambientMeteorMode") {
+            try{lm_world3d::ambientMeteorMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientAstronomyMode") {
+            try{lm_world3d::ambientAstronomyMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientAstronomyTime") {
+            try{lm_world3d::ambientAstronomyTime=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="ambientAstronomyLatitude") {
+            try{lm_world3d::ambientAstronomyLatitude=std::clamp(std::stoi(std::string(v)),-90,90);}catch(...){}
+        } else if(k=="ambientAstronomyLongitude") {
+            try{lm_world3d::ambientAstronomyLongitude=std::clamp(std::stoi(std::string(v)),-180,180);}catch(...){}
+        } else if(k=="ambientAstronomyLines") {
+            lm_world3d::ambientAstronomyLines=int(v=="true"||v=="1");
+        } else if(k=="ambientAstronomyBrightness") {
+            try{lm_world3d::ambientAstronomyBrightness=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
         } else if(k=="ambientRealAuroraSeed") {
             try{lm_world3d::ambientRealAuroraSeed=std::clamp(std::stoi(std::string(v)),0,9999);}catch(...){}
         } else if(k=="ambientRealAuroraDistance") {
@@ -5386,6 +5414,7 @@ private:
         const std::string_view k=row.key;
         if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&k!="ambientComposition"&&!lm_world3d::ambientEnvironment.load())return false;
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust")&&lm_world3d::ambientStyle.load()!=8)return false;
+            if(k.starts_with("ambientAstronomy")&&k!="ambientAstronomyMode"&&lm_world3d::ambientAstronomyMode.load()==1)return false;
             if(k.starts_with("ambientRealAurora")&&lm_world3d::ambientAuroraMode.load()==1)return false;
             if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraSpeed"||k=="ambientAuroraBrightness"||k=="ambientAuroraLayers"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity"||k=="ambientAuroraColor"||k=="ambientMusicAurora")&&lm_world3d::ambientAuroraMode.load()==0)return false;
             if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;}
@@ -5673,6 +5702,13 @@ private:
         if(k=="ambientRealAuroraMusic")return lm_world3d::ambientRealAuroraMusic;
         if(k=="ambientRealAuroraVolume")return lm_world3d::ambientRealAuroraVolume;
         if(k=="ambientEnvironmentStable")return lm_world3d::ambientEnvironmentStable;
+        if(k=="ambientMeteorMode")return lm_world3d::ambientMeteorMode;
+        if(k=="ambientAstronomyMode")return lm_world3d::ambientAstronomyMode;
+        if(k=="ambientAstronomyTime")return lm_world3d::ambientAstronomyTime;
+        if(k=="ambientAstronomyLatitude")return lm_world3d::ambientAstronomyLatitude;
+        if(k=="ambientAstronomyLongitude")return lm_world3d::ambientAstronomyLongitude;
+        if(k=="ambientAstronomyLines")return lm_world3d::ambientAstronomyLines;
+        if(k=="ambientAstronomyBrightness")return lm_world3d::ambientAstronomyBrightness;
         if(k=="ambientRealAuroraSeed")return lm_world3d::ambientRealAuroraSeed;
         if(k=="ambientRealAuroraDistance")return lm_world3d::ambientRealAuroraDistance;
         if(k=="ambientRealAuroraAltitude")return lm_world3d::ambientRealAuroraAltitude;
