@@ -116,6 +116,10 @@ int main(){
  assert(angularCoverage(1.f,0.f,0.f)>angularCoverage(1.f,1.f,0.f));
  assert(angularCoverage(.01f,1.f,0.f)==0.f&&angularCoverage(-1.f,0.f,0.f)==0.f);
  assert(linePriority(.7f,true)>linePriority(.73f,false));
+ const V screenRight{1,0,0},screenUp{0,1,0};
+ assert(segmentCoverage({-10,0,1},{1,0,1},forward,screenRight,screenUp)>.99f);
+ assert(segmentCoverage({-20,10,1},{20,10,1},forward,screenRight,screenUp)==0.f);
+ assert(segmentCoverage({-10,.2f,1},{1,.2f,1},forward,screenRight,screenUp)>.9f);
  const lyra_cosmos::Relative qa{0,0,0},qb{1,0,0},qc{1,1,.1f},qd{0,1,0};
  assert(!reverseForEye(qa,qb,qc,qd,lyra_cosmos::Relative{.5f,.5f,5}));
  assert(reverseForEye(qa,qb,qc,qd,lyra_cosmos::Relative{.5f,.5f,-5}));
