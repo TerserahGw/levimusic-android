@@ -106,6 +106,13 @@ int main(){
  assert(clipHorizon(low,high,0.f)&&low.y==0.f&&high.y==.5f);
  V below{0.f,-.2f,1.f},below2{1.f,-.1f,0.f};
  assert(!clipHorizon(below,below2,0.f));
+ V behind{-.4f,.5f,-.6f},ahead{.5f,.5f,.8f},forward{0.f,0.f,1.f};
+ assert(clipForward(behind,ahead,forward,.015f)&&std::abs(behind.z-.015f)<.00001f);
+ V hiddenA{0.f,.1f,-1.f},hiddenB{.3f,.5f,-.2f};
+ assert(!clipForward(hiddenA,hiddenB,forward,.015f));
+ assert(std::abs(lineHalfWidth(80.f,100)-80.f*.0012f/3.f)<.00001f);
+ assert(lineHalfWidth(80.f,25)<lineHalfWidth(80.f,100)&&lineHalfWidth(80.f,300)>lineHalfWidth(80.f,100));
+ assert(lineOpacity(0)==0.f&&lineOpacity(100)==1.f);
  assert(magnitudeAlpha(0)>magnitudeAlpha(5));
  auto center=galactic(0,0);assert(std::abs(center.x+.05487556f)<1e-5f&&std::abs(center.y+.483835f)<1e-5f);
  assert(galacticGlow(0)>galacticGlow(lyra_astronomy::pi));
