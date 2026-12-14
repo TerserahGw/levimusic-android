@@ -90,11 +90,18 @@ class StableSelection {
     std::size_t count_=0;
     int seed_=-1,intensity_=-1;
     double x_=0.,z_=0.;
+    static bool keyLess(const Active& a,const Active& b){return a.lane==b.lane?a.x<b.x:a.lane<b.lane;}
+    double lookup(const Chunk& k)const{
+        const Active key{k.x,k.lane,0.};
+        const auto end=previous_.begin()+count_;
+        const auto it=std::lower_bound(previous_.begin(),end,key,keyLess);
+        return it!=end&&it->x==k.x&&it->lane==k.lane?it->alpha:-1.;
+    }
 public:
     void update(Chunks& chunks,std::size_t quota,double x,double z,const Config& c,double dt){
         if(seed_!=c.seed||intensity_!=c.intensity||std::hypot(x-x_,z-z_)>256.)count_=0;
         seed_=c.seed;intensity_=c.intensity;x_=x;z_=z;
-        auto old=[&](const Chunk& k){for(std::size_t i=0;i<count_;++i)if(previous_[i].x==k.x&&previous_[i].lane==k.lane)return previous_[i].alpha;return -1.;};
+        auto old=[&](const Chunk& k){return lookup(k);};
         for(std::size_t i=0;i<chunks.count;++i){
             auto& k=chunks.entries[i];
             const double dx=std::max({double(k.x)*tile-x,0.,x-double(k.x+1)*tile});
@@ -112,11 +119,11 @@ public:
             const auto& k=chunks.entries[i];const double a=old(k);
             next[i]={k.x,k.lane,std::min(1.,std::max(0.,a)+step)};
         }
-        previous_=next;count_=n;
+        std::sort(next.begin(),next.begin()+n,keyLess);
+        std::copy_n(next.begin(),n,previous_.begin());count_=n;
     }
     double gain(const Chunk& k)const{
-        for(std::size_t i=0;i<count_;++i)if(previous_[i].x==k.x&&previous_[i].lane==k.lane)return smooth(previous_[i].alpha);
-        return 0.;
+        return smooth(std::max(0.,lookup(k)));
     }
 };
 // Highest-resolution static samples are shared by every LOD and all curtain
