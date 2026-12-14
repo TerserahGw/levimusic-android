@@ -35,6 +35,15 @@ inline Point decode(unsigned packed){
  auto q=[](unsigned v){return float(v&255U)/127.f-1.f;};
  return unit({q(packed>>16),q(packed>>8),q(packed)});
 }
+// Pack mask, direction and timestamp in one atomic word, avoiding mixed frames.
+struct Observation {unsigned mask=0;Point direction{};};
+inline uint64_t observation(unsigned mask,Point p,uint64_t now){
+ return (uint64_t(uint32_t(now))<<29)|(uint64_t(encode(p))<<5)|(mask&31U);
+}
+inline Observation readObservation(uint64_t value,uint64_t now){
+ if(!value||uint32_t(now)-uint32_t(value>>29)>350U)return {};
+ return {unsigned(value&31U),decode(unsigned((value>>5)&0xffffffU))};
+}
 inline float targetWeight(unsigned mask,bool vocal,bool restricted,float energy){
  if(!mask||vocal||restricted)return 0.f;
  return (mask&Meteor?.55f:mask&Aurora?.42f:mask&Constellation?.32f:.20f)*(1.f+.25f*std::clamp(energy,0.f,1.f));
@@ -50,6 +59,10 @@ inline Point trail(float phase,float t,int lane,float radius,float lift){
  const float a=phase+t*1.6f+float(lane)*2.3999632f;
  const float r=radius*(.78f+.15f*std::sin(a*2.f+lane));
  return {r*std::cos(a),lift+.55f*std::sin(a*3.f+lane)+.45f*t,r*std::sin(a)};
+}
+inline float trailWidth(float t,float beat){
+ t=std::clamp(t,0.f,1.f);
+ return (.25f+.75f*std::sin(t*3.14159265f))*(1.f+.55f*std::clamp(beat,0.f,1.f));
 }
 inline float trailAlpha(float t,float reaction){
  t=std::clamp(t,0.f,1.f);return 4.f*t*(1.f-t)*(.25f+.55f*std::clamp(reaction,0.f,1.f));
