@@ -1644,7 +1644,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   if(auraStyle&&f.skyGain>.008f&&ambientAuroraMode.load()==0&&ribbonReserve){
   const lyra_cosmos::Config cfg{ambientRealAuroraSeed.load(),ambientRealAuroraDistance.load(),
       ambientRealAuroraAltitude.load(),ambientRealAuroraHeight.load(),ambientRealAuroraDensity.load(),
-      std::clamp(ambientRealAuroraLayers.load(),1,3),ambientRealAuroraLength.load(),ambientRealAuroraWidth.load(),ambientRealAuroraRays.load()};
+      std::clamp(ambientRealAuroraLayers.load(),1,3),ambientRealAuroraLength.load(),ambientRealAuroraWidth.load(),ambientRealAuroraRays.load(),ambientRealAuroraIntensity.load()};
   static thread_local lyra_cosmos::ChunkCache skyCache;
   static thread_local int64_t lastSkyPrefetch=0;
   auto chunks=lyra_cosmos::nearby(visualCam.x,visualCam.z,cfg);
@@ -1652,8 +1652,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const auto eye=visualCam-cam;
   // Conservative chunk-level visibility test; folds or tips crossing the plane survive.
   auto visibleEnd=std::remove_if(chunks.entries.begin(),chunks.entries.begin()+chunks.count,[&](const lyra_cosmos::Chunk& chunk){
-   const Vec3 center{float((double(chunk.x)+.5)*lyra_cosmos::tile-visualCam.x),float(double(cfg.altitude)+cfg.height*.5-visualCam.y),float(double(chunk.lane)*lyra_cosmos::laneWidth-visualCam.z)};
-   const float extent=64.f*std::abs(basis.forward.x)+(cfg.height*.65f+24.f)*std::abs(basis.forward.y)+180.f*std::abs(basis.forward.z);
+   const Vec3 center{float((double(chunk.x)+.5)*lyra_cosmos::tile-visualCam.x),float(double(cfg.altitude)+cfg.height*.5-visualCam.y),float(double(chunk.lane)*lyra_cosmos::laneSpacing(cfg)-visualCam.z)};
+   const float extent=64.f*std::abs(basis.forward.x)+(cfg.height*.65f+24.f)*std::abs(basis.forward.y)+220.f*std::abs(basis.forward.z);
    return dot(center,basis.forward)+extent<-.25f;
   });
   chunks.count=size_t(visibleEnd-chunks.entries.begin());
@@ -1673,17 +1673,21 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const float strength=intensity*shotLook.sky*f.skyGain*ambientRealAuroraIntensity.load()*.01f*ambientRealAuroraOpacity.load()*.01f*(.90f+.18f*reactive);
   const double halfWidth=lyra_cosmos::thickness(ambientRealAuroraThickness.load());
   // Complete the main curtain before spending its remaining quota on translucent layers.
+  const size_t chunkCost=size_t(segments)*size_t(bands+extra);
   for(int k=0;k<cfg.layers&&count<limit;++k){
-   for(size_t i=0;i<chunks.count&&count<limit;++i){
+   const size_t selected=std::min(chunks.count,(limit-count)/chunkCost);
+   for(size_t i=0;i<selected;++i){
     const auto& chunk=chunks.entries[i];
     const auto& samples=skyCache.get(chunk,cfg);
     auto edge=[&](int j){return lyra_cosmos::animated(lod.sample(samples,j),chunk.lane,k,cfg,phase,reactive,ambientRealAuroraWave.load()*.01);};
     auto point=[&](const lyra_cosmos::Edge& e,float v,double side=0.){const auto p=lyra_cosmos::volumePoint(e,v,side,halfWidth,cam.x,cam.y,cam.z);return Vec3{p.x,p.y,p.z};};
     auto opacity=[&](const lyra_cosmos::Edge& e){return float(e.alpha*lyra_cosmos::distanceFade(e,visualCam.x,visualCam.z,cfg.distance))*strength*protect(point(e,.5f)+cam);};
+    bool previous=false,next=false;
+    for(size_t n=0;n<selected;++n){const auto& other=chunks.entries[n];if(other.lane!=chunk.lane)continue;previous|=other.x==chunk.x-1;next|=other.x==chunk.x+1;}
     auto a=edge(0);
-    for(int j=0;j<segments&&limit-count>=size_t(bands+extra);++j){
+    for(int j=0;j<segments;++j){
      auto b=edge(j+1);
-     const float aa=opacity(a),ab=opacity(b);
+     const float aa=opacity(a)*float(lyra_cosmos::boundaryFade(j,segments,previous,next)),ab=opacity(b)*float(lyra_cosmos::boundaryFade(j+1,segments,previous,next));
      if(std::max(aa,ab)>.012f){
       const auto pa=point(a,0),pb=point(b,0),ta=point(a,1),tb=point(b,1);
       if(std::max({dot(pa-eye,basis.forward),dot(pb-eye,basis.forward),dot(ta-eye,basis.forward),dot(tb-eye,basis.forward)})>=-.25f){
@@ -1905,10 +1909,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
        lyra_astronomy::wrap(lyra_astronomy::pi*.5+ambientAstronomyLongitude.load()*lyra_astronomy::rad+(timeMode==2?double(clock)*.007:0.));
     const lyra_astronomy::Observer observer(ambientAstronomyLatitude.load(),lst);
     const Vec3 eye=visualCam-cam;
-    const float skyRadius=std::clamp(radius*3.f,128.f,640.f);
+    // Nearer celestial sphere limits clipping in the native world pass.
+    const float skyRadius=std::clamp(radius,24.f,96.f);
     const float brightness=power*ambientAstronomyBrightness.load()*.01f;
     auto direction=[&](lyra_astronomy::V v){const auto p=observer.project(v);return Vec3{p.x,p.y,p.z};};
-    auto visible=[&](Vec3 p){return p.y>-.015f&&dot(p,basis.forward)>0.f&&lyra_ambient::softView(dot(p,basis.forward),dot(p,basis.right),dot(p,basis.up))>.03f;};
+    auto visible=[&](Vec3 p){return p.y>-.015f&&dot(p,basis.forward)>0.f&&lyra_ambient::softView(dot(p,basis.forward),dot(p,basis.right),dot(p,basis.up))>.01f;};
     // Galactic longitude zero points at the actual galactic center, with a
     // soft, artistically modeled dust band instead of a player-centered halo.
     if(ambientAstronomyMilkyWay.load()&&limit-count>=48){
@@ -1935,7 +1940,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     static thread_local std::vector<Pixel> namePixels;
     if(label&&label!=lastName){namePixels=glyphs(label->name);lastName=label;}
     const size_t labelReserve=label&&namePixels.size()<=(limit-count)/2?namePixels.size():0;
-    const size_t lineReserve=ambientAstronomyLines.load()?std::min((limit-count-labelReserve)/3,size_t(128)):0;
+    const size_t lineReserve=ambientAstronomyLines.load()?std::min((limit-count-labelReserve)/2,size_t(192)):0;
     const size_t starLimit=limit-lineReserve-labelReserve;
     const float magLimit=2.0f+4.0f*std::clamp(ambientEffectDensity[effect].load(),10,100)*.01f;
     for(size_t j=0;j<lyra_astronomy::stars.size()&&count<starLimit;++j){
@@ -1944,17 +1949,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const Vec3 dir=direction(star.v);if(!visible(dir))continue;
      const Vec3 p=eye+dir*skyRadius;
      const auto col=lyra_astronomy::starColor(star.bv);
-     const float w=skyRadius*.0018f*lyra_astronomy::magnitudeSize(star.mag)*size;
-     const float gain=brightness*lyra_astronomy::magnitudeAlpha(star.mag)*(.91f+.09f*std::sin(clock*.9f+float(j%97)))*protect(p+cam);
+     const float w=skyRadius*.0026f*lyra_astronomy::magnitudeSize(star.mag)*size;
+     const float gain=brightness*1.35f*lyra_astronomy::magnitudeAlpha(star.mag)*(.91f+.09f*std::sin(clock*.9f+float(j%97)))*protect(p+cam);
      const Vec3 h=basis.right*w,v=basis.up*w;
      emitGradient(p-h-v,p+h-v,p+h+v,p-h+v,{col.x,col.y,col.z},{gain,gain,gain,gain},{col.x,col.y,col.z},true);
     }
     if(lineReserve)for(const auto& seg:lyra_astronomy::lines){
      if(count>=limit-labelReserve)break;
      const Vec3 a=direction(seg.a),b=direction(seg.b);
-     if(a.y<0.f||b.y<0.f||(!visible(a)&&!visible(b)))continue;
-     const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,side=normalized(cross(q-p,a+b))*skyRadius*.00045f;
-     const float gain=brightness*.25f;
+     if(a.y<-.015f||b.y<-.015f||(!visible(a)&&!visible(b)))continue;
+     const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,side=normalized(cross(q-p,a+b))*skyRadius*.0012f*std::clamp(size,.5f,3.f);
+     const float gain=brightness*.62f;
      emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{gain,gain,gain,gain},{.68f,.79f,1.f},true);
     }
     if(labelReserve&&label){
