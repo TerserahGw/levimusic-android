@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <map>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -132,7 +133,8 @@ public:
         if(!value){muted_.erase(std::string(peer));return;}
         if(muted_.size()<128)muted_[std::string(peer)]=true;
     }
-    std::optional<Peer> select(Vec pos,Tick now,bool ownPlayback) {
+    std::optional<Peer> select(Vec pos,Tick now,bool ownPlayback,
+        const std::function<std::optional<Vec>(const Peer&)>& trustedPosition={}) {
         for(auto i=peers_.begin();i!=peers_.end();){
             if(now<i->second.received||now-i->second.received>ttlMs)i=peers_.erase(i);else ++i;
         }
@@ -141,8 +143,9 @@ public:
         }
         const Peer* best=nullptr;float bestGain=0;
         const Peer* incumbent=nullptr;float oldGain=0;
-        for(const auto& [id,p]:peers_){
+        for(auto& [id,p]:peers_){
             if(muted_.contains(id)||p.frame.playback==Playback::stopped)continue;
+            if(trustedPosition){auto actual=trustedPosition(p);if(!actual||!valid(*actual))continue;p.frame.position=*actual;}
             const float gain=attenuation(distance(pos,p.frame.position),p.frame.radius);
             if(gain<=0)continue;
             if(id==selected_){incumbent=&p;oldGain=gain;}
