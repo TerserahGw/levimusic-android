@@ -94,7 +94,7 @@ inline std::mutex ambientPaletteMutex;
 inline std::atomic<int> ambientAuroraAltitude{18};
 inline std::atomic<int> ambientAuroraMode{0},ambientRealAuroraSeed{0},ambientRealAuroraDistance{384},ambientRealAuroraAltitude{150},ambientRealAuroraHeight{70},ambientRealAuroraDensity{75};
 inline std::atomic<int> ambientRealAuroraIntensity{100},ambientRealAuroraThickness{100},ambientRealAuroraLength{100},ambientRealAuroraWidth{100},ambientRealAuroraSpeed{65},ambientRealAuroraWave{100},ambientRealAuroraRays{100},ambientRealAuroraLayers{3},ambientRealAuroraGlow{100},ambientRealAuroraOpacity{75},ambientRealAuroraColor{1},ambientRealAuroraMusic{100},ambientRealAuroraVolume{1},ambientEnvironmentStable{1};
-inline std::atomic<int> ambientMeteorMode{0},ambientAstronomyMode{0},ambientAstronomyTime{0},ambientAstronomyLatitude{0},ambientAstronomyLongitude{0},ambientAstronomyLines{0},ambientAstronomyBrightness{100};
+inline std::atomic<int> ambientMeteorMode{0},ambientAstronomyMode{0},ambientAstronomyTime{0},ambientAstronomyLatitude{0},ambientAstronomyLongitude{0},ambientAstronomyLines{0},ambientAstronomyBrightness{100},ambientAstronomyMilkyWay{1},ambientAstronomyNames{0};
 inline std::atomic<int> ambientNebulaDepth{150};
 inline std::atomic<int> ambientNebulaHeight{18};
 inline std::atomic<int> ambientNebulaRadius{44};
@@ -1534,7 +1534,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.beatWaves.update(music.serial,waveEnabled,music.onset,f.fieldCenter.x,waveY,f.fieldCenter.z,dt,timelineReset);
  const size_t waveReserve=std::min(cap/5,lyra_atmosphere::activeWaveReserve(f.tier,f.beatWaves));
  const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve+waveReserve);
- const size_t skyReserve=lyra_sky::celestialReserve(f.tier,skyMask,freeSky);
+ const bool astronomical=(skyMask&4U)&&ambientAstronomyMode.load()==0;
+ const size_t skyReserve=astronomical?lyra_astronomy::skyBudget(f.tier,skyMask,freeSky,true):lyra_sky::celestialReserve(f.tier,skyMask,freeSky);
  size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve+waveReserve);
  struct Cue{float x,y,r,alpha;};std::array<Cue,12> cues{};size_t nCues=0;float visibleCue=0.f;
  if(ambientLyricsProtection.load()&&enabled.load()&&playbackVisualAlpha.load()>.05f&&scene.world==view.world&&scene.player==view.player&&now-lastDraw.load()<250){
@@ -1756,7 +1757,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   auto line=[&](Vec3 p,Vec3 q,float width,lm_lyrics_fx::Color rgb,float alpha){const Vec3 side=normalized(cross(q-p,normalized((p+q)*.5f-visualCam)))*width;emitGradient(p-side,q-side,q+side,p+side,rgb,{alpha,alpha,alpha,alpha});};
   for(unsigned effect=0;effect<5;++effect){
    if(!(skyMask&(1U<<effect)))continue;
-   const size_t share=lyra_sky::weightedQuota(skyReserve,skyMask,effect);
+   const size_t share=astronomical?lyra_astronomy::starShare(skyReserve,skyMask,effect):lyra_sky::weightedQuota(skyReserve,skyMask,effect);
    if(!share)continue;
    const float clock=f.celestialClock[effect];
    limit=std::min(skyEnd,count+share);
@@ -1857,8 +1858,34 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const float brightness=power*ambientAstronomyBrightness.load()*.01f;
     auto direction=[&](lyra_astronomy::V v){const auto p=observer.project(v);return Vec3{p.x,p.y,p.z};};
     auto visible=[&](Vec3 p){return p.y>-.015f&&dot(p,basis.forward)>0.f&&lyra_ambient::softView(dot(p,basis.forward),dot(p,basis.right),dot(p,basis.up))>.03f;};
-    const size_t lineReserve=ambientAstronomyLines.load()?std::min((limit-count)/3,size_t(96)):0;
-    const size_t starLimit=limit-lineReserve;
+    // Galactic longitude zero points at the actual galactic center, with a
+    // soft, artistically modeled dust band instead of a player-centered halo.
+    if(ambientAstronomyMilkyWay.load()&&limit-count>=48){
+     const size_t bandEnd=count+std::min((limit-count)/5,size_t(144));
+     const int segments=f.tier>=2?48:24;
+     auto point=[&](double l,double b){return eye+direction(lyra_astronomy::galactic(l,b))*skyRadius;};
+     for(int j=0;j<segments&&count+2<=bandEnd;++j){
+      const double a=2.*lyra_astronomy::pi*j/segments,b=2.*lyra_astronomy::pi*(j+1)/segments;
+      const auto da=direction(lyra_astronomy::galactic(a,0.)),db=direction(lyra_astronomy::galactic(b,0.));
+      if((da.y<-.10f&&db.y<-.10f)||(!visible(da)&&!visible(db)))continue;
+      const double width=.075+.035*std::sin(a*7.);
+      const float ga=brightness*.16f*lyra_astronomy::galacticGlow(a),gb=brightness*.16f*lyra_astronomy::galacticGlow(b);
+      const lm_lyrics_fx::Color col{.65f,.72f,.92f};
+      emitGradient(point(a,-width),point(b,-width),point(b,0.),point(a,0.),col,{0.f,0.f,gb,ga},col,true);
+      emitGradient(point(a,0.),point(b,0.),point(b,width),point(a,width),col,{ga,gb,0.f,0.f},col,true);
+     }
+    }
+    // Reserve at most one readable label, using existing bitmap glyphs.
+    const lyra_astronomy::Name* label=nullptr;float labelScore=.86f;
+    if(ambientAstronomyNames.load()&&limit-count>=120){
+     for(const auto& name:lyra_astronomy::names){auto d=direction(name.v);float score=dot(d,basis.forward);if(visible(d)&&score>labelScore){label=&name;labelScore=score;}}
+    }
+    static thread_local const lyra_astronomy::Name* lastName=nullptr;
+    static thread_local std::vector<Pixel> namePixels;
+    if(label&&label!=lastName){namePixels=glyphs(label->name);lastName=label;}
+    const size_t labelReserve=label&&namePixels.size()<=(limit-count)/2?namePixels.size():0;
+    const size_t lineReserve=ambientAstronomyLines.load()?std::min((limit-count-labelReserve)/3,size_t(128)):0;
+    const size_t starLimit=limit-lineReserve-labelReserve;
     const float magLimit=2.0f+4.0f*std::clamp(ambientEffectDensity[effect].load(),10,100)*.01f;
     for(size_t j=0;j<lyra_astronomy::stars.size()&&count<starLimit;++j){
      const auto& star=lyra_astronomy::stars[j];
@@ -1872,12 +1899,23 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      emitGradient(p-h-v,p+h-v,p+h+v,p-h+v,{col.x,col.y,col.z},{gain,gain,gain,gain},{col.x,col.y,col.z},true);
     }
     if(lineReserve)for(const auto& seg:lyra_astronomy::lines){
-     if(count>=limit)break;
+     if(count>=limit-labelReserve)break;
      const Vec3 a=direction(seg.a),b=direction(seg.b);
      if(a.y<0.f||b.y<0.f||(!visible(a)&&!visible(b)))continue;
      const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,side=normalized(cross(q-p,a+b))*skyRadius*.00045f;
      const float gain=brightness*.25f;
      emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{gain,gain,gain,gain},{.68f,.79f,1.f},true);
+    }
+    if(labelReserve&&label){
+     const Vec3 p=eye+direction(label->v)*skyRadius;
+     const float unit=skyRadius*.0019f;
+     const lm_lyrics_fx::Color col{.77f,.85f,1.f};
+     for(const auto& pixel:namePixels){
+      const Vec3 a=p+basis.right*(pixel.x*unit)+basis.up*((pixel.y-17.f)*unit);
+      const Vec3 h=basis.right*(unit*.85f),v=basis.up*(unit*.85f);
+      const float gain=brightness*.65f;
+      emitGradient(a,a+h,a+h+v,a+v,col,{gain,gain,gain,gain},col,true);
+     }
     }
    }else if(effect==2){ // Classic small linked star figures on a world-space arc.
     const int clusters=std::max(1,int(std::ceil(f.celestialCount[effect])));
