@@ -2506,6 +2506,20 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Particle radius (%)",17,25,100,false},
     {"ambientAuroraMode","Aurora style (0 Realistic / 1 Classic)",19,0,1,false},
+    {"ambientRealAuroraIntensity","Realistic intensity (%)",19,0,200,false},
+    {"ambientRealAuroraThickness","Volume thickness (%)",19,10,300,false},
+    {"ambientRealAuroraLength","Curtain length (%)",19,50,200,false},
+    {"ambientRealAuroraWidth","Curtain fold width (%)",19,25,150,false},
+    {"ambientRealAuroraSpeed","Realistic wave speed (%)",19,0,200,false},
+    {"ambientRealAuroraWave","Wave strength (%)",19,0,200,false},
+    {"ambientRealAuroraRays","Vertical ray detail (%)",19,0,100,false},
+    {"ambientRealAuroraLayers","Realistic layers",19,1,3,false},
+    {"ambientRealAuroraGlow","Underside glow (%)",19,0,200,false},
+    {"ambientRealAuroraOpacity","Opacity (%)",19,0,100,false},
+    {"ambientRealAuroraColor","Realistic color mode",19,0,3,false},
+    {"ambientRealAuroraMusic","Realistic music response (%)",19,0,100,false},
+    {"ambientRealAuroraVolume","Volumetric Aurora",19,0,1,true},
+    {"ambientEnvironmentStable","Environment stabilization",17,0,1,true},
     {"ambientRealAuroraSeed","Realistic generation seed",19,0,9999,false},
     {"ambientRealAuroraDistance","Realistic render distance (blocks)",19,128,768,false},
     {"ambientRealAuroraAltitude","Realistic world altitude (Y)",19,40,400,false},
@@ -2523,7 +2537,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientBeatWaves","Spatial beat waves",17,0,1,true},
     {"ambientMusicSensitivity","Beat sensitivity (%)",17,0,100,false},
     {"ambientMusicSmoothing","Music smoothing (%)",17,0,100,false},
-    {"ambientMusicAurora","Aurora music response (%)",17,0,100,false},
+    {"ambientMusicAurora","Classic music response (%)",19,0,100,false},
     {"ambientMusicNebula","Nebula music response (%)",17,0,100,false},
     {"ambientMusicMeteor","Meteor music response (%)",17,0,100,false},
     {"ambientMusicConstellation","Constellation music response (%)",17,0,100,false},
@@ -2537,7 +2551,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientAurora","Custom: aurora",17,0,1,true},
     {"ambientDust","Custom: stardust",17,0,1,true},
     {"ambientColorMode","Color mode",18,0,2,false},
-    {"ambientAuroraColor","Aurora color",18,0,7,false},
+    {"ambientAuroraColor","Classic Aurora color",19,0,7,false},
     {"ambientNebulaColor","Nebula color",19,0,7,false},
     {"ambientMeteorColor","Meteor color",19,0,7,false},
     {"ambientConstellationColor","Constellation color",19,0,7,false},
@@ -3535,6 +3549,20 @@ public:
             savedSettings_.try_emplace("ambientAtmosphereStrength","70");
             savedSettings_.try_emplace("ambientBeatWaves","true");
             savedSettings_.try_emplace("ambientAuroraMode","0");
+            savedSettings_.try_emplace("ambientRealAuroraIntensity","100");
+            savedSettings_.try_emplace("ambientRealAuroraThickness","100");
+            savedSettings_.try_emplace("ambientRealAuroraLength","100");
+            savedSettings_.try_emplace("ambientRealAuroraWidth","100");
+            savedSettings_.try_emplace("ambientRealAuroraSpeed","65");
+            savedSettings_.try_emplace("ambientRealAuroraWave","100");
+            savedSettings_.try_emplace("ambientRealAuroraRays","100");
+            savedSettings_.try_emplace("ambientRealAuroraLayers","3");
+            savedSettings_.try_emplace("ambientRealAuroraGlow","100");
+            savedSettings_.try_emplace("ambientRealAuroraOpacity","75");
+            savedSettings_.try_emplace("ambientRealAuroraColor","1");
+            savedSettings_.try_emplace("ambientRealAuroraMusic","100");
+            savedSettings_.try_emplace("ambientRealAuroraVolume","true");
+            savedSettings_.try_emplace("ambientEnvironmentStable","true");
             savedSettings_.try_emplace("ambientRealAuroraSeed","0");
             savedSettings_.try_emplace("ambientRealAuroraDistance","384");
             savedSettings_.try_emplace("ambientRealAuroraAltitude","150");
@@ -4802,6 +4830,34 @@ private:
             try{lm_world3d::ambientRadius=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
         } else if(k=="ambientAuroraMode") {
             try{lm_world3d::ambientAuroraMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientRealAuroraIntensity") {
+            try{lm_world3d::ambientRealAuroraIntensity=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraThickness") {
+            try{lm_world3d::ambientRealAuroraThickness=std::clamp(std::stoi(std::string(v)),10,300);}catch(...){}
+        } else if(k=="ambientRealAuroraLength") {
+            try{lm_world3d::ambientRealAuroraLength=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="ambientRealAuroraWidth") {
+            try{lm_world3d::ambientRealAuroraWidth=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
+        } else if(k=="ambientRealAuroraSpeed") {
+            try{lm_world3d::ambientRealAuroraSpeed=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraWave") {
+            try{lm_world3d::ambientRealAuroraWave=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraRays") {
+            try{lm_world3d::ambientRealAuroraRays=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientRealAuroraLayers") {
+            try{lm_world3d::ambientRealAuroraLayers=std::clamp(std::stoi(std::string(v)),1,3);}catch(...){}
+        } else if(k=="ambientRealAuroraGlow") {
+            try{lm_world3d::ambientRealAuroraGlow=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraOpacity") {
+            try{lm_world3d::ambientRealAuroraOpacity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientRealAuroraColor") {
+            try{lm_world3d::ambientRealAuroraColor=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="ambientRealAuroraMusic") {
+            try{lm_world3d::ambientRealAuroraMusic=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientRealAuroraVolume") {
+            lm_world3d::ambientRealAuroraVolume=int(v=="true"||v=="1");
+        } else if(k=="ambientEnvironmentStable") {
+            lm_world3d::ambientEnvironmentStable=int(v=="true"||v=="1");
         } else if(k=="ambientRealAuroraSeed") {
             try{lm_world3d::ambientRealAuroraSeed=std::clamp(std::stoi(std::string(v)),0,9999);}catch(...){}
         } else if(k=="ambientRealAuroraDistance") {
@@ -5331,7 +5387,7 @@ private:
         if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&k!="ambientComposition"&&!lm_world3d::ambientEnvironment.load())return false;
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust")&&lm_world3d::ambientStyle.load()!=8)return false;
             if(k.starts_with("ambientRealAurora")&&lm_world3d::ambientAuroraMode.load()==1)return false;
-            if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity")&&lm_world3d::ambientAuroraMode.load()==0)return false;
+            if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraSpeed"||k=="ambientAuroraBrightness"||k=="ambientAuroraLayers"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity"||k=="ambientAuroraColor"||k=="ambientMusicAurora")&&lm_world3d::ambientAuroraMode.load()==0)return false;
             if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;}
         if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
         if((k=="hudInactiveOpacity"||k=="hudHighlightMs"||k=="hudKaraokeStyle")&&!hudFullKaraoke_)return false;
@@ -5603,6 +5659,20 @@ private:
         if(k=="ambientDensity")return lm_world3d::ambientDensity;
         if(k=="ambientRadius")return lm_world3d::ambientRadius;
         if(k=="ambientAuroraMode")return lm_world3d::ambientAuroraMode;
+        if(k=="ambientRealAuroraIntensity")return lm_world3d::ambientRealAuroraIntensity;
+        if(k=="ambientRealAuroraThickness")return lm_world3d::ambientRealAuroraThickness;
+        if(k=="ambientRealAuroraLength")return lm_world3d::ambientRealAuroraLength;
+        if(k=="ambientRealAuroraWidth")return lm_world3d::ambientRealAuroraWidth;
+        if(k=="ambientRealAuroraSpeed")return lm_world3d::ambientRealAuroraSpeed;
+        if(k=="ambientRealAuroraWave")return lm_world3d::ambientRealAuroraWave;
+        if(k=="ambientRealAuroraRays")return lm_world3d::ambientRealAuroraRays;
+        if(k=="ambientRealAuroraLayers")return lm_world3d::ambientRealAuroraLayers;
+        if(k=="ambientRealAuroraGlow")return lm_world3d::ambientRealAuroraGlow;
+        if(k=="ambientRealAuroraOpacity")return lm_world3d::ambientRealAuroraOpacity;
+        if(k=="ambientRealAuroraColor")return lm_world3d::ambientRealAuroraColor;
+        if(k=="ambientRealAuroraMusic")return lm_world3d::ambientRealAuroraMusic;
+        if(k=="ambientRealAuroraVolume")return lm_world3d::ambientRealAuroraVolume;
+        if(k=="ambientEnvironmentStable")return lm_world3d::ambientEnvironmentStable;
         if(k=="ambientRealAuroraSeed")return lm_world3d::ambientRealAuroraSeed;
         if(k=="ambientRealAuroraDistance")return lm_world3d::ambientRealAuroraDistance;
         if(k=="ambientRealAuroraAltitude")return lm_world3d::ambientRealAuroraAltitude;
