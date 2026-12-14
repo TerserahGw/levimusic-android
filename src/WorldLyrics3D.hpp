@@ -1379,7 +1379,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<float,6> nebulaVisibility{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool stabilize=ambientEnvironmentStable.load()!=0;
@@ -1387,7 +1387,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const bool motionReset=reset||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime)||now-f.last>1500;
  const float dt=reset?0.f:std::clamp(float(now-f.last)*.001f,0.f,.2f);
  if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;{std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock)f.rawPalette=ambientTargetPalette;f.gradedPalette=lyra_sky::grade(f.rawPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f);f.palette.update(f.gradedPalette,0.f,4.f);f.colors=f.palette.current;}}
- if(motionReset&&!reset){f.motion={};f.count=0;f.groundFollow={};f.gate={};f.ribbon={};f.auroraFollow={};}
+ if(motionReset&&!reset){
+  f.motion={};f.count=0;f.groundFollow={};f.gate={};
+  // Re-anchor only translation on an actual discontinuity. Retain the fixed
+  // sky altitude, clock, palette and existing fade state for the same world.
+  const float anchorY=f.auroraFollow.ready?f.auroraFollow.center.y:view.position.y;
+  f.auroraFollow.center={view.position.x,anchorY,view.position.z};f.auroraFollow.ready=true;
+  f.ribbon.current=f.ribbon.previous=f.auroraFollow.center;f.ribbon.blend=1.f;f.ribbon.ready=true;
+ }
  f.renderer=reinterpret_cast<uintptr_t>(rp);
  f.motion.update(view.position,view.time,now,dt,motionReset);
  f.velocity=f.motion.velocity;f.fieldCenter=ambientMotionStabilizer.load()?f.motion.center:view.position;
@@ -1772,12 +1779,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const int clouds=std::clamp(int(std::ceil(f.celestialCount[effect])),1,6);
     const int slices=f.tier==0?1:f.tier==1?2:f.tier==2?3:5;
     const int wedges=share<16?4:share<48?6:8;
-    struct Cloud{Vec3 p;float angle,dist,visibility;};
+    struct Cloud{Vec3 p;float angle,dist,visibility;int slot;};
     std::array<Cloud,6> cloud{};
     for(int j=0;j<clouds;++j){
      const float ang=lyra_sky::slotAngle(unsigned(j))+.012f*clock;
      const Vec3 p=polarSky(ang,radius,altitude+3.f*std::sin(ang*3));
-     cloud[j]={p,ang,magnitude2(p-visualCam),0.f};
+     cloud[j]={p,ang,magnitude2(p-visualCam),0.f,j};
     }
     // Render far-to-near within this effect; skip invisible clouds before spending quota.
     std::sort(cloud.begin(),cloud.begin()+clouds,[](const Cloud& a,const Cloud& b){return a.dist>b.dist;});
@@ -1788,7 +1795,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const float margin=sz*1.5f+depth*.45f;
      const float side=dot(rel,basis.right),up=dot(rel,basis.up);
      const float v=lyra_ambient::softView(z+margin*.4f,std::copysign(std::max(0.f,std::abs(side)-margin),side),std::copysign(std::max(0.f,std::abs(up)-margin),up))*protect(p);
-     cl.visibility=v;if(v>=.015f)++visibleClouds;
+     const float previous=f.nebulaVisibility[size_t(cl.slot)];
+     const float smoothed=reset?v:previous+(v-previous)*lyra_ambient::response(dt,v<previous?.28f:.12f);
+     f.nebulaVisibility[size_t(cl.slot)]=smoothed;
+     cl.visibility=smoothed*lyra_sky::slotFade(unsigned(cl.slot),f.celestialCount[effect]);if(cl.visibility>=.015f)++visibleClouds;
     }
     const auto volume=lyra_sky::nebulaPlan(limit>count?limit-count:0,visibleClouds,slices,wedges,f.tier>=2&&atmosphereEnabled);
     int skip=visibleClouds-volume.clouds;
