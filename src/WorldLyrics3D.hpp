@@ -1385,7 +1385,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const uint64_t ep=ambientEpoch.load();
  const bool stabilize=ambientEnvironmentStable.load()!=0;
  const bool reset=f.world!=view.world||f.player!=view.player||f.epoch!=ep||now<f.last||now-f.last>5000||(!stabilize&&(f.renderer!=reinterpret_cast<uintptr_t>(rp)||now-f.last>1500||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime)));
- const bool motionReset=reset||lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime)||now-f.last>1500;
+ const bool motionReset=reset||(stabilize?lyra_ambient::visualDiscontinuity(view.position-f.prev,view.time-f.poseTime):lyra_ambient::poseJump(view.position-f.prev,view.time-f.poseTime))||now-f.last>1500;
  const float dt=reset?0.f:std::clamp(float(now-f.last)*.001f,0.f,.2f);
  if(reset){f=Field{};f.world=view.world;f.player=view.player;f.renderer=reinterpret_cast<uintptr_t>(rp);f.epoch=ep;{std::unique_lock lock(ambientPaletteMutex,std::try_to_lock);if(lock)f.rawPalette=ambientTargetPalette;f.gradedPalette=lyra_sky::grade(f.rawPalette,ambientColorMode.load(),ambientVibrancy.load()*.01f,ambientSaturation.load()*.01f,ambientBrightness.load()*.01f);f.palette.update(f.gradedPalette,0.f,4.f);f.colors=f.palette.current;}}
  if(motionReset&&!reset){
@@ -1874,7 +1874,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }else if(effect==1&&ambientMeteorMode.load()==0){
     // Fixed event identity: chunk and time, not camera or moving sky anchor.
     const int range=std::clamp(int(radius*3.f),128,768);
-    const auto meteors=lyra_cosmos::nearbyMeteors(visualCam.x,visualCam.z,now,range,ambientEffectDensity[effect].load(),int(altitude));
+    static thread_local lyra_cosmos::EventClock meteorClock;
+    const auto eventTime=meteorClock.update(now,ambientEffectSpeed[effect].load());
+    const auto meteors=lyra_cosmos::nearbyMeteors(visualCam.x,visualCam.z,eventTime,range,ambientEffectDensity[effect].load(),int(altitude));
     for(size_t j=0;j<meteors.count&&limit-count>=3;++j){
      const auto& m=meteors.items[j];
      const Vec3 p{float(m.x-cam.x),float(m.y-cam.y),float(m.z-cam.z)},d{float(m.dx),float(m.dy),float(m.dz)};
