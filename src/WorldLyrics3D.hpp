@@ -1625,7 +1625,13 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const lyra_cosmos::Config cfg{ambientRealAuroraSeed.load(),ambientRealAuroraDistance.load(),
       ambientRealAuroraAltitude.load(),ambientRealAuroraHeight.load(),ambientRealAuroraDensity.load(),
       std::clamp(ambientAuroraLayers.load(),1,3)};
+  static thread_local lyra_cosmos::ChunkCache skyCache;
+  static thread_local int64_t lastSkyPrefetch=0;
   const auto chunks=lyra_cosmos::nearby(visualCam.x,visualCam.z,cfg);
+  if(now<lastSkyPrefetch||now-lastSkyPrefetch>=300){
+   lastSkyPrefetch=now;
+   skyCache.prefetch(visualCam.x,visualCam.z,f.velocity.x,f.velocity.z,cfg);
+  }
   const double phase=lyra_cosmos::phase(now,ambientAuroraSpeed.load());
   const int segments=lyra_cosmos::segments(f.tier),bands=std::clamp(curtain.bands,2,5);
   const float strength=intensity*shotLook.sky*auroraGain*f.skyGain*ambientAuroraBrightness.load()*.01f*(.68f+.18f*reaction[0]);
@@ -1633,8 +1639,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   for(int k=0;k<cfg.layers&&count<limit;++k){
    for(size_t i=0;i<chunks.count&&count<limit;++i){
     const auto& chunk=chunks.entries[i];
-    auto edge=[&](int j){return lyra_cosmos::sample(double(chunk.x)*lyra_cosmos::tile+
-          lyra_cosmos::tile*double(j)/segments,chunk.lane,k,cfg,phase,reaction[0]);};
+    const auto& samples=skyCache.get(chunk,cfg);
+    auto edge=[&](int j){return lyra_cosmos::animated(samples[size_t(j*32/segments)],chunk.lane,k,cfg,phase,reaction[0]);};
     auto point=[](const lyra_cosmos::Edge& e,float v){return Vec3{float(e.x),float(e.y+e.rise*v),float(e.z)};};
     auto opacity=[&](const lyra_cosmos::Edge& e){return float(e.alpha*lyra_cosmos::distanceFade(e,visualCam.x,visualCam.z,cfg.distance))*strength*protect(point(e,.5f));};
     auto a=edge(0);
