@@ -88,6 +88,10 @@ int main(){
  auto east=eq.project({0,0,1});assert(east.x>.99f);
  for(auto& star:stars){auto v=eq.project(star.v);assert(std::abs(v.x*v.x+v.y*v.y+v.z*v.z-1)<.001f);}
  assert(std::abs(sidereal(946728000,0)-wrap(280.46061837*lyra_astronomy::rad))<1e-6);
+ V low{.5f,-.5f,.5f},high{.5f,.5f,.5f};
+ assert(clipHorizon(low,high,0.f)&&low.y==0.f&&high.y==.5f);
+ V below{0.f,-.2f,1.f},below2{1.f,-.1f,0.f};
+ assert(!clipHorizon(below,below2,0.f));
  assert(magnitudeAlpha(0)>magnitudeAlpha(5));
  auto center=galactic(0,0);assert(std::abs(center.x+.05487556f)<1e-5f&&std::abs(center.y+.483835f)<1e-5f);
  assert(galacticGlow(0)>galacticGlow(lyra_astronomy::pi));
