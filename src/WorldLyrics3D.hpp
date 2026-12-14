@@ -1832,16 +1832,25 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    if(effect==0&&ambientDeepSpaceMode.load()==0){
     const auto clouds=lyra_cosmos::cloudsNear(visualCam.x,visualCam.z,std::clamp(int(radius*3.f),128,660),int(altitude),ambientRealAuroraSeed.load(),ambientEffectDensity[effect].load());
     const int wedges=f.tier>=2?8:6;
-    const size_t maxClouds=std::min({clouds.count,size_t(6),share/size_t(wedges)});
-    const int layers=maxClouds?std::clamp(int(share/(maxClouds*size_t(wedges))),1,f.tier>=2?3:2):0;
+    const float sz=std::clamp(radius*.24f*size,5.f,80.f);
     const Vec3 eye=visualCam-cam;
+    // Select visible whole clouds before allocating slices. Keep the
+    // conservative bound for clouds intersecting the near plane.
+    std::array<size_t,6> selectedClouds{};
+    size_t maxClouds=0;
+    const size_t slots=std::min(size_t(6),share/size_t(wedges));
+    for(size_t i=0;i<clouds.count&&maxClouds<slots;++i){
+     const auto& cl=clouds.items[i];
+     const Vec3 rel{float(cl.x-visualCam.x),float(cl.y-visualCam.y),float(cl.z-visualCam.z)};
+     if(dot(rel,basis.forward)>=-sz*2.f)selectedClouds[maxClouds++]=i;
+    }
+    const int layers=maxClouds?std::clamp(int(share/(maxClouds*size_t(wedges))),1,f.tier>=2?3:2):0;
     // Draw the selected nearest cells back to front. Their geometry is fixed
     // in world coordinates; only the soft emission changes over time.
     for(size_t ci=maxClouds;ci>0;--ci){
-     const auto& cl=clouds.items[ci-1];
+     const auto& cl=clouds.items[selectedClouds[ci-1]];
      if(limit-count<size_t(layers*wedges))break;
      const Vec3 center{float(cl.x-cam.x),float(cl.y-cam.y),float(cl.z-cam.z)};
-     const float sz=std::clamp(radius*.24f*size,5.f,80.f);
      const Vec3 rel=center-eye;
      if(dot(rel,basis.forward)<-sz*2.f)continue;
      const float edgeFade=lyra_ambient::fade((dot(rel,basis.forward)+sz*2.f)/std::max(1.f,sz));
@@ -1859,7 +1868,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       auto rim=[&](float angle){const float rr=sz*lyra_sky::nebulaRim(angle,phi,q,clock,effectStrength);return p+u*(rr*1.5f*std::cos(angle))+v*(rr*.7f*std::sin(angle));};
       for(int k=0;k<wedges;++k){
        const Vec3 a0=rim(lyra_sky::tau*k/wedges),b0=rim(lyra_sky::tau*(k+1)/wedges);
-       emitGradient(p+(a0-p)*.04f,p+(b0-p)*.04f,b0,a0,rgb,{a,a,0.f,0.f},rgb,true);
+       emitGradient(p+(a0-p)*.04f,p+(b0-p)*.04f,b0,a0,rgb,{a,a,0.f,0.f},rgb,true,true);
       }
      }
     }
@@ -1941,8 +1950,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      if(magnitude2(crossAxis)<.001f)crossAxis=cross(d,Vec3{0,1,0});
      const Vec3 side=normalized(crossAxis)*w;
      const Vec3 side2=normalized(cross(d,side))*w*.65f;
-     emitGradient(tail-side*.05f,p-side,p+side,tail+side*.05f,rgb,{0.f,gain,gain,0.f},rgb,true);
-     emitGradient(tail-side2*.05f,p-side2,p+side2,tail+side2*.05f,rgb,{0.f,gain*.65f,gain*.65f,0.f},rgb,true);
+     emitGradient(tail-side*.05f,p-side,p+side,tail+side*.05f,rgb,{0.f,gain,gain,0.f},rgb,true,true);
+     emitGradient(tail-side2*.05f,p-side2,p+side2,tail+side2*.05f,rgb,{0.f,gain*.65f,gain*.65f,0.f},rgb,true,true);
      const Vec3 h=basis.right*w*1.3f,v=basis.up*w*1.3f;
      emitGradient(p-h-v,p+h-v,p+h+v,p-h+v,{.92f,.96f,1.f},{gain,gain,gain,gain},{.92f,.96f,1.f},true);
     }
@@ -1960,7 +1969,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const float skyRadius=std::clamp(radius,24.f,96.f);
     const float brightness=power*ambientAstronomyBrightness.load()*.01f;
     auto direction=[&](lyra_astronomy::V v){const auto p=observer.project(v);return Vec3{p.x,p.y,p.z};};
-    auto visible=[&](Vec3 p){return p.y>-.015f&&dot(p,basis.forward)>0.f&&lyra_ambient::softView(dot(p,basis.forward),dot(p,basis.right),dot(p,basis.up))>.01f;};
+    auto visible=[&](Vec3 p){return p.y>-.015f&&dot(p,basis.forward)>0.f&&lyra_astronomy::angularCoverage(dot(p,basis.forward),dot(p,basis.right),dot(p,basis.up))>.01f;};
     // Galactic longitude zero points at the actual galactic center, with a
     // soft, artistically modeled dust band instead of a player-centered halo.
     if(ambientAstronomyMilkyWay.load()&&limit-count>=48){
@@ -1970,12 +1979,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      for(int j=0;j<segments&&count+2<=bandEnd;++j){
       const double a=2.*lyra_astronomy::pi*j/segments,b=2.*lyra_astronomy::pi*(j+1)/segments;
       const auto da=direction(lyra_astronomy::galactic(a,0.)),db=direction(lyra_astronomy::galactic(b,0.));
-      if((da.y<-.10f&&db.y<-.10f)||(!visible(da)&&!visible(db)))continue;
+      if((da.y<-.10f&&db.y<-.10f)||(dot(da,basis.forward)<-.10f&&dot(db,basis.forward)<-.10f))continue;
       const double width=.075+.035*std::sin(a*7.);
       const float ga=brightness*.16f*lyra_astronomy::galacticGlow(a),gb=brightness*.16f*lyra_astronomy::galacticGlow(b);
       const lm_lyrics_fx::Color col{.65f,.72f,.92f};
-      emitGradient(point(a,-width),point(b,-width),point(b,0.),point(a,0.),col,{0.f,0.f,gb,ga},col,true);
-      emitGradient(point(a,0.),point(b,0.),point(b,width),point(a,width),col,{ga,gb,0.f,0.f},col,true);
+      emitGradient(point(a,-width),point(b,-width),point(b,0.),point(a,0.),col,{0.f,0.f,gb,ga},col,true,true);
+      emitGradient(point(a,0.),point(b,0.),point(b,width),point(a,width),col,{ga,gb,0.f,0.f},col,true,true);
      }
     }
     // Reserve at most one readable label, using existing bitmap glyphs.
