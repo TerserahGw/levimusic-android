@@ -165,7 +165,7 @@ assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cin
 print("Cinematic settings: 71 internal controls, exact profile and default-off gate")
 
 assert '"CAMERA SETTINGS"' in source and 'Camera Settings' in ui
-assert '"cineEnabled","Cinematic AFK View (Experimental)",20,' in source
+assert '"cineEnabled","Cinematic AFK View",20,' in source
 assert 'cineCompatible' in ui and 'lyra_camera::compatible()' in source
 assert 'Experimental Crossfade' not in source and 'Experimental crossfade' not in ui
 assert 'bool compatible(){return exactIdentity.load();}' in native
@@ -175,7 +175,7 @@ assert 'configureIdentity(exact26703)' in renderer
 defaults = Path("src/DefaultSettings.hpp").read_text()
 profile = dict(re.findall(r'\{"(cine[^"]+)","([^"]+)"\}', defaults))
 assert set(profile) == cine and len(profile) == 71
-assert profile["cineEnabled"] == "false" and profile["cineManual"] == "false"
+assert profile["cineEnabled"] == "true" and profile["cineDelay"] == "60" and profile["cineManual"] == "false"
 assert "lm_defaults::seedCamera(savedSettings_)" in source
 cam = Path("src/LyraCinematic.cpp").read_text()
 for key in ("cineMoodStyle","cinePredictBeat","cineOrchestrate","cineSmartType"):
