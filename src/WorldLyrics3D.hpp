@@ -1695,17 +1695,31 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const float reactive=f.reactive.effect(0,unsigned(std::clamp(ambientRealAuroraMusic.load(),0,100)),musicMode);
   const float strength=intensity*shotLook.sky*f.skyGain*ambientRealAuroraIntensity.load()*.01f*ambientRealAuroraOpacity.load()*.01f*(.90f+.18f*reactive);
   const double halfWidth=lyra_cosmos::thickness(ambientRealAuroraThickness.load());
+  const int auroraColorMode=ambientRealAuroraColor.load();
+  const double auroraWave=ambientRealAuroraWave.load()*.01;
+  std::array<float,6> bandOpacity{};
+  for(int j=0;j<=bands;++j)bandOpacity[j]=float(lyra_cosmos::opacity(double(j)/bands));
   // Complete the main curtain before spending its remaining quota on translucent layers.
   const size_t chunkCost=size_t(segments)*size_t(bands+extra);
   static thread_local lyra_cosmos::StableSelection stableTiles;
   if(reset)stableTiles={};
   stableTiles.update(chunks,(limit-count)/chunkCost,visualCam.x,visualCam.z,cfg,dt);
   for(int k=0;k<cfg.layers&&count<limit;++k){
+   std::array<lm_lyrics_fx::Color,6> bandColors{};
+   for(int j=0;j<=bands;++j){
+    const float v=float(j)/bands;
+    if(auroraColorMode==2)bandColors[j]=lyra_sky::shade(f.colors,k,v);
+    else if(auroraColorMode==3)bandColors[j]=lyra_sky::blend({.18f,.55f,1.f},{.78f,.25f,.95f},v);
+    else {
+     const auto natural=lyra_sky::blend({.17f,.91f,.49f},{.56f,.29f,.88f},float(lyra_cosmos::smooth((v-.35f)/.65f)));
+     bandColors[j]=auroraColorMode==0?natural:lyra_sky::blend(natural,lyra_sky::shade(f.colors,k,v),.20f+.22f*reactive);
+    }
+   }
    const size_t selected=std::min(chunks.count,(limit-count)/chunkCost);
    for(size_t i=0;i<selected;++i){
     const auto& chunk=chunks.entries[i];
     const auto& samples=skyCache.get(chunk,cfg);
-    auto edge=[&](int j){return lyra_cosmos::animated(lod.sample(samples,j),chunk.lane,k,cfg,phase,reactive,ambientRealAuroraWave.load()*.01);};
+    auto edge=[&](int j){return lyra_cosmos::animated(lod.sample(samples,j),chunk.lane,k,cfg,phase,reactive,auroraWave);};
     auto point=[&](const lyra_cosmos::Edge& e,float v,double side=0.){const auto p=lyra_cosmos::volumePoint(e,v,side,halfWidth,cam.x,cam.y,cam.z);return Vec3{p.x,p.y,p.z};};
     auto opacity=[&](const lyra_cosmos::Edge& e){return float(e.alpha*lyra_cosmos::distanceFade(e,visualCam.x,visualCam.z,cfg.distance))*strength*protect(point(e,.5f)+cam);};
     double previous=0.,next=0.;
@@ -1721,16 +1735,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       if(std::max({dot(pa-eye,basis.forward),dot(pb-eye,basis.forward),dot(ta-eye,basis.forward),dot(tb-eye,basis.forward)})>=-.25f){
        for(int band=0;band<bands&&count<limit;++band){
         const float lo=float(band)/bands,hi=float(band+1)/bands;
-        const float low=float(lyra_cosmos::opacity(lo)),high=float(lyra_cosmos::opacity(hi));
-        const auto shade=[&](float v){
-          const int colorMode=ambientRealAuroraColor.load();
-          if(colorMode==2)return lyra_sky::shade(f.colors,k,v);
-          if(colorMode==3)return lyra_sky::blend({.18f,.55f,1.f},{.78f,.25f,.95f},v);
-          const lm_lyrics_fx::Color green{.17f,.91f,.49f},violet{.56f,.29f,.88f};
-          const auto natural=lyra_sky::blend(green,violet,float(lyra_cosmos::smooth((v-.35f)/.65f)));
-          return colorMode==0?natural:lyra_sky::blend(natural,lyra_sky::shade(f.colors,k,v),.20f+.22f*reactive);
-        };
-        emitGradient(point(a,lo,volume?-.32:0.),point(b,lo,volume?-.32:0.),point(b,hi,volume?-.32:0.),point(a,hi,volume?-.32:0.),shade(lo),{aa*low,ab*low,ab*high,aa*high},shade(hi),true);
+        const float low=bandOpacity[band],high=bandOpacity[band+1];
+        emitGradient(point(a,lo,volume?-.32:0.),point(b,lo,volume?-.32:0.),point(b,hi,volume?-.32:0.),point(a,hi,volume?-.32:0.),bandColors[band],{aa*low,ab*low,ab*high,aa*high},bandColors[band+1],true);
        }
        if(volume){
         const float glow=std::clamp(ambientRealAuroraGlow.load()*.01f,0.f,2.f);
