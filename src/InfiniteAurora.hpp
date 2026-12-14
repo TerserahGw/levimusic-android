@@ -26,6 +26,16 @@ struct Config{int seed=0,distance=384,altitude=150,height=70,density=75,layers=3
 // Fixed setting-dependent world grid. Audio never moves the lane coordinates.
 inline double laneSpacing(const Config& c){return laneWidth*std::lerp(1.45,.60,std::clamp(c.intensity,0,200)/200.);}
 struct Edge{double x,y,z,rise,alpha;};
+// Use the area-weighted quad normal (both triangles), not one corner
+// of a potentially twisted curtain. Positive winding faces the eye.
+template<class V> inline bool reverseForEye(const V& a,const V& b,const V& c,const V& d,const V& eye){
+    const double x=double(b.x)-d.x,y=double(b.y)-d.y,z=double(b.z)-d.z;
+    const double u=double(c.x)-a.x,v=double(c.y)-a.y,w=double(c.z)-a.z;
+    const double ex=double(eye.x)-(double(a.x)+b.x+c.x+d.x)*.25;
+    const double ey=double(eye.y)-(double(a.y)+b.y+c.y+d.y)*.25;
+    const double ez=double(eye.z)-(double(a.z)+b.z+c.z+d.z)*.25;
+    return (y*w-z*v)*ex+(z*u-x*w)*ey+(x*v-y*u)*ez<0.;
+}
 inline Edge baseSample(double x,std::int64_t lane,const Config& c){
     const auto seed=std::uint64_t(std::clamp(c.seed,0,9999));
     const double length=std::clamp(c.length,50,200)*.01;
