@@ -1646,6 +1646,23 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  f.count=budget.count;
  // Exact quota preserves the ground pass; unused curtain capacity is harmless.
  limit=std::min(cap-std::min(cap,groundReserve+skyReserve+waveReserve+trailReserve),count+ribbonReserve);
+ Vec3 cosmicTarget{};float cosmicScore=0.f;
+ auto observeRenderedSky=[&](size_t start,unsigned flag){
+  if(!flag||count<=start)return;
+  observedSky|=flag;
+  const auto eye=visualCam-cam;
+  const size_t stride=std::max<size_t>(1,(count-start)/32);
+  for(size_t i=start;i<count;i+=stride){
+   const auto& q=quads[i];const Vec3 delta=(q.a+q.b+q.c+q.d)*.25f-eye;
+   if(magnitude2(delta)<.01f)continue;
+   const Vec3 dir=normalized(delta);
+   const float facing=dot(dir,basis.forward);
+   if(facing<.25f||dir.y<-.04f)continue;
+   const float a=*std::max_element(q.alpha.begin(),q.alpha.end());
+   const float score=lyra_cosmos_director::targetPriority(flag)*a*(.65f+.35f*facing);
+   if(score>cosmicScore){cosmicScore=score;cosmicTarget=dir;}
+  }
+ };
  const size_t beforeAurora=count;
   if(auraStyle&&f.skyGain>.008f&&ambientAuroraMode.load()==0&&ribbonReserve){
   const lyra_cosmos::Config cfg{ambientRealAuroraSeed.load(),ambientRealAuroraDistance.load(),
@@ -1773,7 +1790,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }
   }
  }
- if(count>beforeAurora)observedSky|=lyra_cosmos_director::Aurora;
+ observeRenderedSky(beforeAurora,lyra_cosmos_director::Aurora);
  // Celestial objects share the fixed sky anchor and a strict per-effect quota.
  if(skyMask&&skyReserve&&f.skyGain>.008f){
   const size_t skyEnd=std::min(cap-std::min(cap,groundReserve+waveReserve+trailReserve),count+skyReserve);
@@ -2018,10 +2035,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }else{ // Classic celestial stream: coherent ribbon of travelling, tapered sparks.
     for(int j=0;j<int(std::ceil(f.celestialCount[effect]));++j){const float q=lyra_sky::periodic(lyra_sky::slotAngle(unsigned(j))/lyra_sky::tau+clock*.035f,1.f),ang=q*lyra_sky::tau;const Vec3 p=polarSky(ang,radius+radius*.10f*size*std::sin(ang*3)*celestialPose.arc,altitude+std::min(10.f,radius*.12f)*size*std::sin(ang*2+clock*.1f));const auto rgb=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.5f*std::sin(ang));const float v=visibilityAt(p)*(.45f+.45f*std::sin(ang*3+clock)*std::sin(ang*3+clock));billboard(p,radius*(.003f+.0015f*reaction[5])*size*celestialPose.size,.65f,rgb,power*v*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]));}
    }
-    if(count>beforeEffect){constexpr unsigned flags[]{lyra_cosmos_director::Clouds,lyra_cosmos_director::Meteor,lyra_cosmos_director::Constellation,0,lyra_cosmos_director::Stream};observedSky|=flags[effect];}
+    constexpr unsigned flags[]{lyra_cosmos_director::Clouds,lyra_cosmos_director::Meteor,lyra_cosmos_director::Constellation,0,lyra_cosmos_director::Stream};observeRenderedSky(beforeEffect,flags[effect]);
    }
   }
-  lyra_camera::publishCosmos(observedSky);
+  lyra_camera::publishCosmos(observedSky,cosmicTarget.x,cosmicTarget.y,cosmicTarget.z);
   // Reserve a small independent trail pass; no history buffers or per-frame allocations.
   if(trailReserve){
    limit=std::min(cap-std::min(cap,groundReserve+waveReserve),count+trailReserve);
@@ -3383,7 +3400,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     // Filter only cinematic depth; normal placement retains its own motion solver.
     static thread_local lyra_cine_lyrics::Controls cineControls;
     static thread_local int cineLastShot=-1;
-    static thread_local float cineWantedSide=1.f,cineLane=.32f;
+    static thread_local float cineWantedSide=1.f,cineLane=.32f,cineSkyRow=0.f;
     if(cinematicChanged){
         for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group){panel.cinePlacement=-1;panel.cineRequestedMode=-1;panel.cineWorldReady=false;panel.cineWorldBlend=0;panel.cineAnchorGate={};panel.cineAnchorRecovery={};}
     }
@@ -3398,8 +3415,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int shotFamily=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
         const float nextLane=lyra_camera::get("cineAdaptiveComposition")?(shotFamily==2?.30f:shotFamily==1?.34f:.32f):.32f;
         cineLane=lyra_cine_type::smoothLane(cineLane,nextLane,scene.frameMs,identityReset);
+        const float skyRow=lyra_cosmos_director::lyricRowOffset(cinematicView.skyMask,lyra_camera::get("cineAdaptiveComposition")!=0,cinematicView.cue.vocal);
+        cineSkyRow=identityReset?skyRow:lyra_cine_smart::smooth(cineSkyRow,skyRow,scene.frameMs,85);
         cineControls.update(measured,lyra_camera::get("cineLyricSize"),lyra_camera::get("cineLyricTarget"),lyra_camera::get("cineLyricLens"),cineWantedSide,scene.frameMs,identityReset);
-    } else cineControls.ready=false;
+    } else {cineControls.ready=false;cineSkyRow=0.f;}
     static thread_local lyra_cine_type::Director typeDirector;
     auto typeCue=cinematicView.cue;
     const bool typeSync=cinematicLyrics&&lyra_camera::get("cineVisualSync")!=0;
@@ -3643,7 +3662,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float lane=cineLane;
             const float row=float(lyra_cine_type::rowSlot(panel.partIndex));
             // Side is already smoothed and chosen opposite the subject in cineControls.
-            anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f-row*lyra_cine_type::rowSpacing(typeDirection,typeStrength,pressure)-(panel.reading?.105f:0.f))*cineControls.lens);
+            anchor=cineCam+cineForward*depth+cineRight*(cineControls.side*depth*lane*cineControls.lens)+cineUp*(depth*(.24f+cineSkyRow-row*lyra_cine_type::rowSpacing(typeDirection,typeStrength,pressure)-(panel.reading?.105f:0.f))*cineControls.lens);
             // The original 0.112-depth width cap canceled almost every slider
             // increase. Derive size from a reference angular glyph height,
             // independent of normal motion/screen fit. Width remains bounded.
