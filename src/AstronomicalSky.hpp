@@ -74,6 +74,10 @@ inline float lineHalfWidth(float radius,int percent){
     return radius*.0004f*std::clamp(percent,25,300)*.01f;
 }
 inline float lineOpacity(int percent){return std::clamp(percent,0,100)*.01f;}
+// Invisible lines must not compete with visible stars for geometry.
+inline std::size_t lineBudget(std::size_t available,bool enabled,int opacity){
+    return enabled&&opacity>0?std::min(available*3/5,std::size_t(448)):0;
+}
 inline float magnitudeAlpha(float mag){return std::clamp(std::pow(10.f,-.17f*(mag+1.f)),.055f,1.f);}
 inline float magnitudeSize(float mag){return std::clamp(1.4f-.14f*mag,.38f,1.7f);}
 inline V starColor(float bv){
