@@ -58,6 +58,16 @@ inline std::size_t skyBudget(int tier,unsigned mask,std::size_t available,bool a
     const auto q=std::clamp(tier,0,3);
     return mask?std::min(available,astronomy?expanded[q]:legacy[q]):0;
 }
+// Protect the enabled catalog from being starved by other geometry passes.
+struct VisualReserve {std::size_t ground,ribbon,wave,trail;};
+inline VisualReserve protectCatalog(std::size_t cap,VisualReserve v,bool astronomical){
+    if(!astronomical||!cap)return v;
+    const std::size_t floor=std::min(cap/4,std::size_t(320));
+    const std::size_t other=cap-floor;
+    const std::size_t total=v.ground+v.ribbon+v.wave+v.trail;
+    if(total<=other)return v;
+    return {v.ground*other/total,v.ribbon*other/total,v.wave*other/total,v.trail*other/total};
+}
 inline std::size_t starShare(std::size_t reserve,unsigned mask,unsigned effect){
     if(effect>=5||!(mask&(1U<<effect)))return 0;
     constexpr std::array<unsigned,5> weights{3,2,8,1,1};
