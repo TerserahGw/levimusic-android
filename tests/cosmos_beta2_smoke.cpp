@@ -8,6 +8,15 @@
 int main(){
  using namespace lyra_cosmos;
  Config c;
+ Config quiet=c,loud=c;quiet.intensity=25;loud.intensity=200;
+ assert(laneSpacing(quiet)>laneSpacing(c)&&laneSpacing(c)>laneSpacing(loud));
+ assert(std::abs(baseSample(128.,5,loud).z-baseSample(128.,4,loud).z)<std::abs(baseSample(128.,5,quiet).z-baseSample(128.,4,quiet).z));
+ assert(boundaryFade(0,8,false,true)==0.&&boundaryFade(8,8,true,false)==0.);
+ assert(boundaryFade(0,8,true,true)==1.&&boundaryFade(8,8,true,true)==1.);
+ assert(boundaryFade(4,8,false,false)==1.);
+ const auto nearDense=nearby(10000.,-10000.,loud);assert(nearDense.count>0&&nearDense.count<=nearDense.entries.size());
+ ChunkCache densityCache;const auto initial=densityCache.get({0,3,0},quiet)[0].z;
+ assert(densityCache.get({0,3,0},loud)[0].z!=initial);
  auto a=sample(32.,1,0,c,0.),b=sample(64.,1,0,c,0.);
  auto p=volumePoint(a,.06,-1.,thickness(100),0,0,0),q=volumePoint(b,.06,-1.,thickness(100),0,0,0),r=volumePoint(b,.12,0.,thickness(100),0,0,0);
  // Nonzero XZ projected area when looking from directly below.
