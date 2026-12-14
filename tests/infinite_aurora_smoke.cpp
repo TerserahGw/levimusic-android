@@ -34,6 +34,20 @@ int main(){
     assert(std::abs(p.z-q.z)<.01);
     auto low=sample(1000,3,0,c,1),upper=sample(1000,3,1,c,1);
     assert(upper.z!=low.z&&upper.alpha<=low.alpha);
+    ChunkCache cache;
+    const Chunk first{4,3,0};
+    const auto cached=cache.get(first,c)[8];
+    assert(cache.size()==1&&cache.contains(first,c));
+    const auto animatedCached=animated(cached,first.lane,0,c,.3);
+    const auto direct=sample(4.*tile+tile/4.,3,0,c,.3);
+    assert(animatedCached.x==direct.x&&animatedCached.z==direct.z&&animatedCached.alpha==direct.alpha);
+    for(int i=0;i<200;++i)cache.get({i,0,0},c);
+    assert(cache.size()==ChunkCache::capacity);
+    assert(!cache.contains(first,c));
+    const int warm=cache.prefetch(5000.,5000.,45.,0.,c);
+    assert(warm>=0&&warm<=2&&cache.size()<=ChunkCache::capacity);
+    c.seed=567;assert(!cache.contains(first,c)&&cache.size()==0);
+    cache.get(first,c);assert(cache.size()==1);
     Config dense=c;dense.density=100;Config sparse=c;sparse.density=10;
     assert(sample(300,1,0,dense,1).alpha>=sample(300,1,0,sparse,1).alpha);
 }
