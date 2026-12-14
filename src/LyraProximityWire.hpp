@@ -6,7 +6,7 @@
 namespace lyra_proximity::wire {
 // Canonical bounded big-endian message. Transport MUST provide authenticated
 // sender and room membership independently. Decoding is not authentication.
-constexpr std::size_t maxPacket=420;
+constexpr std::size_t maxPacket=421;
 using Bytes=std::vector<std::uint8_t>;
 inline void put(Bytes& b,std::uint64_t v,int n){
     for(int i=n-1;i>=0;--i)b.push_back(std::uint8_t(v>>(i*8)));
