@@ -7,7 +7,7 @@
 namespace lyra_camera {
 struct LetterCue {std::string line,reading,sung,line2,sung2;float width=0,readingWidth=0,sungWidth=0,width2=0,sungWidth2=0,alpha=1;bool timed=false;bool operator==(const LetterCue&)const=default;};
 struct TrackCard {std::string key,title,artist,image;float titleWidth=1.f,artistWidth=1.f;std::array<uint32_t,3> palette{0xff253049u,0xff171b29u,0xff56647du};};
-struct View{float x=0,y=0,z=0,fx=0,fy=0,fz=0,ux=0,uy=1,uz=0;int shot=-1;bool valid=false;lyra_cine_smart::Cue cue{};};
+struct View{float x=0,y=0,z=0,fx=0,fy=0,fz=0,ux=0,uy=1,uz=0;int shot=-1;bool valid=false;lyra_cine_smart::Cue cue{};unsigned skyMask=0;};
 #if defined(__ANDROID__)
 void configureIdentity(bool);
 void configureLog(std::string);
@@ -37,7 +37,7 @@ bool trackTransitionVisible();
 void setCue(const lyra_cine_smart::Cue&,LetterCue);
 void targetLyrics(float,float,float,float);
 void publishLyricVisibility(float);
-void publishCosmos(unsigned);
+void publishCosmos(unsigned,float,float,float);
 bool letterboxLyrics();
 void activity();
 bool hideHud();
@@ -70,7 +70,7 @@ inline bool trackTransitionVisible(){return false;}
 inline void setCue(const lyra_cine_smart::Cue&,LetterCue){}
 inline void targetLyrics(float,float,float,float){}
 inline void publishLyricVisibility(float){}
-inline void publishCosmos(unsigned){}
+inline void publishCosmos(unsigned,float,float,float){}
 inline bool letterboxLyrics(){return false;}
 inline void activity(){}
 inline bool hideHud(){return false;}
