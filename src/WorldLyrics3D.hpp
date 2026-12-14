@@ -1532,13 +1532,15 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const bool cine=cinematic.valid&&lyra_camera::get("cineLyrics");if(cine&&(p.cineDrawShot!=cinematic.shot||now-p.cineDrawStamp>250||!p.cineDrawStamp))continue;const Vec3 rel=(cine?p.cineDrawAnchor:p.visualAnchor)-visualCam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp((cine?p.cineDrawWidth:p.width)/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
  }
  auto protect=[&](Vec3 p){if(!nCues)return 1.f;const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);if(z<.5f)return 1.f;const float x=dot(rel,basis.right)/z,y=dot(rel,basis.up)/z;float gain=1;for(size_t i=0;i<nCues;++i){const auto& c=cues[i];const float dx=x-c.x,dy=y-c.y;gain=std::min(gain,lyra_ambient::lyricClearance(std::sqrt(dx*dx+dy*dy),c.r,c.alpha));}return gain;};
- auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f}){
+ auto emitGradient=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,std::array<float,4> alpha,lm_lyrics_fx::Color rgbTop={-1.f,-1.f,-1.f},bool relative=false){
   if(count>=limit||*std::max_element(alpha.begin(),alpha.end())<=.008f)return;
   // Reject only quads completely behind the known camera plane. Crossing
   // geometry and the near plane remain for the native renderer to clip.
-  if(dot(a-visualCam,basis.forward)<-.25f&&dot(b-visualCam,basis.forward)<-.25f&&dot(c-visualCam,basis.forward)<-.25f&&dot(d-visualCam,basis.forward)<-.25f)return;
+  const Vec3 eye=relative?visualCam-cam:visualCam;
+  if(dot(a-eye,basis.forward)<-.25f&&dot(b-eye,basis.forward)<-.25f&&dot(c-eye,basis.forward)<-.25f&&dot(d-eye,basis.forward)<-.25f)return;
   for(auto& v:alpha)v=std::clamp(v,0.f,1.f);
-  quads[count++]={a-cam,b-cam,c-cam,d-cam,rgb,rgbTop[0]<0.f?rgb:rgbTop,alpha};
+  const Vec3 origin=relative?Vec3{}:cam;
+  quads[count++]={a-origin,b-origin,c-origin,d-origin,rgb,rgbTop[0]<0.f?rgb:rgbTop,alpha};
  };
  auto emit=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,float alpha){emitGradient(a,b,c,d,rgb,{alpha,alpha,alpha,alpha});};
  auto billboard=[&](Vec3 pos,float size,float aspect,lm_lyrics_fx::Color rgb,float a){const Vec3 r=basis.right*size,u=basis.up*(size*aspect);emit(pos-r-u,pos+r-u,pos+r+u,pos-r+u,rgb,a);};
@@ -1627,13 +1629,23 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       std::clamp(ambientAuroraLayers.load(),1,3)};
   static thread_local lyra_cosmos::ChunkCache skyCache;
   static thread_local int64_t lastSkyPrefetch=0;
-  const auto chunks=lyra_cosmos::nearby(visualCam.x,visualCam.z,cfg);
+  auto chunks=lyra_cosmos::nearby(visualCam.x,visualCam.z,cfg);
+  const auto eye=visualCam-cam;
+  // Conservative chunk-level visibility test; folds or tips crossing the plane survive.
+  auto visibleEnd=std::remove_if(chunks.entries.begin(),chunks.entries.begin()+chunks.count,[&](const lyra_cosmos::Chunk& chunk){
+   const Vec3 center{float((double(chunk.x)+.5)*lyra_cosmos::tile-visualCam.x),float(double(cfg.altitude)+cfg.height*.5-visualCam.y),float(double(chunk.lane)*lyra_cosmos::laneWidth-visualCam.z)};
+   const float extent=64.f*std::abs(basis.forward.x)+(cfg.height*.65f+24.f)*std::abs(basis.forward.y)+110.f*std::abs(basis.forward.z);
+   return dot(center,basis.forward)+extent<-.25f;
+  });
+  chunks.count=size_t(visibleEnd-chunks.entries.begin());
   if(now<lastSkyPrefetch||now-lastSkyPrefetch>=300){
    lastSkyPrefetch=now;
    skyCache.prefetch(visualCam.x,visualCam.z,f.velocity.x,f.velocity.z,cfg);
   }
-  const double phase=lyra_cosmos::phase(now,ambientAuroraSpeed.load());
-  const int segments=lyra_cosmos::segments(f.tier),bands=std::clamp(curtain.bands,2,5);
+  static thread_local lyra_cosmos::WaveClock waveClock;
+  const double phase=waveClock.update(now,ambientAuroraSpeed.load());
+  const auto plan=lyra_cosmos::drawPlan(f.tier,curtain.bands,chunks.count,limit-count);
+  const int segments=plan.segments,bands=plan.bands;
   const float strength=intensity*shotLook.sky*auroraGain*f.skyGain*ambientAuroraBrightness.load()*.01f*(.68f+.18f*reaction[0]);
   // Complete the main curtain before spending its remaining quota on translucent layers.
   for(int k=0;k<cfg.layers&&count<limit;++k){
@@ -1641,15 +1653,15 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const auto& chunk=chunks.entries[i];
     const auto& samples=skyCache.get(chunk,cfg);
     auto edge=[&](int j){return lyra_cosmos::animated(samples[size_t(j*32/segments)],chunk.lane,k,cfg,phase,reaction[0]);};
-    auto point=[](const lyra_cosmos::Edge& e,float v){return Vec3{float(e.x),float(e.y+e.rise*v),float(e.z)};};
-    auto opacity=[&](const lyra_cosmos::Edge& e){return float(e.alpha*lyra_cosmos::distanceFade(e,visualCam.x,visualCam.z,cfg.distance))*strength*protect(point(e,.5f));};
+    auto point=[&](const lyra_cosmos::Edge& e,float v){const auto p=lyra_cosmos::relative(e,v,cam.x,cam.y,cam.z);return Vec3{p.x,p.y,p.z};};
+    auto opacity=[&](const lyra_cosmos::Edge& e){return float(e.alpha*lyra_cosmos::distanceFade(e,visualCam.x,visualCam.z,cfg.distance))*strength*protect(point(e,.5f)+cam);};
     auto a=edge(0);
-    for(int j=0;j<segments&&count<limit;++j){
+    for(int j=0;j<segments&&limit-count>=size_t(bands);++j){
      auto b=edge(j+1);
      const float aa=opacity(a),ab=opacity(b);
      if(std::max(aa,ab)>.012f){
       const auto pa=point(a,0),pb=point(b,0),ta=point(a,1),tb=point(b,1);
-      if(std::max({dot(pa-visualCam,basis.forward),dot(pb-visualCam,basis.forward),dot(ta-visualCam,basis.forward),dot(tb-visualCam,basis.forward)})>=-.25f){
+      if(std::max({dot(pa-eye,basis.forward),dot(pb-eye,basis.forward),dot(ta-eye,basis.forward),dot(tb-eye,basis.forward)})>=-.25f){
        for(int band=0;band<bands&&count<limit;++band){
         const float lo=float(band)/bands,hi=float(band+1)/bands;
         const float low=float(lyra_cosmos::opacity(lo)),high=float(lyra_cosmos::opacity(hi));
@@ -1659,7 +1671,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
           const auto natural=lyra_sky::blend(green,violet,float(lyra_cosmos::smooth((v-.35f)/.65f)));
           return lyra_sky::blend(natural,lyra_sky::shade(f.effectPalettes[0],k,v),.20f+.22f*reaction[0]);
         };
-        emitGradient(point(a,lo),point(b,lo),point(b,hi),point(a,hi),shade(lo),{aa*low,ab*low,ab*high,aa*high},shade(hi));
+        emitGradient(point(a,lo),point(b,lo),point(b,hi),point(a,hi),shade(lo),{aa*low,ab*low,ab*high,aa*high},shade(hi),true);
        }
       }
      }
