@@ -1700,6 +1700,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const int extra=volume?3:0;
   const auto plan=lyra_cosmos::drawPlan(f.tier,curtain.bands,std::max<size_t>(1,chunks.count),size_t(double(limit-count)*curtain.bands/(curtain.bands+extra)));
   static thread_local lyra_cosmos::LodMorph lod;
+  if(reset)lod={};
   lod.update(plan.segments,dt);
   const int segments=lod.level,bands=plan.bands;
   const float reactive=f.reactive.effect(0,unsigned(std::clamp(ambientRealAuroraMusic.load(),0,100)),musicMode);
@@ -2011,7 +2012,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     }
     static thread_local const lyra_astronomy::Name* lastName=nullptr;
     static thread_local std::vector<Pixel> namePixels;
-    if(reset){lastName=nullptr;namePixels.clear();}
+    if(reset){lastName=nullptr;std::vector<Pixel>{}.swap(namePixels);}
     if(label&&lastName){const auto d=direction(lastName->v);if(visible(d)&&dot(d,basis.forward)>.83f&&dot(d,basis.forward)+.035f>=labelScore)label=lastName;}
     if(label&&label!=lastName){namePixels=glyphs(label->name);lastName=label;}
     const size_t labelReserve=label&&namePixels.size()<=(limit-count)/2?namePixels.size():0;
@@ -2041,8 +2042,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       auto av=projectedLines[id].a,bv=projectedLines[id].b;
       if(!lyra_astronomy::clipHorizon(av,bv)||!lyra_astronomy::clipForward(av,bv,{basis.forward.x,basis.forward.y,basis.forward.z},.015f))continue;
       const Vec3 a{av.x,av.y,av.z},b{bv.x,bv.y,bv.z};
-      auto coverage=[&](Vec3 v){return lyra_astronomy::angularCoverage(dot(v,basis.forward),dot(v,basis.right),dot(v,basis.up));};
-      const float score=std::max({coverage(a),coverage(b),coverage((a+b)*.5f)});
+      const float score=lyra_astronomy::segmentCoverage(av,bv,{basis.forward.x,basis.forward.y,basis.forward.z},{basis.right.x,basis.right.y,basis.right.z},{basis.up.x,basis.up.y,basis.up.z});
+      if(score<=0.f)continue;
       candidates[n++]={a,b,lyra_astronomy::linePriority(score,retained[id]),id};
      }
      const size_t quota=std::min(n,limit-count-labelReserve);
