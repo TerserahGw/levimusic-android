@@ -2506,6 +2506,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientDensity","Particle density (%)",17,10,100,false},
     {"ambientRadius","Particle radius (%)",17,25,100,false},
     {"ambientAuroraMode","Aurora style (0 Realistic / 1 Classic)",19,0,1,false},
+    {"ambientDeepSpaceMode","Deep Space (0 World / 1 Classic)",19,0,1,false},
     {"ambientMeteorMode","Meteor style",19,0,1,false},
     {"ambientAstronomyMode","Constellation style",19,0,1,false},
     {"ambientAstronomyTime","Sky time mode",19,0,2,false},
@@ -3572,6 +3573,7 @@ public:
             savedSettings_.try_emplace("ambientRealAuroraMusic","100");
             savedSettings_.try_emplace("ambientRealAuroraVolume","true");
             savedSettings_.try_emplace("ambientEnvironmentStable","true");
+            savedSettings_.try_emplace("ambientDeepSpaceMode","0");
             savedSettings_.try_emplace("ambientMeteorMode","0");
             savedSettings_.try_emplace("ambientAstronomyMode","0");
             savedSettings_.try_emplace("ambientAstronomyTime","0");
@@ -4876,6 +4878,8 @@ private:
             lm_world3d::ambientRealAuroraVolume=int(v=="true"||v=="1");
         } else if(k=="ambientEnvironmentStable") {
             lm_world3d::ambientEnvironmentStable=int(v=="true"||v=="1");
+        } else if(k=="ambientDeepSpaceMode") {
+            try{lm_world3d::ambientDeepSpaceMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
         } else if(k=="ambientMeteorMode") {
             try{lm_world3d::ambientMeteorMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
         } else if(k=="ambientAstronomyMode") {
@@ -5710,6 +5714,7 @@ private:
         if(k=="ambientRealAuroraMusic")return lm_world3d::ambientRealAuroraMusic;
         if(k=="ambientRealAuroraVolume")return lm_world3d::ambientRealAuroraVolume;
         if(k=="ambientEnvironmentStable")return lm_world3d::ambientEnvironmentStable;
+        if(k=="ambientDeepSpaceMode")return lm_world3d::ambientDeepSpaceMode;
         if(k=="ambientMeteorMode")return lm_world3d::ambientMeteorMode;
         if(k=="ambientAstronomyMode")return lm_world3d::ambientAstronomyMode;
         if(k=="ambientAstronomyTime")return lm_world3d::ambientAstronomyTime;
