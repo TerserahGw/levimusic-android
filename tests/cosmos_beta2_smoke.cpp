@@ -109,6 +109,13 @@ int main(){
  assert(magnitudeAlpha(0)>magnitudeAlpha(5));
  auto center=galactic(0,0);assert(std::abs(center.x+.05487556f)<1e-5f&&std::abs(center.y+.483835f)<1e-5f);
  assert(galacticGlow(0)>galacticGlow(lyra_astronomy::pi));
+ for(std::size_t cap:{300U,900U,1600U,3600U}){
+   const auto v=protectCatalog(cap,{cap/2,cap/2,cap/5,cap/12},true);
+   assert(v.ground+v.ribbon+v.wave+v.trail<=cap-std::min(cap/4,std::size_t(320)));
+   assert(v.ground>0&&v.ribbon>0);
+   const auto unchanged=protectCatalog(cap,{cap/2,cap/2,0,0},false);
+   assert(unchanged.ground==cap/2&&unchanged.ribbon==cap/2);
+ }
  for(unsigned mask=1;mask<32;++mask){auto budget=skyBudget(3,mask,900,true);std::size_t used=0;for(unsigned i=0;i<5;++i)used+=starShare(budget,mask,i);assert(used==budget&&budget<=900);}
 
 }
