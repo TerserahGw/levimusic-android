@@ -2002,27 +2002,31 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      // segments outside the screen cannot consume the entire line budget.
      struct Candidate{Vec3 a,b;float score;size_t id;};
      static thread_local std::array<Candidate,lyra_astronomy::lines.size()> candidates{};
+     static thread_local std::array<bool,lyra_astronomy::lines.size()> retained{};
+     if(reset||motionReset)retained.fill(false);
      size_t n=0;
      for(size_t id=0;id<lyra_astronomy::lines.size();++id){
       const auto& seg=lyra_astronomy::lines[id];
       auto av=observer.project(seg.a),bv=observer.project(seg.b);
       if(!lyra_astronomy::clipHorizon(av,bv)||!lyra_astronomy::clipForward(av,bv,{basis.forward.x,basis.forward.y,basis.forward.z},.015f))continue;
       const Vec3 a{av.x,av.y,av.z},b{bv.x,bv.y,bv.z};
-      auto coverage=[&](Vec3 v){return lyra_ambient::softView(dot(v,basis.forward),dot(v,basis.right),dot(v,basis.up));};
+      auto coverage=[&](Vec3 v){return lyra_astronomy::angularCoverage(dot(v,basis.forward),dot(v,basis.right),dot(v,basis.up));};
       const float score=std::max({coverage(a),coverage(b),coverage((a+b)*.5f)});
-      candidates[n++]={a,b,score,id};
+      candidates[n++]={a,b,lyra_astronomy::linePriority(score,retained[id]),id};
      }
      const size_t quota=std::min(n,limit-count-labelReserve);
      if(quota<n)std::partial_sort(candidates.begin(),candidates.begin()+quota,candidates.begin()+n,[](const Candidate& a,const Candidate& b){
       // Quantized coverage avoids small rotation changing the priority of
       // equally visible lines; native clipping handles the screen edges.
-      const int x=int(a.score*8.f),y=int(b.score*8.f);
+      const int x=int(a.score*32.f),y=int(b.score*32.f);
       return x==y?a.id<b.id:x>y;
      });
+     retained.fill(false);
      const float halfWidth=lyra_astronomy::lineHalfWidth(skyRadius,ambientAstronomyLineThickness.load());
      const float gain=brightness*lyra_astronomy::lineOpacity(ambientAstronomyLineOpacity.load());
      for(size_t i=0;i<quota;++i){
       const auto& c=candidates[i];const Vec3 a=c.a,b=c.b;
+      retained[c.id]=true;
       const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,axis=cross(q-p,a+b);
       if(magnitude2(axis)<.000001f)continue;
       const Vec3 side=normalized(axis)*halfWidth;
