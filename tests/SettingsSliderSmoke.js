@@ -53,7 +53,10 @@ for(const [i,name] of cameraNames.entries()){
   assert.deepStrictEqual(keys,cameraRows.filter(m=>Number(m[2])===20+i).map(m=>m[1]));
   for(const k of keys)assert.strictEqual(setting(k)[0],k);
 }
-assert.strictEqual(setting('cineEnabled')[2],false);
+assert.strictEqual(setting('cineEnabled')[2],true);
+assert.strictEqual(setting('cineDelay')[2],60);
+assert.deepStrictEqual(setting('ambientAuroraMode').slice(2),[0,['Realistic','Classic']]);
+assert.deepStrictEqual(setting('ambientRealAuroraDistance').slice(2),[384,768,128]);
 assert(html.includes("settingsSections.slice(0,(state.settings||{}).cineCompatible?8:7)"));
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
