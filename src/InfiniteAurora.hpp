@@ -78,8 +78,8 @@ inline double phase(std::int64_t nowMs,int speed){
     // Absolute clock avoids restarting the shape on pose/track/renderer resets.
     // Fixed period with integer harmonics gives a seamless wrap.
     constexpr std::int64_t period=120000;
-    const auto t=(nowMs%period+period)%period;
-    return double(t)/period*2.*pi*std::clamp(speed,0,200)*.01;
+    const double cycles=double(nowMs)/period*std::clamp(speed,0,200)*.01;
+    return std::remainder(cycles,1.)*2.*pi;
 }
 inline double opacity(double v){
     v=std::clamp(v,0.,1.);
