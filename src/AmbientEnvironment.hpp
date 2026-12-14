@@ -60,6 +60,12 @@ template<class V> inline bool poseJump(V delta,int64_t elapsed,float speedLimit=
  if(elapsed<=0)return false;
  return lm_lyrics_motion::length(delta)>std::max(8.f,float(elapsed)*.001f*speedLimit);
 }
+// A motion estimator may rebase on a short high-speed pose jump without
+// destroying the entire visual field. Recycle only after a larger discontinuity.
+template<class V> inline bool visualDiscontinuity(V delta,int64_t elapsed){
+ if(elapsed<=0)return false;
+ return lm_lyrics_motion::length(delta)>std::max(24.f,float(elapsed)*.001f*240.f);
+}
 inline float sampleGain(int64_t age){return std::clamp(1.f-float(std::max<int64_t>(0,age-150))/150.f,0.f,1.f);}
 template<class V> struct SpatialMotion{
  V center{},velocity{},sample{},target{};int64_t stamp=0;bool ready=false;
