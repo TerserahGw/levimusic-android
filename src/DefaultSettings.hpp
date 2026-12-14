@@ -4,8 +4,8 @@
 namespace lm_defaults {
 // One authoritative profile for fresh and explicitly reset cinematic settings.
 inline constexpr const char* cameraProfile[][2]={
-    {"cineEnabled","false"},
-    {"cineDelay","30"},
+    {"cineEnabled","true"},
+    {"cineDelay","60"},
     {"cineStyle","0"},
     {"cineSpeed","100"},
     {"cineSmoothing","85"},
