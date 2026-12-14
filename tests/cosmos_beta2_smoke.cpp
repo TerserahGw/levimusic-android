@@ -113,6 +113,8 @@ int main(){
  assert(std::abs(lineHalfWidth(80.f,100)-80.f*.0012f/3.f)<.00001f);
  assert(lineHalfWidth(80.f,25)<lineHalfWidth(80.f,100)&&lineHalfWidth(80.f,300)>lineHalfWidth(80.f,100));
  assert(lineOpacity(0)==0.f&&lineOpacity(100)==1.f);
+ assert(lineBudget(300,true,62)==180&&lineBudget(2000,true,62)==448);
+ assert(lineBudget(300,true,0)==0&&lineBudget(300,false,62)==0);
  assert(angularCoverage(1.f,0.f,0.f)>angularCoverage(1.f,1.f,0.f));
  assert(angularCoverage(.01f,1.f,0.f)==0.f&&angularCoverage(-1.f,0.f,0.f)==0.f);
  assert(linePriority(.7f,true)>linePriority(.73f,false));
