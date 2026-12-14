@@ -1,4 +1,5 @@
 #include "../src/InfiniteAurora.hpp"
+#include "../src/CosmosDirector.hpp"
 #include "../src/InfiniteMeteor.hpp"
 #include "../src/DeepSpaceWorld.hpp"
 #include "../src/AstronomicalSky.hpp"
@@ -7,6 +8,15 @@
 #include <string_view>
 int main(){
  using namespace lyra_cosmos;
+ using namespace lyra_cosmos_director;
+ const auto observation=stamp(Aurora|Meteor,1000);
+ assert(fresh(observation,1200)==(Aurora|Meteor)&&fresh(observation,1400)==0);
+ assert(preferred(Aurora,false,false,0,.5f)==2&&preferred(Aurora,true,false,0,.5f)==-1);
+ assert(preferred(Meteor,false,true,0,.9f)==-1&&skyAim(Aurora,false,false,.5f)>0.f);
+ assert(skyAim(Aurora,true,false,1.f)==0.f);
+ const auto t0=trail(0.f,.5f,2,8.f,1.4f),t1=trail(6.2831853f,.5f,2,8.f,1.4f);
+ assert(std::abs(t0.x-t1.x)<.001f&&std::abs(t0.y-t1.y)<.001f&&std::abs(t0.z-t1.z)<.001f);
+ assert(trailAlpha(0.f,1.f)==0.f&&trailAlpha(1.f,1.f)==0.f&&trailAlpha(.5f,1.f)>trailAlpha(.5f,0.f));
  Config c;
  Config quiet=c,loud=c;quiet.intensity=25;loud.intensity=200;
  assert(laneSpacing(quiet)>laneSpacing(c)&&laneSpacing(c)>laneSpacing(loud));
