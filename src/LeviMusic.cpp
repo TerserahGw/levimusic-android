@@ -3595,7 +3595,7 @@ public:
             savedSettings_.try_emplace("ambientAstronomyLongitude","0");
             savedSettings_.try_emplace("ambientAstronomyMilkyWay","true");
             savedSettings_.try_emplace("ambientAstronomyNames","false");
-            savedSettings_.try_emplace("ambientAstronomyLines","false");
+            savedSettings_.try_emplace("ambientAstronomyLines","true");
             savedSettings_.try_emplace("ambientAstronomyBrightness","100");
             savedSettings_.try_emplace("ambientRealAuroraSeed","0");
             savedSettings_.try_emplace("ambientRealAuroraDistance","384");
