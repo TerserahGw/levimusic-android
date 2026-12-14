@@ -1779,7 +1779,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    const float targetSlots=lyra_sky::densitySlots(effect==0?6.f:effect==1?float(std::clamp(n/3,1,24)):effect==2?float(std::clamp(n/9,1,8)):float(n),ambientEffectDensity[effect].load());
    f.celestialCount[effect]=reset?targetSlots:lyra_sky::qualityCount(f.celestialCount[effect],targetSlots,dt);
    if(effect==0&&ambientDeepSpaceMode.load()==0){
-    const auto clouds=lyra_cosmos::cloudsNear(visualCam.x,visualCam.z,std::clamp(int(radius*3.f),128,660),int(altitude),ambientRealAuroraSeed.load());
+    const auto clouds=lyra_cosmos::cloudsNear(visualCam.x,visualCam.z,std::clamp(int(radius*3.f),128,660),int(altitude),ambientRealAuroraSeed.load(),ambientEffectDensity[effect].load());
     const int wedges=f.tier>=2?8:6;
     const size_t maxClouds=std::min({clouds.count,size_t(6),share/size_t(wedges)});
     const int layers=maxClouds?std::clamp(int(share/(maxClouds*size_t(wedges))),1,f.tier>=2?3:2):0;
@@ -1974,7 +1974,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     for(int j=0;j<segments;++j){const float a=lyra_sky::tau*j/segments+rot,b=lyra_sky::tau*(j+1)/segments+rot;auto point=[&](float x){return polarSky(x,radius,altitude+std::sin(x)*std::min(12.f,radius*.13f)*size*celestialPose.arc);};const Vec3 p=point(a),q=point(b);const float v=std::max(visibilityAt(p),visibilityAt(q));const auto rgb=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.5f*std::sin(a));line(p,q,radius*(.0018f+.0012f*reaction[4])*size*celestialPose.size,rgb,power*v*.6f);}
    }else if(effect==4&&ambientDeepSpaceMode.load()==0){
     const double range=std::clamp(double(radius)*3.,128.,660.);
-    const int step=16;const auto tx=std::int64_t(std::floor(double(visualCam.x)/step)),tz=std::int64_t(std::floor(double(visualCam.z)/256.));
+    const int step=std::clamp(1600/std::max(10,ambientEffectDensity[effect].load()),16,160);const auto tx=std::int64_t(std::floor(double(visualCam.x)/step)),tz=std::int64_t(std::floor(double(visualCam.z)/256.));
     const int nx=int(std::ceil(range/step)),nz=int(std::ceil(range/256.));
     const double phase=std::remainder(double(clock)*.05,2.*lyra_cosmos::pi);
     const Vec3 eye=visualCam-cam;
