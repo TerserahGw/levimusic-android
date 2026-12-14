@@ -149,6 +149,26 @@ inline DrawPlan drawPlan(int tier,int bands,std::size_t visible,std::size_t quot
     while(n>4&&std::size_t(n*bands)>quota/visible)n/=2;
     return {n,bands,std::min(visible,quota/std::size_t(n*bands))};
 }
+// Stable subdivision morph: retain a common coarse grid when detail rises.
+// A decrease is immediate to respect pressure limits; its coarser vertices
+// were already present in the old grid. Higher detail fades in over time.
+struct LodMorph{
+    int level=4;double blend=1.;bool ready=false;
+    void update(int wanted,double dt){
+        wanted=std::clamp(wanted,4,32);
+        if(!ready||wanted<level){level=wanted;blend=1.;ready=true;return;}
+        if(wanted>level&&blend>=1.){level=std::min(wanted,level*2);blend=0.;}
+        blend=std::min(1.,blend+std::clamp(dt,0.,.2)/.45);
+    }
+    Edge sample(const ChunkCache::Samples& points,int index)const{
+        const int step=32/level,i=index*step;
+        const auto a=points[std::size_t(i)];
+        if(index%2==0||blend>=1.)return a;
+        const auto& lo=points[std::size_t(i-step)];const auto& hi=points[std::size_t(i+step)];
+        auto interp=[&](double x,double y,double v){return std::lerp((x+y)*.5,v,blend);};
+        return {a.x,interp(lo.y,hi.y,a.y),interp(lo.z,hi.z,a.z),interp(lo.rise,hi.rise,a.rise),interp(lo.alpha,hi.alpha,a.alpha)};
+    }
+};
 inline double phase(std::int64_t nowMs,int speed){
     // Absolute clock avoids restarting the shape on pose/track/renderer resets.
     // Fixed period with integer harmonics gives a seamless wrap.
