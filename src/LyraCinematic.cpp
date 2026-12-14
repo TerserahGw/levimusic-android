@@ -148,7 +148,7 @@ std::atomic<uint64_t> drawnLyricVisibility{0},transportEpoch{0};
 constexpr std::string_view FadeModule="levimusic.cinematic.overlay";
 std::atomic<bool> exactIdentity{false},ready{false},runtime{false},playingMusic{false},uiBlocked{false},requested{false};
 std::atomic<uint64_t> lastInput{0};
-std::atomic<int> cineDelay{30};
+std::atomic<int> cineDelay{60};
 std::atomic<int> cineStyle{0},cineMoodStyle{0},cinePredictBeat{1},cineOrchestrate{1},cineSmartType{1};
 std::atomic<int> cineSpeed{100};
 std::atomic<int> cineSmoothing{85};
