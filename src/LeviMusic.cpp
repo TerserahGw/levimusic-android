@@ -2512,6 +2512,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientAstronomyLatitude","Observer latitude (degrees)",19,-90,90,false},
     {"ambientAstronomyLongitude","Observer longitude (degrees)",19,-180,180,false},
     {"ambientAstronomyLines","Constellation lines",19,0,1,true},
+    {"ambientAstronomyMilkyWay","Milky Way",19,0,1,true},
+    {"ambientAstronomyNames","Constellation names",19,0,1,true},
     {"ambientAstronomyBrightness","Star brightness (%)",19,0,200,false},
     {"ambientRealAuroraIntensity","Realistic intensity (%)",19,0,200,false},
     {"ambientRealAuroraThickness","Volume thickness (%)",19,10,300,false},
@@ -3575,6 +3577,8 @@ public:
             savedSettings_.try_emplace("ambientAstronomyTime","0");
             savedSettings_.try_emplace("ambientAstronomyLatitude","0");
             savedSettings_.try_emplace("ambientAstronomyLongitude","0");
+            savedSettings_.try_emplace("ambientAstronomyMilkyWay","true");
+            savedSettings_.try_emplace("ambientAstronomyNames","false");
             savedSettings_.try_emplace("ambientAstronomyLines","false");
             savedSettings_.try_emplace("ambientAstronomyBrightness","100");
             savedSettings_.try_emplace("ambientRealAuroraSeed","0");
@@ -4882,6 +4886,10 @@ private:
             try{lm_world3d::ambientAstronomyLatitude=std::clamp(std::stoi(std::string(v)),-90,90);}catch(...){}
         } else if(k=="ambientAstronomyLongitude") {
             try{lm_world3d::ambientAstronomyLongitude=std::clamp(std::stoi(std::string(v)),-180,180);}catch(...){}
+        } else if(k=="ambientAstronomyMilkyWay") {
+            lm_world3d::ambientAstronomyMilkyWay=int(v=="true"||v=="1");
+        } else if(k=="ambientAstronomyNames") {
+            lm_world3d::ambientAstronomyNames=int(v=="true"||v=="1");
         } else if(k=="ambientAstronomyLines") {
             lm_world3d::ambientAstronomyLines=int(v=="true"||v=="1");
         } else if(k=="ambientAstronomyBrightness") {
@@ -5707,6 +5715,8 @@ private:
         if(k=="ambientAstronomyTime")return lm_world3d::ambientAstronomyTime;
         if(k=="ambientAstronomyLatitude")return lm_world3d::ambientAstronomyLatitude;
         if(k=="ambientAstronomyLongitude")return lm_world3d::ambientAstronomyLongitude;
+        if(k=="ambientAstronomyMilkyWay")return lm_world3d::ambientAstronomyMilkyWay;
+        if(k=="ambientAstronomyNames")return lm_world3d::ambientAstronomyNames;
         if(k=="ambientAstronomyLines")return lm_world3d::ambientAstronomyLines;
         if(k=="ambientAstronomyBrightness")return lm_world3d::ambientAstronomyBrightness;
         if(k=="ambientRealAuroraSeed")return lm_world3d::ambientRealAuroraSeed;
