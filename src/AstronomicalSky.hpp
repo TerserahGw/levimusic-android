@@ -20,7 +20,7 @@ struct Observer{
         return {float(-v.x*st+v.z*ct),float(s*v.y+c*meridian),float(s*meridian-c*v.y)};
     }
 };
-inline float magnitudeAlpha(float mag){return std::clamp(std::pow(10.f,-.17f*(mag+1.)),.055f,1.f);}
+inline float magnitudeAlpha(float mag){return std::clamp(std::pow(10.f,-.17f*(mag+1.f)),.055f,1.f);}
 inline float magnitudeSize(float mag){return std::clamp(1.4f-.14f*mag,.38f,1.7f);}
 inline V starColor(float bv){
     const float t=std::clamp((bv+.35f)/2.15f,0.f,1.f);
