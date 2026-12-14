@@ -5330,6 +5330,8 @@ private:
         const std::string_view k=row.key;
         if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&k!="ambientComposition"&&!lm_world3d::ambientEnvironment.load())return false;
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust")&&lm_world3d::ambientStyle.load()!=8)return false;
+            if(k.starts_with("ambientRealAurora")&&lm_world3d::ambientAuroraMode.load()==1)return false;
+            if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity")&&lm_world3d::ambientAuroraMode.load()==0)return false;
             if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;}
         if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
         if((k=="hudInactiveOpacity"||k=="hudHighlightMs"||k=="hudKaraokeStyle")&&!hudFullKaraoke_)return false;
