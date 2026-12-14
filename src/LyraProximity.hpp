@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <string>
@@ -92,16 +93,28 @@ inline Sync reconcile(const Peer& p,Tick now,std::string_view loadedTrack,int lo
 }
 class Session {
     std::string room_,self_,selected_;
+    std::uint64_t outgoing_=0;
     std::map<std::string,Peer> peers_;
     std::map<std::string,std::uint64_t> sequences_;
     std::map<std::string,bool> muted_;
 public:
     Settings settings;
-    void leave(){room_.clear();self_.clear();selected_.clear();peers_.clear();sequences_.clear();muted_.clear();}
+    void leave(){outgoing_=0;room_.clear();self_.clear();selected_.clear();peers_.clear();sequences_.clear();muted_.clear();}
     bool enter(std::string room,std::string self) {
         leave();
         if(!safeId(room,128)||!safeId(self,128))return false;
         room_=std::move(room);self_=std::move(self);return true;
+    }
+    // Local snapshot only. The transport layer owns peer authentication and
+    // publication; not sent by this module. Never rebroadcast a received track.
+    std::optional<Frame> publish(Vec pos,std::string track,int positionMs,int durationMs,
+                                 Playback playback,bool locallyOwned) {
+        if(!settings.enabled||!settings.broadcast||room_.empty()||!locallyOwned||
+            outgoing_==UINT64_MAX)return {};
+        Frame f{self_,room_,std::move(track),outgoing_+1,pos,
+            std::clamp(settings.radius,8,128),positionMs,durationMs,playback};
+        if(!valid(f))return {};
+        ++outgoing_;return f;
     }
     bool ingest(const Frame& f, std::string_view verifiedPeer, Tick now) {
         if(!settings.enabled||!settings.receive||room_.empty()||now<0||
