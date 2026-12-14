@@ -98,7 +98,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
     {"ambientAstronomyTime","0"},
     {"ambientAstronomyLatitude","0"},
     {"ambientAstronomyLongitude","0"},
-    {"ambientAstronomyLines","false"},
+    {"ambientAstronomyLines","true"},
     {"ambientAstronomyMilkyWay","true"},
     {"ambientAstronomyNames","false"},
     {"ambientAstronomyBrightness","100"},
