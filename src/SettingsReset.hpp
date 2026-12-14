@@ -170,6 +170,7 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"ambientDensity","100"},
     {"ambientRadius","100"},
     {"ambientAuroraMode","0"},
+    {"ambientDeepSpaceMode","0"},
     {"ambientMeteorMode","0"},
     {"ambientAstronomyMode","0"},
     {"ambientAstronomyTime","0"},
