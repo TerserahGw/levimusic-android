@@ -62,6 +62,7 @@ assert.deepStrictEqual(setting('ambientAuroraMode').slice(2),[0,['Realistic','Cl
 assert.deepStrictEqual(setting('ambientRealAuroraIntensity').slice(2),[100,200,0]);
 assert.deepStrictEqual(setting('ambientMeteorMode').slice(2),[0,['Infinite','Classic']]);
 assert.deepStrictEqual(setting('ambientAstronomyMode').slice(2),[0,['Astronomical','Classic']]);
+assert.strictEqual(setting('ambientAstronomyLines')[2],true);
 assert.deepStrictEqual(setting('ambientRealAuroraDistance').slice(2),[384,768,128]);
 assert(html.includes("settingsSections.slice(0,(state.settings||{}).cineCompatible?8:7)"));
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
