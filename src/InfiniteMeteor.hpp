@@ -5,6 +5,15 @@ namespace lyra_cosmos {
 struct Meteor{double x,y,z,dx,dy,dz,progress,alpha,length;bool fireball;std::uint64_t id;};
 inline constexpr double meteorTile=192.;
 inline constexpr std::int64_t meteorPeriod=9000;
+// Change speed without jumping the event timeline or changing meteor IDs.
+struct EventClock{
+    std::int64_t last=0;double time=0.;bool ready=false;
+    std::int64_t update(std::int64_t now,int speed){
+        if(!ready||now<last){time=double(now);ready=true;}
+        else time+=double(now-last)*std::clamp(speed,0,200)*.01;
+        last=now;return std::int64_t(time);
+    }
+};
 inline bool meteorAt(std::int64_t tx,std::int64_t tz,std::int64_t cycle,std::int64_t ms,int density,int altitude,Meteor& out){
     const auto seed=mix(std::uint64_t(cycle)^0x8d0c27b51ULL);
     const double chance=random(tx,tz,seed);
