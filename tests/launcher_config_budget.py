@@ -138,11 +138,13 @@ assert beta193_environment.issubset(ambient)
 cosmos={"ambientAuroraMode","ambientRealAuroraSeed","ambientRealAuroraDistance","ambientRealAuroraAltitude","ambientRealAuroraHeight","ambientRealAuroraDensity"}
 assert cosmos.issubset(ambient)
 beta2_cosmos={k for k in ambient if (k.startswith("ambientRealAurora") or k.startswith("ambientAstronomy") or k in ("ambientMeteorMode","ambientEnvironmentStable","ambientDeepSpaceMode")) and k not in cosmos}
-assert len(beta2_cosmos)==26
+beta194_lines={"ambientAstronomyLineThickness","ambientAstronomyLineOpacity"}
+assert beta194_lines.issubset(beta2_cosmos)
+assert len(beta2_cosmos-beta194_lines)==24
 beta3_trails={"ambientMusicalTrails","ambientTrailCount","ambientTrailRadius","ambientTrailLength","ambientTrailSize","ambientTrailSpeed","ambientTrailIntensity"}
 assert beta3_trails.issubset(ambient)
 assert len(ambient - beta4_music - beta4_colors - beta193_environment - cosmos - beta2_cosmos - beta3_trails) == 87
-assert len(ambient) == 145
+assert len(ambient) == 147
 assert "ambientAuroraRadius" in ambient
 import json
 sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
