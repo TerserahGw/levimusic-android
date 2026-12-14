@@ -46,6 +46,18 @@ inline bool clipForward(V& a,V& b,V forward,float nearPlane){
     }
     return true;
 }
+// The particle softView function expects distances in blocks. Catalog
+// positions are unit directions, so use an angular score instead.
+inline float angularCoverage(float depth,float side,float up){
+    if(depth<=0.f)return 0.f;
+    const float x=std::abs(side)/std::max(depth,.001f);
+    const float y=std::abs(up)/std::max(depth,.001f);
+    const float edge=std::max(x/1.8f,y/1.3f);
+    return std::clamp(1.f-edge*.45f,0.f,1.f);
+}
+inline float linePriority(float coverage,bool retained){
+    return std::clamp(coverage,0.f,1.f)+(retained?.055f:0.f);
+}
 inline float lineHalfWidth(float radius,int percent){
     return radius*.0004f*std::clamp(percent,25,300)*.01f;
 }
