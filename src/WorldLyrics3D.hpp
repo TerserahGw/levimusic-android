@@ -1680,6 +1680,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const double halfWidth=lyra_cosmos::thickness(ambientRealAuroraThickness.load());
   // Complete the main curtain before spending its remaining quota on translucent layers.
   const size_t chunkCost=size_t(segments)*size_t(bands+extra);
+  static thread_local lyra_cosmos::StableSelection stableTiles;
+  if(reset)stableTiles={};
+  stableTiles.update(chunks,(limit-count)/chunkCost,visualCam.x,visualCam.z,cfg,dt);
   for(int k=0;k<cfg.layers&&count<limit;++k){
    const size_t selected=std::min(chunks.count,(limit-count)/chunkCost);
    for(size_t i=0;i<selected;++i){
@@ -1688,12 +1691,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     auto edge=[&](int j){return lyra_cosmos::animated(lod.sample(samples,j),chunk.lane,k,cfg,phase,reactive,ambientRealAuroraWave.load()*.01);};
     auto point=[&](const lyra_cosmos::Edge& e,float v,double side=0.){const auto p=lyra_cosmos::volumePoint(e,v,side,halfWidth,cam.x,cam.y,cam.z);return Vec3{p.x,p.y,p.z};};
     auto opacity=[&](const lyra_cosmos::Edge& e){return float(e.alpha*lyra_cosmos::distanceFade(e,visualCam.x,visualCam.z,cfg.distance))*strength*protect(point(e,.5f)+cam);};
-    bool previous=false,next=false;
-    for(size_t n=0;n<selected;++n){const auto& other=chunks.entries[n];if(other.lane!=chunk.lane)continue;previous|=other.x==chunk.x-1;next|=other.x==chunk.x+1;}
+    double previous=0.,next=0.;
+    const double tileGain=stableTiles.gain(chunk);
+    for(size_t n=0;n<selected;++n){const auto& other=chunks.entries[n];if(other.lane!=chunk.lane)continue;if(other.x==chunk.x-1)previous=stableTiles.gain(other);if(other.x==chunk.x+1)next=stableTiles.gain(other);}
+    auto edgeGain=[&](int j){const double t=double(j)/segments;const double a=std::lerp(std::min(tileGain,previous),tileGain,lyra_cosmos::smooth(t/.35));const double z=std::lerp(std::min(tileGain,next),tileGain,lyra_cosmos::smooth((1.-t)/.35));return float(std::min(a,z));};
     auto a=edge(0);
     for(int j=0;j<segments;++j){
      auto b=edge(j+1);
-     const float aa=opacity(a)*float(lyra_cosmos::boundaryFade(j,segments,previous,next)),ab=opacity(b)*float(lyra_cosmos::boundaryFade(j+1,segments,previous,next));
+     const float aa=opacity(a)*edgeGain(j),ab=opacity(b)*edgeGain(j+1);
      if(std::max(aa,ab)>.012f){
       const auto pa=point(a,0),pb=point(b,0),ta=point(a,1),tb=point(b,1);
       if(std::max({dot(pa-eye,basis.forward),dot(pb-eye,basis.forward),dot(ta-eye,basis.forward),dot(tb-eye,basis.forward)})>=-.25f){
