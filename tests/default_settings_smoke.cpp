@@ -12,7 +12,7 @@ int main(){
  assert(fresh.at("ambientAuroraRadius")=="175");
  assert(fresh.at("ambientCelestialIntensity")=="100");
  assert(fresh.at("ambientColorMode")=="1");
- assert(fresh.at("ambientConstellation")=="true");
+ assert(fresh.at("ambientConstellation")=="true"&&fresh.at("ambientAstronomyLines")=="true");
  assert(fresh.at("ambientConstellationHeight")=="30");
  assert(fresh.at("ambientEnvironment")=="true");
  assert(fresh.at("ambientGround")=="false");
