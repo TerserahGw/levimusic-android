@@ -1,5 +1,6 @@
 #include "../src/InfiniteAurora.hpp"
 #include "../src/InfiniteMeteor.hpp"
+#include "../src/DeepSpaceWorld.hpp"
 #include "../src/AstronomicalSky.hpp"
 #include <cassert>
 #include <set>
@@ -18,12 +19,31 @@ int main(){
  for(int i=0;i<20&&!found;++i)for(int j=0;j<20&&!found;++j)for(int t=1000;t<8900&&!found;t+=100){
    Meteor m{},n{};
    if(!meteorAt(i,j,0,t,100,15,m)||!meteorAt(i,j,0,t+20,100,15,n))continue;
-   assert(n.progress>m.progress&&n.y<m.y);
+   assert(n.progress>m.progress&&n.y<m.y&&m.id==n.id);
    auto again=m;assert(meteorAt(i,j,0,t,100,15,again)&&m.x==again.x&&m.z==again.z);
    found=true;
  }
  assert(found);
  for(auto t:{1000LL,9000LL,180000LL})assert(nearbyMeteors(-6000,8000,t,768,100,15).count<=128);
+ const auto clouds=cloudsNear(-6200.,8000.,660,15,7);
+ const auto moved=cloudsNear(-6190.,8010.,660,15,7);
+ assert(clouds.count>0&&clouds.count<=64);
+ bool common=false;
+ for(std::size_t i=0;i<clouds.count;++i)for(std::size_t j=0;j<moved.count;++j){
+   if(clouds.items[i].id!=moved.items[j].id)continue;
+   common=true;assert(clouds.items[i].x==moved.items[j].x&&clouds.items[i].z==moved.items[j].z&&clouds.items[i].y==moved.items[j].y);
+ }
+ assert(common);
+ const auto stream=streamPoint(128.,-7,25.,.4,7),same=streamPoint(128.,-7,25.,.4,7);
+ assert(stream.x==same.x&&stream.z==same.z&&stream.y==same.y);
+ ChunkCache cache;const auto& points=cache.get({0,0,0},c);
+ LodMorph lod;lod.update(4,0.);lod.update(8,0.);
+ assert(lod.level==8&&lod.blend==0.);
+ auto coarse=lod.sample(points,1);
+ assert(std::abs(coarse.z-(points[0].z+points[8].z)*.5)<1e-8);
+ for(int i=0;i<4;++i)lod.update(8,.15);
+ assert(lod.blend==1.&&lod.sample(points,1).z==points[4].z);
+ lod.update(4,.01);assert(lod.level==4);
  using namespace lyra_astronomy;
  assert(stars.size()==5044&&lines.size()==743&&names.size()==89);
  std::set<std::string_view> unique;
