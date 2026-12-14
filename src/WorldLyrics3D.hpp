@@ -1568,7 +1568,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   if(dot(a-eye,basis.forward)<-.25f&&dot(b-eye,basis.forward)<-.25f&&dot(c-eye,basis.forward)<-.25f&&dot(d-eye,basis.forward)<-.25f)return;
   for(auto& v:alpha)v=std::clamp(v,0.f,1.f);
   // Reverse only winding, not gradient rows. Both viewing sides use one quad.
-  if(faceViewer&&dot(cross(b-a,d-a),eye-(a+b+c+d)*.25f)<0.f){std::swap(a,b);std::swap(c,d);std::swap(alpha[0],alpha[1]);std::swap(alpha[2],alpha[3]);}
+  if(faceViewer&&lyra_cosmos::reverseForEye(a,b,c,d,eye)){std::swap(a,b);std::swap(c,d);std::swap(alpha[0],alpha[1]);std::swap(alpha[2],alpha[3]);}
   const Vec3 origin=relative?Vec3{}:cam;
   quads[count++]={a-origin,b-origin,c-origin,d-origin,rgb,rgbTop[0]<0.f?rgb:rgbTop,alpha};
  };
@@ -1678,7 +1678,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   static thread_local lyra_cosmos::ChunkCache skyCache;
   static thread_local int64_t lastSkyPrefetch=0;
   auto chunks=lyra_cosmos::nearby(visualCam.x,visualCam.z,cfg);
-  const size_t nearbyCount=chunks.count;
+  
   const auto eye=visualCam-cam;
   // Conservative chunk-level visibility test; folds or tips crossing the plane survive.
   auto visibleEnd=std::remove_if(chunks.entries.begin(),chunks.entries.begin()+chunks.count,[&](const lyra_cosmos::Chunk& chunk){
@@ -1695,7 +1695,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const double phase=waveClock.update(now,ambientRealAuroraSpeed.load());
   const bool volume=ambientRealAuroraVolume.load()!=0;
   const int extra=volume?3:0;
-  const auto plan=lyra_cosmos::drawPlan(f.tier,curtain.bands,std::max<size_t>(1,nearbyCount),size_t(double(limit-count)*curtain.bands/(curtain.bands+extra)));
+  const auto plan=lyra_cosmos::drawPlan(f.tier,curtain.bands,std::max<size_t>(1,chunks.count),size_t(double(limit-count)*curtain.bands/(curtain.bands+extra)));
   static thread_local lyra_cosmos::LodMorph lod;
   lod.update(plan.segments,dt);
   const int segments=lod.level,bands=plan.bands;
@@ -1734,9 +1734,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     for(size_t n=0;n<selected;++n){const auto& other=chunks.entries[n];if(other.lane!=chunk.lane)continue;if(other.x==chunk.x-1)previous=stableTiles.gain(other);if(other.x==chunk.x+1)next=stableTiles.gain(other);}
     auto edgeGain=[&](int j){const double t=double(j)/segments;const double a=std::lerp(std::min(tileGain,previous),tileGain,lyra_cosmos::smooth(t/.35));const double z=std::lerp(std::min(tileGain,next),tileGain,lyra_cosmos::smooth((1.-t)/.35));return float(std::min(a,z));};
     auto a=edge(0);
+    float aa=opacity(a)*edgeGain(0);
     for(int j=0;j<segments;++j){
      auto b=edge(j+1);
-     const float aa=opacity(a)*edgeGain(j),ab=opacity(b)*edgeGain(j+1);
+     const float ab=opacity(b)*edgeGain(j+1);
      if(std::max(aa,ab)>.012f){
       const auto pa=point(a,0),pb=point(b,0),ta=point(a,1),tb=point(b,1);
       if(std::max({dot(pa-eye,basis.forward),dot(pb-eye,basis.forward),dot(ta-eye,basis.forward),dot(tb-eye,basis.forward)})>=-.25f){
@@ -1757,7 +1758,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
        }
       }
      }
-     a=b;
+     a=b;aa=ab;
     }
    }
   }
