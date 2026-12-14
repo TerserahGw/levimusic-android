@@ -4,8 +4,8 @@
 namespace lm_defaults {
 // One authoritative profile for fresh and explicitly reset cinematic settings.
 inline constexpr const char* cameraProfile[][2]={
-    {"cineEnabled","false"},
-    {"cineDelay","30"},
+    {"cineEnabled","true"},
+    {"cineDelay","60"},
     {"cineStyle","0"},
     {"cineSpeed","100"},
     {"cineSmoothing","85"},
@@ -91,6 +91,12 @@ inline void migrateHud(std::map<std::string,std::string>& settings){
 inline void seedFresh(std::map<std::string,std::string>& settings){
     if(!settings.empty())return;
     static constexpr const char* profile[][2]={
+        {"ambientAuroraMode","0"},
+        {"ambientRealAuroraSeed","0"},
+        {"ambientRealAuroraDistance","384"},
+        {"ambientRealAuroraAltitude","150"},
+        {"ambientRealAuroraHeight","70"},
+        {"ambientRealAuroraDensity","75"},
         {"ambientAuroraAltitude","30"},
         {"ambientAuroraHeight","50"},
         {"ambientAuroraRadius","175"},
