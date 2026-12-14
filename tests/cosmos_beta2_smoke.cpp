@@ -36,4 +36,8 @@ int main(){
  for(auto& star:stars){auto v=eq.project(star.v);assert(std::abs(v.x*v.x+v.y*v.y+v.z*v.z-1)<.001f);}
  assert(std::abs(sidereal(946728000,0)-wrap(280.46061837*lyra_astronomy::rad))<1e-6);
  assert(magnitudeAlpha(0)>magnitudeAlpha(5));
+ auto center=galactic(0,0);assert(std::abs(center.x+.05487556f)<1e-5f&&std::abs(center.y+.483835f)<1e-5f);
+ assert(galacticGlow(0)>galacticGlow(lyra_astronomy::pi));
+ for(unsigned mask=1;mask<32;++mask){auto budget=skyBudget(3,mask,900,true);std::size_t used=0;for(unsigned i=0;i<5;++i)used+=starShare(budget,mask,i);assert(used==budget&&budget<=900);}
+
 }
