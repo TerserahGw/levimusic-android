@@ -1969,10 +1969,15 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     }
     if(lineReserve)for(const auto& seg:lyra_astronomy::lines){
      if(count>=limit-labelReserve)break;
-     const Vec3 a=direction(seg.a),b=direction(seg.b);
-     if(a.y<-.015f||b.y<-.015f||(!visible(a)&&!visible(b)))continue;
-     const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,side=normalized(cross(q-p,a+b))*skyRadius*.0012f*std::clamp(size,.5f,3.f);
-     const float gain=brightness*.62f;
+     auto av=observer.project(seg.a),bv=observer.project(seg.b);
+     if(!lyra_astronomy::clipHorizon(av,bv))continue;
+     const Vec3 a{av.x,av.y,av.z},b{bv.x,bv.y,bv.z};
+     const Vec3 mid=normalized(a+b);
+     if(!visible(a)&&!visible(b)&&!visible(mid))continue;
+     const Vec3 p=eye+a*skyRadius,q=eye+b*skyRadius,axis=cross(q-p,a+b);
+     if(magnitude2(axis)<.000001f)continue;
+     const Vec3 side=normalized(axis)*skyRadius*.0012f*std::clamp(size,.5f,3.f);
+     const float gain=brightness*.62f*std::max(protect(p+cam),protect(q+cam));
      emitGradient(p-side,q-side,q+side,p+side,{.68f,.79f,1.f},{gain,gain,gain,gain},{.68f,.79f,1.f},true);
     }
     if(labelReserve&&label){
