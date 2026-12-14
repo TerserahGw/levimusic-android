@@ -1,0 +1,24 @@
+name: 1.9.4 Beta1 development checks
+on:
+  push:
+    branches: ['work/1.9.4-beta1']
+permissions:
+  contents: read
+concurrency:
+  group: proximity-beta1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Proximity core unit tests
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/proximity_core_test.cpp -o /tmp/proximity
+          /tmp/proximity
+      - name: Cinematic defaults regression
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror tests/default_settings_smoke.cpp -o /tmp/defaults
+          /tmp/defaults
+          python3 tests/launcher_config_budget.py
