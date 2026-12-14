@@ -81,6 +81,44 @@ inline Chunks nearby(double x,double z,const Config& c){
     });
     return out;
 }
+// Budget selection uses distance to the actual curtain axis, not its broad
+// culling bounds (many overlapping bounds otherwise tie at zero).
+// Retain recent choices across small camera movements and fade new tiles in.
+class StableSelection {
+    struct Active {std::int64_t x{},lane{};double alpha{};};
+    std::array<Active,512> previous_{};
+    std::size_t count_=0;
+    int seed_=-1,intensity_=-1;
+    double x_=0.,z_=0.;
+public:
+    void update(Chunks& chunks,std::size_t quota,double x,double z,const Config& c,double dt){
+        if(seed_!=c.seed||intensity_!=c.intensity||std::hypot(x-x_,z-z_)>256.)count_=0;
+        seed_=c.seed;intensity_=c.intensity;x_=x;z_=z;
+        auto old=[&](const Chunk& k){for(std::size_t i=0;i<count_;++i)if(previous_[i].x==k.x&&previous_[i].lane==k.lane)return previous_[i].alpha;return -1.;};
+        for(std::size_t i=0;i<chunks.count;++i){
+            auto& k=chunks.entries[i];
+            const double dx=std::max({double(k.x)*tile-x,0.,x-double(k.x+1)*tile});
+            const double dz=std::abs(z-double(k.lane)*laneSpacing(c));
+            k.distance=std::hypot(dx,dz)-(old(k)>=0.?24.:0.);
+        }
+        std::sort(chunks.entries.begin(),chunks.entries.begin()+chunks.count,[](const Chunk& a,const Chunk& b){
+            if(a.distance!=b.distance)return a.distance<b.distance;
+            return a.lane==b.lane?a.x<b.x:a.lane<b.lane;
+        });
+        std::array<Active,512> next{};
+        const auto n=std::min({quota,chunks.count,next.size()});
+        const double step=std::clamp(dt,0.,.2)/.35;
+        for(std::size_t i=0;i<n;++i){
+            const auto& k=chunks.entries[i];const double a=old(k);
+            next[i]={k.x,k.lane,std::min(1.,std::max(0.,a)+step)};
+        }
+        previous_=next;count_=n;
+    }
+    double gain(const Chunk& k)const{
+        for(std::size_t i=0;i<count_;++i)if(previous_[i].x==k.x&&previous_[i].lane==k.lane)return smooth(previous_[i].alpha);
+        return 0.;
+    }
+};
 // Highest-resolution static samples are shared by every LOD and all curtain
 // layers. Only the small, time-dependent deformation is evaluated each frame.
 class ChunkCache {
