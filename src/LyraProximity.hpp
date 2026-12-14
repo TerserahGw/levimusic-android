@@ -128,6 +128,9 @@ public:
         if(!peers_.contains(f.peer)&&peers_.size()>=64)return false;
         peers_[f.peer]={f,now};return true;
     }
+    void forget(std::string_view peer){
+        peers_.erase(std::string(peer));if(selected_==peer)selected_.clear();
+    }
     void mute(std::string_view peer,bool value){
         if(!safeId(peer,128))return;
         if(!value){muted_.erase(std::string(peer));return;}
