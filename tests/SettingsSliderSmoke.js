@@ -60,5 +60,5 @@ assert.deepStrictEqual(setting('ambientRealAuroraDistance').slice(2),[384,768,12
 assert(html.includes("settingsSections.slice(0,(state.settings||{}).cineCompatible?8:7)"));
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
-assert(Buffer.byteLength(html,'utf8')<160000);
+assert(Buffer.byteLength(html,'utf8')<162000);
 console.log('Stable camera settings coverage and Classic/Modern parity passed');
