@@ -1651,7 +1651,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   if(!flag||count<=start)return;
   observedSky|=flag;
   const auto eye=visualCam-cam;
-  const size_t stride=std::max<size_t>(1,(count-start)/32);
+  const size_t stride=std::max<size_t>(1,(count-start+31)/32);
   for(size_t i=start;i<count;i+=stride){
    const auto& q=quads[i];const Vec3 delta=(q.a+q.b+q.c+q.d)*.25f-eye;
    if(magnitude2(delta)<.01f)continue;
@@ -2049,10 +2049,21 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    if(segments>=2)for(int lane=0;lane<lanes;++lane){
     auto point=[&](float t){const auto p=lyra_cosmos_director::trail(f.trailPhase,t*length,lane,radius,1.4f+lane*.45f);return f.fieldCenter+Vec3{p.x,p.y,p.z};};
     const auto rgb=f.colors[size_t(lane)%3];
-    for(int j=0;j<segments;++j){const float a=float(j)/segments,z=float(j+1)/segments;const Vec3 p=point(a),q=point(z);
-     const Vec3 side=normalized(cross(q-p,(p+q)*.5f-visualCam))*(.045f*ambientTrailSize.load()*.01f*(1.f+.65f*f.beat));
-     const float ga=gain*lyra_cosmos_director::trailAlpha(a,reaction[5])*protect(p),gb=gain*lyra_cosmos_director::trailAlpha(z,reaction[5])*protect(q);
-     emitGradient(p-side,q-side,q+side,p+side,rgb,{ga,gb,gb,ga});
+    std::array<Vec3,15> centers{},sides{};
+    std::array<float,15> alphas{};
+    const float thickness=.045f*ambientTrailSize.load()*.01f;
+    for(int j=0;j<=segments;++j)centers[j]=point(float(j)/segments);
+    for(int j=0;j<=segments;++j){
+     const float t=float(j)/segments;
+     const Vec3 tangent=centers[std::min(j+1,segments)]-centers[std::max(0,j-1)];
+     const Vec3 axis=cross(tangent,centers[j]-visualCam);
+     const Vec3 side=magnitude2(axis)>.000001f?normalized(axis):basis.right;
+     sides[j]=side*(thickness*lyra_cosmos_director::trailWidth(t,f.beat));
+     alphas[j]=gain*lyra_cosmos_director::trailAlpha(t,reaction[5])*protect(centers[j]);
+    }
+    for(int j=0;j<segments;++j){
+     const auto p=centers[j],q=centers[j+1],a=sides[j],z=sides[j+1];
+     emitGradient(p-a,q-z,q+z,p+a,rgb,{alphas[j],alphas[j+1],alphas[j+1],alphas[j]});
     }
    }
   }
@@ -3940,7 +3951,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const auto s=cinematicFx?lm_lyrics_visualizer::cinematicSegment(panel.experienceStyle,i,panel.visualSegments,panel.visualSignal,panel.animationAge*.001f,spectrum?std::clamp((rb+rm+rt)/3.f,0.f,1.f):0.f):lm_lyrics_visualizer::segment(panel.experienceStyle,i,panel.visualSignal);
                 const float widthGain=typeInstrument?lyra_cine_type::instrumentWidth(typeDirection):1.f;
                 const Vec3 a=center+right*(s.x0*size*widthGain)+up*(s.y0*size),b=center+right*(s.x1*size*widthGain)+up*(s.y1*size);
-                const float dx=s.x1-s.x0,dy=s.y1-s.y0,inv=(cinematicLyrics?.016f:.010f)*size/std::max(.001f,std::hypot(dx,dy));
+                const float dx=(s.x1-s.x0)*widthGain,dy=s.y1-s.y0;
+                const float pulse=cinematicFx&&spectrum?1.f+.28f*std::clamp(rb*.6f+rm*.3f+rt*.1f,0.f,1.f):1.f;
+                const float inv=(cinematicLyrics?.016f:.010f)*size*pulse/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
                 auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(std::max<size_t>(1,panel.visualSegments-1)));
                 if(panel.visualLayers>1){
