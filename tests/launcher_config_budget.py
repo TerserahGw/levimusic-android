@@ -137,8 +137,10 @@ beta193_environment={"ambientAtmosphereDirector","ambientAtmosphereStrength","am
 assert beta193_environment.issubset(ambient)
 cosmos={"ambientAuroraMode","ambientRealAuroraSeed","ambientRealAuroraDistance","ambientRealAuroraAltitude","ambientRealAuroraHeight","ambientRealAuroraDensity"}
 assert cosmos.issubset(ambient)
-assert len(ambient - beta4_music - beta4_colors - beta193_environment - cosmos) == 87
-assert len(ambient) == 114
+beta2_cosmos={k for k in ambient if (k.startswith("ambientRealAurora") or k.startswith("ambientAstronomy") or k in ("ambientMeteorMode","ambientEnvironmentStable")) and k not in cosmos}
+assert len(beta2_cosmos)==21
+assert len(ambient - beta4_music - beta4_colors - beta193_environment - cosmos - beta2_cosmos) == 87
+assert len(ambient) == 135
 assert "ambientAuroraRadius" in ambient
 import json
 sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
@@ -190,7 +192,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 344 and len(dict(ordinary)) == len(ordinary)
+assert len(ordinary) == 365 and len(dict(ordinary)) == len(ordinary)
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
     assert k in registered
@@ -200,4 +202,4 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 344 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 365 bounded preferences; saved presets and per-track data protected")
