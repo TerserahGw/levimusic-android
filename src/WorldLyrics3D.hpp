@@ -2,6 +2,7 @@
 #include "InfiniteAurora.hpp"
 #include "InfiniteMeteor.hpp"
 #include "DeepSpaceWorld.hpp"
+#include "CosmosDirector.hpp"
 #include "AstronomicalSky.hpp"
 // World renderer adapted from World Analysis (Copyright 2026 Ekowat),
 // itself derived from BedrockTools by RadiantByte. GPL-3.0-only.
@@ -84,7 +85,8 @@ inline SeasonClock seasonClock(){
  auto result=state;const int preview=seasonalPreview.load();if(preview){result.kind=preview;result.midnight=false;}return result;
 }
 inline int activeSeason(){return seasonClock().kind;}
-inline std::atomic<bool> ambientEnvironment{true},ambientGround{false},ambientPlaying{false},ambientTrails{true};
+inline std::atomic<bool> ambientEnvironment{true},ambientGround{false},ambientPlaying{false},ambientTrails{true},ambientMusicalTrails{false};
+inline std::atomic<int> ambientTrailCount{3},ambientTrailRadius{8},ambientTrailLength{100},ambientTrailSize{100},ambientTrailSpeed{100},ambientTrailIntensity{80};
 inline std::atomic<int> ambientStyle{7},ambientIntensity{65},ambientGroundStyle{7},ambientGroundOffset{-16};
 inline std::atomic<uint64_t> ambientEpoch{0};
 inline std::atomic<int> ambientColorSeconds{4},ambientGroundHeight{100},ambientGroundThickness{100},ambientGroundRotation{100},ambientGroundBeat{100};
@@ -1380,7 +1382,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<float,6> nebulaVisibility{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
+ struct Field{lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f,trailPhase=0.f,trailMix=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<float,6> nebulaVisibility{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool stabilize=ambientEnvironmentStable.load()!=0;
@@ -1427,7 +1429,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float bass=f.bass,treble=f.treble;
  f.musicDirector.update(fresh,f.reactive.analysisEnergy,dt,musicMode);
  const float directorGain=1.f+(f.musicDirector.gain-1.f)*ambientMusicStrength.load()*.01f;
- {std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(!fresh){for(auto& b:f.bands)b+=(0.f-b)*smoothing;}else if(lock){for(size_t i=0;i<f.bands.size();++i)f.bands[i]+=((audioVisualSignal.valid?audioVisualSignal.bands[i]*ambientMusicStrength.load()*.01f*ambientMusicEffect[6].load()*.01f:0.f)-f.bands[i])*smoothing;}}
+ {std::unique_lock lock(audioVisualMutex,std::try_to_lock);if(!fresh){for(auto& b:f.bands)b+=(0.f-b)*smoothing;}else if(lock){for(size_t i=0;i<f.bands.size();++i)f.bands[i]+=((audioVisualSignal.valid?std::clamp(audioVisualSignal.bands[i]*ambientMusicStrength.load()*.01f*ambientMusicEffect[6].load()*.01f,0.f,1.f):0.f)-f.bands[i])*smoothing;}}
  const auto cinematic=lyra_camera::view();
 
  const bool sharedCinematic=cinematic.valid&&lyra_camera::get("cineVisualSync");
@@ -1440,7 +1442,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   atmosphereCue.futureEnergy=fresh?music.futureEnergy:-1.f;
  }else if(!fresh){atmosphereCue.audioValid=false;atmosphereCue.energy=atmosphereCue.onset=0.f;atmosphereCue.futureEnergy=-1.f;}
  const bool atmosphereEnabled=ambientAtmosphereDirector.load()&&ambientReactivity.load()&&musicMode!=0&&ambientPlaying.load()&&(fresh||atmosphereCue.timed);
- const int atmosphereStrength=ambientAtmosphereStrength.load()*ambientMusicStrength.load()/100;
+ const int atmosphereStrength=std::clamp(ambientAtmosphereStrength.load()*ambientMusicStrength.load()/100,0,200);
  const bool timelineReset=reset||trackChanged||lyra_atmosphere::timelineJump(f.atmospherePosition,atmosphereCue.elapsed);
  const float trackGain=f.trackTransition.update(dt);
  f.atmospherePosition=atmosphereCue.elapsed;
@@ -1541,10 +1543,13 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float waveY=lyra_atmosphere::waveGroundY(f.fieldCenter.y,float(environment.groundY),waveGroundKnown);
  f.beatWaves.update(music.serial,waveEnabled,music.onset,f.fieldCenter.x,waveY,f.fieldCenter.z,dt,timelineReset);
  const size_t waveReserve=std::min(cap/5,lyra_atmosphere::activeWaveReserve(f.tier,f.beatWaves));
- const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve+waveReserve);
+ f.trailMix=lyra_ambient::approach(f.trailMix,ambientMusicalTrails.load()?1.f:0.f,dt,.8f);
+ const size_t trailReserve=f.trailMix>.008f?std::min(cap/12,size_t(12+f.tier*18)):0;
+ const size_t freeSky=cap-std::min(cap,groundReserve+ribbonReserve+waveReserve+trailReserve);
  const bool astronomical=(skyMask&4U)&&ambientAstronomyMode.load()==0;
  const size_t skyReserve=astronomical?lyra_astronomy::skyBudget(f.tier,skyMask,freeSky,true):lyra_sky::celestialReserve(f.tier,skyMask,freeSky);
- size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve+waveReserve);
+ size_t limit=cap-std::min(cap,groundReserve+ribbonReserve+skyReserve+waveReserve+trailReserve);
+ unsigned observedSky=0;
  struct Cue{float x,y,r,alpha;};std::array<Cue,12> cues{};size_t nCues=0;float visibleCue=0.f;
  if(ambientLyricsProtection.load()&&enabled.load()&&playbackVisualAlpha.load()>.05f&&scene.world==view.world&&scene.player==view.player&&now-lastDraw.load()<250){
   for(const auto& p:scene.panels){if(nCues>=cues.size())break;if(!p.appeared||p.visibleAlpha<.08f)continue;const bool cine=cinematic.valid&&lyra_camera::get("cineLyrics");if(cine&&(p.cineDrawShot!=cinematic.shot||now-p.cineDrawStamp>250||!p.cineDrawStamp))continue;const Vec3 rel=(cine?p.cineDrawAnchor:p.visualAnchor)-visualCam;const float z=dot(rel,basis.forward);if(z>.5f){const float alpha=lyra_music::unit(p.visibleAlpha)*lyra_music::unit(playbackVisualAlpha.load());cues[nCues++]={dot(rel,basis.right)/z,dot(rel,basis.up)/z,std::clamp((cine?p.cineDrawWidth:p.width)/std::max(z,1.f)*.62f,.045f,.48f),alpha};visibleCue=std::max(visibleCue,alpha);}}
@@ -1640,7 +1645,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
  f.count=budget.count;
  // Exact quota preserves the ground pass; unused curtain capacity is harmless.
- limit=std::min(cap-std::min(cap,groundReserve+skyReserve+waveReserve),count+ribbonReserve);
+ limit=std::min(cap-std::min(cap,groundReserve+skyReserve+waveReserve+trailReserve),count+ribbonReserve);
+ const size_t beforeAurora=count;
   if(auraStyle&&f.skyGain>.008f&&ambientAuroraMode.load()==0&&ribbonReserve){
   const lyra_cosmos::Config cfg{ambientRealAuroraSeed.load(),ambientRealAuroraDistance.load(),
       ambientRealAuroraAltitude.load(),ambientRealAuroraHeight.load(),ambientRealAuroraDensity.load(),
@@ -1762,9 +1768,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }
   }
  }
+ if(count>beforeAurora)observedSky|=lyra_cosmos_director::Aurora;
  // Celestial objects share the fixed sky anchor and a strict per-effect quota.
  if(skyMask&&skyReserve&&f.skyGain>.008f){
-  const size_t skyEnd=std::min(cap-std::min(cap,groundReserve+waveReserve),count+skyReserve);
+  const size_t skyEnd=std::min(cap-std::min(cap,groundReserve+waveReserve+trailReserve),count+skyReserve);
   const Vec3 anchor=skyCenter;
   auto polarSky=[&](float angle,float r,float y){return anchor+Vec3{std::cos(angle)*r,y,std::sin(angle)*r};};
   auto visibilityAt=[&](Vec3 p){const Vec3 rel=p-visualCam;return lyra_ambient::softView(dot(rel,basis.forward),dot(rel,basis.right),dot(rel,basis.up))*protect(p);};
@@ -1773,7 +1780,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    if(!(skyMask&(1U<<effect)))continue;
    const size_t share=astronomical?lyra_astronomy::starShare(skyReserve,skyMask,effect):lyra_sky::weightedQuota(skyReserve,skyMask,effect);
    if(!share)continue;
-   const float clock=f.celestialClock[effect];
+    const size_t beforeEffect=count;
+    const float clock=f.celestialClock[effect];
    limit=std::min(skyEnd,count+share);
    const float effectStrength=atmosphereEnabled?atmosphereStrength*.01f*ambientMusicEffect[effect+1].load()*.01f:0.f;
    const auto celestialPose=lyra_atmosphere::celestialPose(effect,reaction[effect+1],f.atmosphereBuild,effectStrength);
@@ -1879,7 +1887,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     // Fixed event identity: chunk and time, not camera or moving sky anchor.
     const int range=std::clamp(int(radius*3.f),128,768);
     static thread_local lyra_cosmos::EventClock meteorClock;
-    const auto eventTime=meteorClock.update(now,ambientEffectSpeed[effect].load());
+    const auto eventTime=meteorClock.update(now,std::clamp(int(std::lround(ambientEffectSpeed[effect].load()*(1.f+.30f*reaction[2]))),0,200));
     const auto meteors=lyra_cosmos::nearbyMeteors(visualCam.x,visualCam.z,eventTime,range,ambientEffectDensity[effect].load(),int(altitude));
     for(size_t j=0;j<meteors.count&&limit-count>=3;++j){
      const auto& m=meteors.items[j];
@@ -2000,9 +2008,28 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }else{ // Classic celestial stream: coherent ribbon of travelling, tapered sparks.
     for(int j=0;j<int(std::ceil(f.celestialCount[effect]));++j){const float q=lyra_sky::periodic(lyra_sky::slotAngle(unsigned(j))/lyra_sky::tau+clock*.035f,1.f),ang=q*lyra_sky::tau;const Vec3 p=polarSky(ang,radius+radius*.10f*size*std::sin(ang*3)*celestialPose.arc,altitude+std::min(10.f,radius*.12f)*size*std::sin(ang*2+clock*.1f));const auto rgb=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.5f*std::sin(ang));const float v=visibilityAt(p)*(.45f+.45f*std::sin(ang*3+clock)*std::sin(ang*3+clock));billboard(p,radius*(.003f+.0015f*reaction[5])*size*celestialPose.size,.65f,rgb,power*v*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]));}
    }
+    if(count>beforeEffect){constexpr unsigned flags[]{lyra_cosmos_director::Clouds,lyra_cosmos_director::Meteor,lyra_cosmos_director::Constellation,0,lyra_cosmos_director::Stream};observedSky|=flags[effect];}
+   }
   }
- }
- const float groundStrength=atmosphereEnabled?atmosphereStrength*.01f*ambientMusicEffect[6].load()*.01f:0.f;
+  lyra_camera::publishCosmos(observedSky);
+  // Reserve a small independent trail pass; no history buffers or per-frame allocations.
+  if(trailReserve){
+   limit=std::min(cap-std::min(cap,groundReserve+waveReserve),count+trailReserve);
+   f.trailPhase=std::remainder(f.trailPhase+dt*.52f*ambientTrailSpeed.load()*.01f*(1.f+.55f*reaction[5]),6.2831853f);
+   const int lanes=std::clamp(ambientTrailCount.load(),1,6),segments=std::min(14,int((limit-count)/size_t(lanes)));
+   const float radius=float(ambientTrailRadius.load()),length=ambientTrailLength.load()*.01f;
+   const float gain=intensity*f.trailMix*ambientTrailIntensity.load()*.01f;
+   if(segments>=2)for(int lane=0;lane<lanes;++lane){
+    auto point=[&](float t){const auto p=lyra_cosmos_director::trail(f.trailPhase,t*length,lane,radius,1.4f+lane*.45f);return f.fieldCenter+Vec3{p.x,p.y,p.z};};
+    const auto rgb=f.colors[size_t(lane)%3];
+    for(int j=0;j<segments;++j){const float a=float(j)/segments,z=float(j+1)/segments;const Vec3 p=point(a),q=point(z);
+     const Vec3 side=normalized(cross(q-p,(p+q)*.5f-visualCam))*(.045f*ambientTrailSize.load()*.01f*(1.f+.65f*f.beat));
+     const float ga=gain*lyra_cosmos_director::trailAlpha(a,reaction[5])*protect(p),gb=gain*lyra_cosmos_director::trailAlpha(z,reaction[5])*protect(q);
+     emitGradient(p-side,q-side,q+side,p+side,rgb,{ga,gb,gb,ga});
+    }
+   }
+  }
+  const float groundStrength=atmosphereEnabled?atmosphereStrength*.01f*ambientMusicEffect[6].load()*.01f:0.f;
  const auto groundLook=lyra_atmosphere::groundLook(look,f.bass,f.mid,f.beat,groundStrength);
  f.groundClock=lyra_atmosphere::clockStep(f.groundClock,dt,.24f*ambientGroundRotation.load()*.01f*groundLook.rotation);
  limit=cap-waveReserve;
