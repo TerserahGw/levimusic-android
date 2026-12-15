@@ -1,6 +1,6 @@
-# Aurelis Lyra — Feature Guide (1.9.3 Stable)
+# Aurelis Lyra — Feature Guide (1.9.4)
 
-Lyra 1.9.3 is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
+Lyra is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
 ## Library & discovery
 
@@ -50,7 +50,7 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 - Flight Stabilizer presets: Custom, Responsive, Balanced and Cinematic. Custom strength is adjustable from 0–100% (default 80%).
 - Universal motion stabilization, speed-adaptive angular, vertical, turn and depth damping, render-frame prediction and smooth recovery help reduce movement-induced jitter. Packed-page reservation, third-person framing and bounded final projection correction reduce abrupt layout changes in supported tracking modes.
 - Independent depth, spacing and vertical spread controls refine the flight composition across first person and both third-person perspectives. Camera Follow uses camera-relative packing; Player and Elastic Follow retain world-relative motion with bounded trajectory lead. World Anchored retains its fixed positions.
-- Guarded read-only native camera and Elytra detection uses the verified Minecraft 1.26.66.1 and 1.26.70.3 binaries. Other builds use existing estimates and fallback behavior. The synchronized render pose, continuous high-speed position estimate, glide-aware depth and recovery reduce tick-induced jitter without moving World Anchored lyrics. Diagnostic logging is available. No music-driven camera manipulation is included.
+- Guarded read-only native camera and Elytra detection uses the verified Minecraft 1.26.66.1 and 1.26.70.3 binaries. Other builds use existing estimates and fallback behavior. The synchronized render pose, continuous high-speed position estimate, glide-aware depth and recovery reduce tick-induced jitter without moving World Anchored lyrics. Diagnostic logging is available. These flight stabilization settings are separate from the optional Cinematic AFK View.
 
 ### HUD Karaoke & Capsule Highlight
 
@@ -78,7 +78,7 @@ Settings, playlists and histories are stored locally. Keep backups before updati
 
 - Low, Medium, High, Ultra and persistent Custom presets. Ultra is manually selected; device detection never automatically selects Ultra. Quality selection does not change the chosen layout, colors, font size, tracking mode or placement.
 - Adaptive Performance uses measured frame time plus available Android thermal and memory signals, where supported. Optional geometry is reduced before core lyrics; recovery is hysteretic. No specific FPS or hardware benchmark is promised.
-- Experimental Ambient Environment is off by default. Aurora, stars, fireflies, petals, dust, mixed styles, audio-reactive ground effects and album-palette transitions are available.
+- Ambient Environment is on by default in current fresh settings (existing preferences are retained). Aurora, stars, fireflies, petals, dust, mixed styles, audio-reactive ground effects and album-palette transitions are available.
 - Up to three world-anchored Aurora curtains, independent radius and curtain size (25–400%), altitude, speed, brightness and palette controls. Horizontal travel is smoothed and sky Y remains anchored by default; optional player-relative altitude is available.
 - Ultra increases ambient particle capacity from 400 to 560, ground segments from 64 to 96, curtain segments from 48 to 64 and gradient bands from three to five. It enables budgeted secondary particle and 3D lyric halos where permitted by settings and frame pressure. These are ceilings, not guarantees of visible counts.
 - Ground visualizer fades for confirmed water/gliding and sustained airborne movement according to the hide settings. Native state availability depends on the game profile. Ground position defaults to player-relative; optional adaptive ground height uses a cached center-column terrain sample when available. The default offset is -16 (0.1-block units); existing saved offsets are preserved.
@@ -86,6 +86,14 @@ Settings, playlists and histories are stored locally. Keep backups before updati
 - Incremental terrain/water cache and atmosphere director fade for enclosure and underwater evidence; unknown or stale evidence falls back to neutral. Optional Manual / Adaptive / Hybrid PCM reaction with per-effect response, energy-based scene selection and lyric visibility protection. Energy/lyric timing are estimates, not source-separated vocal/chorus detection. Twin Spectrum, Energy Field and Pulse Wavefront ground styles; optional Capsule Music Glow.
 - The aurora is simulated geometry, not a true volumetric shader. Actual in-game rendering, depth behavior, frame pacing and native sky/time-of-day integration require separate verification; no time-of-day adaptation is claimed.
 - Capsule line splitting preserves UTF-8 offsets for karaoke and estimates untimed part transitions by codepoint count, rather than UTF-8 byte count.
+
+## Cosmos (1.9.4)
+
+- Realistic and Classic Aurora modes have separate contextual controls. Realistic mode exposes intensity, thickness, length, width, speed, waves, rays, layers, glow, opacity, colors, music response, volume, seed, distance, altitude, height and density.
+- Realistic Aurora uses layered geometry with two-sided visibility; it is not a raymarched volumetric shader.
+- World and Classic deep-space, meteor and constellation modes; astronomical mode uses catalog star directions and observer latitude/longitude and sky-time controls. Milky Way, constellation names, line opacity and thickness, and star brightness are configurable.
+- Astronomical line clipping, angular visibility prioritization and geometry reservations help keep visible lines and stars stable under camera turns and budget pressure.
+- Cinematic AFK View remains an optional, experimental, music-aware camera experience on the audited Minecraft 1.26.70.3 profile only; disabled by default. Camera coverage and terrain loading remain limited by the game.
 
 ## Compatibility and upgrade
 

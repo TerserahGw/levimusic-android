@@ -1,31 +1,59 @@
-# Aurelis Lyra — Source & Development
+# Aurelis Lyra
 
-Formerly LeviMusic – Aurelis Online. A client-side music player with synchronized lyrics for Minecraft Bedrock on LeviLauncher Android and the LeviMC Android package ecosystem (ARM64).
+**Music beyond the game.**
 
-Official Stable distribution: [Aurelis-Lyra releases](https://github.com/TerserahGw/Aurelis-Lyra/releases/latest). Previous download links and [original 1.9.3 release](https://github.com/TerserahGw/levimusic-android/releases/tag/v1.9.3) remain available. This repository hosts the source code, build workflows, beta artifacts and original approved builds.
+Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music-reactive visuals into Minecraft Bedrock on Android. Listen to your favorite songs while exploring, flying or simply enjoying the atmosphere of your world — without a separate companion app.
 
-## Highlights
+[**Download the latest Stable release**](https://github.com/TerserahGw/Aurelis-Lyra/releases/latest) · [Feature guide](FEATURES.md) · [Release history](https://github.com/TerserahGw/Aurelis-Lyra/releases)
 
-- Fully Embedded music engine: NewPipeExtractor, Media3, optional hosted fallback, no companion APK or pairing.
-- Hybrid discovery, playlist and album saving, Library filters, offline music, smart mixes, playback recovery, prefetch and declarative catalog extensions.
-- Modern and Classic UI, automatic device tiers, Low / Medium / High / Ultra / Custom visual presets and adaptive performance.
-- Synchronized 3D lyrics, Capsule HUD, romanization, Unicode karaoke, all-camera motion tracking and enhanced Elytra stabilization.
-- Ambient Environment (on by default): world-anchored Aurora, Nebula (layered volume approximation), Meteors, Constellations, Astral Halo, Celestial Stream, particles and ground visualizers. Independent sky placement, color, intensity, composition presets and optional terrain-aware ground height.
-- Incremental terrain and water detection for compatible native profiles; PCM-driven Manual / Adaptive / Hybrid music reaction and optional Capsule Music Glow.
+## What makes Lyra different?
 
-- Experimental Cinematic AFK View (off by default; exact Minecraft 1.26.70.3 only): music-aware shots, adaptive 3D lyrics and instrumental effects, letterbox lyrics and track transitions.
-- Music-aware cinematic director, procedural shot variations, predictive beat tracking, lyric composition and coordinated atmosphere.
-- Dedicated Camera Settings with seven subcategories in Classic and Modern UI; separate Environment Visual and 3D effects, with confirmed per-section preference resets that preserve saved presets and library data.
-- Sharper non-Minecraft 3D font, crossfade, adaptive rendering budgets and lower retained glyph/cover memory.
+| Experience | Features |
+| --- | --- |
+| Music | Embedded player, online discovery, saved albums and playlists, smart mixes, offline music, equalizer, crossfade and immersive sound |
+| Lyrics | Synchronized 3D Floating Lyrics, word-timed karaoke when available, romanization, configurable animations and Capsule HUD |
+| Atmosphere | Music-reactive aurora, stars, constellations, nebulae, meteors, particles and ground visualizers |
+| Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
+| Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
+
+## Cosmos — 1.9.4
+
+- **Realistic Aurora:** layered, world-space curtains with adjustable intensity, shape, depth, color and movement; Classic Aurora remains available.
+- **Astronomical sky:** catalog-based stars and constellations, adjustable observer coordinates and sky time, optional Milky Way and constellation labels.
+- **World-space atmosphere:** redesigned deep-space and meteor modes, with classic alternatives.
+- **Rendering refinements:** double-sided aurora visibility, improved curtain continuity, thinner constellation lines and more stable geometry selection during camera movement.
+
+These are simulated in-game visual effects, not a native volumetric shader or photographic sky survey. Appearance and performance depend on settings and device capability.
+
+[1.9.4 changelog](release-notes/v1.9.4.md)
+
+## Installation
+
+1. Open the [official Stable downloads](https://github.com/TerserahGw/Aurelis-Lyra/releases/latest).
+2. Choose **one** Android ARM64 package: `.levipack` or `.mcmod`, according to your launcher's supported import format.
+3. Import and enable the mod, then launch a compatible Minecraft build.
+
+Do not install both packages at once. No Bridge APK or pairing is required. Back up settings, playlists and downloads before upgrading, downgrading or switching package formats.
 
 ## Compatibility
 
-Minecraft 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1 and the audited ARM64 1.26.70.3 build are supported native profiles. Modern UI and world effects depend on the matching binary; unsupported or modified builds may use a safe fallback. Modern UI auto-selection follows the device tier on eligible profiles. Actual frame rate and provider availability vary.
+| Requirement | Supported |
+| --- | --- |
+| Platform | Android ARM64 (arm64-v8a) |
+| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3 |
+| Cinematic AFK View | Exact 1.26.70.3 profile only; experimental and off by default |
 
-See the [feature guide](FEATURES.md) and [1.9.3 release notes](release-notes/v1.9.3.md).
+Native visual features depend on the matching Minecraft binary. Modified or unsupported builds may fall back to reduced functionality. Modern UI availability depends on the native profile and device tier. Online playback and lyric availability depend on the source.
 
-## Installation and migration
+See [installation and migration](docs/LEVIMC.md) and the [complete feature guide](FEATURES.md). Lyra retains existing Embedded paths and the mod ID; older builds cannot read the LMPL3 library format. For legacy Bridge migration, retain the original playlist export; Bridge-private media and unsupported IDs may not migrate.
 
-Install the .levipack in a compatible ARM64 LeviLauncher, or import the .mcmod where supported. See [LeviMC distribution and migration](docs/LEVIMC.md). Do not install both formats at once. On-device import and catalog availability must be verified separately. No Bridge APK is needed. Back up settings, playlists and downloads before upgrading or downgrading. Existing Embedded paths and mod ID are retained. LMPL3 can read older libraries, but older builds cannot read LMPL3. To migrate supported online tracks from Bridge, export its playlist backup and place `LeviMusic-playlists-backup.json` in the existing mod configuration folder. Bridge-private media and unsupported IDs may not migrate; keep the original export.
+## Development
 
-GPLv3. Respect media rights and provider terms. Not affiliated with Mojang or Microsoft.
+This repository contains source code, build workflows and beta artifacts. Official Stable packages are distributed separately through [Aurelis-Lyra](https://github.com/TerserahGw/Aurelis-Lyra).
+
+- [GitHub Actions](https://github.com/TerserahGw/levimusic-android/actions)
+- [Report an issue](https://github.com/TerserahGw/levimusic-android/issues)
+- [Original build releases](https://github.com/TerserahGw/levimusic-android/releases)
+- [Third-party licenses](THIRD_PARTY_LICENSES.md)
+
+Formerly LeviMusic – Aurelis Online. Licensed under [GPLv3](LICENSE). Not affiliated with Mojang or Microsoft. Respect media rights and provider terms.
