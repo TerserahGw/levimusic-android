@@ -3680,6 +3680,7 @@ public:
             hudGesturePointers_.clear();
         }
         restoringSettings_=true;
+        lm_world3d::lyricScaleReady=false;
         // The pinned preloader rejects modules with more than 128 configs.
         // Beta2 advanced settings live in quickSettings / in-game UI and are
         // restored from savedSettings_, not registered again with the loader.
@@ -3811,6 +3812,7 @@ public:
         {auto image=lm_world3d::findImage();lyra_camera::configureIdentity(image.selected&&image.selected->name=="1.26.70.3");}
         lyra_camera::runtimeStart();
         for(const auto& [key,value]:savedSettings_)setConfig(key,value);
+        lm_world3d::lyricScaleReady=true;
         lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
         lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
         restoringSettings_=false;

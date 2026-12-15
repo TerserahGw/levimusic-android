@@ -39,6 +39,9 @@ int main(){
         for(int i=0;i<20;++i)ground.update(62.4f,1000.f,false,.1f);
         assert(std::abs(ground.y-62.4f)<.02f);
     }
+    // Original fixtures explicitly cover the retained pre-migration/cinematic
+    // reference path; the initialized ordinary renderer is tested below too.
+    assert(!lyricScaleReady.load());
     lyricV3Enabled=false; // baseline Beta2 fixtures must exercise the original path
     assert(otherDistanceTenths==18&&otherHeightTenths==0&&
            otherVerticalRangeTenths==4&&otherFontPercent==140);
@@ -970,6 +973,45 @@ int main(){
         }
         assert(known&&reveal);
     }
+    // Initialized ordinary renderer: exercise the actual render hook, not
+    // merely the scale-selection helper. Check each layout and perspective
+    // on the same cue, including fixed world anchors and live glyph geometry.
+    lyricScaleReady=true;lyricScaleMode=1;
+    lyricV3Enabled=false;lyricV2Motion=false;lyricAnimationStyle=0;
+    lyricTrackingMode=3;lyricTrailFollow=false;lyricAroundPlayer=false;
+    lyricFxGlow=false;lyricFxSplit=false;lyricFxParticles=false;lyricFxTrail=false;
+    experimentalBeats=false;
+    ambientEnvironment=false;
+    for(int side:{-1,0,1})for(int layout=1;layout<=8;++layout){
+        scene=Scene{};lyricLayoutMode=layout;
+        lyricScaleFirst=100;lyricScaleBack=100;lyricScaleFront=100;
+        pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();
+        cam=pose.position+Vec3{0,1.6f,5.f*float(side)};ptr(rp,profile->camera,cam);
+        publish("ONE",0,12000,3500,false,{}, {},0,{},"universal renderer "+std::to_string(side)+"-"+std::to_string(layout));
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(!scene.panels.empty()&&scene.panels.front().layoutMode==layout);
+        const int perspective=side<0?1:side>0?2:0;
+        assert(scene.perspective==perspective&&scene.ordinaryScale.value==1.f);
+        const auto fixedAnchor=scene.panels.front().anchor;
+        const auto serial=scene.serial;
+        const auto appeared=scene.panels.front().appeared;
+        auto& slider=side<0?lyricScaleBack:side>0?lyricScaleFront:lyricScaleFirst;
+        slider=400;pose.time=nowMs();scene.lastFrame=nowMs()-20;
+        captureFlightVertices=true;flightVertices.clear();
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.serial==serial&&scene.ordinaryScale.value==4.f);
+        assert(magnitude2(scene.panels.front().anchor-fixedAnchor)<.0001f);
+        assert(scene.panels.front().appeared==appeared);
+        assert(!flightVertices.empty());
+        const float large=magnitude2(flightVertices[1]-flightVertices[0]);
+        slider=100;pose.time=nowMs();scene.lastFrame=nowMs()-20;flightVertices.clear();
+        renderHook(renderer.data(),screen.data(),nullptr);
+        assert(scene.ordinaryScale.value==1.f&&!flightVertices.empty());
+        const float small=magnitude2(flightVertices[1]-flightVertices[0]);
+        assert(small>0.f&&large>small*4.f);
+        captureFlightVertices=false;flightVertices.clear();
+    }
+    lyricScaleReady=false;
     lyricTrackingMode=0;lyricLayoutMode=0;
     // Ambient-only render: verify mesh submission, shader restoration, independent toggle and all styles.
     enabled=false;ambientEnvironment=false;ambientPlaying=true;ambientGround=true;

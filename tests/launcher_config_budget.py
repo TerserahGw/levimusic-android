@@ -218,7 +218,8 @@ assert "'3D placement','3D Size & Scale','3D animation'" in ui
 assert "['Scatter','Orbit'" not in ui or 'lyricPlacementStyle' in ui
 for k in ("lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricPlacementStyle"):
     assert f'if(k=="{k}")' in source and f'allSettings.set("{k}"' in ui
-assert 'const bool ordinaryScaling=!cinematicView.valid;' in renderer
+assert 'const bool ordinaryScaling=lyricScaleReady.load()&&!cinematicView.valid;' in renderer
+assert 'lm_world3d::lyricScaleReady=true;' in source
 assert 'baseScale*=panel.continuityScale*panel.screenFit*ordinaryFactor;' in renderer
 assert 'lyricPresetApply' in source and 'slot+"_scale"' in source
 print("Universal lyrics UI, reset and renderer routing verified")

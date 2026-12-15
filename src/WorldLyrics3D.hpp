@@ -169,6 +169,8 @@ inline std::atomic<int> lyricVerticalRangeTenths{2},lyricFontPercent{115};
 // Global scale multiplies the existing camera-specific typography settings.
 inline std::atomic<int> lyricGlobalScale{100}; // retained for legacy presets and Cinematic AFK
 inline std::atomic<int> lyricScaleMode{0},lyricScaleAll{135},lyricScaleFirst{135},lyricScaleBack{150},lyricScaleFront{150};
+// Do not switch rendering contracts before the persisted settings have been restored.
+inline std::atomic<bool> lyricScaleReady{false};
 inline std::atomic<int> otherDistanceTenths{18},otherHeightTenths{0};
 inline std::atomic<int> otherVerticalRangeTenths{4},otherFontPercent{140};
 inline std::atomic<int> otherArcSpread{360};
@@ -2367,7 +2369,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     scene.movement.observe(view.position,view.time);
     const float speed=scene.movement.freshSpeed(now);
     const int selectedTracking=lyricTrackingMode.load();
-    const bool ordinaryScaling=!cinematicView.valid;
+    const bool ordinaryScaling=lyricScaleReady.load()&&!cinematicView.valid;
     const int requestedLayout=ordinaryScaling?lm_lyrics_scale::placement(lyricLayoutMode.load()):lyricLayoutMode.load();
     const bool adaptiveAllowed=lyricV3Enabled.load()&&lm_lyrics_motion::supportedLayout(requestedLayout)&&
         selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&
