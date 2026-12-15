@@ -9,7 +9,7 @@ block = source[start:end]
 keys = re.findall(r'\.config\("([^"]+)"', block)
 assert len(keys) == len(set(keys)), "Duplicate launcher config key"
 assert len(keys) <= 128, f"Preloader rejects {len(keys)} configs (limit 128)"
-assert len(keys) == 117, f"Expected Embedded-only registration; got {len(keys)}"
+assert len(keys) == 110, f"Expected Embedded-only registration; got {len(keys)}"
 assert "native26703Stage" not in keys
 assert 'savedSettings_.erase("native26703Stage")' in source
 assert 'if(k=="native26703Stage")return;' in source

@@ -2232,8 +2232,10 @@ struct UI {
 struct SettingRow {const char* key;const char* label;int page,low,high;bool toggle;};
 inline bool showSettingRow(const SettingRow& row){
     const std::string_view k=row.key;
-    if((k=="firstPlacement"||k=="otherPlacement"||k=="lyricsPreset")&&lm_world3d::lyricLayoutMode.load()!=0)return false;
-    if((k=="lyricSpacing"||k=="lyricSmartDepth")&&lm_world3d::lyricLayoutMode.load()==0)return false;
+    // Old keys remain in the ordered preset schema, not in the visible settings.
+    if(k=="firstPlacement"||k=="otherPlacement"||k=="lyricsPreset"||k=="lyricGlobalScale"||k=="lyricFontSize"||k=="otherFontSize"||k=="lyricLayoutMode")return false;
+    if(k=="lyricScaleAll"&&lm_world3d::lyricScaleMode.load()==1)return false;
+    if((k=="lyricScaleFirst"||k=="lyricScaleBack"||k=="lyricScaleFront")&&lm_world3d::lyricScaleMode.load()!=1)return false;
     if(k=="lyricTrailFollow"&&lm_world3d::lyricTrackingMode.load()!=0)return false;
     if(k=="lyricBelow")return false; // old alias, still restored from saved configurations
     if((k=="lyricV4TravelTime"||k=="lyricV4Distance")&&lm_world3d::lyricV5Dynamic.load())return false;
@@ -2248,7 +2250,6 @@ inline bool showSettingRow(const SettingRow& row){
     if(k=="lyricEndingStyle"&&!lm_world3d::lyricEnding.load())return false;
     if(k=="lyricFocusStrength"&&!lm_world3d::lyricFocusMode.load())return false;
     if(k=="lyricOutlineStrength"&&(lm_world3d::lyricTypography.load()==0||lm_world3d::lyricTypography.load()==3))return false;
-    if(k=="lyricAroundPlayer"&&lm_world3d::lyricLayoutMode.load()==0)return false;
     if((k.starts_with("lyricV3")||k.starts_with("lyricV4")||k.starts_with("lyricV5"))&&k!="lyricV3Enabled"&&!lm_world3d::lyricV3Enabled.load())return false;
     return true;
 }
@@ -2372,18 +2373,18 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudShowProgress","HUD progress bar",3,0,1,true},
     {"hudLyricPosition","HUD lyric: Up L / Up R / Lower L / Lower R",15,0,3,false},
     {"animation","Smooth animation",3,0,1,true},
-    {"lyricDistance","Distance (0.1 block)",1,12,60,false},
-    {"lyricHeight","Spawn height (0.1 block)",1,0,30,false},
-    {"lyricVerticalRange","Vertical range (0.1 block)",1,0,15,false},
+    {"lyricDistance","First-person distance (0.1 block)",12,12,60,false},
+    {"lyricHeight","First-person height (0.1 block)",12,0,30,false},
+    {"lyricVerticalRange","First-person vertical range (0.1 block)",12,0,15,false},
     {"lyricGlobalScale","3D Lyrics Size (%)",12,50,200,false},
     {"lyricFontSize","Text size (%)",1,60,200,false},
-    {"lyricScatterFov","Scatter FOV (degrees)",1,0,140,false},
+    {"lyricScatterFov","First-person scatter FOV (degrees)",12,0,140,false},
     {"firstPlacement","Legacy layout: grid / fan / stagger",1,0,2,false},
-    {"otherDistance","Distance (0.1 block)",2,18,80,false},
-    {"otherHeight","Spawn height (0.1 block)",2,0,40,false},
-    {"otherVerticalRange","Vertical range (0.1 block)",2,0,15,false},
+    {"otherDistance","Third-person distance (0.1 block)",12,18,80,false},
+    {"otherHeight","Third-person height (0.1 block)",12,0,40,false},
+    {"otherVerticalRange","Third-person vertical range (0.1 block)",12,0,15,false},
     {"otherFontSize","Text size (%)",2,60,200,false},
-    {"otherArcSpread","Line arc (degrees)",2,60,360,false},
+    {"otherArcSpread","Third-person arc (degrees)",12,60,360,false},
     {"otherPlacement","Legacy layout: arc / ring / scatter",2,0,2,false},
     {"lyricsPreset","Camera layout preset",12,0,5,false},
     {"lyricIntensityPreset","Intensity preset",11,0,5,false},
@@ -2402,6 +2403,12 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricTransitionMs","Transition duration (ms)",13,250,1200,false},
     {"lyricPreview","Preview (8 seconds, idle)",13,0,1,true},
     {"lyricLayoutMode","Layout",12,0,8,false},
+    {"lyricPlacementStyle","Layout",12,1,8,false},
+    {"lyricScaleMode","Scaling mode",1,0,1,false},
+    {"lyricScaleAll","3D Lyrics Size (%)",1,25,400,false},
+    {"lyricScaleFirst","First Person Size (%)",1,25,400,false},
+    {"lyricScaleBack","Third Person Back Size (%)",1,25,400,false},
+    {"lyricScaleFront","Third Person Front Size (%)",1,25,400,false},
     {"lyricAroundPlayer","Third person: surrounding world layout",12,0,1,true},
     {"lyricTypography","Typography",10,0,3,false},
     {"lyricOutlineStrength","Shadow / outline intensity (%)",10,0,100,false},
@@ -2783,8 +2790,8 @@ inline Rect settingsSidebar(const UI& l){
 }
 inline constexpr const char* settingsTopNames[]={"AUDIO","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","ENVIRONMENT VISUAL","GENERAL / HUD","ADVANCED","CAMERA SETTINGS"};
 inline constexpr int settingsTopCount=8,settingsSubCount=9,settingsSidebarCount=settingsTopCount+settingsSubCount;
-inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1,-1,-1},{8,12,1,2,9,13,10,14,11},{16,-1,-1,-1,-1,-1,-1,-1,-1},{17,18,19,-1,-1,-1,-1,-1,-1},{3,-1,-1,-1,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26,-1,-1}};
-inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","FIRST PERSON","OTHER CAMERAS","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY","CINEMATIC AFK","CAMERA MOVEMENT","MUSIC REACTIVITY","SMART SHOT DIRECTOR","CINEMATIC LYRICS","TRANSITIONS / BARS","STABILIZATION"};
+inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1,-1,-1},{8,12,1,9,13,10,14,11,-1},{16,-1,-1,-1,-1,-1,-1,-1,-1},{17,18,19,-1,-1,-1,-1,-1,-1},{3,-1,-1,-1,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26,-1,-1}};
+inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","3D SIZE & SCALE","RETIRED","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY","CINEMATIC AFK","CAMERA MOVEMENT","MUSIC REACTIVITY","SMART SHOT DIRECTOR","CINEMATIC LYRICS","TRANSITIONS / BARS","STABILIZATION"};
 inline constexpr bool cameraSettingsPage(int page){return page>=20&&page<=26;}
 inline int settingsGroupFor(int page){for(int g=0;g<settingsTopCount;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
 inline int settingsSidebarPage(int current,int row){if(row<0||row>=settingsSidebarCount)return -1;const int p=row<settingsTopCount?settingsSubPages[row][0]:settingsSubPages[settingsGroupFor(current)][row-settingsTopCount];return cameraSettingsPage(p)&&!lyra_camera::compatible()?-1:p;}
@@ -3563,6 +3570,7 @@ public:
             const bool fresh=savedSettings_.empty();
             savedSettings_.erase("native26703Stage"); // retired diagnostic selector
             lm_defaults::seedFresh(savedSettings_);
+            lm_lyrics_scale::migrate(savedSettings_,fresh);
             savedSettings_.try_emplace("ambientEnvironment","true");
             savedSettings_.try_emplace("ambientMusicalTrails","false");
             savedSettings_.try_emplace("ambientTrailCount","3");
@@ -3682,22 +3690,16 @@ public:
             .config("lyricBelow","Show lyric bubble below HUD",pl::modmenu::ConfigType::Toggle,remembered("lyricBelow","false"))
             .config("floatingLyrics","Legacy 2D lyric scatter",pl::modmenu::ConfigType::Toggle,remembered("floatingLyrics","false"))
             .config("worldLyrics3D","3D Floating Lyrics (client-only)",pl::modmenu::ConfigType::Toggle,remembered("worldLyrics3D","true"))
-            .config("lyricsPreset","3D Lyrics Preset (0 Default / 1 Dreamy / 2 Orbit / 3 Minimal / 4 Dynamic / 5 Custom)",pl::modmenu::ConfigType::SliderInt,remembered("lyricsPreset","5"),"0","5")
             .config("worldFont","3D Font (0 Minecraft Style / 1 Smooth)",pl::modmenu::ConfigType::SliderInt,remembered("worldFont","0"),"0","1")
             .config("lyricPalette","3D Colors (0 Auto / 1 Pearl / 2 Pastel / 3 Rainbow / 4 Neon / 5 Aurora / 6 Sunset / 7 Ocean / 8 Sakura / 9 Gold)",pl::modmenu::ConfigType::SliderInt,remembered("lyricPalette","0"),"0","9")
             .config("lyricDistance","First Person Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricDistance","22"),"12","60")
             .config("lyricHeight","First Person Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricHeight","0"),"0","30")
             .config("lyricVerticalRange","First Person Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricVerticalRange","2"),"0","15")
-            .config("lyricGlobalScale","3D Lyrics Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricGlobalScale","100"),"50","200")
-            .config("lyricFontSize","First Person Font Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFontSize","115"),"60","200")
             .config("lyricScatterFov","First Person Scatter FOV (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("lyricScatterFov","60"),"0","140")
-            .config("firstPlacement","First Person Layout (0 grid / 1 fan / 2 staggered)",pl::modmenu::ConfigType::SliderInt,remembered("firstPlacement","0"),"0","2")
             .config("otherDistance","Other Cameras Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherDistance","18"),"18","80")
             .config("otherHeight","Other Cameras Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherHeight","0"),"0","40")
             .config("otherVerticalRange","Other Cameras Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherVerticalRange","4"),"0","15")
-            .config("otherFontSize","Other Cameras Font Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("otherFontSize","140"),"60","200")
             .config("otherArcSpread","Other Cameras Line Arc (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("otherArcSpread","360"),"60","360")
-            .config("otherPlacement","Other Cameras Layout (0 arc / 1 ring / 2 scattered ring)",pl::modmenu::ConfigType::SliderInt,remembered("otherPlacement","2"),"0","2")
             .config("lyricIntro","3D Song introduction",pl::modmenu::ConfigType::Toggle,remembered("lyricIntro","false"))
             .config("lyricIntroArtist","3D Show artist",pl::modmenu::ConfigType::Toggle,remembered("lyricIntroArtist","true"))
             .config("lyricIntroStyle","3D Introduction style",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntroStyle","0"),"0","2")
@@ -3715,7 +3717,6 @@ public:
             .config("lyricFocusMode","3D Focus Mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusMode","0"),"0","4")
             .config("lyricFocusStrength","3D Focus Strength",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusStrength","65"),"0","100")
             .config("lyricEnvironment","Environmental Lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyricEnvironment","false"))
-            .config("lyricLayoutMode","3D Layout",pl::modmenu::ConfigType::SliderInt,remembered("lyricLayoutMode","0"),"0","8")
             .config("lyricTrackingMode","3D Tracking mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingMode","0"),"0","4")
             .config("lyricSpacing","3D Adaptive spacing (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricSpacing","65"),"0","100")
             .config("lyricTrackingSmoothness","3D Tracking smoothness (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingSmoothness","75"),"0","100")
@@ -3805,7 +3806,7 @@ public:
             .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
                 instance().setConfig(k,v);
             }).registerModule();
-        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (117 launcher configs)");return false;}
+        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (110 launcher configs)");return false;}
         __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " module registered; restoring settings");
         {auto image=lm_world3d::findImage();lyra_camera::configureIdentity(image.selected&&image.selected->name=="1.26.70.3");}
         lyra_camera::runtimeStart();
@@ -4378,6 +4379,15 @@ private:
         if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
         if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra " LEVI_BUILD_VERSION "\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::effectivePressure()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
         if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches
+        if(k=="lyricPlacementStyle"){
+            const int n=lm_lyrics_scale::placement(lm_lyrics_scale::parse(std::string(v),1));
+            setConfig("lyricLayoutMode",std::to_string(n));return;
+        }
+        if(k=="lyricScaleMode"){const int n=lm_lyrics_scale::parse(std::string(v),0);const int value=std::clamp(n,0,1);lm_world3d::lyricScaleMode=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleAll"){const int n=lm_lyrics_scale::parse(std::string(v),135);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleAll=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleFirst"){const int n=lm_lyrics_scale::parse(std::string(v),135);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleFirst=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleBack"){const int n=lm_lyrics_scale::parse(std::string(v),150);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleBack=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleFront"){const int n=lm_lyrics_scale::parse(std::string(v),150);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleFront=value;persistSetting(k,std::to_string(value));return;}
         const int qualityIndex=lyra_quality::index(k);
         if(k=="globalVisualQuality"||qualityIndex>=0){
             if(restoringSettings_){
@@ -4483,11 +4493,13 @@ private:
             // A fixed ordered whitelist: no engine, token, HUD or playback settings.
             auto eligible=[](const SettingRow& row){const std::string_view key=row.key;
                 return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14||row.page==16)
-                    &&key!="lyricFlightVerticalDamping"&&key!="lyricFlightTurnDamping"&&key!="lyricFlightDepthDamping"&&key!="lyricElytraBoost"&&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2")&&!key.starts_with("lyricV3")&&!key.starts_with("lyricV4")&&!key.starts_with("lyricV5");};
-            if(k=="lyricPresetDelete"){persistSetting(slot,"");persistSetting(slot+"_v2","");paint();return;}
+                    &&key!="lyricPlacementStyle"&&!key.starts_with("lyricScale")&&key!="lyricFlightVerticalDamping"&&key!="lyricFlightTurnDamping"&&key!="lyricFlightDepthDamping"&&key!="lyricElytraBoost"&&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2")&&!key.starts_with("lyricV3")&&!key.starts_with("lyricV4")&&!key.starts_with("lyricV5");};
+            if(k=="lyricPresetDelete"){persistSetting(slot,"");persistSetting(slot+"_v2","");persistSetting(slot+"_scale","");paint();return;}
             if(k=="lyricPresetSave"){
                 std::string values="2";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
                 persistSetting(slot,values);
+                std::string scalePreset="1";for(const auto* key:lm_lyrics_scale::keys)for(const auto& row:quickSettings)if(std::string_view(row.key)==key)scalePreset+=","+std::to_string(quickValue(row));
+                persistSetting(slot+"_scale",scalePreset);
                 std::string extended="1";for(const auto& row:quickSettings)if(std::string_view(row.key).starts_with("lyricV2")&&std::string_view(row.key)!="lyricV2Preset")extended+=","+std::to_string(quickValue(row));
                 persistSetting(slot+"_v2",extended);paint();return;
             }
@@ -4516,6 +4528,11 @@ private:
                 if(valid&&extPos==extended.size())parsed.insert(parsed.end(),extra.begin(),extra.end());
             }
             for(const auto& [key,n]:parsed)setConfig(key,std::to_string(n));
+            const auto scalePreset=remembered((slot+"_scale").c_str(),"");
+            std::array<int,5> sizes{};bool valid=scalePreset.starts_with("1,");size_t at=2;
+            if(valid)for(size_t i=0;i<sizes.size();++i){const auto end=scalePreset.find(',',at);sizes[i]=lm_lyrics_scale::parse(scalePreset.substr(at,end==std::string::npos?end:end-at),-1);if(sizes[i]<(i?25:0)||sizes[i]>(i?400:1)){valid=false;break;}at=end==std::string::npos?scalePreset.size():end+1;}
+            if(!valid||at!=scalePreset.size()){const int first=lm_lyrics_scale::legacy(lm_world3d::lyricGlobalScale.load(),lm_world3d::lyricFontPercent.load());const int third=lm_lyrics_scale::legacy(lm_world3d::lyricGlobalScale.load(),lm_world3d::otherFontPercent.load());sizes={first==third?0:1,first,first,third,third};}
+            for(size_t i=0;i<sizes.size();++i)setConfig(lm_lyrics_scale::keys[i],std::to_string(sizes[i]));
             paint();return;
         }
         if(k=="lyricPreview"){
@@ -5480,7 +5497,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -5613,6 +5630,12 @@ private:
         if(k=="lyricDistance")return lm_world3d::lyricDistanceTenths;
         if(k=="lyricHeight")return lm_world3d::lyricHeightTenths;
         if(k=="lyricVerticalRange")return lm_world3d::lyricVerticalRangeTenths;
+        if(k=="lyricPlacementStyle")return lm_lyrics_scale::placement(lm_world3d::lyricLayoutMode.load());
+        if(k=="lyricScaleMode")return lm_world3d::lyricScaleMode;
+        if(k=="lyricScaleAll")return lm_world3d::lyricScaleAll;
+        if(k=="lyricScaleFirst")return lm_world3d::lyricScaleFirst;
+        if(k=="lyricScaleBack")return lm_world3d::lyricScaleBack;
+        if(k=="lyricScaleFront")return lm_world3d::lyricScaleFront;
         if(k=="lyricGlobalScale")return lm_world3d::lyricGlobalScale;
         if(k=="lyricFontSize")return lm_world3d::lyricFontPercent;
         if(k=="lyricScatterFov")return lm_world3d::lyricScatterFov;
@@ -7032,7 +7055,8 @@ private:
                         else if(settingKey=="lyricDirectorMode")displayValue=std::array<const char*,4>{"Auto","Chill","Balanced","Energetic"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="hudCapsuleOverflow")displayValue=std::array<const char*,3>{"Smart Split","Smooth Scroll","Auto"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="hudKaraokeStyle")displayValue=std::array<const char*,4>{"Instant","Smooth Fade","Progressive","Capsule Highlight"}[size_t(std::clamp(value,0,3))];
-                        else if(settingKey=="lyricLayoutMode")displayValue=std::array<const char*,9>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow"}[size_t(std::clamp(value,0,8))];
+                        else if(settingKey=="lyricScaleMode")displayValue=value==1?"Per Camera":"Universal";
+                        else if(settingKey=="lyricPlacementStyle"||settingKey=="lyricLayoutMode")displayValue=std::array<const char*,9>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow"}[size_t(std::clamp(value,0,8))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];

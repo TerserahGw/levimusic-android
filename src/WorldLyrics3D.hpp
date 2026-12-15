@@ -17,6 +17,7 @@
 #include "LyricsTimedGroups.hpp"
 #include "LyricsEffects.hpp"
 #include "LyricsPlacement.hpp"
+#include "LyricsUniversalScale.hpp"
 #include "LyricsMotionTracking.hpp"
 #include "LyricsFlightDynamics.hpp"
 #include "NativeFlightState.hpp"
@@ -166,7 +167,8 @@ inline std::atomic<int> lyricDistanceTenths{22},lyricScatterFov{60};
 inline std::atomic<int> lyricHeightTenths{0};
 inline std::atomic<int> lyricVerticalRangeTenths{2},lyricFontPercent{115};
 // Global scale multiplies the existing camera-specific typography settings.
-inline std::atomic<int> lyricGlobalScale{100};
+inline std::atomic<int> lyricGlobalScale{100}; // retained for legacy presets and Cinematic AFK
+inline std::atomic<int> lyricScaleMode{0},lyricScaleAll{135},lyricScaleFirst{135},lyricScaleBack{150},lyricScaleFront{150};
 inline std::atomic<int> otherDistanceTenths{18},otherHeightTenths{0};
 inline std::atomic<int> otherVerticalRangeTenths{4},otherFontPercent{140};
 inline std::atomic<int> otherArcSpread{360};
@@ -975,6 +977,7 @@ struct Scene{
     int animationStyle=-1,layoutMode=-1,layoutSpacing=-1,flightSpacing=-1;
     bool layoutDepth=false,layoutThirdPerson=false,layoutAroundPlayer=true;
     int layoutGlobalScale=100;
+    lm_lyrics_scale::LiveScale ordinaryScale;
     int layoutDistance=-1,layoutFont=-1,layoutHeight=-1,layoutArc=-1,layoutRange=-1,layoutRadius=-1,viewSide=-1;
     int currentPage=0;float pageChangedAt=0.f;
     bool layeredMotion=false,directorActive=false;int directorClass=1;
@@ -2364,7 +2367,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     scene.movement.observe(view.position,view.time);
     const float speed=scene.movement.freshSpeed(now);
     const int selectedTracking=lyricTrackingMode.load();
-    const int requestedLayout=lyricLayoutMode.load();
+    const bool ordinaryScaling=!cinematicView.valid;
+    const int requestedLayout=ordinaryScaling?lm_lyrics_scale::placement(lyricLayoutMode.load()):lyricLayoutMode.load();
     const bool adaptiveAllowed=lyricV3Enabled.load()&&lm_lyrics_motion::supportedLayout(requestedLayout)&&
         selectedTracking!=int(lm_lyrics_placement::Tracking::World)&&
         (selectedTracking!=int(lm_lyrics_placement::Tracking::Legacy)||lyricTrailFollow.load());
@@ -2440,10 +2444,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }else scene.perspectiveHold=0.f;
     const int viewSide=scene.perspective;
     const bool thirdView=viewSide!=0;
-    const int chosenLayout=experienceStage==1&&lyricIntroPlacement.load()==0?7:lyricLayoutMode.load();
+    const int chosenLayout=experienceStage==1&&lyricIntroPlacement.load()==0?7:requestedLayout;
+    const int ordinaryPercent=lm_lyrics_scale::selected(lyricScaleMode.load(),lyricScaleAll.load(),lyricScaleFirst.load(),lyricScaleBack.load(),lyricScaleFront.load(),viewSide);
+    const float ordinaryFactor=lm_lyrics_scale::ordinaryFactor(!ordinaryScaling,scene.ordinaryScale.update(viewSide,ordinaryPercent,frameDelta,identityReset));
     const int chosenDistance=thirdView?otherDistanceTenths.load():lyricDistanceTenths.load();
-    const int globalScale=lyricGlobalScale.load();
-    const int chosenFont=std::clamp((thirdView?otherFontPercent.load():lyricFontPercent.load())*globalScale/100,30,400);
+    const int globalScale=ordinaryScaling?100:lyricGlobalScale.load();
+    // Pack ordinary glyphs at a stable reference size; the final user scale is
+    // applied after automatic fitting, so the fit cannot cancel a size edit.
+    const int chosenFont=ordinaryScaling?100:std::clamp((thirdView?otherFontPercent.load():lyricFontPercent.load())*globalScale/100,30,400);
     const int chosenHeight=thirdView?otherHeightTenths.load():lyricHeightTenths.load();
     const int chosenArc=thirdView?otherArcSpread.load():lyricScatterFov.load();
     const int chosenRadius=lyricV2Radius.load();
@@ -3686,7 +3694,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float target=panel.pixelScale*float(panel.fontPercent)*.01f*panel.apparentScale*factor;
             baseScale=(panel.pixelScale*float(panel.fontPercent)*.01f+(target-panel.pixelScale*float(panel.fontPercent)*.01f)*panelFlight)*panel.motionFit;
         }
-        baseScale*=panel.continuityScale*panel.screenFit;
+        baseScale*=panel.continuityScale*panel.screenFit*ordinaryFactor;
         const float entryAge=leaving?panel.exitEntryAge:panel.animationAge;
         const float pulseFade=1.f-smoothstep(entryAge/340.f);
         const float enter=smoothstep(entryAge/270.f);
@@ -3919,7 +3927,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto gradientStart=fxMode==2?lm_lyrics_fx::mix(lyricTint(panel.partIndex,0),lm_lyrics_fx::colorChoice(1),.55f):colorA;
         const auto gradientEnd=fxMode==2?lm_lyrics_fx::mix(lyricTint(panel.partIndex+1,1),lm_lyrics_fx::colorChoice(3),.55f):colorB;
         const float wordAlpha=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
-        const float gradientWidth=cinematicLyrics?std::max(1.f,panel.cineGlyphWidth):panel.width/std::max(baseScale,.0001f);
+        const float gradientWidth=cinematicLyrics?std::max(1.f,panel.cineGlyphWidth):panel.width/std::max(baseScale/ordinaryFactor,.0001f);
         for(int pass=0;pass<2;++pass){
             const bool outline=pass==0;
             if(outline&&typography==3)continue;
@@ -3987,8 +3995,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 if(layered&&leaving&&exitStyle==3){const float disperse=exitProgress*exitProgress*.25f*float(lyricV2ExitStrength.load())*.01f*motionDamping;const float seed=float(pixelIndex%127)*2.39996f;location=location+right*(std::sin(seed)*disperse)+up*(std::cos(seed)*disperse);}
                 if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
                     const Vec3 behind=location-drawFacing*.003f;
-                    const float splitOffset=cinematicFxScale?cineFx.split*(.5f+.5f*effectGain*splitGain):(.035f+.035f*fxStrength*splitGain);
-                    const Vec3 trailOffset=cinematicFxScale?right*(-cineFx.trail)-up*(cineFx.trail*.28f):panel.trailDelta*trailGain;
+                    const float splitOffset=cinematicFxScale?cineFx.split*(.5f+.5f*effectGain*splitGain):(.035f+.035f*fxStrength*splitGain)*ordinaryFactor;
+                    const Vec3 trailOffset=cinematicFxScale?right*(-cineFx.trail)-up*(cineFx.trail*.28f):panel.trailDelta*(trailGain*ordinaryFactor);
                     auto emit=[&](Vec3 at,lm_lyrics_fx::Color color,float a,float size=1.f){
                         tessColor(tess,color[0],color[1],color[2],std::clamp(a,0.f,1.f));wordQuad(at,size*wordScale);
                     };
@@ -4015,7 +4023,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float flightSize=std::clamp(visualDepth*.16f,.40f,4.f);
             auto visualControls=cineControls;
             if(cinematicLyrics)visualControls.depth=std::clamp(dot(anchor-cineCam,cineForward),2.5f,6.f);
-            const float size=cinematicLyrics?lyra_cine_lyrics::instrumentalSize(visualControls,cineAdaptive,std::clamp(scale/std::max(.0001f,lyra_cine_lyrics::glyphScale(cineControls,panel.cineGlyphWidth,panel.cineGlyphHeight,panel.reading,cineAdaptive,1.f)),.5f,1.3f)):(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit;
+            const float size=cinematicLyrics?lyra_cine_lyrics::instrumentalSize(visualControls,cineAdaptive,std::clamp(scale/std::max(.0001f,lyra_cine_lyrics::glyphScale(cineControls,panel.cineGlyphWidth,panel.cineGlyphHeight,panel.reading,cineAdaptive,1.f)),.5f,1.3f)):(normalSize+(flightSize-normalSize)*(lyricV5Scale.load()?smoothstep(panelFlight):0.f))*panel.screenFit*ordinaryFactor;
             const float fade=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
             const float instrumentGain=cinematicLyrics?lyra_camera::get("cineInstrumentIntensity")*.01f*(typeInstrument?lyra_cine_type::instrumentGain(typeDirection)*lyra_cine_type::instrumentHandoff(typeDirection):1.f):1.f;
             for(size_t i=0;i<panel.visualSegments;++i){
@@ -4042,14 +4050,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float phase=panel.animationAge*.001f+float(i)*.618f;
             const float p=phase-std::floor(phase);
             const float angle=float(i)*2.399963f+float(panel.partIndex)*.8f;
-            const float radius=(.12f+panel.width*.45f)*(.25f+.75f*p)*(1.f+.18f*sparkle);
+            const float radius=(.12f+panel.width*.45f)*(.25f+.75f*p)*(1.f+.18f*sparkle)*ordinaryFactor;
             const float spread=(.25f+.75f*p)*(1.f+.18f*sparkle);
             const float radiusX=cinematicFxScale?cineFx.particleX*spread:radius;
             const float radiusY=cinematicFxScale?cineFx.particleY*spread:radius;
             const Vec3 at=anchor-cam+right*(std::cos(angle)*radiusX)+up*(lift+std::sin(angle)*radiusY+(cinematicFxScale?cineFx.lift:.18f)*p)+drawFacing*.002f;
             const auto tint=lm_lyrics_fx::mix(lm_lyrics_fx::mix(colorA,colorB,float(i%5)*.25f),lm_lyrics_fx::white,sparkle*.55f);
             tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*effectGain*(.8f+.3f*sparkle)*std::sin(p*3.14159265f),0.f,1.f)*(leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f));
-            quad(at,cinematicFxScale?cineFx.particleSize/std::max(scale,.0001f):std::clamp(.018f/std::max(scale,.0001f),.6f,4.f));
+            quad(at,cinematicFxScale?cineFx.particleSize/std::max(scale,.0001f):std::clamp(.018f*ordinaryFactor/std::max(scale,.0001f),.6f,4.f));
         }
     };
     if(fading){
@@ -4092,7 +4100,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float basePreview=float(lyricV2PreviewDistance.load())*.1f;
         const float distance=basePreview+(std::min(viewSide==2?4.f:32.f,flightCenter.z+1.f)-basePreview)*adaptive*float(forwardEnabled);
         const float depthScale=std::clamp(distance/std::max(1.f,basePreview),1.f,12.f);
-        const float fit=std::min({.78f,1.50f/std::max(.01f,width),.18f/std::max(.01f,maxHeight)})*depthScale;
+        const float fit=std::min({.78f,1.50f/std::max(.01f,width),.18f/std::max(.01f,maxHeight)})*depthScale*ordinaryFactor;
         const auto previewBasis=adaptive>.012f?rawBasis:liveBasis;
         const Vec3 center=previewBasis.forward*distance-previewBasis.up*(distance*.27f);
         float cursor=-width*fit*.5f;

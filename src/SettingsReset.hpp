@@ -5,6 +5,12 @@ namespace lm_defaults {
 // over the existing UI defaults. No data, preset actions, per-track fields,
 // providers, device quality selectors or experimental camera controls.
 inline constexpr const char* ordinaryResetProfile[][2]={
+    {"lyricPlacementStyle","6"},
+    {"lyricScaleMode","0"},
+    {"lyricScaleAll","135"},
+    {"lyricScaleFirst","135"},
+    {"lyricScaleBack","150"},
+    {"lyricScaleFront","150"},
     {"lyricV2Words","1"},
     {"lyricV2Chars","3"},
     {"lyricV2Phrase","true"},
