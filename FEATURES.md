@@ -32,7 +32,8 @@ Word timing is retained from supported provider data, including AMLL and native 
 ### 3D Lyrics Studio (v1.8.3 Stable)
 
 - Animation: Classic, Edit, Karaoke, Cinematic, Typewriter, Wave, Impact, Elastic and Drift. Independent entrance, idle and exit controls. Bitmap glyphs support character animation; shaped Unicode remains grouped to preserve text shaping.
-- Placement: Legacy, Scatter, Orbit, Arc, Vertical Stack, Ground, Cinematic, Front View and Spatial Flow; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground lyric placement is feet-relative, not terrain-aware.
+- Placement: Scatter, Orbit, Arc, Vertical Stack, Ground, Cinematic, Front View and Spatial Flow; Scatter, Orbit, Arc and Cinematic have adjustable third-person world coverage up to 360°. Stack, Ground and Front prioritize readable arrangements. Ground lyric placement is feet-relative, not terrain-aware.
+- Size & Scale: live 25–400% Universal or separate First Person, Third Person Back and Third Person Front controls, independent of Cinematic AFK View. Legacy placement migrates to Scatter for ordinary views; existing preset IDs remain stable.
 - Tracking: Player, Camera, World Anchored, Elastic and Legacy; configurable spacing, depth, anti-overlap and smoothing.
 - Visual effects: simulated glow, RGB split, sparkle particles and motion trails; solid, gradient, rainbow, album, custom and three-stop Aurora gradient colors; timestamp-triggered lyric sparkles, refined soft glow and depth shadow; four typography treatments and selectable adaptive visual quality profiles.
 - Experience: optional intro, ending, instrumental styles, live preview, dynamic lyric focus and environmental response. Presets include six built-in intensity profiles and three reusable custom slots.

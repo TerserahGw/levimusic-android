@@ -23,6 +23,8 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 - **World-space atmosphere:** redesigned deep-space and meteor modes, with classic alternatives.
 - **Rendering refinements:** double-sided aurora visibility, improved curtain continuity, thinner constellation lines and more stable geometry selection during camera movement.
 
+- **Universal 3D Lyrics:** eight placement styles, live 25–400% Universal or independent First Person, Third Person Back and Third Person Front scaling. Legacy Placement is retired; existing configurations are migrated. Cinematic AFK scaling remains separate.
+
 These are simulated in-game visual effects, not a native volumetric shader or photographic sky survey. Appearance and performance depend on settings and device capability.
 
 [1.9.4 changelog](release-notes/v1.9.4.md)
