@@ -2,6 +2,8 @@
 
 **Music beyond the game.**
 
+> **Release notice:** 1.9.4 has been withdrawn due to an issue. Please use [1.9.3 Stable](https://github.com/TerserahGw/Aurelis-Lyra/releases/tag/v1.9.3) until a corrected build is available.
+
 Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music-reactive visuals into Minecraft Bedrock on Android. Listen to your favorite songs while exploring, flying or simply enjoying the atmosphere of your world — without a separate companion app.
 
 [**Download the latest Stable release**](https://github.com/TerserahGw/Aurelis-Lyra/releases/latest) · [Feature guide](FEATURES.md) · [Release history](https://github.com/TerserahGw/Aurelis-Lyra/releases)
@@ -16,7 +18,7 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## Cosmos — 1.9.4
+## Cosmos — 1.9.4 (withdrawn; development only)
 
 - **Realistic Aurora:** layered, world-space curtains with adjustable intensity, shape, depth, color and movement; Classic Aurora remains available.
 - **Astronomical sky:** catalog-based stars and constellations, adjustable observer coordinates and sky time, optional Milky Way and constellation labels.
