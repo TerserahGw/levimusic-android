@@ -2819,7 +2819,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 std::clamp(scene.words.front().startMs-start,0,700);
             // Hold the outgoing cue until the incoming cue has visibly begun.
             // This removes the one-frame/early-word blank that looked like a blink.
-            scene.previousFadeStart=now+(text.empty()?0:fromInstrument?std::min(700,firstWordDelay):lyricLayoutMode.load()?0:std::min(240,firstWordDelay+100));
+            scene.previousFadeStart=now+(text.empty()?0:fromInstrument?std::min(700,firstWordDelay):requestedLayout?0:std::min(240,firstWordDelay+100));
             if(!text.empty())scene.previousFadeStart+=int64_t(float(std::max(layered?std::clamp(lyricV2HoldMs.load(),0,1200):0,std::clamp(lyricV2Lifetime.load(),0,1800)))*(1.f-.75f*adaptive));
             scene.previousStagger=std::clamp(160/int(scene.previous.size()),12,32);
             int64_t lastWord=0;
@@ -3682,6 +3682,20 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     }
     if(!count)return;
     nativeTrace26703(48,"tessellator begin");tessBegin(tess,nullptr,1,int(count*4),0);nativeTrace26703(49,"tessellator returned");
+    // Use stable page centers (including unrevealed words) to expand following
+    // compositions without moving stored anchors or changing cue timing.
+    struct ScalePage {Vec3 sum{};unsigned count=0;};
+    std::array<ScalePage,64> scalePages[2]{};
+    const bool expandOrdinary=ordinaryScaling&&lyricAntiOverlap.load()&&ordinaryFactor>1.f&&
+        tracking!=lm_lyrics_placement::Tracking::World&&
+        !(tracking==lm_lyrics_placement::Tracking::Legacy&&!lyricTrailFollow.load());
+    if(expandOrdinary){
+        auto collect=[&](const auto& panels,int lane){for(const auto& p:panels){
+            if(p.reading||p.playerSpatial||p.layoutPage<0||size_t(p.layoutPage)>=scalePages[lane].size())continue;
+            auto& page=scalePages[lane][size_t(p.layoutPage)];page.sum=page.sum+p.visualAnchor;++page.count;
+        }};
+        collect(scene.panels,0);collect(scene.previous,1);
+    }
     auto draw=[&](Panel& panel,float alpha,float lift,bool leaving=false){
         alpha*=playbackOpacity;
         if(alpha<=0.f)return;
@@ -3744,6 +3758,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const Vec3 up=basisUp*std::cos(tilt)-panelRight*std::sin(tilt);
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
+        if(expandOrdinary&&!panel.playerSpatial&&panel.layoutPage>=0&&size_t(panel.layoutPage)<scalePages[0].size()){
+            const auto& page=scalePages[leaving?1:0][size_t(panel.layoutPage)];
+            if(page.count>1){
+                const Vec3 relative=panel.visualAnchor-page.sum*(1.f/float(page.count));
+                const Vec3 lateral=rawBasis.right*dot(relative,rawBasis.right)+rawBasis.up*dot(relative,rawBasis.up);
+                const float depth=std::max(.8f,dot(panel.visualAnchor-cam,rawBasis.forward));
+                anchor=anchor+lm_lyrics_motion::limit(lateral*(lm_lyrics_scale::spacingGain(ordinaryFactor)-1.f),depth*.22f);
+            }
+            if(panel.reading)anchor=anchor-basisUp*(.10f*(ordinaryFactor-1.f));
+        }
         if(cinematicLyrics){
             panel.cineDrawWeight=0.f;
             const float depth=cineControls.depth;

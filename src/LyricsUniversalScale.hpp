@@ -14,6 +14,8 @@ inline int selected(int mode,int all,int first,int back,int front,int view){
 }
 inline float multiplier(int percent){return bounded(percent)*.01f;}
 inline float ordinaryFactor(bool cameraActive,float factor){return cameraActive?1.f:factor;}
+// Expand following compositions moderately rather than fitting away a large font.
+inline float spacingGain(float factor){return std::clamp(std::sqrt(std::max(1.f,factor)),1.f,1.8f);}
 inline int parse(const std::string& text,int fallback){
     try{size_t n=0;int value=std::stoi(text,&n);return n==text.size()?value:fallback;}catch(...){return fallback;}
 }

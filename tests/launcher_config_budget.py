@@ -208,3 +208,17 @@ for k,v in ordinary:
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
 print("Stable ordinary reset: 377 bounded preferences; saved presets and per-track data protected")
+
+# Universal scale settings replace the six retired reset keys, preserving the old preset schema.
+retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}
+assert retired_scale.isdisjoint(dict(ordinary))
+assert {"lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricPlacementStyle"}.issubset(dict(ordinary))
+assert "LYRIC SOURCE\",\"3D SIZE & SCALE\",\"RETIRED" in source
+assert "'3D placement','3D Size & Scale','3D animation'" in ui
+assert "['Scatter','Orbit'" not in ui or 'lyricPlacementStyle' in ui
+for k in ("lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricPlacementStyle"):
+    assert f'if(k=="{k}")' in source and f'allSettings.set("{k}"' in ui
+assert 'const bool ordinaryScaling=!cinematicView.valid;' in renderer
+assert 'baseScale*=panel.continuityScale*panel.screenFit*ordinaryFactor;' in renderer
+assert 'lyricPresetApply' in source and 'slot+"_scale"' in source
+print("Universal lyrics UI, reset and renderer routing verified")

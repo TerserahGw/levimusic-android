@@ -15,4 +15,5 @@ int main(){
     float v=s.update(1,400,16,false);assert(v>2.f&&v<4.f);for(int i=0;i<100;++i)v=s.update(1,400,16,false);assert(v==4.f);
     assert(s.update(1,25,16,false)==.25f);
     assert(ordinaryFactor(true,4.f)==1.f&&ordinaryFactor(false,4.f)==4.f);
+    assert(spacingGain(.25f)==1.f&&spacingGain(1.f)==1.f&&spacingGain(2.f)>1.f&&spacingGain(4.f)==1.8f);
 }
