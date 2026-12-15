@@ -1,0 +1,74 @@
+name: Publish approved Aurelis Lyra 1.9.4 Stable
+on:
+  push:
+    branches: ['release/1.9.4-stable']
+    paths: ['.github/workflows/publish-194-approved.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-approved-lyra-194
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/1.9.4-stable'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED: 5637469dc828df12fde7e82109178d79883cfe7a
+      PREVIOUS_MAIN: 8690e06ebab18f396f46fd254d44375877c3b393
+      RUN_ID: '49493959510'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify approved source and CI provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(cat VERSION)" == 1.9.4 && "$(cat RELEASE_CHANNEL)" == stable && "$(cat BETA_ITERATION)" == 0 ]]
+          git merge-base --is-ancestor "$TESTED" HEAD
+          diff -u <(printf '%s\n' .github/workflows/publish-194-approved.yml | sort) <(git diff --name-only "$TESTED" HEAD | sort)
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > /tmp/approved-run.json
+          jq -e --arg sha "$TESTED" '.head_sha == $sha and .head_branch == "work/1.9.4-stable" and .conclusion == "success" and .status == "completed"' /tmp/approved-run.json
+      - name: Retrieve exact approved installation packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lyra194
+          for entry in '16857276279 ff7700841c11825d45963c62ef97f2448391b4793bd9ad7b261fb9604405f45e levipack' '16857561359 aec4d24f5997d0bb59ba242a70ca4e5db7a4af2138f0f73ac8b21d5a0f3f3504 mcmod'; do
+            read -r id digest ext <<< "$entry"
+            gh api "repos/$GH_REPO/actions/artifacts/$id" | jq -e --arg digest "sha256:$digest" --arg sha "$TESTED" --argjson run "$RUN_ID" '.digest == $digest and .expired == false and .workflow_run.id == $run and .workflow_run.head_sha == $sha'
+            gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "/tmp/lyra194/$ext.zip"
+            printf '%s  %s\n' "$digest" "/tmp/lyra194/$ext.zip" | sha256sum -c -
+            name="Aurelis-Lyra-1.9.4-arm64-v8a.$ext"
+            [[ "$(unzip -Z1 "/tmp/lyra194/$ext.zip")" == "$name" ]]
+            unzip -p "/tmp/lyra194/$ext.zip" "$name" > "/tmp/lyra194/$name"
+          done
+          python3 tests/levimc_package_smoke.py /tmp/lyra194/Aurelis-Lyra-1.9.4-arm64-v8a.levipack /tmp/lyra194/Aurelis-Lyra-1.9.4-arm64-v8a.mcmod
+          sha256sum /tmp/lyra194/*.levipack /tmp/lyra194/*.mcmod
+      - name: Integrate approved Stable into main without rewriting history
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --tags
+          [[ "$(git rev-parse origin/main)" == "$PREVIOUS_MAIN" ]]
+          [[ -z "$(git ls-remote --tags origin refs/tags/v1.9.4)" ]]
+          if gh release view v1.9.4 >/dev/null 2>&1; then echo "::error::Release already exists"; exit 1; fi
+          git merge-base --is-ancestor "$PREVIOUS_MAIN" HEAD
+          git merge-base --is-ancestor "$TESTED" HEAD
+          diff -u <(printf '%s\n' .github/workflows/publish-194-approved.yml | sort) <(git diff --name-only "$TESTED" HEAD | sort)
+          git push origin HEAD:refs/heads/main
+      - name: Publish Stable tag and exact tested packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="$(git rev-parse HEAD)"
+          gh release create v1.9.4 /tmp/lyra194/Aurelis-Lyra-1.9.4-arm64-v8a.levipack /tmp/lyra194/Aurelis-Lyra-1.9.4-arm64-v8a.mcmod --target "$target" --title 'Aurelis Lyra 1.9.4 Stable' --notes-file release-notes/v1.9.4.md --latest
+          gh release view v1.9.4 --json url,tagName,isDraft,isPrerelease,assets | tee /tmp/published.json
+          jq -e '.tagName == "v1.9.4" and .isDraft == false and .isPrerelease == false and (.assets | map(.name) | sort) == ["Aurelis-Lyra-1.9.4-arm64-v8a.levipack","Aurelis-Lyra-1.9.4-arm64-v8a.mcmod"]' /tmp/published.json
+          git fetch origin tag v1.9.4
+          [[ "$(git rev-parse 'v1.9.4^{commit}')" == "$target" ]]
