@@ -1,0 +1,16 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync('webui/index.html','utf8');
+const script=html.match(/<script>([\s\S]+)<\/script>/)[1];new vm.Script(script);
+const start=script.indexOf('function glassInt('),end=script.indexOf('function syncGlass()',start);
+const ctx={qualityFloor:()=>0};vm.createContext(ctx);vm.runInContext(script.slice(start,end),ctx);
+const run=(globalVisualQuality,uiQualityMode,q,extra={})=>ctx.glassPolicy({modernStyle:2,globalVisualQuality,uiQualityMode,...extra},q);
+assert.equal(run(0,3,0).active,0);assert.equal(run(1,2,0).active,1);
+assert.equal(run(2,1,0).active,2);assert.equal(run(4,1,1).active,1);assert.equal(run(4,1,2).active,0);
+assert.equal(run(4,1,0).wanted,2);assert.equal(run(4,1,2,{modernAdaptive:0}).active,2);
+assert.equal(run(3,2,0).active,1);assert.equal(run(3,3,0).active,0);
+assert.equal(run(2,1,2,{performanceMode:false}).active,2);
+ctx.qualityFloor=()=>2;assert.equal(run(3,0,0).active,0);
+assert.equal(ctx.glassPolicy({},0).wanted,0);
+for(const name of ['ambient','frosted','light'])assert(html.includes('data-glass="'+name+'"'));
+assert(html.includes('Modern UI Appearance'));assert(html.includes('resetModernAppearance'));
+console.log('Glass policy, syntax, and style hooks passed');

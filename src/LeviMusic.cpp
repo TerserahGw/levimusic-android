@@ -15,6 +15,7 @@
 #include "LyraLibraryView.hpp"
 #include "LyraDeviceProfile.hpp"
 #include "LyraVisualQuality.hpp"
+#include "ModernAppearance.hpp"
 #include "LyraRuntimePressure.hpp"
 #include <dlfcn.h>
 #include "OreUIProfile.hpp"
@@ -3300,6 +3301,11 @@ public:
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
         }
         if(web){
+            {std::lock_guard lock(settingsFileMu_); for(const auto& option:lyra_glass::options){
+                const auto it=savedSettings_.find(option.key);
+                const int value=it==savedSettings_.end()?option.initial:lyra_glass::parse(option,it->second,option.initial);
+                out+=","+jsonQuoted(option.key)+":"+std::to_string(value);
+            }}
             const auto presetNameKey="custom3d_name"+std::to_string(lyricPresetSlot_.load());
             out+=",\"lyricPresetName\":"+jsonQuoted(remembered(presetNameKey.c_str(),""));
             out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language)+",\"chruServer\":"+jsonQuoted(server);
@@ -3431,8 +3437,19 @@ public:
             if(value!="confirm"||setting.size()!=2||setting[0]!='2'||setting[1]<'0'||setting[1]>'6')return false;
             return resetCameraPage(20+setting[1]-'0');
         }
+        if(web&&action=="resetModernAppearance"){
+            if(value!="confirm")return false;
+            std::lock_guard lock(settingsFileMu_);
+            for(const auto& option:lyra_glass::options)savedSettings_.erase(option.key);
+            writeSettingsLocked();return true;
+        }
         if(action=="setting"){
             if(web){
+                if(const auto* option=lyra_glass::find(setting)){
+                    const int n=lyra_glass::parse(*option,value,-1);
+                    if(n<0)return false;
+                    persistSetting(setting,std::to_string(n));return true;
+                }
                 if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
                 if((setting=="floatingLyrics"||setting=="lyricBelow"||setting=="embeddedBrowser")&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
                 if(setting=="romanizeLanguage"&&(value=="auto"||value=="ja"||value=="ko"||value=="zh")){setConfig(setting,value);return true;}
@@ -4399,6 +4416,7 @@ private:
         return true;
     }
     void setConfig(std::string_view k,std::string_view v){
+        if(lyra_glass::find(k))return; // Modern-only; read directly from persisted snapshot.
         if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
         if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra " LEVI_BUILD_VERSION "\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::effectivePressure()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
         if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches
