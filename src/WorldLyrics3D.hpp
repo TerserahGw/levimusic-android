@@ -4235,7 +4235,7 @@ inline void prepare(){
     const bool exact26661=image.selected&&image.selected->name=="1.26.66.1";
     const bool exact26703=image.selected==&lyra_26703::profile;
     const bool exact26711=image.selected==&lyra_26711::profile;
-    lyra_camera::configureIdentity(exact26703);
+    lyra_camera::configureIdentity(exact26703||exact26711);
     if(exact26703||exact26711){
         native26703Active=true;
         nativeTrace26703(0,"exact profile selected; full renderer");
@@ -4403,7 +4403,7 @@ inline void prepare(){
         using namespace lyra_26711;
         if(group!=image.base+lyra_26711::materialGroup ||
            !verified(renderCoordinates)||!verified(tessContext)||!verified(actorLayout)||
-           !verified(waterLayout)||!verified(ctor)||!verified(ctorLayout)||
+           !verified(waterLayout)||!verified(ctorThunk)||!verified(ctor)||!verified(ctorLayout)||
            !verified(keyDispatch)||!verified(meshReturn)||!verified(materialLookup)||
            !verified(materialPointee)||!verified(materialMap)||!verified(materialUse)||
            !verified(del)||!verified(delTarget)){
@@ -4411,14 +4411,14 @@ inline void prepare(){
             state=State::BindingMismatch;
             return;
         }
-        nativeMaterialCtor26703=reinterpret_cast<NativeMaterialCtor26703>(image.base+ctor.rva);
+        nativeMaterialCtor26703=reinterpret_cast<NativeMaterialCtor26703>(image.base+ctorThunk.rva);
         nativeMaterialDelete26703=reinterpret_cast<NativeMaterialDelete26703>(image.base+del.rva);
         nativeMaterialTarget26703=image.base+materialLookup.rva;
         if(verified(isGliding)&&verified(onGround)){
             nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+isGliding.rva);
             nativeOnGround=reinterpret_cast<FlightFlagFn>(image.base+onGround.rva);
         }
-        nativeCameraVerified=verified(cameraBasis);
+        nativeCameraVerified=verified(lyra_26711::cameraBasis);
         if(nativeCameraVerified){
             nativeCameraForwardOffset=lyra_26703::cameraForward;
             nativeCameraUpOffset=lyra_26703::cameraUp;
@@ -4440,7 +4440,7 @@ inline void prepare(){
                         reinterpret_cast<void**>(&originalRender))!=0){state=State::HookFailed;return;}
     renderHooked=true;installed.store(true,std::memory_order_release);state=State::Ready;
     nativeTrace26703(18,"render hook installed");
-    if(exact26703&&selected==image.selected&&nativeCameraVerified)lyra_camera::prepare();
+    if((exact26703||exact26711)&&selected==image.selected&&nativeCameraVerified)lyra_camera::prepare();
     __android_log_print(ANDROID_LOG_INFO,"LeviMusicWorld3D","world renderer ready: %s (%s)",profile->name.data(),image.selected?"exact build":"matching hotfix signatures");
 }
 inline void request(bool value,bool monitor=false){

@@ -5,6 +5,7 @@ namespace lyra_26711 {
 // Android ARM64 hotfix. Shared object layouts are verified separately from
 // the relocated function entries before the world renderer can install.
 inline constexpr std::string_view buildId="fe42af0577971740c92ff18cd32978ef4287d824";
+inline constexpr std::string_view sha256="7ae9279191234d091f3c987ecb08014c45ee220e2bd735f3a63bae28c0e8d329";
 inline constexpr std::array<lm_world3d::Binding,lm_world3d::BindingCount> bindings{{
     {0xa4f8d0c,"E8 0F 19 FC FD 7B 01 A9 FC 6F 02 A9 FA 67 03 A9 F8 5F 04 A9 F6 57 05 A9 F4 4F 06 A9 FD 43 00 91 FF C3 09 D1 54 D0 3B D5 F3 03 00 AA 88 16 40 F9"},
     {0xad69980,"FF 83 07 D1 EE AB 00 FD ED B3 15 6D EB AB 16 6D E9 A3 17 6D FD FB 18 A9 FC CF 00 F9 FA 67 1A A9 F8 5F 1B A9 F6 57 1C A9 F4 4F 1D A9 FD 23 06 91 57 D0 3B D5 F3 03 00 AA F4 03 02 AA E8 16 40 F9"},
@@ -21,6 +22,7 @@ inline constexpr lm_world3d::Profile profile{
 inline constexpr std::uintptr_t materialGroup=0x141bece8;
 inline constexpr lm_world3d::Binding renderCoordinates{0xad699f0,"68 22 42 F9 0C E4 00 2F 0D E4 00 2F 0E E4 00 2F 09 1D 46 BD 0A 21 46 BD 00 29 46 BD 01 2D 46 BD 0B 25 46 BD"};
 inline constexpr lm_world3d::Binding tessContext{0x8d431b4,"3A 5B 40 F9 E0 03 1A AA A2 00 80 52 43 00 80 52 E4 03 1F 2A 82 A9 52 94"};
+inline constexpr lm_world3d::Binding ctorThunk{0xda03308,"DD 28 71 15"};
 inline constexpr lm_world3d::Binding ctor{0x1364d67c,"FF 03 01 D1 FD 7B 02 A9 F4 4F 03 A9 FD 83 00 91 54 D0 3B D5 F3 03 00 AA 88 16 40 F9 A8 83 1F F8 E2 01 00 B4"};
 inline constexpr lm_world3d::Binding ctorLayout{0x1364d6dc,"E0 03 00 91 68 02 00 F9 B3 35 06 94 E0 03 C0 3D E8 0B 40 F9 7F 22 00 B9 7F 16 00 F9 60 82 80 3C 68 0E 00 F9"};
 inline constexpr lm_world3d::Binding keyDispatch{0x1364d168,"68 22 40 B9 1F 05 00 31 00 06 00 54 58 51 00 90 18 03 25 91 E9 3F 00 91 08 7B 68 F8 E9 0B 00 F9 E0 43 00 91 61 22 00 91 00 01 3F D6"};

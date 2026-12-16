@@ -30,7 +30,7 @@
 #include <vector>
 #include <cstdarg>
 #include "WorldLyricsBindings.hpp"
-#include "NativeCandidate26703.hpp"
+#include "NativeCandidate26711.hpp"
 #include "NativeProbeGuard.hpp"
 #include "ImmersiveEnvironment.hpp"
 
@@ -48,7 +48,29 @@ constexpr std::string_view Setup66="FF 03 04 D1 EE 3B 00 FD ED 33 08 6D EB 2B 09
 constexpr std::string_view Transform66="28 00 80 52 E0 03 22 1E E1 03 22 1E 02 01 22 1E E3 03 22 1E 49 00 80 52";
 constexpr std::string_view Basis66="75 7A 11 BD 72 12 43 FD 10 2A 33 1E 76 7E 11 BD";
 constexpr std::string_view Basis70="75 82 11 BD 72 16 43 FD 10 2A 33 1E 76 86 11 BD";
-constexpr uintptr_t Setup70Rva=0xad74c0c,Transform70Rva=0x8f5ab20;
+struct CameraNativeProfile {
+    uintptr_t setup,transform,setupReturn,perspective,hand;
+    std::string_view callerA,callerB,transformPredecessor;
+    std::string_view setupCaller;
+};
+constexpr CameraNativeProfile Camera26703{
+    0xad74c0c,0x8f5ab20,0x9287794,0x7d4004c,0xadb9f2c,
+    "F8 83 00 91 C1 C2 00 91 76 97 87 97",
+    "E0 83 00 91 C1 C2 00 91 DB 96 87 97",
+    "C0 03 5F D6 8E CD 29 95","E0 03 13 AA 68 7F FE 97 61 0E 40 F9 E0 03 17 AA 1F B5 6B 94 E0 03 16 AA 7E F1 6A 94"
+};
+constexpr CameraNativeProfile Camera26711{
+    0xad9a6c8,0x8f801c0,0x92ace34,0x7d6570c,0xaddf9e8,
+    "F8 83 00 91 C1 C2 00 91 6F 96 87 97",
+    "E0 83 00 91 C1 C2 00 91 D4 95 87 97",
+    "C0 03 5F D6 D9 4F 29 95","E0 03 13 AA 68 7F FE 97 61 0E 40 F9 E0 03 17 AA 26 B6 6B 94 E0 03 16 AA 85 F2 6A 94"
+};
+const CameraNativeProfile* cameraProfile(const lm_world3d::Profile* p){
+    if(p==&lyra_26703::profile)return &Camera26703;
+    if(p==&lyra_26711::profile)return &Camera26711;
+    return nullptr;
+}
+const CameraNativeProfile* cameraNative=nullptr;
 constexpr std::string_view Setup70="FF 03 04 D1 EE 3B 00 FD ED 33 08 6D EB 2B 09 6D E9 23 0A 6D FD 7B 0B A9 FA 67 0C A9 F8 5F 0D A9 F6 57 0E A9 F4 4F 0F A9 FD C3 02 91 59 D0 3B D5 F3 03 00 AA E0 03 01 AA 28 17 40 F9 F7 03 01 AA";
 using lm_world3d::Profile;
 struct Image {
@@ -79,6 +101,7 @@ Image locate(){
             if(h.p_type!=PT_NOTE||!im.contains(at,h.p_memsz,PF_R))continue;
             std::span<const uint8_t> bytes(reinterpret_cast<const uint8_t*>(at),size_t(h.p_memsz));
             if(lm_world3d::matchesBuildId(bytes,lyra_26703::buildId))im.profile=&lyra_26703::profile;
+            if(lm_world3d::matchesBuildId(bytes,lyra_26711::buildId))im.profile=&lyra_26711::profile;
             for(const auto& p:lm_world3d::profiles)if(lm_world3d::matchesBuildId(bytes,p.buildId))im.profile=&p;
         }
         return 1;
@@ -481,11 +504,11 @@ bool poseMoved(const PlayerPose& a,const PlayerPose& b){
         std::abs(std::remainder(a.yaw-b.yaw,360.f))>.45f||std::abs(a.pitch-b.pitch)>.45f;
 }
 void advanceTest(const Sample& s,uint64_t now){
-    if(!armed.load()||testFinished.load()||!inputCodeVerified||!setupTarget||!transformTarget||!profile||profile->name!="1.26.70.3")return;
+    if(!armed.load()||testFinished.load()||!inputCodeVerified||!setupTarget||!transformTarget||!profile||!cameraNative)return;
     {std::lock_guard lock(poseMutex);test.player=pose;}
     const bool playerOk=fresh(playerHeartbeat.load(),now,750)&&fresh(test.player.stamp,now,750)
         &&test.player.actor&&test.player.world&&dist(s.pos,test.player.pos)<12.f;
-    const bool valid=playerOk&&perspectiveTarget&&handTarget&&s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+0x9287794;
+    const bool valid=playerOk&&perspectiveTarget&&handTarget&&s.ok&&s.basis&&std::abs(dot(s.f,s.u))<.035f&&s.rp==trace.setupOwner&&trace.setupAt&&now>=trace.setupAt&&now-trace.setupAt<250&&trace.setupCaller==gameBase+cameraNative->setupReturn;
     // Multiple render callbacks can observe the same verified setup epoch.
     // Do not advance the state machine or refresh its heartbeat twice, and do
     // not treat a duplicate callback as a world change. All native guards stay.
@@ -634,7 +657,7 @@ void afterNativeTransform(uintptr_t output){
     test.pendingOutput=0;
     if(!pending||!active.load()||!armed.load()||testFinished.load()||!leafVerified||!translationStage())return;
     const auto now=millis();
-    if(trace.setupOwner!=test.owner||trace.setupCaller!=gameBase+0x9287794||now<test.lastRender||now-test.lastRender>250)return;
+    if(trace.setupOwner!=test.owner||trace.setupCaller!=gameBase+cameraNative->setupReturn||now<test.lastRender||now-test.lastRender>250)return;
     const auto& input=test.scratchA;
     static thread_local lyra_probe::ReadableMaps maps;
     Mat m{};
@@ -664,12 +687,12 @@ void afterNativeTransform(uintptr_t output){
 
 uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     resetThreadSession();
-    const bool siteA=caller==gameBase+0xad74d4c;
-    const bool siteB=caller==gameBase+0xad74fb8;
+    const bool siteA=caller==gameBase+cameraNative->setup+0x140;
+    const bool siteB=caller==gameBase+cameraNative->setup+0x3ac;
     if(!siteA&&!siteB)return b;
     auto& counter=siteA?setupTransformA:setupTransformB;
     const auto count=counter.fetch_add(1,std::memory_order_relaxed)+1;
-    const bool eligible=active.load()&&armed.load()&&!testFinished.load()&&inputCodeVerified&&test.start&&test.owner==trace.setupOwner&&trace.setupCaller==gameBase+0x9287794;
+    const bool eligible=active.load()&&armed.load()&&!testFinished.load()&&inputCodeVerified&&test.start&&test.owner==trace.setupOwner&&trace.setupCaller==gameBase+cameraNative->setupReturn;
     if(!eligible&&!armed.load()&&count!=1&&count%2400!=0&&siteA)return b;
     if(!eligible&& !armed.load() && count!=1&&count%2400!=0)return b;
     // Only seven known floats are read from game memory. The eighth in our
@@ -679,7 +702,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     Input input{};if(readable)std::copy(raw.begin(),raw.end(),input.begin());
     const bool valid=readable&&validQuat(input);
     if(count==1||count%2400==0)log("setup input site=%c calls=%llu valid=%d q=%.5f,%.5f,%.5f,%.5f xyz=%.3f,%.3f,%.3f",siteA?'A':'B',(unsigned long long)count,int(valid),input[0],input[1],input[2],input[3],input[4],input[5],input[6]);
-    if(siteA&&valid&&trace.setupCaller==gameBase+0x9287794){test.rawPos={input[4],input[5],input[6]};test.rawForward=forward(input);test.rawUp=up(input);test.rawValid=true;}
+    if(siteA&&valid&&trace.setupCaller==gameBase+cameraNative->setupReturn){test.rawPos={input[4],input[5],input[6]};test.rawForward=forward(input);test.rawUp=up(input);test.rawValid=true;}
     if(siteB&&valid&&positionCodeVerified){positionInput={input[4],input[5],input[6]};positionInputSetup=trace.setup;}
     if(!eligible)return b;
     const auto now=millis();
@@ -872,9 +895,10 @@ bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detou
     const bool exact=verify(im,rva,sig);
     // Dev3 found 15 direct BL references. Require the exact observed predecessor
     // RET + BL and both known in-Setup call sites, not a broad boundary bypass.
-    const bool knownTransform=rva==Transform70Rva&&
-        verify(im,rva-8,"C0 03 5F D6 8E CD 29 95")&&
-        verify(im,0xad74d48,"76 97 87 97")&&verify(im,0xad74fb4,"DB 96 87 97");
+    const bool knownTransform=cameraNative&&rva==cameraNative->transform&&
+        verify(im,rva-8,cameraNative->transformPredecessor)&&
+        verify(im,cameraNative->setup+0x134,cameraNative->callerA)&&
+        verify(im,cameraNative->setup+0x3a0,cameraNative->callerB);
     const bool boundary=entryBoundary(im,rva)||knownTransform;
     log("probe %s rva=0x%llx exact=%d boundary=%d",name,(unsigned long long)rva,int(exact),int(boundary));
     if(!exact||!boundary)return false;
@@ -1153,42 +1177,43 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
  active=ready.load()&&fadeRegistered;syncArmed();
 }
 void prepare(){
- auto im=locate();if(!im.profile||im.profile->name!="1.26.70.3")return;
+ auto im=locate();const auto* native=cameraProfile(im.profile);if(!native)return;
  configureIdentity(true);if(!runtime.load())return;
  runtimeStart();
  std::lock_guard lock(lifecycleMutex);if(ready.load()||!runtime.load())return;
  cameraStatus="Validating native camera signatures";
  lyra_probe::ReadableMaps maps;const bool mapsOk=maps.refresh(0);if(!mapsOk){cameraStatus="Readable maps unavailable";log("camera maps unavailable");return;}
-        profile=im.profile;gameBase=im.base;bool v66=profile->name=="1.26.66.1";
+        profile=im.profile;gameBase=im.base;cameraNative=native;const bool v66=false;
         forwardOffset=v66?0x1178:lyra_26703::cameraForward;
         upOffset=v66?0x1184:lyra_26703::cameraUp;
         basisVerified=v66?verify(im,0xb7d02a8,Basis66)&&verify(im,0xb7d02bc,"77 82 11 BD 67 86 11 BD 70 8A 11 BD")&&verify(im,0xb7d02cc,"71 8E 11 BD"):
-            verify(im,lyra_26703::cameraEvidenceRva,Basis70)&&verify(im,lyra_26703::cameraEvidenceRva+0x14,"77 8A 11 BD 67 8E 11 BD 70 92 11 BD")&&verify(im,lyra_26703::cameraEvidenceRva+0x24,"71 96 11 BD");
+            verify(im,(native->setup+0x47c),Basis70)&&verify(im,(native->setup+0x47c)+0x14,"77 8A 11 BD 67 8E 11 BD 70 92 11 BD")&&verify(im,(native->setup+0x47c)+0x24,"71 96 11 BD");
         log("profile=%s basis_verified=%d old_setup_exact=%d old_transform_exact=%d",profile->name.data(),int(basisVerified),int(v66&&verify(im,0xB7CFDC8,Setup66)),int(v66&&verify(im,0x9C75AA8,Transform66)));
-        matrixCodeVerified=!v66&&verify(im,0xad750c8,"80 08 20 1E 64 32 46 BD 67 BA 0E BD")&&
-            verify(im,0xad75168,"87 02 40 BD 67 FA 0E BD 87 06 40 BD 67 FE 0E BD");
+        matrixCodeVerified=!v66&&verify(im,native->setup+0x4bc,"80 08 20 1E 64 32 46 BD 67 BA 0E BD")&&
+            verify(im,native->setup+0x55c,"87 02 40 BD 67 FA 0E BD 87 06 40 BD 67 FE 0E BD");
         log("matrix writer signature=%d",int(matrixCodeVerified));
         // Both caller instructions pass a stack output and component+0x30 input.
         // The transform's final RET and the audited quaternion-load pattern must match.
         inputCodeVerified=!v66&&matrixCodeVerified&&
-            verify(im,0xad74d40,"F8 83 00 91 C1 C2 00 91 76 97 87 97")&&
-            verify(im,0xad74fac,"E0 83 00 91 C1 C2 00 91 DB 96 87 97")&&
-            verify(im,0x8f5ab90,"20 88 40 2D 23 08 20 1E 21 08 22 1E 60 08 20 1E")&&
-            verify(im,0x8f5ad00,"00 28 00 BD C0 03 5F D6");
+            verify(im,native->setup+0x134,native->callerA)&&
+            verify(im,native->setup+0x3a0,native->callerB)&&
+            verify(im,native->transform+0x70,"20 88 40 2D 23 08 20 1E 21 08 22 1E 60 08 20 1E")&&
+            verify(im,native->transform+0x1e0,"00 28 00 BD C0 03 5F D6");
         log("input caller and transform signature=%d",int(inputCodeVerified));
         // Full Dev8 runtime dump, 122 instructions through RET: no SP access,
         // calls or retained pointers. The post-call assembly wrapper is allowed
         // only for this exact leaf and the audited A caller.
-        leafVerified=inputCodeVerified&&verify(im,Transform70Rva,"28 00 80 52 E0 03 22 1E E1 03 22 1E 02 01 22 1E E3 03 22 1E 49 00 80 52 E4 03 22 1E 00 04 01 2D 00 01 22 1E E1 03 22 1E 02 0C 00 2D E2 03 22 1E E3 03 22 1E 04 00 02 2D E0 03 22 1E 04 01 22 1E 01 08 03 2D E1 03 22 1E E2 03 22 1E 03 00 04 2D E3 03 22 1E E0 03 22 1E 04 04 05 2D 04 01 22 1E 21 01 22 1E 02 0C 06 2D 00 10 07 2D 04 01 22 1E 20 88 40 2D 23 08 20 1E 21 08 22 1E 60 08 20 1E 21 08 22 1E 80 38 20 1E 00 38 21 1E 21 01 22 1E 00 00 00 BD 24 00 41 2D 22 0C 40 2D 20 08 20 1E 22 08 22 1E 00 08 24 1E 41 08 23 1E 20 28 20 1E 21 01 22 1E 00 04 00 BD 22 0C 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 1F 0C 00 B9 00 08 23 1E 41 08 21 1E 20 38 20 1E 21 01 22 1E 00 08 00 BD 24 00 41 2D 22 0C 40 2D 20 08 20 1E 22 08 22 1E 00 08 24 1E 41 08 23 1E 20 38 20 1E 21 01 22 1E 00 10 00 BD 20 00 40 BD 23 08 40 BD 22 08 20 1E 21 08 23 1E 40 08 20 1E 02 01 22 1E 21 08 23 1E 40 38 20 1E 00 38 21 1E 21 01 22 1E 00 14 00 BD 23 08 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 1F 1C 00 B9 00 08 23 1E 41 08 21 1E 20 28 20 1E 21 01 22 1E 00 18 00 BD 22 0C 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 00 08 23 1E 41 08 21 1E 20 28 20 1E 21 01 22 1E 00 20 00 BD 23 08 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 00 08 23 1E 41 08 21 1E 20 38 20 1E 21 01 22 1E 00 24 00 BD 20 08 40 2D 1F 40 03 F8 1F C0 02 F8 23 08 20 1E 21 08 22 1E 60 08 20 1E 03 01 22 1E 21 08 22 1E 08 F0 A7 52 08 3C 00 B9 60 38 20 1E 00 38 21 1E 00 28 00 BD C0 03 5F D6");
+        leafVerified=inputCodeVerified&&verify(im,native->transform,"28 00 80 52 E0 03 22 1E E1 03 22 1E 02 01 22 1E E3 03 22 1E 49 00 80 52 E4 03 22 1E 00 04 01 2D 00 01 22 1E E1 03 22 1E 02 0C 00 2D E2 03 22 1E E3 03 22 1E 04 00 02 2D E0 03 22 1E 04 01 22 1E 01 08 03 2D E1 03 22 1E E2 03 22 1E 03 00 04 2D E3 03 22 1E E0 03 22 1E 04 04 05 2D 04 01 22 1E 21 01 22 1E 02 0C 06 2D 00 10 07 2D 04 01 22 1E 20 88 40 2D 23 08 20 1E 21 08 22 1E 60 08 20 1E 21 08 22 1E 80 38 20 1E 00 38 21 1E 21 01 22 1E 00 00 00 BD 24 00 41 2D 22 0C 40 2D 20 08 20 1E 22 08 22 1E 00 08 24 1E 41 08 23 1E 20 28 20 1E 21 01 22 1E 00 04 00 BD 22 0C 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 1F 0C 00 B9 00 08 23 1E 41 08 21 1E 20 38 20 1E 21 01 22 1E 00 08 00 BD 24 00 41 2D 22 0C 40 2D 20 08 20 1E 22 08 22 1E 00 08 24 1E 41 08 23 1E 20 38 20 1E 21 01 22 1E 00 10 00 BD 20 00 40 BD 23 08 40 BD 22 08 20 1E 21 08 23 1E 40 08 20 1E 02 01 22 1E 21 08 23 1E 40 38 20 1E 00 38 21 1E 21 01 22 1E 00 14 00 BD 23 08 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 1F 1C 00 B9 00 08 23 1E 41 08 21 1E 20 28 20 1E 21 01 22 1E 00 18 00 BD 22 0C 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 00 08 23 1E 41 08 21 1E 20 28 20 1E 21 01 22 1E 00 20 00 BD 23 08 40 2D 20 0C 40 BD 20 08 20 1E 22 08 22 1E 21 08 40 BD 00 08 23 1E 41 08 21 1E 20 38 20 1E 21 01 22 1E 00 24 00 BD 20 08 40 2D 1F 40 03 F8 1F C0 02 F8 23 08 20 1E 21 08 22 1E 60 08 20 1E 03 01 22 1E 21 08 22 1E 08 F0 A7 52 08 3C 00 B9 60 38 20 1E 00 38 21 1E 00 28 00 BD C0 03 5F D6");
         log("full transform leaf fingerprint=%d instructions=122",int(leafVerified));
         if(!leafVerified){armed=false;log("Cinematic PoC unavailable: full leaf fingerprint mismatch");}
         // Dev6 dump: LDR D0,[X22,#0x40]; LDR S1,[X22,#0x48];
         // STR D0,[X26]; STR S1,[X19,#0x624]; X26=X19+0x61c.
-        positionCodeVerified=inputCodeVerified&&verify(im,0xad74e88,"C0 22 40 FD C1 4A 40 BD 40 03 00 FD 61 26 06 BD")&&verify(im,0xad74c88,"7A 72 18 91")&&verify(im,0xad74d3c,"36 21 AA 9B");
+        positionCodeVerified=inputCodeVerified&&verify(im,native->setup+0x27c,"C0 22 40 FD C1 4A 40 BD 40 03 00 FD 61 26 06 BD")&&verify(im,native->setup+0x7c,"7A 72 18 91")&&verify(im,native->setup+0x130,"36 21 AA 9B");
         log("native position writer signature=%d; read-only",int(positionCodeVerified));
         if(!inputCodeVerified){armed=false;log("Input PoC unavailable: exact input code not verified");}
 
- if(!basisVerified||!inputCodeVerified||!leafVerified||!positionCodeVerified){cameraStatus="Native camera signature rejected";log("camera fingerprints rejected");return;}
+ const bool setupCallerVerified=native->setupCaller.empty()||verify(im,native->setupReturn-20,native->setupCaller);
+ if(!basisVerified||!inputCodeVerified||!leafVerified||!positionCodeVerified||!setupCallerVerified){cameraStatus="Native camera signature rejected";log("camera fingerprints rejected");return;}
             auto installExact=[&](uintptr_t rva,std::string_view sig,void* detour,void** slot,void*& dst,const char* name){
                 if(!verify(im,rva,sig)){log("custom hook %s rejected: exact signature",name);return;}
                 auto* at=reinterpret_cast<void*>(im.base+rva);
@@ -1196,14 +1221,14 @@ void prepare(){
                 if(rc==0&&*slot){dst=at;log("custom hook %s installed rva=0x%llx",name,(unsigned long long)rva);}
                 else {if(rc==0)pl::memory::unhook(at,detour);log("custom hook %s failed rc=%d",name,rc);}
             };
-            installExact(0x7d4004c,"FD 7B BF A9 FD 03 00 91 00 04 40 F9 08 00 40 F9 08 55 42 F9 00 01 3F D6 08 00 40 F9 01 DD 41 F9 FD 7B C1 A8 20 00 1F D6",reinterpret_cast<void*>(&perspective),reinterpret_cast<void**>(&originalPerspective),perspectiveTarget,"GetPerspective");
-            installExact(0xadb9f2c,"FF C3 07 D1 EF 3B 15 6D ED 33 16 6D EB 2B 17 6D E9 23 18 6D FD 7B 19 A9 FC 6F 1A A9 FA 67 1B A9 F8 5F 1C A9 F6 57 1D A9 F4 4F 1E A9 FD 43 06 91 56 D0 3B D5 F7 03 03 2A F3 03 02 AA C8 16 40 F9",reinterpret_cast<void*>(&firstPersonHand),reinterpret_cast<void**>(&originalHand),handTarget,"FirstPersonHand");
+            installExact(native->perspective,"FD 7B BF A9 FD 03 00 91 00 04 40 F9 08 00 40 F9 08 55 42 F9 00 01 3F D6 08 00 40 F9 01 DD 41 F9 FD 7B C1 A8 20 00 1F D6",reinterpret_cast<void*>(&perspective),reinterpret_cast<void**>(&originalPerspective),perspectiveTarget,"GetPerspective");
+            installExact(native->hand,"FF C3 07 D1 EF 3B 15 6D ED 33 16 6D EB 2B 17 6D E9 23 18 6D FD 7B 19 A9 FC 6F 1A A9 FA 67 1B A9 F8 5F 1C A9 F6 57 1D A9 F4 4F 1E A9 FD 43 06 91 56 D0 3B D5 F7 03 03 2A F3 03 02 AA C8 16 40 F9",reinterpret_cast<void*>(&firstPersonHand),reinterpret_cast<void**>(&originalHand),handTarget,"FirstPersonHand");
 
  if(!perspectiveTarget||!handTarget){cameraStatus="Perspective/hand hook unavailable";return;}
- installProbe(im,Setup70Rva,Setup70,reinterpret_cast<void*>(&finder_setup_probe),&finder_setup_origin,setupTarget,"setup70");
- installProbe(im,Transform70Rva,Transform66,reinterpret_cast<void*>(&finder_transform_probe),&finder_transform_origin,transformTarget,"transform70");
+ installProbe(im,native->setup,Setup70,reinterpret_cast<void*>(&finder_setup_probe),&finder_setup_origin,setupTarget,"setup70");
+ installProbe(im,native->transform,Transform66,reinterpret_cast<void*>(&finder_transform_probe),&finder_transform_origin,transformTarget,"transform70");
  if(!setupTarget||!transformTarget){cameraStatus="Camera transform hook unavailable";return;}
- ready=true;active=runtime.load()&&fadeRegistered;cameraStatus=active.load()?"Ready":"Overlay unavailable";syncArmed();log("integrated exact 26.70.3 camera ready; default off");
+ ready=true;active=runtime.load()&&fadeRegistered;cameraStatus=active.load()?"Ready":"Overlay unavailable";syncArmed();log("integrated exact %s camera ready",profile->name.data());
 }
 void observe(void* p,float x,float y,float z,float pitch,float yaw,uintptr_t world){acceptPose(p,x,y,z,pitch,yaw,world);}
 void beforeRender(void* renderer){render(renderer);}

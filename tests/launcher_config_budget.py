@@ -20,7 +20,7 @@ invalidator = renderer.split("inline void invalidatePlayer26703(){", 1)[1].split
 assert "lastPlayerActor26703=0" in invalidator
 assert "lastPlayerTick=0" not in invalidator and "lastPlayerWorld=0" not in invalidator
 assert 'exact profile selected; full renderer' in renderer
-assert 'if(exact26703&&!selected)' in renderer
+assert 'if((exact26703||exact26711)&&!selected)' in renderer
 assert '0xd9fd320' in renderer and 'lyra_material26703::constructed' in renderer
 assert 'image.selected->name=="1.26.70.3"' in source
 assert not any(k.startswith(("lyricV2","lyricV3","lyricV4","lyricV5")) for k in keys)
@@ -166,7 +166,7 @@ assert 'playing&&cue.vocal&&lyricsOn_&&hudLyrics_' in source
 for k in cine: assert f'allSettings.set("{k}"' in ui
 assert 'lyra_camera::available()' in source and 'cineAvailable' in ui
 native=Path("src/LyraCinematic.cpp").read_text()
-assert 'im.profile->name!="1.26.70.3"' in native
+assert 'cameraProfile(im.profile)' in native and 'lyra_26711::profile' in native
 assert 'exactIdentity.load()&&value!=0' in native
 assert 'ready.load()&&requested.load()&&active.load()' in native
 assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineDynamicBars","cineInstrumentDirector","cineVisualSync"}.issubset(cine)
@@ -177,7 +177,7 @@ assert '"cineEnabled","Cinematic AFK View",20,' in source
 assert 'cineCompatible' in ui and 'lyra_camera::compatible()' in source
 assert 'Experimental Crossfade' not in source and 'Experimental crossfade' not in ui
 assert 'bool compatible(){return exactIdentity.load();}' in native
-assert 'configureIdentity(exact26703)' in renderer
+assert 'configureIdentity(exact26703||exact26711)' in renderer
 
 # 1.9.3 cinematic controls use the internal router and centralized defaults.
 defaults = Path("src/DefaultSettings.hpp").read_text()

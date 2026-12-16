@@ -15,6 +15,7 @@ inline Tier classify(uint64_t ramMiB,unsigned cores,std::string_view soc={}){
     if(ramMiB>=7000&&cores>=8&&socHint(soc)==Tier::High)return Tier::High;
     return Tier::Mid;
 }
+inline bool modernDefault(Tier tier,bool supported){return supported&&tier!=Tier::Low;}
 inline int qualityFloor(Tier tier){return tier==Tier::Low?2:tier==Tier::Mid?1:0;}
 inline int engineDefault(Tier tier){return static_cast<int>(tier);}
 }
