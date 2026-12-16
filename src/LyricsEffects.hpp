@@ -76,6 +76,15 @@ inline GlowProfile softGlow(float gain,float strength,int tier){
     return {2.5f+.8f*s*quality,std::clamp((.22f+.25f*s)*g,0.f,.65f)};
 }
 inline GlowProfile outerGlow(const GlowProfile& inner){return {inner.size*1.55f,inner.opacity*.26f};}
+// Block fonts have intentional one-cell gaps and corners. Keep the inner
+// glow under half a cell of expansion and budget it only on silhouette edges.
+inline GlowProfile pixelGlow(float gain,float strength,int tier){
+    const float s=std::clamp(strength,0.f,1.f),g=std::clamp(gain,0.f,2.f);
+    const float quality=1.f-.12f*float(std::clamp(tier,0,2));
+    return {1.24f+.30f*s*quality,std::clamp((.10f+.10f*s)*g,0.f,.28f)};
+}
+inline GlowProfile pixelHalo(const GlowProfile& inner){return {std::min(1.88f,inner.size+.24f),inner.opacity*.30f};}
+inline float centeredExpansion(float size,float cellWidth){return (size-1.f)*.5f*cellWidth;}
 inline float shadowOpacity(float coverage){return .78f*std::clamp(coverage,0.f,1.f);}
 enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8, Halo=16 };
 struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
@@ -94,16 +103,18 @@ inline size_t optionalRoom(size_t base,float frameMs,float quality,int tier=2){
     return size_t(float(room)*std::clamp(quality,.25f,1.f));
 }
 // One optional pass at a time; never reserve against base geometry.
-inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){
+inline Plan plan(unsigned wanted,size_t samples,size_t glowSamples,size_t particles,size_t room){
+    glowSamples=std::min(samples,glowSamples);
     Plan p;
     auto add=[&](unsigned mask,size_t cost){
         if((wanted&mask)&&cost>0&&cost<=room-p.quads){p.mask|=mask;p.quads+=cost;}
     };
-    add(Glow,samples);add(Split,samples*2);add(Trail,samples);add(Echo,samples);
-    if(p.mask&Glow)add(Halo,samples);
+    add(Glow,glowSamples);add(Split,samples*2);add(Trail,samples);add(Echo,samples);
+    if(p.mask&Glow)add(Halo,glowSamples);
     p.particles=std::min(particles,room-p.quads);p.quads+=p.particles;
     return p;
 }
+inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){return plan(wanted,samples,samples,particles,room);}
 // Choose sparse sampling instead of silently dropping every enabled pass
 // on large glyph meshes. Exact emission counts are still reserved afterwards.
 inline size_t passCost(unsigned mask){

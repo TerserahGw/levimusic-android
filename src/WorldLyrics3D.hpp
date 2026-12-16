@@ -375,8 +375,8 @@ inline bool currentPose26703(const Pose& view,int64_t now){
     return view.world==lastPlayerWorld.load()&&view.player==lastPlayerActor26703.load();
 }
 inline std::string currentLine,currentReading;
-struct Pixel{float x,y;uint8_t word=0,coverage=255,group=0;};
-struct GlyphMesh{std::vector<Pixel> pixels,outline;float width=0,scale=.011f;int firstWord=-1,wordCount=0;};
+struct Pixel{float x,y;uint8_t word=0,coverage=255,group=0,edge=1;};
+struct GlyphMesh{std::vector<Pixel> pixels,outline;float width=0,scale=.011f;int firstWord=-1,wordCount=0;bool blocky=false;};
 // Join independently rasterized tokens. A common pixel scale preserves
 // contours and every pixel carries its original local word index.
 inline GlyphMesh joinTimedMeshes(std::span<const GlyphMesh> tokens,int firstWord,bool spaced){
@@ -384,7 +384,14 @@ inline GlyphMesh joinTimedMeshes(std::span<const GlyphMesh> tokens,int firstWord
     if(tokens.empty())return out;
     out.scale=tokens.front().scale;out.firstWord=firstWord;out.wordCount=int(tokens.size());
     const float gap=spaced?.035f/std::max(.0001f,out.scale):0.f;
-    for(const auto& token:tokens){if(std::abs(token.scale-out.scale)>.00001f)return {};out.width+=token.width;}
+    out.blocky=true;
+    size_t pixels=0,outlines=0;
+    for(const auto& token:tokens){
+        if(std::abs(token.scale-out.scale)>.00001f)return {};
+        out.width+=token.width;out.blocky=out.blocky&&token.blocky;
+        pixels+=token.pixels.size();outlines+=token.outline.size();
+    }
+    out.pixels.reserve(pixels);out.outline.reserve(outlines);
     out.width+=gap*float(tokens.size()-1);
     float cursor=-out.width*.5f;
     for(size_t i=0;i<tokens.size();++i){
@@ -675,7 +682,7 @@ inline std::string latinDisplay(std::string_view s){
     return out;
 }
 inline std::vector<Pixel> glyphs(std::string_view text){
-    std::vector<Pixel> result;result.reserve(2200);
+    std::vector<Pixel> result;result.reserve(std::min<size_t>(512,text.size())*24);
     // Keep a long word on one mesh; clamp its scale at the panel level.
     for(int row=0;row<1&&!text.empty();++row){
         size_t n=std::min<size_t>(512,text.size());
@@ -685,13 +692,21 @@ inline std::vector<Pixel> glyphs(std::string_view text){
         for(size_t k=0;k<slice.size();++k){
             if(slice[k]==' '){++word;continue;}
             auto map=bitmap(slice[k]);
-            for(int y=0;y<7;++y)for(int x=0;x<5;++x)
-                if(map[y][x]=='#')result.push_back({left+float(k*6+x),float(row?-8:2)+float(6-y),word,255,uint8_t(std::min<size_t>(63,k))});
+            for(int y=0;y<7;++y)for(int x=0;x<5;++x){
+                if(map[y][x]!='#')continue;
+                const bool edge=x==0||x==4||y==0||y==6||map[y][x-1]!='#'||map[y][x+1]!='#'||map[y-1][x]!='#'||map[y+1][x]!='#';
+                result.push_back({left+float(k*6+x),float(row?-8:2)+float(6-y),word,255,uint8_t(std::min<size_t>(63,k)),uint8_t(edge)});
+            }
         }
         text.remove_prefix(n);
         while(!text.empty()&&text.front()==' ')text.remove_prefix(1);
     }
     return result;
+}
+inline GlyphMesh bitmapMesh(std::string_view text){
+    GlyphMesh mesh;
+    mesh.pixels=glyphs(text);mesh.width=float(text.size()*6);mesh.scale=.011f;mesh.blocky=true;
+    return mesh;
 }
 // Build two separate silhouettes: colored glyph coverage and an outer contour.
 // The dark contour only occupies empty cells beside a glyph, never each pixel.
@@ -887,7 +902,7 @@ struct Panel{
     bool directorDriven=false;
     bool explicitWordMap=false;
     std::array<float,4> wordCenters{};
-    bool reading=false,drawSelected=false,progressiveScript=false;
+    bool reading=false,drawSelected=false,progressiveScript=false,blocky=false;
     unsigned lastGlyphGroup=0;
     float glyphRevealWindow=0.f;
     unsigned fxMask=0,fxStride=1,exitFxMask=0,exitFxStride=1;
@@ -2733,6 +2748,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.facing=advancedMode?basis.forward*(-1.f):normalized(cam-panel.anchor);
             panel.right=advancedMode?basis.right:normalized({panel.facing.z,0,-panel.facing.x});
             panel.pixels=raster?(*meshes)[i].pixels:glyphs(parts[i]);
+            panel.blocky=!raster||(*meshes)[i].blocky;
             if(raster)panel.outline=(*meshes)[i].outline;
             if(panel.explicitWordMap){
                 std::array<float,4> left{1e9f,1e9f,1e9f,1e9f},right{-1e9f,-1e9f,-1e9f,-1e9f};
@@ -2790,7 +2806,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.visualAnchor=panel.anchor;panel.spawnPlayer=view.position;
                 panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=basePanel.spawnUp;
                 panel.facing=basePanel.facing;panel.right=basePanel.right;
-                panel.pixels=glyphs(readings[i]);panel.born=basePanel.born;
+                panel.pixels=glyphs(readings[i]);panel.blocky=true;panel.born=basePanel.born;
                 panel.revealPosition=basePanel.revealPosition;
                 scene.panels.push_back(std::move(panel));
             }
@@ -3576,11 +3592,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(!baseVisible||baseVisible>quadBudget-count)return;
         auto countOutline=[&](){
             size_t total=0;
-            if(typography!=3)for(size_t i=0;i<panel.outline.size();i+=panel.outlineStride)if(visiblePixel(panel.outline[i]))++total;
+            if(typography!=3&&panel.outlineStride)for(size_t i=0;i<panel.outline.size();i+=panel.outlineStride)if(visiblePixel(panel.outline[i]))++total;
             return total;
         };
         visible=baseVisible+countOutline();
-        if(cinematicLyrics&&visible>quadBudget-count){
+        if(visible>quadBudget-count){
             // Keep every base glyph cell; use only remaining room for outlines.
             for(unsigned stride=std::max(2U,panel.outlineStride+1);stride<=8&&visible>quadBudget-count;++stride){
                 panel.outlineStride=stride;visible=baseVisible+countOutline();
@@ -3636,20 +3652,23 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(scene.frameMs>55.f)mask&=~unsigned(lm_lyrics_fx::Trail);
             if(scene.frameMs>45.f&&scene.flightQuality<.60f)mask&=~unsigned(lm_lyrics_fx::Echo|lm_lyrics_fx::Split);
             auto sampleCount=[&](){
-                size_t samples=0;
+                std::pair<size_t,size_t> samples{};
                 for(size_t i=0;i<panel.pixels.size();i+=std::max(1U,panel.fxStride)){const auto& p=panel.pixels[i];
-                    if(panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f)++samples;
+                    if(panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f){
+                        ++samples.first;
+                        if(!panel.blocky||p.edge)++samples.second;
+                    }
                 }
                 return samples;
             };
             // Particle-only plans do not need to scan every glyph pixel.
-            size_t samples=mask?sampleCount():0;
+            auto samples=mask?sampleCount():std::pair<size_t,size_t>{};
             if(cinematicFx&&mask){
-                const auto stride=lm_lyrics_fx::cinematicStride(panel.fxStride,samples,mask,room>32?room-32:room);
+                const auto stride=lm_lyrics_fx::cinematicStride(panel.fxStride,samples.first,mask,room>32?room-32:room);
                 if(stride>panel.fxStride){panel.fxStride=stride;samples=sampleCount();}
             }
             const size_t desiredParticles=particles?(leaving?panel.exitFxParticles:size_t((fxQuality==0?3:fxQuality==1?7:fxQuality==2?12:18)*fxStrength*particleGain*lm_lyrics_motion::effectFraction(fxAdapt,lyricFlightFxStrength.load())*(1.f+.5f*vocalBurst(panel))*(cinematicFx?1.65f:1.f)+.5f)):0;
-            const auto plan=lm_lyrics_fx::plan(mask,samples,desiredParticles,room);
+            const auto plan=lm_lyrics_fx::plan(mask,samples.first,samples.second,desiredParticles,room);
             panel.fxMask=plan.mask;panel.fxParticles=plan.particles;count+=plan.quads;room-=plan.quads;
         };
         for(auto it=scene.panels.rbegin();it!=scene.panels.rend()&&room>0;++it)reserveFx(*it,false);
@@ -3698,6 +3717,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }};
         collect(scene.panels,0);collect(scene.previous,1);
     }
+    // Native tessellator color remains active across vertices: avoid redundant
+    // calls for consecutive cells with identical color and coverage.
+    std::array<float,4> lastColor{};bool colorKnown=false;
+    auto setLyricColor=[&](float r,float g,float b,float a){
+        const std::array<float,4> next{r,g,b,a};
+        if(!colorKnown||next!=lastColor){tessColor(tess,r,g,b,a);lastColor=next;colorKnown=true;}
+    };
     auto draw=[&](Panel& panel,float alpha,float lift,bool leaving=false){
         alpha*=playbackOpacity;
         if(alpha<=0.f)return;
@@ -3911,8 +3937,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float divisor=float(std::max(1U,panel.lastGlyphGroup));
             for(size_t i=0;i<waveLifts.size();++i)waveLifts[i]=lm_lyrics_fx::frequencyWave(position*.001f+panel.partIndex*.13f,std::min(1.f,float(i)/divisor),rb,rm,rt,strength);
         }
-        auto glowProfile=lm_lyrics_fx::softGlow(glowGain+expression.glow,effectGain,panel.detailTier);
-        if(cinematicFx){glowProfile.size*=1.22f;glowProfile.opacity=std::min(.8f,glowProfile.opacity*1.3f);}
+        auto glowProfile=panel.blocky?lm_lyrics_fx::pixelGlow(glowGain+expression.glow,effectGain,panel.detailTier):
+            lm_lyrics_fx::softGlow(glowGain+expression.glow,effectGain,panel.detailTier);
+        if(cinematicFx){
+            glowProfile.size*=panel.blocky?1.04f:1.22f;
+            glowProfile.opacity=std::min(panel.blocky?.32f:.8f,glowProfile.opacity*(panel.blocky?1.12f:1.3f));
+        }
+        const auto haloProfile=panel.blocky?lm_lyrics_fx::pixelHalo(glowProfile):lm_lyrics_fx::outerGlow(glowProfile);
         const bool persistentGlow=lyricFxGlow.load();
         std::array<lm_lyrics_animation::WordMotion,4> vocalMotion{};
         if(!leaving&&layered&&panel.explicitWordMap&&panel.wordCount>1&&!panel.reading){
@@ -3954,15 +3985,25 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto gradientEnd=fxMode==2?lm_lyrics_fx::mix(lyricTint(panel.partIndex+1,1),lm_lyrics_fx::colorChoice(3),.55f):colorB;
         const float wordAlpha=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
         const float gradientWidth=cinematicLyrics?std::max(1.f,panel.cineGlyphWidth):panel.width/std::max(baseScale/ordinaryFactor,.0001f);
-        for(int pass=0;pass<2;++pass){
-            const bool outline=pass==0;
-            if(outline&&typography==3)continue;
+        // Composite effects first, then outline, then untouched foreground.
+        // A later pixel's oversized glow must never paint over earlier ink.
+        for(int pass=0;pass<3;++pass){
+            const bool effects=pass==0,outline=pass==1;
+            if(effects&&!panel.fxMask)continue;
+            if(outline&&(typography==3||!panel.outlineStride||panel.outline.empty()))continue;
             const Vec3 shadowShift=outline&&typography==1?right*(scale*.95f)-up*(scale*1.25f):Vec3{};
-            const auto origin=anchor-cam+up*(lift-(cinematicLyrics?panel.cineGlyphCenterY:panel.glyphCenterY)*scale)-right*(cinematicLyrics?panel.cineGlyphCenterX*scale:0.f)+drawFacing*(outline?0.f:.001f)+shadowShift;
+            const auto origin=anchor-cam+up*(lift-(cinematicLyrics?panel.cineGlyphCenterY:panel.glyphCenterY)*scale)-right*(cinematicLyrics?panel.cineGlyphCenterX*scale:0.f)+drawFacing*(effects?-.004f:outline?0.f:.001f)+shadowShift;
             const auto& pixels=outline?panel.outline:panel.pixels;
             for(size_t pixelIndex=0;pixelIndex<pixels.size();++pixelIndex){
                 if(outline&&(!panel.outlineStride||pixelIndex%panel.outlineStride!=0))continue;
                 const auto& p=pixels[pixelIndex];
+                unsigned pixelMask=0;
+                if(effects){
+                    if(!lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride))continue;
+                    pixelMask=panel.fxMask;
+                    if(panel.blocky&&!p.edge)pixelMask&=~unsigned(lm_lyrics_fx::Glow|lm_lyrics_fx::Halo);
+                    if(!pixelMask)continue;
+                }
                 const float reveal=panel.frameWordAlpha[p.word];
                 if(reveal<=0.f)continue;
                 const auto& group=groups[std::min<size_t>(p.group,groups.size()-1)];
@@ -4019,27 +4060,34 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     for(auto vertex:{bl,br,tr,tl})tessVertex(tess,vertex.x,vertex.y,vertex.z);
                 };
                 if(layered&&leaving&&exitStyle==3){const float disperse=exitProgress*exitProgress*.25f*float(lyricV2ExitStrength.load())*.01f*motionDamping;const float seed=float(pixelIndex%127)*2.39996f;location=location+right*(std::sin(seed)*disperse)+up*(std::cos(seed)*disperse);}
-                if(!outline&&panel.fxMask&&lm_lyrics_fx::samplePixel(pixelIndex,panel.fxStride)){
+                if(effects){
                     const Vec3 behind=location-drawFacing*.003f;
                     const float splitOffset=cinematicFxScale?cineFx.split*(.5f+.5f*effectGain*splitGain):(.035f+.035f*fxStrength*splitGain)*ordinaryFactor;
                     const Vec3 trailOffset=cinematicFxScale?right*(-cineFx.trail)-up*(cineFx.trail*.28f):panel.trailDelta*(trailGain*ordinaryFactor);
                     auto emit=[&](Vec3 at,lm_lyrics_fx::Color color,float a,float size=1.f){
-                        tessColor(tess,color[0],color[1],color[2],std::clamp(a,0.f,1.f));wordQuad(at,size*wordScale);
+                        setLyricColor(color[0],color[1],color[2],std::clamp(a,0.f,1.f));wordQuad(at,size*wordScale);
                     };
-                    if(panel.fxMask&lm_lyrics_fx::Echo)emit(location+right*(p.x*scale*.16f*impact)+up*(p.y*scale*.16f*impact)-drawFacing*.004f,tint,opacity*effectGain*.45f*impact,1.25f);
-                    if(panel.fxMask&lm_lyrics_fx::Halo){const auto halo=lm_lyrics_fx::outerGlow(glowProfile);const float offset=(halo.size-1.f)*.5f*scale;emit(location+drawFacing*.003f-right*offset+up*offset,tint,opacity*effectGain*halo.opacity*(persistentGlow?1.f:impact),halo.size);}
-                    if(panel.fxMask&lm_lyrics_fx::Glow){const float offset=(glowProfile.size-1.f)*.5f*scale;emit(location+drawFacing*.002f-right*offset+up*offset,lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.24f),opacity*effectGain*glowProfile.opacity*(persistentGlow?1.f:impact),glowProfile.size);}
-                    if(panel.fxMask&lm_lyrics_fx::Split){
+                    if(pixelMask&lm_lyrics_fx::Echo)emit(location+right*(p.x*scale*.16f*impact)+up*(p.y*scale*.16f*impact)-drawFacing*.004f,tint,opacity*effectGain*.45f*impact,1.25f);
+                    auto glowAt=[&](const lm_lyrics_fx::GlowProfile& g,lm_lyrics_fx::Color color,float depth){
+                        // Expand about the actual rotated and scaled cell center.
+                        const float offset=lm_lyrics_fx::centeredExpansion(g.size,scale*wordScale*.98f);
+                        emit(location+drawFacing*depth-wordRight*offset+wordUp*offset,color,
+                            opacity*effectGain*g.opacity*(persistentGlow?1.f:impact),g.size);
+                    };
+                    if(pixelMask&lm_lyrics_fx::Halo)glowAt(haloProfile,tint,-.002f);
+                    if(pixelMask&lm_lyrics_fx::Glow)glowAt(glowProfile,lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.24f),-.001f);
+                    if(pixelMask&lm_lyrics_fx::Split){
                         emit(behind-right*splitOffset,{1.f,.18f,.34f},opacity*effectGain*.70f*(lyricFxSplit.load()?1.f:impact));
                         emit(behind+right*splitOffset,{.15f,.90f,1.f},opacity*effectGain*.70f*(lyricFxSplit.load()?1.f:impact));
                     }
-                    if(panel.fxMask&lm_lyrics_fx::Trail){
+                    if(pixelMask&lm_lyrics_fx::Trail){
                         emit(location+trailOffset+drawFacing*.001f,lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.20f),opacity*effectGain*.65f,1.15f);
                     }
+                    continue;
                 }
                 const auto ink=outline?(typography==2?lm_lyrics_fx::mix(tint,{.35f,.18f,.80f},.48f):lm_lyrics_fx::Color{0.f,0.f,0.f}):tint;
-                tessColor(tess,ink[0],ink[1],ink[2],opacity);
-                wordQuad(location+(!outline&&(panel.fxMask&(lm_lyrics_fx::Glow|lm_lyrics_fx::Trail))?drawFacing*.004f:Vec3{}),wordScale);
+                setLyricColor(ink[0],ink[1],ink[2],opacity);
+                wordQuad(location,wordScale);
             }
         }
         if(panel.visualSegments){
@@ -4063,11 +4111,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(std::max<size_t>(1,panel.visualSegments-1)));
                 if(panel.visualLayers>1){
                     const Vec3 halo=n*2.6f;
-                    tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.23f*instrumentGain*fxStrength,0.f,1.f));
+                    setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*.23f*instrumentGain*fxStrength,0.f,1.f));
                     for(auto vertex:{a-halo,b-halo,b+halo,a+halo})tessVertex(tess,vertex.x,vertex.y,vertex.z);
                 }
                 if(cinematicLyrics)tint=lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.20f);
-                tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*fade*.85f*instrumentGain,0.f,1.f));
+                setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*.85f*instrumentGain,0.f,1.f));
                 for(auto vertex:{a-n,b-n,b+n,a+n})tessVertex(tess,vertex.x,vertex.y,vertex.z);
             }
         }
@@ -4082,7 +4130,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const float radiusY=cinematicFxScale?cineFx.particleY*spread:radius;
             const Vec3 at=anchor-cam+right*(std::cos(angle)*radiusX)+up*(lift+std::sin(angle)*radiusY+(cinematicFxScale?cineFx.lift:.18f)*p)+drawFacing*.002f;
             const auto tint=lm_lyrics_fx::mix(lm_lyrics_fx::mix(colorA,colorB,float(i%5)*.25f),lm_lyrics_fx::white,sparkle*.55f);
-            tessColor(tess,tint[0],tint[1],tint[2],std::clamp(alpha*effectGain*(.8f+.3f*sparkle)*std::sin(p*3.14159265f),0.f,1.f)*(leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f));
+            setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*effectGain*(.8f+.3f*sparkle)*std::sin(p*3.14159265f),0.f,1.f)*(leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f));
             quad(at,cinematicFxScale?cineFx.particleSize/std::max(scale,.0001f):std::clamp(.018f*ordinaryFactor/std::max(scale,.0001f),.6f,4.f));
         }
     };
@@ -4137,7 +4185,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(const auto& p:mesh.pixels){
                 const Vec3 tl=origin+previewBasis.right*(p.x*scale)+previewBasis.up*(p.y*scale);
                 const auto tr=tl+previewBasis.right*(scale*.98f),bl=tl-previewBasis.up*(scale*.98f),br=tr-previewBasis.up*(scale*.98f);
-                tessColor(tess,.80f,.86f,.96f,opacity*playbackOpacity*float(p.coverage)/255.f);
+                setLyricColor(.80f,.86f,.96f,opacity*playbackOpacity*float(p.coverage)/255.f);
                 for(auto v:{bl,br,tr,tl})tessVertex(tess,v.x,v.y,v.z);
             }
             cursor+=(mesh.width*mesh.scale+.035f)*fit;

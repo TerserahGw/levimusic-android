@@ -291,6 +291,37 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     auto parts=lm_world3d::unicodeParts(line,words,characters,groupWords,phrase);
     if(!timedGroups.empty()){parts.clear();for(const auto& g:timedGroups)for(const auto& token:g.tokens)parts.push_back(token);}
     if(parts.empty())return false;
+    const bool minecraft=font==0;
+    auto hasUnicode=[](std::string_view v){return std::any_of(v.begin(),v.end(),[](unsigned char c){return c>=128;});};
+    auto mergeTimed=[&](){
+        if(timedGroups.empty())return !result.empty();
+        std::vector<lm_world3d::GlyphMesh> merged;merged.reserve(timedGroups.size());
+        size_t at=0;
+        for(const auto& group:timedGroups){
+            auto mesh=lm_world3d::joinTimedMeshes(std::span<const lm_world3d::GlyphMesh>(result).subspan(at,group.tokens.size()),group.first,group.spaced);
+            if(mesh.pixels.empty()){result.clear();return false;}
+            merged.push_back(std::move(mesh));at+=group.tokens.size();
+        }
+        result=std::move(merged);return true;
+    };
+    // The native 5x7 font needs no Android Paint, Canvas or bitmap when all
+    // parts are Latin. Keep the fast path free of graphics JNI allocations.
+    if(minecraft&&std::none_of(parts.begin(),parts.end(),hasUnicode)){
+        result.reserve(parts.size());
+        for(const auto& part:parts)result.push_back(lm_world3d::bitmapMesh(part));
+        if(std::all_of(result.begin(),result.end(),[](const auto& m){return !m.pixels.empty();}))return mergeTimed();
+        result.clear();
+    }
+    // Mixed-script timed groups must use one raster grid, otherwise joining
+    // a Latin bitmap and a Unicode fallback with different scales drops the line.
+    std::vector<uint8_t> uniformRaster(parts.size(),0);
+    if(minecraft){
+        size_t at=0;
+        for(const auto& group:timedGroups){
+            const bool complex=std::any_of(group.tokens.begin(),group.tokens.end(),hasUnicode);
+            for(size_t i=0;i<group.tokens.size();++i)uniformRaster[at++]=uint8_t(complex);
+        }
+    }
     if(env->PushLocalFrame(48)<0){clearException(env,"font local frame");return false;}
     struct FontFrame{JNIEnv* env;~FontFrame(){env->PopLocalFrame(nullptr);}} frame{env};
     jclass paintClass=env->FindClass("android/graphics/Paint");
@@ -325,7 +356,6 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
        !measure||!textWidths||!faceCreate||!bitmapCreate||!getPixels||!recycle||
        !canvasCtor||!draw||!configField)return false;
     jobject config=env->GetStaticObjectField(configClass,configField);
-    const bool minecraft=font==0;
     const bool unicodeLine=std::any_of(line.begin(),line.end(),[](unsigned char c){return c>=128;});
     // Latin was sampled at 36 cells/em; use 60 for HD, and keep existing Unicode density.
     const float rasterEm=minecraft||compactRaster?72.f:hdTier>=2?80.f:hdTier==1?72.f:unicodeLine?72.f:60.f;
@@ -349,17 +379,15 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
         if(old)env->DeleteLocalRef(old);
     }
     bool ok=config&&paint&&face&&unicodeFace&&!clearException(env,"world font setup");
-    for(const auto& part:parts){
+    for(size_t partIndex=0;partIndex<parts.size();++partIndex){
         if(!ok)break;
-        const bool complex=std::any_of(part.begin(),part.end(),
-            [](unsigned char ch){return ch>=128;});
+        const auto& part=parts[partIndex];
+        const bool complex=hasUnicode(part);
+        const bool uniform=minecraft&&uniformRaster[partIndex];
         // Latin glyphs use the blocky 5x7 world font itself. Android's
         // monospace Typeface is antialiased and never looks like Minecraft.
-        if(minecraft&&!complex){
-            lm_world3d::GlyphMesh mesh;
-            mesh.pixels=lm_world3d::glyphs(part);
-            mesh.width=float(part.size()*6);
-            mesh.scale=.011f;
+        if(minecraft&&!complex&&!uniform){
+            auto mesh=lm_world3d::bitmapMesh(part);
             if(!mesh.pixels.empty()){result.push_back(std::move(mesh));continue;}
         }
         if(minecraft){
@@ -394,7 +422,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                 else {
                     std::vector<uint8_t> alpha(rgba.size());
                     for(size_t i=0;i<rgba.size();++i)alpha[i]=uint8_t(uint32_t(rgba[i])>>24);
-                    const int sampleStep=minecraft?(complex?4:2):hdStep;
+                    const int sampleStep=minecraft?((complex||uniform)?4:2):hdStep;
                     std::vector<float> ends;
                     if(lm_lyrics_glyphs::independentRun(part)){
                         const jsize length=env->GetStringLength(text);
@@ -413,7 +441,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
                         }
                     }
                     mesh=lm_world3d::rasterMesh(alpha,width,height,baseline,sampleStep,ends);
-                    if(minecraft&&complex)mesh.outline.clear();
+                    if(minecraft&&(complex||uniform))mesh.outline.clear();
                     mesh.scale*=2.f/3.f*(minecraft?1.f:72.f/rasterEm); // preserve apparent world size
                     if(mesh.pixels.empty())ok=false;
                 }
@@ -437,14 +465,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     env->DeleteLocalRef(paintClass);
     if(clearException(env,"world font cleanup"))ok=false;
     if(!ok||result.size()!=parts.size())result.clear();
-    if(!result.empty()&&!timedGroups.empty()){
-        std::vector<lm_world3d::GlyphMesh> merged;size_t at=0;
-        for(const auto& group:timedGroups){
-            auto mesh=lm_world3d::joinTimedMeshes(std::span<const lm_world3d::GlyphMesh>(result).subspan(at,group.tokens.size()),group.first,group.spaced);
-            if(mesh.pixels.empty()){result.clear();return false;}merged.push_back(std::move(mesh));at+=group.tokens.size();
-        }
-        result=std::move(merged);
-    }
+    if(!result.empty()&&!mergeTimed())return false;
     if(!minecraft&&!compactRaster&&!result.empty()){
         size_t total=0,largest=0;
         for(const auto& m:result){const size_t n=m.pixels.size()+m.outline.size();total+=n;largest=std::max(largest,n);}

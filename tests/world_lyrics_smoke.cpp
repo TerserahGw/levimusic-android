@@ -67,6 +67,12 @@ int main(){
     assert(latinDisplay("yomi \xe6\x97\xa5\xe6\x9c\xac") == "yomi ");
     assert(latinDisplay("\xe6\x97\xa5\xe6\x9c\xac").find('?')==std::string::npos);
     assert(!glyphs("lirik").empty());
+    const auto block=bitmapMesh("HELLO");
+    assert(block.blocky&&block.scale==.011f&&block.pixels.size()==glyphs("HELLO").size());
+    const std::array<GlyphMesh,2> blockPair{bitmapMesh("ONE"),bitmapMesh("TWO")};
+    const auto blockPhrase=joinTimedMeshes(blockPair,2,true);
+    assert(blockPhrase.blocky&&blockPhrase.firstWord==2&&blockPhrase.wordCount==2);
+    assert(blockPhrase.pixels.size()==blockPair[0].pixels.size()+blockPair[1].pixels.size());
     assert(matchesPattern({reinterpret_cast<const uint8_t*>("\xEE\x0F\x16\xFC"),4}, "EE 0F ? FC"));
     assert(!matchesPattern({reinterpret_cast<const uint8_t*>("\xEE\x0F\x16\xFC"),4}, "EE 0F 17 FC"));
     auto id=profiles[0].buildId;
@@ -523,6 +529,7 @@ int main(){
     publish("EFFECTS",0,5000,1000,false,{}, {},0,{},"fx fixture");
     renderHook(renderer.data(),screen.data(),nullptr);
     assert(!scene.panels.empty()&&scene.panels.front().fxMask!=0&&scene.panels.front().fxParticles>0);
+    assert(scene.panels.front().blocky);
     assert(declared<=32000*4);
     auto& fxPanel=scene.panels.front();
     fxPanel.trailReady=true;fxPanel.trailStamp=nowMs();

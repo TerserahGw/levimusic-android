@@ -27,6 +27,19 @@ int main(){
  assert(vocalSparkle(-1,300)==0&&vocalSparkle(80,300)>0&&std::abs(vocalSparkle(500,300))<.0001f);
  for(int tier=0;tier<3;++tier){auto glow=softGlow(2.f,1.f,tier);assert(glow.size>=2.5f&&glow.size<=3.3f&&glow.opacity<=.65f);}
  assert(softGlow(1.f,1.f,2).size<softGlow(1.f,1.f,0).size);
+ for(int tier=0;tier<3;++tier){
+  const auto inner=pixelGlow(2.f,1.f,tier),outer=pixelHalo(inner);
+  assert(inner.size>=1.f&&inner.size<=1.55f&&inner.opacity<=.28f);
+  assert(outer.size>inner.size&&outer.size<=1.88f&&outer.opacity<inner.opacity);
+  const float cell=.018f,offset=centeredExpansion(inner.size,cell);
+  assert(std::abs(-offset+cell*inner.size*.5f-cell*.5f)<.00001f);
+ }
+ for(size_t room=0;room<300;++room){
+  const auto p=plan(Glow|Halo|Split,40,12,3,room);
+  assert(p.quads<=room);
+  assert(p.quads==((p.mask&Glow)?12:0)+((p.mask&Halo)?12:0)+((p.mask&Split)?80:0)+p.particles);
+ }
+ assert(plan(Glow|Halo,40,0,0,100).mask==0);
  assert(shadowOpacity(0.f)==0.f&&shadowOpacity(1.f)<1.f);
  assert(frequencyWave(.25f,.3f,0,0,0,1)==0.f);
  assert(frequencyWave(.25f,.3f,1,0,0,1)!=frequencyWave(.25f,.3f,0,1,0,1));
