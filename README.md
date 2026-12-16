@@ -16,12 +16,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.5 Beta1
+## 1.9.5 Stable
 
 - Android ARM64 native profile for Minecraft Bedrock 1.26.71.1, including Cinematic AFK View.
 - Pixel-preserving Minecraft-style lyric glow, correct effect layering and centered glow geometry.
 - Mixed-script timed lyric raster fixes, outline-budget fallback and reduced unnecessary font and renderer work.
 - Adaptive Modern UI default on supported Minecraft profiles for suitable devices.
+
+[1.9.5 changelog](release-notes/v1.9.5.md)
 
 ## Cosmos — 1.9.4
 
@@ -49,7 +51,7 @@ Do not install both packages at once. No Bridge APK or pairing is required. Back
 | Requirement | Supported |
 | --- | --- |
 | Platform | Android ARM64 (arm64-v8a) |
-| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.5 Beta1) |
+| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.5 Stable) |
 | Cinematic AFK View | Exact 1.26.70.3 and 1.26.71.1 profiles; experimental |
 
 Native visual features depend on the matching Minecraft binary. Modified or unsupported builds may fall back to reduced functionality. Modern UI availability depends on the native profile and device tier. On supported builds, its default is selected adaptively; Classic remains available as a setting and as a fallback if WebView cannot open. Online playback and lyric availability depend on the source.

@@ -1,4 +1,4 @@
-# Aurelis Lyra — Feature Guide (1.9.4)
+# Aurelis Lyra — Feature Guide (1.9.5)
 
 Lyra is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
@@ -51,7 +51,7 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 - Flight Stabilizer presets: Custom, Responsive, Balanced and Cinematic. Custom strength is adjustable from 0–100% (default 80%).
 - Universal motion stabilization, speed-adaptive angular, vertical, turn and depth damping, render-frame prediction and smooth recovery help reduce movement-induced jitter. Packed-page reservation, third-person framing and bounded final projection correction reduce abrupt layout changes in supported tracking modes.
 - Independent depth, spacing and vertical spread controls refine the flight composition across first person and both third-person perspectives. Camera Follow uses camera-relative packing; Player and Elastic Follow retain world-relative motion with bounded trajectory lead. World Anchored retains its fixed positions.
-- Guarded read-only native camera and Elytra detection uses the verified Minecraft 1.26.66.1 and 1.26.70.3 binaries. Other builds use existing estimates and fallback behavior. The synchronized render pose, continuous high-speed position estimate, glide-aware depth and recovery reduce tick-induced jitter without moving World Anchored lyrics. Diagnostic logging is available. These flight stabilization settings are separate from the optional Cinematic AFK View.
+- Guarded read-only native camera and Elytra detection uses the verified Minecraft 1.26.66.1, 1.26.70.3 and 1.26.71.1 binaries. Other builds use existing estimates and fallback behavior. The synchronized render pose, continuous high-speed position estimate, glide-aware depth and recovery reduce tick-induced jitter without moving World Anchored lyrics. Diagnostic logging is available. These flight stabilization settings are separate from the optional Cinematic AFK View.
 
 ### HUD Karaoke & Capsule Highlight
 
@@ -71,7 +71,7 @@ The music HUD has six themes, size and position controls, and optional cover, ar
 
 Native camera orientation is approximate; player and blocks may occlude world text. Shader bloom, terrain-aware occlusion and asynchronous FFT are not included. Test visual quality and frame rate on the exact device and game build.
 
-On the supported Modern UI profile, fresh defaults depend on the device tier: Classic for Low, Modern Lite for Medium and Modern Full for High. Other builds default to Classic. Existing renderer settings are retained. Settings organize playback, HUD lyrics, 3D lyrics, flight/motion, visual effects, interface and engine/connection/keybind controls. Modern UI provides settings search and section reset. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
+On supported Modern UI profiles, fresh defaults depend on the device tier: Classic for Low, Modern Lite for Medium and Modern Full for High. Other builds default to Classic. Existing renderer settings are retained. Settings organize playback, HUD lyrics, 3D lyrics, flight/motion, visual effects, interface and engine/connection/keybind controls. Modern UI provides settings search and section reset. Horizontal scrolling and transparent edge masks preserve the ambient background. Sliders require deliberate horizontal movement or plus/minus controls instead of changing on a vertical swipe.
 
 Settings, playlists and histories are stored locally. Keep backups before updating. For build and release history, see [GitHub Releases](https://github.com/TerserahGw/levimusic-android/releases).
 
@@ -88,20 +88,25 @@ Settings, playlists and histories are stored locally. Keep backups before updati
 - The aurora is simulated geometry, not a true volumetric shader. Actual in-game rendering, depth behavior, frame pacing and native sky/time-of-day integration require separate verification; no time-of-day adaptation is claimed.
 - Capsule line splitting preserves UTF-8 offsets for karaoke and estimates untimed part transitions by codepoint count, rather than UTF-8 byte count.
 
+## 1.9.5
+
+- Audited native profile for Minecraft 1.26.71.1, with compatible Cinematic AFK View and adaptive Modern UI defaults.
+- Minecraft-style 3D lyric glow preserves pixel glyph geometry; mixed-script lyric rasterization and visual budget fallback are improved.
+
 ## Cosmos (1.9.4)
 
 - Realistic and Classic Aurora modes have separate contextual controls. Realistic mode exposes intensity, thickness, length, width, speed, waves, rays, layers, glow, opacity, colors, music response, volume, seed, distance, altitude, height and density.
 - Realistic Aurora uses layered geometry with two-sided visibility; it is not a raymarched volumetric shader.
 - World and Classic deep-space, meteor and constellation modes; astronomical mode uses catalog star directions and observer latitude/longitude and sky-time controls. Milky Way, constellation names, line opacity and thickness, and star brightness are configurable.
 - Astronomical line clipping, angular visibility prioritization and geometry reservations help keep visible lines and stars stable under camera turns and budget pressure.
-- Cinematic AFK View remains an optional, experimental, music-aware camera experience on the audited Minecraft 1.26.70.3 profile only; disabled by default. Camera coverage and terrain loading remain limited by the game.
+- Cinematic AFK View remains an optional, experimental, music-aware camera experience on the audited Minecraft 1.26.70.3 and 1.26.71.1 profiles only; disabled by default. Camera coverage and terrain loading remain limited by the game.
 
 ## Compatibility and upgrade
 
-Exact audited ARM64 Minecraft 1.26.70.3 support joins the existing 1.26.52, 1.26.60, 1.26.62.1 and 1.26.66.1 native profiles. Native bindings fail closed on incompatible binaries. No game library is bundled.
+Exact audited ARM64 Minecraft 1.26.70.3 and 1.26.71.1 support joins the existing 1.26.52, 1.26.60, 1.26.62.1 and 1.26.66.1 native profiles. Native bindings fail closed on incompatible binaries. No game library is bundled.
 
 Keep a backup of settings, playlists and downloads before upgrading. LMPL3 reads older library formats, but older builds cannot read LMPL3. Bridge-private files and unsupported IDs are not automatically migrated. Live provider availability, Minecraft profile support and real-device performance are not guaranteed by host tests.
 
 ## Camera Settings (1.9.3)
 
-On the exact audited Minecraft 1.26.70.3 profile, Camera Settings is a top-level category in Classic and Modern UI, with Cinematic AFK, Camera Movement, Music Reactivity, Smart Shot Director, Cinematic Lyrics, Transitions & Bars and Stabilization pages. Cinematic AFK View remains experimental and off by default. The navigation changes preserve existing setting keys and ranges. 3D effects are grouped with 3D lyrics and atmosphere settings with Environment Visual.
+On the exact audited Minecraft 1.26.70.3 and 1.26.71.1 profiles, Camera Settings is a top-level category in Classic and Modern UI, with Cinematic AFK, Camera Movement, Music Reactivity, Smart Shot Director, Cinematic Lyrics, Transitions & Bars and Stabilization pages. Cinematic AFK View remains experimental and off by default. The navigation changes preserve existing setting keys and ranges. 3D effects are grouped with 3D lyrics and atmosphere settings with Environment Visual.
