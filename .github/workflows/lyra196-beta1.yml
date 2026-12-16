@@ -292,7 +292,7 @@ jobs:
           html_bytes = len(html.encode("utf-8"))
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Beta6 adds eight internal camera controls (about 1 KB); retain a hard cap.
-          assert html_bytes < 196000, f"Modern UI size {html_bytes} exceeds 196000-byte budget"
+          assert html_bytes < 200000, f"Modern UI size {html_bytes} exceeds 200000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
