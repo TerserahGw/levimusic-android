@@ -14,7 +14,7 @@ assert meta["format"] == 4 and meta["version"] == version
 assert meta["id"] == "github.com/TerserahGw/Aurelis-Lyra"
 entry, = meta["variants"][""]
 assert entry["side"] == "client" and entry["platform"] == "android-arm64"
-assert entry["deps"]["github.com/LiteLDev/minecraft"] == "1.26.52 || 1.26.60 || 1.26.62-patch.1 || 1.26.66-patch.1 || 1.26.70-patch.3"
+assert entry["deps"]["github.com/LiteLDev/minecraft"] == "1.26.52 || 1.26.60 || 1.26.62-patch.1 || 1.26.66-patch.1 || 1.26.70-patch.3 || 1.26.71-patch.1"
 asset, = entry["assets"]
 assert asset["type"] == "mcmod"
 assert asset["urls"][0].replace("{{version}}", version).endswith(f"/v{version}/Aurelis-Lyra-{version}-arm64-v8a.mcmod")
