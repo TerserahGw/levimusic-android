@@ -3021,7 +3021,6 @@ class LeviMusic {
     std::string classicBulkScope_;
     std::string bulkScopeLocked()const{return rightTab_==0?"@search:"+catalogQuery_:rightTab_==3&&libraryMode_==2?activePlaylist_:"";}
     void resetClassicBulkLocked(){classicBulk_=false;classicBulkScope_.clear();classicBulkIds_.clear();}
-    bool autoModernDefault_=false;
     lyra_device::Tier deviceTier_=lyra_device::Tier::Mid;
     std::atomic<int> uiQualityMode_{0},globalVisualQuality_{3};
     int coverCount_=0;
@@ -3666,9 +3665,7 @@ public:
             lyra_camera::configureLog((self_.getConfigDir()/"CameraDebug.txt").string());
             {std::ifstream preview(self_.getConfigDir()/"season-preview.txt");std::string mode;preview>>mode;lm_world3d::seasonalPreview=mode=="christmas"?1:mode=="newyear"?2:0;}
             lyra_camera::configureOwner(self_.getId());
-            const bool modernGame=image.selected&&(image.selected->name=="1.26.66.1"||image.selected->name=="1.26.70.3");
-            autoModernDefault_=lyra_device::modernDefault(deviceTier_,modernGame);
-            if(savedSettings_.find("menuRenderer")==savedSettings_.end())savedSettings_["menuRenderer"]=autoModernDefault_?"1":"0";
+            savedSettings_.try_emplace("menuRenderer","1");
         }catch(...){}
         __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " embedded-only loaded, vm=%p",(void*)vm_);
         return vm_!=nullptr;
@@ -3786,7 +3783,7 @@ public:
             .config("aurelisFallback","Aurelis API fallback",pl::modmenu::ConfigType::Toggle,remembered("aurelisFallback","true"))
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
-            .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
+            .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer","1"),"0","1")
             .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
             .config("crossfade","Crossfade [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
             .config("audioQuality","Audio quality: 0 Auto / 1 Low / 2 Normal / 3 High",pl::modmenu::ConfigType::SliderInt,remembered("audioQuality","0"),"0","3")

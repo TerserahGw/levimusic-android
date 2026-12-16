@@ -42,10 +42,10 @@ Do not install both packages at once. No Bridge APK or pairing is required. Back
 | Requirement | Supported |
 | --- | --- |
 | Platform | Android ARM64 (arm64-v8a) |
-| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3 |
+| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (compatibility development build) |
 | Cinematic AFK View | Exact 1.26.70.3 profile only; experimental and off by default |
 
-Native visual features depend on the matching Minecraft binary. Modified or unsupported builds may fall back to reduced functionality. Modern UI availability depends on the native profile and device tier. Online playback and lyric availability depend on the source.
+Native visual features depend on the matching Minecraft binary. Modified or unsupported builds may fall back to reduced functionality. Modern UI is the default for new configurations in the compatibility development build. Classic remains available as a setting and as a fallback if WebView cannot open. Online playback and lyric availability depend on the source.
 
 See [installation and migration](docs/LEVIMC.md) and the [complete feature guide](FEATURES.md). Lyra retains existing Embedded paths and the mod ID; older builds cannot read the LMPL3 library format. For legacy Bridge migration, retain the original playlist export; Bridge-private media and unsupported IDs may not migrate.
 

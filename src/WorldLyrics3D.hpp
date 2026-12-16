@@ -7,7 +7,7 @@
 // World renderer adapted from World Analysis (Copyright 2026 Ekowat),
 // itself derived from BedrockTools by RadiantByte. GPL-3.0-only.
 #include "WorldLyricsBindings.hpp"
-#include "NativeCandidate26703.hpp"
+#include "NativeCandidate26711.hpp"
 #include "NativeMaterialKey26703.hpp"
 #include "MusicReactivity.hpp"
 #include "SharedMusicSignal.hpp"
@@ -573,7 +573,7 @@ inline void resolveMaterial(int64_t now){
     if(material||now<materialRetry||!valid(materialGroup))return;
     materialRetry=now+1000;
     // Never pass the 0x28 legacy key to the 0x30 native ABI.
-    if(profile==&lyra_26703::profile){resolveMaterial26703(now);return;}
+    if(native26703Active.load(std::memory_order_relaxed)){resolveMaterial26703(now);return;}
     auto** table=read<void**>(materialGroup,0);
     if(!valid(table)||!table[2])return;
     using Fn=MaterialPtr(*)(void*,const HashedString*);
@@ -4205,6 +4205,8 @@ inline Image findImage(){
                 image.candidate26703=true;
                 if(lyra_26703::hookReady)image.selected=&lyra_26703::profile;
             }
+            if(matchesBuildId({reinterpret_cast<const uint8_t*>(start),size_t(h.p_memsz)},lyra_26711::buildId))
+                image.selected=&lyra_26711::profile;
             for(const auto& prof:profiles)
                 if(matchesBuildId({reinterpret_cast<const uint8_t*>(start),size_t(h.p_memsz)},prof.buildId))
                     image.selected=&prof;
@@ -4232,13 +4234,14 @@ inline void prepare(){
     }
     const bool exact26661=image.selected&&image.selected->name=="1.26.66.1";
     const bool exact26703=image.selected==&lyra_26703::profile;
+    const bool exact26711=image.selected==&lyra_26711::profile;
     lyra_camera::configureIdentity(exact26703);
-    if(exact26703){
+    if(exact26703||exact26711){
         native26703Active=true;
         nativeTrace26703(0,"exact profile selected; full renderer");
     }
 #if !defined(LEVI_STANDALONE) || defined(LEVI_UNIFIED)
-    lm_immersive::prepare(image.base,exact26661,exact26703);
+    lm_immersive::prepare(image.base,exact26661,exact26703,exact26711);
 #endif
     std::array<uintptr_t,BindingCount> addresses{};
     auto exact=[&](const Profile& candidate){
@@ -4275,7 +4278,7 @@ inline void prepare(){
     const Profile* selected=nullptr;
     if(image.selected&&exact(*image.selected))selected=image.selected;
     // Never fall through to an older layout for this exact build.
-    if(exact26703&&!selected){nativeTrace26703(2,"required signature rejected");state=State::BindingMismatch;return;}
+    if((exact26703||exact26711)&&!selected){nativeTrace26703(2,"required signature rejected");state=State::BindingMismatch;return;}
     // The Android LHolo package also resolves native signatures at runtime.
     // Accept a later hotfix only when EVERY function from one audited layout
     // still has the same unique instruction signature. Keep this off the music
@@ -4389,6 +4392,37 @@ inline void prepare(){
             nativeCameraUpOffset=lyra_26703::cameraUp;
         }
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","1.26.70.3 native camera reader binding=%d",int(nativeCameraVerified));
+    }
+    if(exact26711){
+        auto verified=[&](const Binding& binding){
+            const auto addr=image.base+binding.rva;
+            const auto size=patternBytes(binding.pattern);
+            return image.contains(addr,size,PF_R|PF_X)&&
+                matchesPattern({reinterpret_cast<const uint8_t*>(addr),size},binding.pattern);
+        };
+        using namespace lyra_26711;
+        if(group!=image.base+lyra_26711::materialGroup ||
+           !verified(renderCoordinates)||!verified(tessContext)||!verified(actorLayout)||
+           !verified(waterLayout)||!verified(ctor)||!verified(ctorLayout)||
+           !verified(keyDispatch)||!verified(meshReturn)||!verified(materialLookup)||
+           !verified(materialPointee)||!verified(materialMap)||!verified(materialUse)||
+           !verified(del)||!verified(delTarget)){
+            nativeTrace26703(2,"26.71.1 renderer ABI rejected");
+            state=State::BindingMismatch;
+            return;
+        }
+        nativeMaterialCtor26703=reinterpret_cast<NativeMaterialCtor26703>(image.base+ctor.rva);
+        nativeMaterialDelete26703=reinterpret_cast<NativeMaterialDelete26703>(image.base+del.rva);
+        nativeMaterialTarget26703=image.base+materialLookup.rva;
+        if(verified(isGliding)&&verified(onGround)){
+            nativeIsGliding=reinterpret_cast<FlightFlagFn>(image.base+isGliding.rva);
+            nativeOnGround=reinterpret_cast<FlightFlagFn>(image.base+onGround.rva);
+        }
+        nativeCameraVerified=verified(cameraBasis);
+        if(nativeCameraVerified){
+            nativeCameraForwardOffset=lyra_26703::cameraForward;
+            nativeCameraUpOffset=lyra_26703::cameraUp;
+        }
     }
     tessBegin=reinterpret_cast<TessBegin>(addresses[Begin]);
     tessColor=reinterpret_cast<TessColor>(addresses[Color]);

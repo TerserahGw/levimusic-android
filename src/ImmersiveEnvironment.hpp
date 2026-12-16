@@ -43,16 +43,16 @@ inline void* playerRegion(void* player){
        !maps.read(vtable+solidVtableSlot,target)||!target||!maps.contains(target,4,true))return nullptr;
     return reinterpret_cast<void*>(source);
 }
-inline void prepare(uintptr_t base,bool exact26661,bool exact26703=false){
+inline void prepare(uintptr_t base,bool exact26661,bool exact26703=false,bool exact26711=false){
     supported=false;isInWater=nullptr;isSolid=nullptr;imageBase=base;
     dimensionOffset=0x1e0;blockSourceOffset=0xd0;solidVtableSlot=0x1b8;
-    if(!base||(!exact26661&&!exact26703))return;
+    if(!base||(!exact26661&&!exact26703&&!exact26711))return;
     // This full query checks both the live actor state and the block at the
     // actor's current position. The old +0xFD8DB60 entry only checked an ECS
     // component and could remain true after the player left water.
-    const uintptr_t waterRva=exact26703?0xF5691E4:0xFD8DB68;
-    const uintptr_t solidRva=exact26703?0xFCA1BF8:0x10374160;
-    if(exact26703)solidVtableSlot=0x1c0;
+    const uintptr_t waterRva=exact26711?0xF58F438:exact26703?0xF5691E4:0xFD8DB68;
+    const uintptr_t solidRva=exact26711?0xFCC7EA0:exact26703?0xFCA1BF8:0x10374160;
+    if(exact26703||exact26711)solidVtableSlot=0x1c0;
     constexpr uint8_t waterSignature[]{0xff,0x43,0x01,0xd1,0xfd,0x7b,0x02,0xa9,
         0xf6,0x57,0x03,0xa9,0xf4,0x4f,0x04,0xa9,0xfd,0x83,0x00,0x91};
     constexpr uint8_t solid26661[]{0x09,0x00,0x40,0xf9,0x23,0x08,0x40,0xb9,
@@ -64,14 +64,14 @@ inline void prepare(uintptr_t base,bool exact26661,bool exact26703=false){
     lyra_probe::ReadableMaps maps;
     if(!maps.refresh(nowMs()))return;
     const bool waterOk=maps.contains(base+waterRva,sizeof(waterSignature),true)&&std::memcmp(water,waterSignature,sizeof(waterSignature))==0;
-    const uint8_t* solidSignature=exact26703?solid26703:solid26661;
+    const uint8_t* solidSignature=(exact26703||exact26711)?solid26703:solid26661;
     const bool solidOk=maps.contains(base+solidRva,sizeof(solid26661),true)&&std::memcmp(solid,solidSignature,sizeof(solid26661))==0;
     if(waterOk)isInWater=reinterpret_cast<IsInWaterFn>(base+waterRva);
     if(solidOk)isSolid=reinterpret_cast<IsSolidFn>(base+solidRva);
     supported=solidOk;
     __android_log_print(solidOk&&waterOk?ANDROID_LOG_INFO:ANDROID_LOG_WARN,"LeviMusicImmersive",
         "environment bindings build=%s water=%d solid=%d slot=0x%zx",
-        exact26703?"1.26.70.3":"1.26.66.1",int(waterOk),int(solidOk),solidVtableSlot);
+        exact26711?"1.26.71.1":exact26703?"1.26.70.3":"1.26.66.1",int(waterOk),int(solidOk),solidVtableSlot);
 }
 
 struct Snapshot {
