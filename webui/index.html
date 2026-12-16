@@ -732,150 +732,149 @@ function glassPolicy(cfg,q){var wanted=glassInt(cfg,'modernStyle',0,0,2),preset=
  return {wanted:wanted,active:Math.min(wanted,cap,effective),cap:cap,adaptive:adaptive};}
 function syncGlass(){if(!root)return;var cfg=state.settings||{},p=glassPolicy(cfg,quality),opacity=glassInt(cfg,'modernOpacity',78,45,100),blur=glassInt(cfg,'modernBlur',50,0,100),edge=glassInt(cfg,'modernEdge',45,0,100),refraction=glassInt(cfg,'modernRefraction',55,0,100),motion=glassInt(cfg,'modernMotion',0,0,3);
  var sig=[p.active,opacity,blur,edge,refraction,motion,quality,glassInt(cfg,'modernInteraction',1,0,1)].join(':');if(sig===glassSignature)return;glassSignature=sig;
- root.dataset.glass=['ambient','frosted','light'][p.active];root.style.setProperty('--glass-opacity',opacity/100);root.style.setProperty('--glass-blur',Math.round(blur*(quality===0?.16:.08))+'px');root.style.setProperty('--glass-edge',edge/100);root.style.setProperty('--glass-refraction',refraction/100);if(glassLens)glassLens.setAttribute('scale',String(Math.round(refraction*.12)));root.classList.toggle('glass-rich-motion',p.active===2&&quality===0&&motion!==1);if(!glassInteractive()){if(glassTouch){if(glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch.cancelled=true;}glassClear(true);}}
+ root.dataset.glass=['ambient','frosted','light'][p.active];root.style.setProperty('--glass-opacity',opacity/100);root.style.setProperty('--glass-blur',Math.round(blur*(quality===0?.16:.08))+'px');root.style.setProperty('--glass-edge',edge/100);root.style.setProperty('--lens-blur',Math.round(blur*.16)+'px');root.style.setProperty('--glass-refraction',refraction/100);root.classList.toggle('glass-rich-motion',p.active===2&&quality===0&&motion!==1);if(!glassInteractive()){if(glassTouch){if(glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch.cancelled=true;}glassClear(true);}}
 
 // Liquid optics: one shared static displacement field, four event-driven reflection layers.
-var glassLayers=[],glassPending=null,glassRaf=0,glassTouch=null,glassTarget=null,glassMorph=null,glassRebound=null,glassLens=null,glassProbeCache=null,glassFluid=null,glassMerge=null,glassSuppressClick=0;
-var glassSelector='.capsule,.mini,.sheet,.pill,.circle,.nav-button,.mini-main,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.choice,.track-main,.playlist-main,.tile,.current-card';
-var glassVolumes='.capsule,.mini,.pill,.circle,.nav-button,.mini-main,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon';
+var glassLayers=[],glassPending=null,glassRaf=0,glassTouch=null,glassTarget=null,glassMorph=null,glassFinger=null,glassProbeCache=null,glassFluid=null,glassMerge=null,glassSuppressClick=0;
+var glassSelector='.capsule,.mini,.sheet,.pill,.circle,.nav-button,.mini-main,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.switch,.field,.searchbar input,.choice,.track-main,.playlist-main,.tile,.current-card';
+var glassVolumes='.capsule,.mini,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist';
 var glassExcluded='input,textarea,select,.safe-slider-rail,.seek,.lyric-line';
-function glassInteractive(){return root&&root.dataset.glass==='light'&&quality===0&&glassInt(state.settings||{},'modernInteraction',1,0,1)===1&&!document.hidden;}
+function glassInteractive(){return root&&root.dataset.glass==='light'&&quality<2&&glassInt(state.settings||{},'modernInteraction',1,0,1)===1&&!document.hidden;}
 function glassPoint(r,x,y){return {x:Math.max(0,Math.min(100,(x-r.left)*100/Math.max(1,r.width))),y:Math.max(0,Math.min(100,(y-r.top)*100/Math.max(1,r.height)))};}
 function glassDistance(r,x,y){return Math.hypot(Math.max(0,r.left-x,x-r.right),Math.max(0,r.top-y,y-r.bottom));}
-function glassInteractiveTarget(el){if(!el||!el.closest||el.closest(glassExcluded))return null;var t=el.closest(glassSelector);return t&&root.contains(t)&&!t.closest('[hidden]')&&!t.disabled?t:null;}
+function glassInteractiveTarget(el){if(!el||!el.closest)return null;if(el.matches&&el.matches('.switch,.field,.searchbar input'))return el.disabled?null:el;if(el.closest(glassExcluded))return null;var t=el.closest(glassSelector);return t&&root.contains(t)&&!t.closest('[hidden]')&&!t.disabled?t:null;}
 function glassVolume(t){return !!(t&&t.matches(glassVolumes));}
 function glassCandidates(el,x,y,near){
- if(el&&el.closest&&el.closest(glassExcluded))return {direct:null,items:[]};
- var direct=glassInteractiveTarget(el),seen=new Set(),items=[],popupScope=el&&el.closest&&el.closest('.shade');
- function add(t){if(!t||seen.has(t)||t.closest('.shade')!==popupScope)return;seen.add(t);var r=t.getBoundingClientRect();if(r.width<2||r.height<2)return;var distance=glassDistance(r,x,y);if(distance>64)return;items.push({target:t,distance:distance});}
+ 
+ var direct=glassInteractiveTarget(el),seen=new Set(),items=[],popupScope=el&&el.closest?el.closest('.shade'):null;
+ function add(t){if(!t||seen.has(t)||t.closest('.shade')!==popupScope)return;seen.add(t);var r=t.getBoundingClientRect();if(r.width<2||r.height<2)return;var distance=glassDistance(r,x,y);if(distance>76||t!==direct&&!glassVolume(t)&&!t.matches('.sheet,.switch,.field,.searchbar input'))return;items.push({target:t,distance:distance});}
  add(direct);if(direct){var parent=direct.parentElement&&direct.parentElement.closest('.capsule,.mini,.sheet');add(parent);}
  if(near){
-  var now=performance.now(),cached=glassProbeCache;if(cached&&cached.direct===direct&&now-cached.at<42&&Math.hypot(x-cached.x,y-cached.y)<12){cached.targets.forEach(add);}else{
+  var now=performance.now(),cached=glassProbeCache;if(cached&&cached.direct===direct&&now-cached.at<42&&Math.hypot(x-cached.x,y-cached.y)<6){cached.targets.forEach(add);}else{
   // Bounded probes find separate sibling controls, including through gaps; never scan a track list.
-  for(var d of [[-12,0],[12,0],[0,-12],[0,12],[-24,0],[24,0],[0,-24],[0,24],[-46,0],[46,0],[0,-46],[0,46],[-32,-32],[32,-32],[-32,32],[32,32],[-62,0],[62,0],[0,-62],[0,62]]){
+  for(var d of [[-12,0],[12,0],[0,-12],[0,12],[-24,0],[24,0],[0,-24],[0,24],[-46,0],[46,0],[0,-46],[0,46],[-32,-32],[32,-32],[-32,32],[32,32],[-70,0],[70,0],[0,-70],[0,70]]){
    var t=glassInteractiveTarget(document.elementFromPoint(x+d[0],y+d[1]));add(t);
    if(t&&t.parentElement)add(t.parentElement.closest('.capsule,.mini,.sheet'));
   }glassProbeCache={direct:direct,x:x,y:y,at:now,targets:items.map(function(i){return i.target;})};}
  }
  items.sort(function(a,b){return a.target===direct?-1:b.target===direct?1:a.distance-b.distance;});
- return {direct:direct,items:items.slice(0,glassLayers.length),volumes:items.filter(function(i){return glassVolume(i.target);})};
+ var volumes=items.filter(function(i){return glassVolume(i.target);});return {direct:direct,items:items.slice(0,glassLayers.length),volumes:volumes};
 }
-// A single attached meniscus: no detached circles, no overlapping paths or closing strokes.
-function glassWantsPull(t,x,y,now){return !!(t&&glassVolume(t.origin)&&root.contains(t.origin)&&!t.cancelled&&(t.pulling||(now-t.at>=165&&Math.hypot(x-t.x,y-t.y)>=6)));}
+// Proximity-only fusion. The whole shared outline replaces both old rims, with no floating extension.
+function glassOrigin(el){var t=glassInteractiveTarget(el);if(!t||t.matches('.switch,.field,.searchbar input'))return null;if(glassVolume(t))return t;return t.closest(glassVolumes);}
 function glassCenter(r){return {x:r.left+r.width/2,y:r.top+r.height/2};}
 function glassAnchor(r,x,y){
- // Rounded-rectangle edge using a ray from the centre, with a short binary search at curved corners.
  var c=glassCenter(r),dx=x-c.x,dy=y-c.y,d=Math.hypot(dx,dy);if(d<.01){dx=1;dy=0;d=1;}
  dx/=d;dy/=d;var hw=r.width/2,hh=r.height/2,rad=Math.min(hw,hh,r.radius==null?Math.min(hw,hh):r.radius),lo=0,hi=Math.hypot(hw,hh);
- for(var i=0;i<10;i++){var m=(lo+hi)/2,u=Math.abs(dx*m),v=Math.abs(dy*m),a=Math.max(0,u-hw+rad),b=Math.max(0,v-hh+rad);if(u<=hw&&v<=hh&&a*a+b*b<=rad*rad+.01)lo=m;else hi=m;}
+ for(var i=0;i<11;i++){var m=(lo+hi)/2,u=Math.abs(dx*m),v=Math.abs(dy*m),a=Math.max(0,u-hw+rad),b=Math.max(0,v-hh+rad);if(u<=hw&&v<=hh&&a*a+b*b<=rad*rad+.01)lo=m;else hi=m;}
  return {x:c.x+dx*lo,y:c.y+dy*lo};
 }
 function glassRect(t){var r=t.getBoundingClientRect(),cs=getComputedStyle(t),n=parseFloat(cs.borderTopLeftRadius||cs.borderRadius)||0;return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height,radius:(cs.borderTopLeftRadius||cs.borderRadius||'').includes('%')?Math.min(r.width,r.height)*n/100:n};}
-function glassLink(a,b,ra,rb,tip){
- var dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(d<2||!Number.isFinite(d))return null;
- var ux=dx/d,uy=dy/d,nx=-uy,ny=ux,neck=Math.min(ra,rb)*.46;
- function at(t,r){return (a.x+dx*t+nx*r).toFixed(1)+' '+(a.y+dy*t+ny*r).toFixed(1);}
- var upper='M '+at(0,ra)+' C '+at(.22,ra)+' '+at(.43,neck)+' '+at(.50,neck)+' S '+at(.78,rb)+' '+at(1,rb);
- var lower='M '+at(1,-rb)+' C '+at(.78,-rb)+' '+at(.57,-neck)+' '+at(.50,-neck)+' S '+at(.22,-ra)+' '+at(0,-ra);
- var cap=tip?' Q '+(b.x+ux*rb*.95).toFixed(1)+' '+(b.y+uy*rb*.95).toFixed(1)+' '+at(1,-rb):' L '+at(1,-rb);
- return {fill:upper+cap+lower.slice(lower.indexOf(' C'))+' Z',rim:upper+' '+lower+(tip?' M '+at(1,rb)+cap:'')};
+function glassPair(a,b,axis){
+ // Rotate into a left/right pair; only genuinely facing, overlapping sides qualify.
+ var ca=glassCenter(a),cb=glassCenter(b),dx=cb.x-ca.x,dy=cb.y-ca.y,ux=(axis===1?false:axis===2?true:Math.abs(dx)>=Math.abs(dy))?Math.sign(dx):0,uy=ux?0:Math.sign(dy);
+ if(!ux&&!uy)return null;
+ function rotate(r){var c=glassCenter(r),u=c.x*ux+c.y*uy,v=-c.x*uy+c.y*ux,w=ux?r.width:r.height,h=ux?r.height:r.width;return {left:u-w/2,right:u+w/2,top:v-h/2,bottom:v+h/2,width:w,height:h,radius:Math.min(r.radius,w/2,h/2)};}
+ var ar=rotate(a),br=rotate(b),gap=br.left-ar.right,lo=Math.max(ar.top,br.top),hi=Math.min(ar.bottom,br.bottom);
+ if(gap<-.5||gap>22||hi-lo<12)return axis==null?glassPair(a,b,ux?1:2):null;
+ return {a:ar,b:br,ux:ux,uy:uy,gap:Math.max(0,gap),lo:lo,hi:hi};
 }
+function glassUnion(pair,amount,base){
+ var a=pair.a,b=pair.b,mid=(pair.lo+pair.hi)/2,half=Math.min(16,(pair.hi-pair.lo)*.34)*(0.70+amount*.30);
+ function edge(r,v,right){var rr=r.radius,dy=Math.max(0,r.top+rr-v,v-r.bottom+rr),inset=rr-Math.sqrt(Math.max(0,rr*rr-dy*dy));return {x:right?r.right-inset:r.left+inset,y:v};}
+ var a0=edge(a,mid-half,true),a1=edge(a,mid+half,true),b0=edge(b,mid-half,false),b1=edge(b,mid+half,false);
+ var neck=Math.max(3,half*(.66+amount*.16)),m=(a0.x+b0.x)/2;
+ function pt(x,y){return ((x*pair.ux-y*pair.uy-base.left)*base.sx).toFixed(2)+' '+((x*pair.uy+y*pair.ux-base.top)*base.sy).toFixed(2);}
+ function p(q){return pt(q.x,q.y);}
+ // Trace the entire original rounded perimeter except the two facing arcs. The bridge is part of the same path.
+ function outer(r,from,to){var c=glassCenter(r),f=Math.atan2(from.y-c.y,from.x-c.x),t=Math.atan2(to.y-c.y,to.x-c.x);while(t<=f)t+=Math.PI*2;
+  var d='',steps=Math.ceil((t-f)*16);for(var i=1;i<steps;i++){var angle=f+(t-f)*i/steps,q=glassAnchor(r,c.x+Math.cos(angle),c.y+Math.sin(angle));d+=' L '+p(q);}return d+' L '+p(to);}
+ var span=Math.max(0,b0.x-a0.x),e=Math.min(10,span*.32),h=Math.min(8,span*.24+half*.20);
+ // Match the tangent of each rounded edge at its junction, avoiding the old stepped shoulders.
+ function tangent(r,q,right,sign){var rr=r.radius,cy=Math.max(r.top+rr,Math.min(r.bottom-rr,q.y)),ny=rr?(q.y-cy)/rr:0,nx=(right?1:-1)*Math.sqrt(Math.max(0,1-ny*ny));var k=Math.min(h,(half-neck)*.82/Math.max(.05,Math.abs(nx)),span*.40/Math.max(.05,Math.abs(ny)));return pt(q.x-ny*k*sign,q.y+nx*k*sign);}
+ var top=span<1?' L '+p(b0):' C '+tangent(a,a0,true,1)+' '+pt(m-e,mid-neck)+' '+pt(m,mid-neck)+' S '+tangent(b,b0,false,-1)+' '+p(b0);
+ var bottom=span<1?' L '+p(a1):' C '+tangent(b,b1,false,1)+' '+pt(m+e,mid+neck)+' '+pt(m,mid+neck)+' S '+tangent(a,a1,true,-1)+' '+p(a1);
+ return 'M '+p(a0)+top+outer(b,b0,b1)+bottom+outer(a,a1,a0)+' Z';
+}
+function glassFindPair(origin,e,found){
+ if(!origin||!root.contains(origin))return null;var r=glassRect(origin),best=null,c=glassCenter(r),dx=e.x-glassTouch.x,dy=e.y-glassTouch.y;
+ for(var item of found.volumes||found.items){var t=item.target;if(t===origin||!glassVolume(t)||t.closest('.shade')!==origin.closest('.shade')||origin.contains(t)||t.contains(origin)||item.distance>32)continue;
+  var nr=glassRect(t),pair=glassPair(r,nr);if(!pair)continue;
+  var forward=dx*pair.ux+dy*pair.uy;if(forward<3||Math.abs(dx*pair.uy-dy*pair.ux)>forward*1.35+5)continue;
+  var score=pair.gap+item.distance*.65;if(!best||score<best.score)best={target:t,pair:pair,score:score,amount:Math.min(1,forward/19)};
+ }return best;
+}
+function glassWantsPull(t,x,y,now){return !!(t&&glassVolume(t.origin)&&root.contains(t.origin)&&!t.cancelled&&(t.pulling||(Math.hypot(x-t.x,y-t.y)>=4&&(t.fixed||now-t.at>=80||Math.abs(x-t.x)>Math.abs(y-t.y)*1.5))));}
 function glassFlowInit(){if(!document.createElementNS)return;try{
- var ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),body=document.createElementNS(ns,'path'),rim=document.createElementNS(ns,'path');
- svg.setAttribute('class','glass-flow');svg.setAttribute('aria-hidden','true');body.setAttribute('class','glass-flow-body');rim.setAttribute('class','glass-flow-rim');
- svg.appendChild(body);svg.appendChild(rim);root.appendChild(svg);glassFluid={svg:svg,body:body,rim:rim};
+ var ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),body=document.createElementNS(ns,'path');
+ svg.setAttribute('class','glass-flow');svg.setAttribute('aria-hidden','true');body.setAttribute('class','glass-flow-body');svg.appendChild(body);root.appendChild(svg);glassFluid={svg:svg,body:body};
  }catch(e){glassFluid=null;}}
-function glassFlowClear(immediate){if(glassMerge){glassMerge.classList.remove('glass-merge');glassMerge=null;}
- if(glassFluid){glassFluid.svg.classList.remove('glass-flow-on');glassFluid.svg.classList.toggle('glass-flow-cut',!!immediate);if(immediate){glassFluid.body.setAttribute('d','');glassFluid.rim.setAttribute('d','');}}
-}
+var glassFusedOrigin=null;
+function glassFlowClear(){if(glassMerge){glassMerge.classList.remove('glass-fused');glassMerge=null;}if(glassFusedOrigin){glassFusedOrigin.classList.remove('glass-fused');glassFusedOrigin=null;}
+ if(glassFluid){glassFluid.svg.classList.remove('glass-flow-on');glassFluid.body.setAttribute('d','');}}
 function glassFlowPaint(origin,e,found){
- if(!glassFluid||!glassVolume(origin)||!root.contains(origin)){glassFlowClear(true);return;}
- var r=glassRect(origin),b=root.getBoundingClientRect(),x=Math.max(b.left+4,Math.min(b.right-4,e.x)),y=Math.max(b.top+4,Math.min(b.bottom-4,e.y)),c=glassCenter(r),a=glassAnchor(r,x,y),distance=glassDistance(r,x,y),target=null,end=null,best=Infinity,rb=0;
- // True edge-to-edge attachment, even when the finger is already inside the destination.
- for(var item of found.volumes||found.items){var t=item.target;if(t===origin||!glassVolume(t)||t.closest('.shade')!==origin.closest('.shade')||origin.contains(t)||t.contains(origin)||item.distance>30)continue;
-  var nr=glassRect(t),nc=glassCenter(nr),oa=glassAnchor(r,nc.x,nc.y),na=glassAnchor(nr,c.x,c.y),gap=Math.hypot(oa.x-na.x,oa.y-na.y);
-  if(gap>66||item.distance>=best)continue;
-  var dot=(na.x-oa.x)*(nc.x-c.x)+(na.y-oa.y)*(nc.y-c.y);if(dot<-.5)continue;
-  best=item.distance;target=t;a=oa;end=na;rb=Math.min(13,nr.width*.29,nr.height*.29);
- }
- if(target!==glassMerge){if(glassMerge)glassMerge.classList.remove('glass-merge');glassMerge=target;if(target)target.classList.add('glass-merge');}
- var tip=!target,ra=Math.min(13,r.width*.29,r.height*.29);
- if(tip){var dx=x-a.x,dy=y-a.y,len=Math.hypot(dx,dy);if(distance<2||len<2){glassFlowClear(true);return;}
-  var stretch=Math.min(49,len);end={x:a.x+dx*stretch/len,y:a.y+dy*stretch/len};rb=Math.max(3,ra*(.78-.30*Math.min(1,stretch/49)));
- }
- var dx=end.x-a.x,dy=end.y-a.y,d=Math.hypot(dx,dy);if(d<1){if(!target){glassFlowClear(true);return;}var nc=glassCenter(target.getBoundingClientRect());dx=nc.x-c.x;dy=nc.y-c.y;d=Math.max(1,Math.hypot(dx,dy));}
- // Endpoints penetrate the edges only slightly so the fill meets both surfaces; no seam across the bridge.
- var ux=dx/d,uy=dy/d,sx=(root.clientWidth||b.width)/b.width,sy=(root.clientHeight||b.height)/b.height;
- var aa={x:(a.x-b.left-ux*3)*sx,y:(a.y-b.top-uy*3)*sy},bb={x:(end.x-b.left+(target?ux*3:0))*sx,y:(end.y-b.top+(target?uy*3:0))*sy};
- var path=glassLink(aa,bb,ra,rb,tip);if(!path){glassFlowClear(true);return;}
- glassFluid.body.setAttribute('d',path.fill);glassFluid.rim.setAttribute('d',path.rim);
- glassFluid.svg.classList.remove('glass-flow-cut');glassFluid.svg.classList.add('glass-flow-on');
+ if(!glassFluid||!origin||!glassTouch){glassFlowClear();return false;}
+ var next=glassFindPair(origin,e,found);if(!next){glassFlowClear();return false;}
+ var b=root.getBoundingClientRect(),base={left:b.left,top:b.top,sx:(root.clientWidth||b.width)/b.width,sy:(root.clientHeight||b.height)/b.height};
+ var path=glassUnion(next.pair,next.amount,base);if(!path){glassFlowClear();return false;}
+ if(glassMerge!==next.target||glassFusedOrigin!==origin){glassFlowClear();glassMerge=next.target;glassFusedOrigin=origin;origin.classList.add('glass-fused');glassMerge.classList.add('glass-fused');}
+ glassFluid.body.setAttribute('d',path);glassFluid.svg.classList.add('glass-flow-on');return true;
 }
-function glassStopMorph(rebound){if(glassRebound){glassRebound.classList.remove('glass-rebound');glassRebound=null;}if(!glassMorph)return;var t=glassMorph;glassMorph=null;t.classList.remove('glass-push');
- if(rebound&&root.contains(t)&&motionEnabled()){t.classList.remove('glass-rebound');t.classList.add('glass-rebound');glassRebound=t;}
- else t.classList.remove('glass-rebound');
-}
-function glassClear(immediate){if(root&&root.removeEventListener)root.removeEventListener('touchmove',glassTouchMove,true);if(glassRaf)cancelAnimationFrame(glassRaf);glassRaf=0;glassPending=null;glassTarget=null;glassProbeCache=null;glassStopMorph(false);glassFlowClear(immediate);
- glassLayers.forEach(function(l){l.classList.remove('glass-visible','glass-pressed','glass-release','glass-local');if(immediate){l.classList.add('glass-cut');l.style.opacity='0';}});
-}
+function glassStopMorph(rebound){if(!glassMorph)return;var t=glassMorph;glassMorph=null;t.classList.remove('glass-push');}
+function glassHide(immediate){glassTarget=null;glassStopMorph(false);glassFlowClear();glassLayers.forEach(function(l){l.classList.remove('glass-visible','glass-pressed','glass-release','glass-local');if(immediate){l.classList.add('glass-cut');l.style.opacity='0';}});}
+function glassClear(immediate){if(root&&root.removeEventListener)root.removeEventListener('touchmove',glassTouchMove,true);if(glassRaf)cancelAnimationFrame(glassRaf);glassRaf=0;glassPending=null;glassProbeCache=null;glassFinger=null;glassHide(immediate);}
 function glassPaint(layer,target,x,y,pressed,secondary,strength,local){
  if(!target||!root.contains(target)){layer.classList.remove('glass-visible','glass-pressed','glass-release','glass-local');return;}
  var r=target.getBoundingClientRect(),b=root.getBoundingClientRect();if(r.width<1||r.height<1){layer.classList.remove('glass-visible');return;}
  var q=glassPoint(r,x,y);layer.classList.remove('glass-cut','glass-release');layer.style.opacity='';
  layer.style.left=(r.left-b.left)+'px';layer.style.top=(r.top-b.top)+'px';layer.style.width=r.width+'px';layer.style.height=r.height+'px';
- layer.style.borderRadius=getComputedStyle(target).borderRadius;layer.classList.toggle('glass-flat',!glassVolume(target)&&!target.matches('.sheet'));layer.style.setProperty('--gx',q.x.toFixed(1)+'%');layer.style.setProperty('--gy',q.y.toFixed(1)+'%');layer.style.setProperty('--reflect',strength.toFixed(3));
+ layer.style.borderRadius=getComputedStyle(target).borderRadius;layer.classList.toggle('glass-flat',!glassVolume(target)&&!target.matches('.sheet,.switch,.field,.searchbar input'));layer.style.setProperty('--gx',q.x.toFixed(1)+'%');layer.style.setProperty('--gy',q.y.toFixed(1)+'%');layer.style.setProperty('--reflect',strength.toFixed(3));layer.style.setProperty('--rx',((50-q.x)*.10).toFixed(1)+'px');layer.style.setProperty('--ry',((50-q.y)*.10).toFixed(1)+'px');layer.classList.toggle('glass-fused-light',target.classList.contains('glass-fused'));
  layer.classList.toggle('glass-secondary',secondary);layer.classList.toggle('glass-pressed',pressed);layer.classList.toggle('glass-local',local);layer.classList.add('glass-visible');
 }
 function glassFlush(){glassRaf=0;var e=glassPending;glassPending=null;if(!e||!glassInteractive()){glassClear(true);return;}
- var pulling=!!(glassTouch&&glassTouch.pulling&&!glassTouch.cancelled&&glassTouch.origin),hit=pulling?document.elementFromPoint(e.x,e.y):e.target;var found=glassCandidates(hit,e.x,e.y,e.near);if(!found.items.length&&!pulling){glassClear(false);return;}
- glassTarget=pulling?glassTouch.origin:found.direct||found.items[0].target;
- // The real control morphs (not its hit area or surrounding layout); the local specular light moves with it.
- var morph=e.pressed&&motionEnabled()&&root.classList.contains('glass-rich-motion')&&(!glassTouch||!glassTouch.cancelled)?(pulling?glassTouch.origin:found.direct):null;
- if(!glassVolume(morph))morph=null;
- if(morph!==glassMorph){glassStopMorph(false);if(morph){glassMorph=morph;morph.classList.remove('glass-rebound');morph.classList.add('glass-push');}}
- if(glassMorph){var q=glassPoint(glassMorph.getBoundingClientRect(),e.x,e.y);glassMorph.style.setProperty('--water-x',q.x+'%');glassMorph.style.setProperty('--water-y',q.y+'%');var dx=pulling?e.x-glassTouch.x:0,dy=pulling?e.y-glassTouch.y:0,len=Math.hypot(dx,dy),f=len?Math.min(3,len*.08)/len:0;glassMorph.style.setProperty('--pull-x',(dx*f).toFixed(1)+'px');glassMorph.style.setProperty('--pull-y',(dy*f).toFixed(1)+'px');}
- if(pulling)glassFlowPaint(glassTouch.origin,e,found);else glassFlowClear(false);
+ // Touch pointer capture keeps the event's old target; always hit-test the live coordinates.
+ var hit=document.elementFromPoint(e.x,e.y),found=glassCandidates(hit,e.x,e.y,true);
+ if(!found.items.length){glassHide(false);return;}
+ glassTarget=found.direct||found.items[0].target;
+ var pulling=!!(glassTouch&&glassTouch.pulling&&!glassTouch.cancelled),origin=pulling?glassTouch.origin:(glassTouch&&!glassTouch.cancelled?glassTouch.origin:null);
+ var morph=e.pressed&&motionEnabled()&&root.classList.contains('glass-rich-motion')&&glassVolume(origin)?origin:null;
+ if(morph!==glassMorph){glassStopMorph(false);if(morph){glassMorph=morph;morph.classList.add('glass-push');}}
+ if(glassMorph){var q=glassPoint(glassMorph.getBoundingClientRect(),e.x,e.y);glassMorph.style.setProperty('--water-x',q.x+'%');glassMorph.style.setProperty('--water-y',q.y+'%');}
+ if(pulling)glassFlowPaint(origin,e,found);else glassFlowClear();
  for(var i=0;i<glassLayers.length;i++){var item=found.items[i];if(!item){glassPaint(glassLayers[i],null,0,0,false,false,0,false);continue;}
-  var secondary=item.target!==found.direct,strength=secondary?Math.max(.13,.78*(1-item.distance/72)):1;
+  var secondary=item.target!==found.direct,strength=secondary?Math.max(.16,1-item.distance/83):1;
   glassPaint(glassLayers[i],item.target,e.x,e.y,e.pressed,secondary,strength,item.target===glassMorph);}
 }
 function glassQueue(e,pressed,near){glassPending={target:e.target,x:e.clientX,y:e.clientY,pressed:pressed,near:near};if(!glassRaf)glassRaf=requestAnimationFrame(glassFlush);}
-function glassRelease(e){if(glassTouch&&glassTouch.id!==e.pointerId)return;if(root&&root.removeEventListener)root.removeEventListener('touchmove',glassTouchMove,true);
- if(glassTouch&&glassTouch.cancelled){glassTouch=null;glassClear(false);return;}
- if(glassRaf){cancelAnimationFrame(glassRaf);glassFlush();}
- if(glassTouch&&glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch=null;glassFlowClear(false);
- if(!glassInteractive()||!glassTarget){glassClear(false);return;}
- glassStopMorph(true);
- glassLayers.forEach(function(l){l.classList.remove('glass-pressed','glass-local');if(l.classList.contains('glass-visible')&&!l.classList.contains('glass-secondary')&&motionEnabled())l.classList.add('glass-release');l.classList.remove('glass-visible');});
- glassTarget=null;
+function glassRelease(e){if(glassTouch&&e.pointerId!=null&&glassTouch.id!==e.pointerId)return;if(root&&root.removeEventListener)root.removeEventListener('touchmove',glassTouchMove,true);
+ if(glassTouch&&glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch=null;glassFinger=null;
+ if(glassRaf){cancelAnimationFrame(glassRaf);glassRaf=0;glassPending=null;}glassFlowClear();glassStopMorph(true);glassTarget=null;
+ glassLayers.forEach(function(l){l.classList.remove('glass-pressed','glass-local');l.classList.remove('glass-visible');});
 }
-function glassInstallLens(){
- // SVG backdrop displacement is optional. The CSS optical surface remains on older Android WebViews.
- if(!window.CSS||typeof window.CSS.supports!=='function'||!window.CSS.supports('backdrop-filter','url("#lyra-liquid-lens")')||!document.createElementNS)return;
- try{var ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),filter=document.createElementNS(ns,'filter'),noise=document.createElementNS(ns,'feTurbulence'),warp=document.createElementNS(ns,'feDisplacementMap');
- svg.setAttribute('width','0');svg.setAttribute('height','0');svg.setAttribute('aria-hidden','true');svg.style.position='absolute';svg.style.pointerEvents='none';
- filter.setAttribute('id','lyra-liquid-lens');filter.setAttribute('color-interpolation-filters','sRGB');
- noise.setAttribute('type','fractalNoise');noise.setAttribute('baseFrequency','.025 .042');noise.setAttribute('numOctaves','1');noise.setAttribute('seed','12');noise.setAttribute('result','water');
- warp.setAttribute('in','SourceGraphic');warp.setAttribute('in2','water');warp.setAttribute('scale','7');warp.setAttribute('xChannelSelector','R');warp.setAttribute('yChannelSelector','G');
- filter.appendChild(noise);filter.appendChild(warp);svg.appendChild(filter);root.appendChild(svg);glassLens=warp;root.classList.add('glass-lens');}catch(e){glassLens=null;}
+function glassClaim(t,x,y){
+ if(!motionEnabled()||!root.classList.contains('glass-rich-motion')||!glassWantsPull(t,x,y,performance.now()))return false;
+ if(t.pulling)return true;
+ var found=glassCandidates(document.elementFromPoint(x,y),x,y,true);return !!glassFindPair(t.origin,{x:x,y:y},found);
 }
-function glassTouchMove(e){if(!glassInteractive()||!motionEnabled()||!glassTouch)return;if(e.touches.length!==1){glassTouch.cancelled=true;glassClear(true);return;}var t=e.touches[0];if(glassWantsPull(glassTouch,t.clientX,t.clientY,performance.now())){if(!e.cancelable){glassTouch.cancelled=true;glassClear(true);return;}glassTouch.pulling=true;e.preventDefault();glassQueue({target:glassTouch.origin,clientX:t.clientX,clientY:t.clientY},true,true);}}
-function glassInit(){for(var i=0;i<4;i++){var l=node('span','glass-touch-light');l.setAttribute('aria-hidden','true');root.appendChild(l);glassLayers.push(l);}glassInstallLens();glassFlowInit();
+function glassTouchMove(e){if(!glassInteractive()||!glassTouch||e.touches.length!==1)return;var t=e.touches[0];
+ if(glassClaim(glassTouch,t.clientX,t.clientY)&&e.cancelable){glassTouch.pulling=true;e.preventDefault();}glassQueue(t,true,true);}
+function glassInit(){for(var i=0;i<5;i++){var l=node('span','glass-touch-light');l.setAttribute('aria-hidden','true');root.appendChild(l);glassLayers.push(l);}glassFlowInit();
  var passive={capture:true,passive:true};
- root.addEventListener('pointerdown',function(e){if(!glassInteractive()||e.isPrimary===false||e.button!==0)return;glassSuppressClick=0;glassTouch={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now(),origin:glassInteractiveTarget(e.target),pulling:false,cancelled:false,touch:e.pointerType==='touch'};if(glassTouch.touch&&glassVolume(glassTouch.origin))root.addEventListener('touchmove',glassTouchMove,{capture:true,passive:false});glassQueue(e,true,true);},passive);
+ root.addEventListener('pointerdown',function(e){if(!glassInteractive()||e.isPrimary===false||e.button!==0)return;glassSuppressClick=0;var origin=glassOrigin(e.target);glassTouch={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now(),origin:origin,pulling:false,cancelled:false,touch:e.pointerType==='touch',fixed:!!(origin&&origin.closest('.rail,.mini,.transport'))};if(glassTouch.touch&&origin)root.addEventListener('touchmove',glassTouchMove,{capture:true,passive:false});glassQueue(e,true,true);},passive);
  root.addEventListener('pointermove',function(e){if(!glassInteractive()||e.isPrimary===false)return;
- if(glassTouch){if(e.pointerId!==glassTouch.id||glassTouch.cancelled)return;var dx=e.clientX-glassTouch.x,dy=e.clientY-glassTouch.y;
- if(glassInteractive()&&motionEnabled()&&glassWantsPull(glassTouch,e.clientX,e.clientY,performance.now())){if(!glassTouch.pulling&&e.pointerType!=='touch'&&glassTouch.origin.setPointerCapture)try{glassTouch.origin.setPointerCapture(e.pointerId);}catch(err){}glassTouch.pulling=true;}
- else if(glassTouch.touch&&Math.hypot(dx,dy)>14){glassTouch.cancelled=true;glassClear(false);return;}glassQueue(e,true,true);}
+ if(glassTouch&&e.pointerId===glassTouch.id){if(!glassTouch.touch&&glassClaim(glassTouch,e.clientX,e.clientY)){glassTouch.pulling=true;if(glassTouch.origin.setPointerCapture)try{glassTouch.origin.setPointerCapture(e.pointerId);}catch(err){}}glassQueue(e,true,true);}
  else if(e.pointerType!=='touch'&&!e.buttons)glassQueue(e,false,true);},passive);
- // Only a deliberate pull claims touch scrolling; ordinary swipe/tap behavior is untouched.
+ // Raw touch tracking continues while Android performs a normal scroll or cancels its pointer stream.
+ function finger(e){if(!glassInteractive())return;if(e.touches.length!==1){glassTouch=null;glassClear(true);return;}var t=e.touches[0];glassFinger={clientX:t.clientX,clientY:t.clientY};glassQueue(glassFinger,true,true);}
+ root.addEventListener('touchstart',finger,passive);root.addEventListener('touchmove',finger,passive);
+ root.addEventListener('touchend',function(e){if(!e.touches.length)glassRelease(e);},passive);
+ root.addEventListener('touchcancel',function(e){glassRelease(e);},passive);
  root.addEventListener('click',function(e){if(glassSuppressClick&&performance.now()<glassSuppressClick&&e.detail!==0){glassSuppressClick=0;e.preventDefault();e.stopImmediatePropagation();}},{capture:true,passive:false});
  root.addEventListener('contextmenu',function(e){if(glassTouch&&glassTouch.origin&&glassInteractive())e.preventDefault();},{capture:true,passive:false});
  root.addEventListener('pointerup',glassRelease,passive);
- root.addEventListener('pointercancel',function(e){if(glassTouch&&glassTouch.id!==e.pointerId)return;if(glassTouch&&glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch=null;glassClear(true);},passive);
+ root.addEventListener('pointercancel',function(e){if(glassTouch&&glassTouch.id!==e.pointerId)return;if(glassTouch&&glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch=null;root.removeEventListener('touchmove',glassTouchMove,true);glassFlowClear();glassStopMorph(false);if(glassFinger)glassQueue(glassFinger,true,true);else glassHide(true);},passive);
  root.addEventListener('pointerleave',function(e){if(e.pointerType==='touch')return;glassTouch=null;glassClear(false);},{passive:true});
- root.addEventListener('scroll',function(){if(glassTouch){if(glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch.cancelled=true;}glassClear(true);},passive);
- root.addEventListener('animationend',function(e){if(e.animationName==='water-rebound'){e.target.classList.remove('glass-rebound');if(glassRebound===e.target)glassRebound=null;}},passive);
+ root.addEventListener('scroll',function(){if(glassTouch&&!glassTouch.pulling){glassTouch.cancelled=true;glassStopMorph(false);}if(glassFinger)glassQueue(glassFinger,true,true);else glassHide(true);},passive);
 }
 
 function qualityMode(){return Number((state.settings||{}).uiQualityMode)||0;}
@@ -912,20 +911,19 @@ CSS+=`.lm-root{--glass-opacity:.78;--glass-blur:8px;--glass-edge:.45;--glass-ref
 /* Liquid: clear volume with a curved specular meniscus and alternating bright/dark refractive rims.
    Dark tint is deliberately near zero, not the old opaque panel. */
 .lm-root[data-glass="light"]{--liquid-fill:rgba(7,14,24,calc(.035 + var(--glass-opacity)*.11));--liquid-rim:rgba(215,238,255,calc(.06 + var(--glass-edge)*.20));--liquid-spec:rgba(200,225,245,calc(.025 + var(--glass-refraction)*.11))}
-.lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.searchbar input,.field){
- background-color:var(--liquid-fill);background-image:radial-gradient(ellipse 110% 58% at 31% -13%,var(--liquid-spec),transparent 78%),radial-gradient(ellipse 95% 65% at 94% 104%,rgba(155,205,242,.06),transparent 74%),linear-gradient(166deg,#c7e0fa09 0%,#ffffff00 28%,#00000012 72%,#7fc6f00a 100%);
- border:0;color:#f6faff;box-shadow:inset 0 1px 1px var(--liquid-rim),inset 1px 0 2px #b9e5ff0d,inset 0 -2px 3px #8bbce51b,inset -1px -1px 3px #00000035,0 3px 9px #00000022
+.lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.searchbar input,.field){
+ background-color:var(--liquid-fill);background-image:radial-gradient(ellipse 110% 58% at 31% -13%,var(--liquid-spec),transparent 64%),radial-gradient(ellipse 95% 65% at 94% 104%,rgba(155,205,242,.06),transparent 74%),linear-gradient(166deg,#c7e0fa09 0%,#ffffff00 28%,#00000012 72%,#7fc6f00a 100%);
+ border:0;color:#f6faff;box-shadow:inset 0 1px 1px var(--liquid-rim),inset 1px 0 2px #b9e5ff0d,inset 0 -2px 3px rgba(139,188,229,calc(.08 + var(--glass-refraction)*.18)),inset -1px -1px 3px #00000035,0 3px 9px #00000022
 }
-.lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon){backdrop-filter:blur(calc(var(--glass-blur)*.25)) saturate(1.5) contrast(1.07);-webkit-backdrop-filter:blur(calc(var(--glass-blur)*.25)) saturate(1.5) contrast(1.07)}
-/* The extra lens is confined to fixed volumes and the active popup. */
-.lm-root[data-glass="light"].glass-lens.glass-rich-motion :is(.mini,.capsule,.sheet){backdrop-filter:blur(calc(var(--glass-blur)*.12)) saturate(1.55) url("#lyra-liquid-lens")}
+.lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist){backdrop-filter:blur(calc(var(--lens-blur,8px)*.25)) saturate(calc(1.15 + var(--glass-refraction)*.65)) contrast(calc(1 + var(--glass-refraction)*.16));-webkit-backdrop-filter:blur(calc(var(--lens-blur,8px)*.25)) saturate(calc(1.15 + var(--glass-refraction)*.65)) contrast(calc(1 + var(--glass-refraction)*.16))}
+/* Permanent CSS lens: no optional SVG filter or runtime shader switching. */
 .lm-root[data-glass="light"] :is(.capsule,.mini,.track-row) :is(.nav-button,.mini-main,.circle){background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:#f6faff}
 .lm-root[data-glass="light"] :is(.right,.settings-card,.current-card,.library-entry,.track-row,.tile,.choice){background:transparent;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
-.lm-root[data-glass="light"] .sheet{background-color:rgba(9,17,28,.68);border-radius:24px 24px 0 0;backdrop-filter:blur(var(--glass-blur)) saturate(1.5);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.5)}
+.lm-root[data-glass="light"] .sheet{background-color:rgba(9,17,28,.68);border-radius:24px 24px 0 0;backdrop-filter:blur(var(--lens-blur,8px)) saturate(calc(1.15 + var(--glass-refraction)*.65)) contrast(calc(1 + var(--glass-refraction)*.16));-webkit-backdrop-filter:blur(var(--lens-blur,8px)) saturate(calc(1.15 + var(--glass-refraction)*.65)) contrast(calc(1 + var(--glass-refraction)*.16))}
 .lm-root[data-glass="light"] .sheet .choice{border-bottom:1px solid #c1e2ff0c}
 .lm-root[data-glass="light"] :is(.nav-button,.mini-main){background:none;box-shadow:none}
 .lm-root[data-glass="light"] .switch{background-color:#839bb52a;box-shadow:inset 0 1px 1px var(--liquid-rim)}.lm-root[data-glass="light"] .switch:checked{background-color:#83b8e54d}.lm-root[data-glass="light"] .switch:before{background:linear-gradient(145deg,#e2eff9a8,#8aa9c780);box-shadow:inset 0 1px 1px #e0f4ff70}
-.lm-root[data-glass="light"] :is(.mini,.track-row)>.circle{background-color:var(--liquid-fill);box-shadow:inset 0 1px 1px var(--liquid-rim)}
+.lm-root[data-glass="light"] :is(.mini,.track-row)>.circle{background-color:var(--liquid-fill);background-image:radial-gradient(ellipse at 28% 0%,var(--liquid-spec),transparent 72%);box-shadow:inset 0 1px 1px var(--liquid-rim),inset 0 -1px 2px rgba(139,188,229,calc(.06 + var(--glass-refraction)*.19))}
 .lm-root[data-glass="light"] .large-art{border:0;box-shadow:0 12px 30px #0005}
 
 .lm-root[data-glass="light"] .capsule .highlight{background:radial-gradient(ellipse at 30% 0%,#c4e7ff25,transparent 70%),linear-gradient(155deg,#a7c8e817,#08142312);box-shadow:inset 0 1px 2px #cce9ff35,inset 0 -1px 2px #8ac9f322;opacity:.75}
@@ -935,43 +933,35 @@ CSS+=`.lm-root{--glass-opacity:.78;--glass-blur:8px;--glass-edge:.45;--glass-ref
 .lm-root[data-glass] .lyric-line.current{color:#f7fcff}
 
 .lm-root[data-glass="light"] :is(.pill,.circle,.primary,.accent,.lm-button).chosen{background-color:#18293d44!important;background-image:radial-gradient(ellipse at 30% 0%,#c4e7ff15,transparent 70%)!important}
-.lm-root[data-glass="light"].glass-rich-motion .chosen.glass-push{background-image:radial-gradient(ellipse at var(--water-x,50%) var(--water-y,50%),#a6d8ff24,transparent 66%)!important}
-.lm-root[data-glass="light"].glass-rich-motion .glass-push{transform:none;translate:var(--pull-x,0px) var(--pull-y,0px);scale:1.014 1.008;transition:translate .1s ease-out,scale .17s cubic-bezier(.2,.74,.25,1);background-image:radial-gradient(ellipse at var(--water-x,50%) var(--water-y,50%),#b7dfff24,transparent 66%),radial-gradient(ellipse at 30% 0%,#b9e6ff10,transparent 70%);box-shadow:inset 0 1px 2px #b5dfff45,inset 0 -1px 3px #a2d2f323,0 3px 8px #0002}
-.lm-root[data-glass="light"].glass-rich-motion .glass-rebound{transform:none;animation:water-rebound .43s cubic-bezier(.22,.75,.27,1) both}
-.lm-root[data-glass="light"].glass-rich-motion .glass-merge:not(.glass-push){scale:1.016 1.012;transition:scale .18s ease-out;box-shadow:inset 0 1px 2px #aad9ff22,inset 0 -1px 2px #88bce41c}
-@keyframes water-rebound{0%{translate:var(--pull-x,0px) var(--pull-y,0px);scale:1.014 1.008}38%{translate:0 0;scale:.993 1.018}68%{scale:1.009 .997}100%{translate:0 0;scale:1 1}}
-/* Fixed controls can claim a held pull; scrollable tiles keep native touch action. */
+
+/* Fixed controls can claim a directional pull; scrollable areas preserve native scroll. */
 .lm-root[data-glass="light"].glass-rich-motion :is(.rail .capsule,.rail .circle,.mini,.transport button){touch-action:none}
-.glass-flow{position:absolute;inset:0;width:100%;height:100%;z-index:64;pointer-events:none!important;overflow:hidden;opacity:0;transition:opacity .24s ease-out;display:none}
-.lm-root[data-glass="light"].glass-rich-motion .glass-flow{display:block}
-.glass-flow.glass-flow-on{opacity:1;transition:opacity .09s ease-out}.glass-flow.glass-flow-cut{transition:none!important;opacity:0!important}
-.glass-flow-body{fill:#9ac8eb;fill-opacity:.095;stroke:none}.glass-flow-rim{fill:none;stroke:#c4e3fa;stroke-opacity:.32;stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round}
+.lm-root[data-glass="light"] .glass-fused{background-color:transparent!important;background-image:none!important;box-shadow:none!important;filter:none!important}
+.glass-flow{position:absolute;inset:0;width:100%;height:100%;z-index:64;pointer-events:none!important;overflow:hidden;display:none}
+.lm-root[data-glass="light"].glass-rich-motion .glass-flow.glass-flow-on{display:block}
+.glass-flow-body{fill:rgba(7,14,24,.12);stroke:rgba(199,226,248,.36);stroke-width:1.15;stroke-linejoin:round}
 .quality-light .glass-flow,.quality-balanced .glass-flow,.lm-no-motion .glass-flow{display:none!important}
-.lm-no-motion .glass-push,.lm-no-motion .glass-rebound{animation:none!important;scale:1 1!important}
 .lm-root.quality-light .orb,.lm-root:not(.lm-open) .orb{animation:none!important}
-.lm-root.quality-light :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.current-card){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.lm-root.quality-balanced[data-glass="light"] :is(.pill,.circle,.primary,.accent,.current-card){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.lm-root.quality-light :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.current-card){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 @media(prefers-reduced-motion:reduce){.lm-root .orb{animation:none!important}}
 `;
 
-CSS+=`.glass-touch-light{position:absolute;pointer-events:none!important;z-index:65;display:none;opacity:0;overflow:hidden;isolation:isolate;transition:opacity .38s cubic-bezier(.2,.7,.25,1);background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(181,220,250,calc(.035 + var(--glass-refraction)*.12)),transparent 72%)}
+CSS+=`.glass-touch-light{position:absolute;pointer-events:none!important;z-index:65;display:none;opacity:0;overflow:hidden;isolation:isolate;transition:opacity .38s cubic-bezier(.2,.7,.25,1);background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(181,220,250,calc(.055 + var(--glass-refraction)*.17)),transparent 72%)}
 .lm-root[data-glass="light"] .glass-touch-light{display:block}
-.glass-touch-light.glass-visible{opacity:var(--reflect,1);transition:opacity .14s ease-out}
-.glass-touch-light.glass-pressed{background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(181,220,250,calc(.05 + var(--glass-refraction)*.16)),transparent 76%)}
-/* Edge-only reflection on nearby controls: the side facing the light source is bright, the far side stays clear. */
-.glass-touch-light:before{content:'';position:absolute;inset:0;border-radius:inherit;padding:2px;background:radial-gradient(ellipse 82% 85% at var(--gx,50%) var(--gy,50%),rgba(213,237,255,calc(.20 + var(--glass-edge)*.31)),rgba(157,208,244,.16) 32%,transparent 78%);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-.glass-touch-light.glass-secondary{background:none;box-shadow:none}
-.glass-touch-light.glass-secondary:before{padding:2.4px;background:radial-gradient(ellipse 75% 75% at var(--gx,50%) var(--gy,50%),#d3ecff82,#9ad1f52b 34%,transparent 80%)}
-.glass-touch-light.glass-flat:before{display:none}.glass-touch-light.glass-flat{background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),#b9ddff13,transparent 68%)}
-.glass-touch-light.glass-local.glass-visible{opacity:0}
+.glass-touch-light.glass-visible{opacity:var(--reflect,1);transition:opacity .045s ease-out}
+.glass-touch-light.glass-pressed{background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(181,220,250,calc(.08 + var(--glass-refraction)*.20)),transparent 76%)}
+/* Inset directional edge highlight is supported on ordinary Android WebViews without a mask composite. */
+.glass-touch-light:before{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset var(--rx,0px) var(--ry,0px) 5px -2px rgba(209,236,255,.83),inset 0 0 2px rgba(170,213,244,.35);pointer-events:none}
+.glass-touch-light.glass-secondary{background:radial-gradient(ellipse 75% 75% at var(--gx,50%) var(--gy,50%),#b9e0ff27,transparent 80%)}
+.glass-touch-light.glass-flat:before,.glass-touch-light.glass-fused-light:before{display:none}
+.glass-touch-light.glass-flat{background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),#b9ddff13,transparent 68%)}
 .glass-touch-light.glass-cut{transition:none!important}
-.glass-touch-light.glass-release:after{content:'';pointer-events:none;position:absolute;left:var(--gx);top:var(--gy);width:10px;height:10px;border:1px solid rgba(181,223,255,.30);border-radius:50%;background:#a9d7ff09;animation:glass-release .45s ease-out both}
-@keyframes glass-release{0%{transform:translate(-50%,-50%) scale(.6);opacity:.7}100%{transform:translate(-50%,-50%) scale(18);opacity:0}}
-.lm-no-motion .glass-touch-light,.lm-no-motion .glass-touch-light:after{transition:none!important;animation:none!important}
-.quality-light .glass-touch-light,.quality-balanced .glass-touch-light{display:none!important}
+.lm-no-motion .glass-touch-light{transition:none!important}
+.quality-light .glass-touch-light{display:none!important}
 @media(prefers-reduced-motion:reduce){.glass-touch-light,.glass-touch-light:after{transition:none!important;animation:none!important}}
 `;
 
-window.LeviMusicWebUI={destroy:function(){glassTouch=null;glassClear(true);glassLayers=[];glassLens=null;glassFluid=null;saveSession(true);clearTimeout(sessionTimer);stopped=true;clearInterval(timer);clearTimeout(scrollTimer);if(revealObserver)revealObserver.disconnect();if(clockId)cancelAnimationFrame(clockId);if(qualityId)cancelAnimationFrame(qualityId);if(revealObserver)revealObserver.disconnect();if(paletteImage){paletteImage.onload=null;paletteImage.onerror=null;paletteImage=null;}paletteCache.clear();if(root)root.remove();root=null;}};
+window.LeviMusicWebUI={destroy:function(){glassTouch=null;glassClear(true);glassLayers=[];glassFinger=null;glassFluid=null;saveSession(true);clearTimeout(sessionTimer);stopped=true;clearInterval(timer);clearTimeout(scrollTimer);if(revealObserver)revealObserver.disconnect();if(clockId)cancelAnimationFrame(clockId);if(qualityId)cancelAnimationFrame(qualityId);if(revealObserver)revealObserver.disconnect();if(paletteImage){paletteImage.onload=null;paletteImage.onerror=null;paletteImage=null;}paletteCache.clear();if(root)root.remove();root=null;}};
 CSS+=".app-layer:before,.app-layer:after,.player-layer .right:after{content:none!important;display:none!important;background:none!important;backdrop-filter:none!important}.main,.queue-list,.lyrics-scroll{mask-image:none;-webkit-mask-image:none}.edge-vertical{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%)}.category-strip,.category-strip.settings-nav{position:relative;display:flex;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;align-items:center;gap:6px;padding:5px 18px;margin:8px 0 14px;background:transparent!important;border-radius:0;scrollbar-width:none;touch-action:pan-x pan-y;overscroll-behavior-x:contain;max-width:100%}.category-strip::-webkit-scrollbar{display:none}.category-strip .pill{flex:0 0 auto;white-space:nowrap;min-height:36px}.edge-horizontal{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%);mask-image:linear-gradient(to right,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%)}.main.edge-vertical,.queue-list.edge-vertical,.lyrics-scroll.edge-vertical{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%)}.library-heading{margin:14px 0 7px;color:var(--lm-accent);font-size:13px;letter-spacing:.035em}.library-entry{padding:6px 9px;border-radius:14px;margin:5px 0;background:#ffffff08}.library-actions{gap:6px;flex-wrap:wrap}.library-entry .playlist-main{padding:5px 2px}.library-entry .circle{flex:none}.library-nav{margin-top:4px}.settings-nav .pill{font-size:12px}";
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 }());</script></body></html>
