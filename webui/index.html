@@ -732,11 +732,11 @@ function glassPolicy(cfg,q){var wanted=glassInt(cfg,'modernStyle',0,0,2),preset=
  return {wanted:wanted,active:Math.min(wanted,cap,effective),cap:cap,adaptive:adaptive};}
 function syncGlass(){if(!root)return;var cfg=state.settings||{},p=glassPolicy(cfg,quality),opacity=glassInt(cfg,'modernOpacity',78,45,100),blur=glassInt(cfg,'modernBlur',50,0,100),edge=glassInt(cfg,'modernEdge',45,0,100),refraction=glassInt(cfg,'modernRefraction',55,0,100),motion=glassInt(cfg,'modernMotion',0,0,3);
  var sig=[p.active,opacity,blur,edge,refraction,motion,quality,glassInt(cfg,'modernInteraction',1,0,1)].join(':');if(sig===glassSignature)return;glassSignature=sig;
- root.dataset.glass=['ambient','frosted','light'][p.active];root.style.setProperty('--glass-opacity',opacity/100);root.style.setProperty('--glass-blur',Math.round(blur*(quality===0?.16:.08))+'px');root.style.setProperty('--glass-edge',edge/100);root.style.setProperty('--glass-refraction',refraction/100);if(glassLens)glassLens.setAttribute('scale',String(Math.round(refraction*.12)));root.classList.toggle('glass-rich-motion',p.active===2&&quality===0&&motion!==1);if(!glassInteractive())glassClear(true);}
+ root.dataset.glass=['ambient','frosted','light'][p.active];root.style.setProperty('--glass-opacity',opacity/100);root.style.setProperty('--glass-blur',Math.round(blur*(quality===0?.16:.08))+'px');root.style.setProperty('--glass-edge',edge/100);root.style.setProperty('--glass-refraction',refraction/100);if(glassLens)glassLens.setAttribute('scale',String(Math.round(refraction*.12)));root.classList.toggle('glass-rich-motion',p.active===2&&quality===0&&motion!==1);if(!glassInteractive()){if(glassTouch){if(glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch.cancelled=true;}glassClear(true);}}
 
 // Liquid optics: one shared static displacement field, four event-driven reflection layers.
-var glassLayers=[],glassPending=null,glassRaf=0,glassTouch=null,glassTarget=null,glassMorph=null,glassRebound=null,glassLens=null,glassProbeCache=null;
-var glassSelector='.capsule,.mini,.pill,.circle,.nav-button,.choice,.current-card,.tile,.track-main,.mini-main,.safe-slider-step,.primary,.accent';
+var glassLayers=[],glassPending=null,glassRaf=0,glassTouch=null,glassTarget=null,glassMorph=null,glassRebound=null,glassLens=null,glassProbeCache=null,glassFluid=null,glassMerge=null,glassSuppressClick=0;
+var glassSelector='.capsule,.mini,.pill,.circle,.nav-button,.mini-main,.primary,.accent';
 var glassExcluded='input,textarea,select,.safe-slider,.seek,.lyric-line';
 function glassInteractive(){return root&&root.dataset.glass==='light'&&quality===0&&glassInt(state.settings||{},'modernInteraction',1,0,1)===1&&!document.hidden;}
 function glassPoint(r,x,y){return {x:Math.max(0,Math.min(100,(x-r.left)*100/Math.max(1,r.width))),y:Math.max(0,Math.min(100,(y-r.top)*100/Math.max(1,r.height)))};}
@@ -758,11 +758,45 @@ function glassCandidates(el,x,y,near){
  items.sort(function(a,b){return a.target===direct?-1:b.target===direct?1:a.distance-b.distance;});
  return {direct:direct,items:items.slice(0,glassLayers.length)};
 }
+// A deliberate hold-and-pull has a stable origin. Two pooled paths and one droplet form a liquid bridge.
+function glassWantsPull(t,x,y,now){return !!(t&&t.origin&&root.contains(t.origin)&&!t.cancelled&&(t.pulling||(now-t.at>=175&&Math.hypot(x-t.x,y-t.y)>=8)));}
+function glassAnchor(r,x,y){var radius=Math.max(1,Math.min(r.width,r.height)/2),cx=r.left+r.width/2,cy=r.top+r.height/2;
+ if(r.width>=r.height)cx=Math.max(r.left+radius,Math.min(r.right-radius,x));else cy=Math.max(r.top+radius,Math.min(r.bottom-radius,y));
+ var dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy);if(d<.01)return {x:cx,y:cy-radius};return {x:cx+dx/d*radius,y:cy+dy/d*radius};}
+function glassLink(a,b,ra,rb){
+ var dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(d<2||!Number.isFinite(d))return '';
+ var nx=-dy/d,ny=dx/d,neck=Math.max(2,Math.min(ra,rb)*.48),m={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+ function p(c,r){return (c.x+nx*r).toFixed(1)+' '+(c.y+ny*r).toFixed(1);}
+ var q={x:a.x+dx*.28,y:a.y+dy*.28},v={x:a.x+dx*.72,y:a.y+dy*.72};
+ return 'M '+p(a,ra)+' C '+p(q,ra)+' '+p(m,neck)+' '+p(m,neck)+' S '+p(v,rb)+' '+p(b,rb)+' Q '+b.x.toFixed(1)+' '+b.y.toFixed(1)+' '+p(b,-rb)+' C '+p(v,-rb)+' '+p(m,-neck)+' '+p(m,-neck)+' S '+p(q,-ra)+' '+p(a,-ra)+' Z';
+}
+function glassFlowInit(){if(!document.createElementNS)return;try{
+ var ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),tail=document.createElementNS(ns,'path'),merge=document.createElementNS(ns,'path'),drop=document.createElementNS(ns,'ellipse');
+ svg.setAttribute('class','glass-flow');svg.setAttribute('aria-hidden','true');tail.setAttribute('class','glass-flow-link');merge.setAttribute('class','glass-flow-link glass-flow-join');drop.setAttribute('class','glass-flow-drop');
+ svg.appendChild(tail);svg.appendChild(merge);svg.appendChild(drop);root.appendChild(svg);glassFluid={svg:svg,tail:tail,merge:merge,drop:drop};
+ }catch(e){glassFluid=null;}}
+function glassFlowClear(immediate){if(glassMerge){glassMerge.classList.remove('glass-merge');glassMerge=null;}
+ if(glassFluid){glassFluid.svg.classList.remove('glass-flow-on');glassFluid.svg.classList.toggle('glass-flow-cut',!!immediate);}
+}
+function glassFlowPaint(origin,e,found){
+ if(!glassFluid||!origin||!root.contains(origin)){glassFlowClear(true);return;}
+ var r=origin.getBoundingClientRect(),b=root.getBoundingClientRect(),x=Math.max(b.left+8,Math.min(b.right-8,e.x)),y=Math.max(b.top+8,Math.min(b.bottom-8,e.y)),distance=glassDistance(r,x,y),a=glassAnchor(r,x,y),p={x:x-b.left,y:y-b.top},ar={x:a.x-b.left,y:a.y-b.top},rad=10+Math.min(8,distance*.16);
+ var next=found.items.find(function(i){var t=i.target;return t!==origin&&!origin.contains(t)&&!t.contains(origin)&&i.distance<=24;});
+ var target=next?next.target:null;if(target!==glassMerge){if(glassMerge)glassMerge.classList.remove('glass-merge');glassMerge=target;if(target)target.classList.add('glass-merge');}
+ // The original control and all hitboxes stay in place. Only the visual volume extends.
+ var tail=distance>1&&distance<112?glassLink(ar,p,Math.min(13,r.height*.29,r.width*.29),rad*.75):'';
+ glassFluid.tail.setAttribute('d',tail);glassFluid.tail.style.opacity=String(Math.max(0,Math.min(1,(112-distance)/30)));
+ var join='';if(target){var nr=target.getBoundingClientRect(),n=glassAnchor(nr,x,y);join=glassLink(p,{x:n.x-b.left,y:n.y-b.top},rad*.85,Math.min(15,nr.height*.32,nr.width*.32));}
+ glassFluid.merge.setAttribute('d',join);
+ glassFluid.drop.setAttribute('cx',String(p.x));glassFluid.drop.setAttribute('cy',String(p.y));glassFluid.drop.setAttribute('rx',String(rad));glassFluid.drop.setAttribute('ry',String(rad*.96));
+ glassFluid.drop.style.opacity=distance>2||target?'1':'0';
+ glassFluid.svg.classList.remove('glass-flow-cut');glassFluid.svg.classList.add('glass-flow-on');
+}
 function glassStopMorph(rebound){if(glassRebound){glassRebound.classList.remove('glass-rebound');glassRebound=null;}if(!glassMorph)return;var t=glassMorph;glassMorph=null;t.classList.remove('glass-push');
  if(rebound&&root.contains(t)&&motionEnabled()){t.classList.remove('glass-rebound');t.classList.add('glass-rebound');glassRebound=t;}
  else t.classList.remove('glass-rebound');
 }
-function glassClear(immediate){if(glassRaf)cancelAnimationFrame(glassRaf);glassRaf=0;glassPending=null;glassTarget=null;glassProbeCache=null;glassStopMorph(false);
+function glassClear(immediate){if(root&&root.removeEventListener)root.removeEventListener('touchmove',glassTouchMove,true);if(glassRaf)cancelAnimationFrame(glassRaf);glassRaf=0;glassPending=null;glassTarget=null;glassProbeCache=null;glassStopMorph(false);glassFlowClear(immediate);
  glassLayers.forEach(function(l){l.classList.remove('glass-visible','glass-pressed','glass-release','glass-local');if(immediate){l.classList.add('glass-cut');l.style.opacity='0';}});
 }
 function glassPaint(layer,target,x,y,pressed,secondary,strength,local){
@@ -774,20 +808,22 @@ function glassPaint(layer,target,x,y,pressed,secondary,strength,local){
  layer.classList.toggle('glass-secondary',secondary);layer.classList.toggle('glass-pressed',pressed);layer.classList.toggle('glass-local',local);layer.classList.add('glass-visible');
 }
 function glassFlush(){glassRaf=0;var e=glassPending;glassPending=null;if(!e||!glassInteractive()){glassClear(true);return;}
- var found=glassCandidates(e.target,e.x,e.y,e.near);if(!found.items.length){glassClear(false);return;}
- glassTarget=found.direct||found.items[0].target;
+ var pulling=!!(glassTouch&&glassTouch.pulling&&!glassTouch.cancelled&&glassTouch.origin),hit=pulling?document.elementFromPoint(e.x,e.y):e.target;var found=glassCandidates(hit,e.x,e.y,e.near);if(!found.items.length&&!pulling){glassClear(false);return;}
+ glassTarget=pulling?glassTouch.origin:found.direct||found.items[0].target;
  // The real control morphs (not its hit area or surrounding layout); the local specular light moves with it.
- var morph=e.pressed&&found.direct&&motionEnabled()&&root.classList.contains('glass-rich-motion')&&(!glassTouch||!glassTouch.cancelled)?found.direct:null;
+ var morph=e.pressed&&motionEnabled()&&root.classList.contains('glass-rich-motion')&&(!glassTouch||!glassTouch.cancelled)?(pulling?glassTouch.origin:found.direct):null;
  if(morph!==glassMorph){glassStopMorph(false);if(morph){glassMorph=morph;morph.classList.remove('glass-rebound');morph.classList.add('glass-push');}}
- if(glassMorph){var q=glassPoint(glassMorph.getBoundingClientRect(),e.x,e.y);glassMorph.style.setProperty('--water-x',q.x+'%');glassMorph.style.setProperty('--water-y',q.y+'%');}
+ if(glassMorph){var q=glassPoint(glassMorph.getBoundingClientRect(),e.x,e.y);glassMorph.style.setProperty('--water-x',q.x+'%');glassMorph.style.setProperty('--water-y',q.y+'%');var dx=pulling?e.x-glassTouch.x:0,dy=pulling?e.y-glassTouch.y:0,len=Math.hypot(dx,dy),f=len?Math.min(9,len*.16)/len:0;glassMorph.style.setProperty('--pull-x',(dx*f).toFixed(1)+'px');glassMorph.style.setProperty('--pull-y',(dy*f).toFixed(1)+'px');}
+ if(pulling)glassFlowPaint(glassTouch.origin,e,found);else glassFlowClear(false);
  for(var i=0;i<glassLayers.length;i++){var item=found.items[i];if(!item){glassPaint(glassLayers[i],null,0,0,false,false,0,false);continue;}
   var secondary=item.target!==found.direct,strength=secondary?Math.max(.13,.78*(1-item.distance/72)):1;
   glassPaint(glassLayers[i],item.target,e.x,e.y,e.pressed,secondary,strength,item.target===glassMorph);}
 }
 function glassQueue(e,pressed,near){glassPending={target:e.target,x:e.clientX,y:e.clientY,pressed:pressed,near:near};if(!glassRaf)glassRaf=requestAnimationFrame(glassFlush);}
-function glassRelease(e){if(glassTouch&&glassTouch.id!==e.pointerId)return;
- if(glassTouch&&glassTouch.cancelled){glassTouch=null;glassClear(false);return;}glassTouch=null;
+function glassRelease(e){if(glassTouch&&glassTouch.id!==e.pointerId)return;if(root&&root.removeEventListener)root.removeEventListener('touchmove',glassTouchMove,true);
+ if(glassTouch&&glassTouch.cancelled){glassTouch=null;glassClear(false);return;}
  if(glassRaf){cancelAnimationFrame(glassRaf);glassFlush();}
+ if(glassTouch&&glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch=null;glassFlowClear(false);
  if(!glassInteractive()||!glassTarget){glassClear(false);return;}
  glassStopMorph(true);
  glassLayers.forEach(function(l){l.classList.remove('glass-pressed','glass-local');if(l.classList.contains('glass-visible')&&!l.classList.contains('glass-secondary')&&motionEnabled())l.classList.add('glass-release');l.classList.remove('glass-visible');});
@@ -803,17 +839,22 @@ function glassInstallLens(){
  warp.setAttribute('in','SourceGraphic');warp.setAttribute('in2','water');warp.setAttribute('scale','7');warp.setAttribute('xChannelSelector','R');warp.setAttribute('yChannelSelector','G');
  filter.appendChild(noise);filter.appendChild(warp);svg.appendChild(filter);root.appendChild(svg);glassLens=warp;root.classList.add('glass-lens');}catch(e){glassLens=null;}
 }
-function glassInit(){for(var i=0;i<4;i++){var l=node('span','glass-touch-light');l.setAttribute('aria-hidden','true');root.appendChild(l);glassLayers.push(l);}glassInstallLens();
+function glassTouchMove(e){if(!glassInteractive()||!motionEnabled()||!glassTouch)return;if(e.touches.length!==1){glassTouch.cancelled=true;glassClear(true);return;}var t=e.touches[0];if(glassWantsPull(glassTouch,t.clientX,t.clientY,performance.now())){if(!e.cancelable){glassTouch.cancelled=true;glassClear(true);return;}glassTouch.pulling=true;e.preventDefault();glassQueue({target:glassTouch.origin,clientX:t.clientX,clientY:t.clientY},true,true);}}
+function glassInit(){for(var i=0;i<4;i++){var l=node('span','glass-touch-light');l.setAttribute('aria-hidden','true');root.appendChild(l);glassLayers.push(l);}glassInstallLens();glassFlowInit();
  var passive={capture:true,passive:true};
- root.addEventListener('pointerdown',function(e){if(!glassInteractive()||e.isPrimary===false||e.button!==0)return;glassTouch={id:e.pointerId,x:e.clientX,y:e.clientY,cancelled:false,touch:e.pointerType==='touch'};glassQueue(e,true,true);},passive);
+ root.addEventListener('pointerdown',function(e){if(!glassInteractive()||e.isPrimary===false||e.button!==0)return;glassSuppressClick=0;glassTouch={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now(),origin:glassInteractiveTarget(e.target),pulling:false,cancelled:false,touch:e.pointerType==='touch'};if(glassTouch.touch&&glassTouch.origin)root.addEventListener('touchmove',glassTouchMove,{capture:true,passive:false});glassQueue(e,true,true);},passive);
  root.addEventListener('pointermove',function(e){if(!glassInteractive()||e.isPrimary===false)return;
  if(glassTouch){if(e.pointerId!==glassTouch.id||glassTouch.cancelled)return;var dx=e.clientX-glassTouch.x,dy=e.clientY-glassTouch.y;
- if(glassTouch.touch&&Math.hypot(dx,dy)>16){glassTouch.cancelled=true;glassClear(false);return;}glassQueue(e,true,true);}
+ if(glassInteractive()&&motionEnabled()&&glassWantsPull(glassTouch,e.clientX,e.clientY,performance.now())){if(!glassTouch.pulling&&e.pointerType!=='touch'&&glassTouch.origin.setPointerCapture)try{glassTouch.origin.setPointerCapture(e.pointerId);}catch(err){}glassTouch.pulling=true;}
+ else if(glassTouch.touch&&Math.hypot(dx,dy)>14){glassTouch.cancelled=true;glassClear(false);return;}glassQueue(e,true,true);}
  else if(e.pointerType!=='touch'&&!e.buttons)glassQueue(e,false,true);},passive);
+ // Only a deliberate pull claims touch scrolling; ordinary swipe/tap behavior is untouched.
+ root.addEventListener('click',function(e){if(glassSuppressClick&&performance.now()<glassSuppressClick&&e.detail!==0){glassSuppressClick=0;e.preventDefault();e.stopImmediatePropagation();}},{capture:true,passive:false});
+ root.addEventListener('contextmenu',function(e){if(glassTouch&&glassTouch.origin&&glassInteractive())e.preventDefault();},{capture:true,passive:false});
  root.addEventListener('pointerup',glassRelease,passive);
- root.addEventListener('pointercancel',function(e){if(glassTouch&&glassTouch.id!==e.pointerId)return;glassTouch=null;glassClear(true);},passive);
+ root.addEventListener('pointercancel',function(e){if(glassTouch&&glassTouch.id!==e.pointerId)return;if(glassTouch&&glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch=null;glassClear(true);},passive);
  root.addEventListener('pointerleave',function(e){if(e.pointerType==='touch')return;glassTouch=null;glassClear(false);},{passive:true});
- root.addEventListener('scroll',function(){if(glassTouch)glassTouch.cancelled=true;glassClear(true);},passive);
+ root.addEventListener('scroll',function(){if(glassTouch){if(glassTouch.pulling)glassSuppressClick=performance.now()+450;glassTouch.cancelled=true;}glassClear(true);},passive);
  root.addEventListener('animationend',function(e){if(e.animationName==='water-rebound'){e.target.classList.remove('glass-rebound');if(glassRebound===e.target)glassRebound=null;}},passive);
 }
 
@@ -840,19 +881,20 @@ CSS+=`.lm-root{--glass-opacity:.78;--glass-blur:8px;--glass-edge:.45;--glass-ref
 .lm-root[data-glass="ambient"] :is(.settings-card,.current-card,.library-entry){background:rgba(12,17,27,calc(var(--glass-opacity)*.52));border:1px solid #ffffff0d}
 .lm-root[data-glass="ambient"] .quality-light{filter:none}
 
-/* Frosted: a single softly blurred sheet, no borders or edge-rims. Ambient motion is unchanged. */
-.lm-root[data-glass="frosted"] :is(.mini,.capsule,.sheet,.settings-card,.right,.current-card,.library-entry,.pill,.circle,.track-row,.tile,.choice,.searchbar input,.field,.primary,.accent,.safe-slider-step){background:rgba(232,242,255,calc(.055 + var(--glass-opacity)*.115));color:#f3f7ff;border:0;box-shadow:none}
-.lm-root[data-glass="frosted"] :is(.mini,.capsule,.sheet,.pill,.circle,.current-card,.primary,.accent){backdrop-filter:blur(var(--glass-blur)) saturate(1.22);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.22)}
-.lm-root[data-glass="frosted"] :is(.capsule,.mini,.track-row) :is(.nav-button,.mini-main,.circle){background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:#f2f6ff}
-.lm-root[data-glass="frosted"] .right{padding:8px;border-radius:22px}
-.lm-root[data-glass="frosted"] :is(.chosen,.primary,.accent,.settings-open .settings-icon){background:rgba(240,248,255,.22);color:#fff;border:0;box-shadow:none}
-.lm-root[data-glass="frosted"] .chosen{background:rgba(240,248,255,.22)!important}.lm-root[data-glass="frosted"] .capsule .highlight{background:rgba(244,249,255,.45);border:0;box-shadow:none}
+
+/* Frosted: tinted smoke glass on actual controls; lists, settings and lyrics are flat. */
+.lm-root[data-glass="frosted"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent){background:rgba(8,16,26,calc(.10 + var(--glass-opacity)*.16));color:#f3f7ff;border:0;box-shadow:none;backdrop-filter:blur(var(--glass-blur)) saturate(1.18);-webkit-backdrop-filter:blur(var(--glass-blur)) saturate(1.18)}
+.lm-root[data-glass="frosted"] :is(.settings-card,.right,.current-card,.library-entry,.track-row,.tile,.choice){background:transparent;border:0;box-shadow:none;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+.lm-root[data-glass="frosted"] :is(.capsule,.mini,.track-row) :is(.nav-button,.mini-main,.circle){background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:#eaf0f6}
+.lm-root[data-glass="frosted"] :is(.chosen,.primary,.accent,.settings-open .settings-icon){background:rgba(20,35,48,.32);color:#f4f8ff;border:0;box-shadow:none}
+.lm-root[data-glass="frosted"] .chosen{background:rgba(24,38,52,.36)!important;background:color-mix(in srgb,var(--lm-accent) 15%,transparent)!important}
+.lm-root[data-glass="frosted"] .capsule .highlight{background:rgba(80,110,140,.30);background:color-mix(in srgb,var(--lm-accent) 28%,transparent);border:0;box-shadow:none;opacity:.68}
 /* Liquid: clear volume with a curved specular meniscus and alternating bright/dark refractive rims.
    Dark tint is deliberately near zero, not the old opaque panel. */
-.lm-root[data-glass="light"]{--liquid-fill:rgba(217,236,255,calc(.018 + var(--glass-opacity)*.085));--liquid-rim:rgba(255,255,255,calc(.16 + var(--glass-edge)*.33));--liquid-spec:rgba(255,255,255,calc(.12 + var(--glass-refraction)*.30))}
+.lm-root[data-glass="light"]{--liquid-fill:rgba(7,14,24,calc(.035 + var(--glass-opacity)*.11));--liquid-rim:rgba(215,238,255,calc(.06 + var(--glass-edge)*.20));--liquid-spec:rgba(200,225,245,calc(.025 + var(--glass-refraction)*.11))}
 .lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.settings-card,.right,.current-card,.library-entry,.pill,.circle,.track-row,.tile,.choice,.searchbar input,.field,.primary,.accent,.safe-slider-step){
- background-color:var(--liquid-fill);background-image:radial-gradient(ellipse 110% 58% at 31% -13%,var(--liquid-spec),transparent 78%),radial-gradient(ellipse 95% 65% at 94% 104%,rgba(232,248,255,.13),transparent 74%),linear-gradient(166deg,#ffffff13 0%,#ffffff02 28%,#00000012 72%,#dcefff12 100%);
- border:0;color:#f6faff;box-shadow:inset 0 1px 1px var(--liquid-rim),inset 1px 0 2px #ffffff19,inset 0 -2px 3px #a8d7f030,inset -1px -1px 3px #00000035,0 3px 9px #00000022
+ background-color:var(--liquid-fill);background-image:radial-gradient(ellipse 110% 58% at 31% -13%,var(--liquid-spec),transparent 78%),radial-gradient(ellipse 95% 65% at 94% 104%,rgba(155,205,242,.06),transparent 74%),linear-gradient(166deg,#c7e0fa09 0%,#ffffff00 28%,#00000012 72%,#7fc6f00a 100%);
+ border:0;color:#f6faff;box-shadow:inset 0 1px 1px var(--liquid-rim),inset 1px 0 2px #b9e5ff0d,inset 0 -2px 3px #8bbce51b,inset -1px -1px 3px #00000035,0 3px 9px #00000022
 }
 .lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent){backdrop-filter:blur(calc(var(--glass-blur)*.25)) saturate(1.5) contrast(1.07);-webkit-backdrop-filter:blur(calc(var(--glass-blur)*.25)) saturate(1.5) contrast(1.07)}
 /* A shared static displacement map is confined to the fixed mini player and capsules. */
@@ -861,38 +903,50 @@ CSS+=`.lm-root{--glass-opacity:.78;--glass-blur:8px;--glass-edge:.45;--glass-ref
 .lm-root[data-glass="light"] .right{padding:10px;border-radius:26px}
 .lm-root[data-glass="light"] .large-art{border:0;box-shadow:0 12px 30px #0005}
 .lm-root[data-glass="light"] :is(.track-row,.tile,.choice){background-image:none;background-color:#ffffff04;box-shadow:none}
-.lm-root[data-glass="light"] .capsule .highlight{background:radial-gradient(ellipse at 30% 0%,#ffffff70,transparent 70%),linear-gradient(155deg,#d9f1ff2a,#b1d7f40a);box-shadow:inset 0 1px 2px #ffffff80,inset 0 -1px 2px #8ac9f34d;opacity:.8}
+.lm-root[data-glass="light"] .capsule .highlight{background:radial-gradient(ellipse at 30% 0%,#c4e7ff25,transparent 70%),linear-gradient(155deg,#a7c8e817,#08142312);box-shadow:inset 0 1px 2px #cce9ff35,inset 0 -1px 2px #8ac9f322;opacity:.75}
 .lm-root[data-glass="ambient"] :is(.primary,.accent,.settings-open .settings-icon){background:var(--lm-accent);color:#101719}
-.lm-root[data-glass="light"] :is(.primary,.accent,.chosen,.settings-open .settings-icon){background-color:#e4f1ff20;color:#fff;text-shadow:0 1px 2px #0005}
+.lm-root[data-glass="light"] :is(.primary,.accent,.chosen,.settings-open .settings-icon){background-color:#17293d44;color:#fff;text-shadow:0 1px 2px #0005}
 .lm-root.settings-open[data-glass] .rail:not(.player-rail) .capsule .highlight{opacity:0}.lm-root[data-glass] .muted{color:#d0d7df}
 .lm-root[data-glass] .lyric-line.current{color:#f7fcff}
-.lm-root[data-glass="light"] .chosen{background-color:#e4f1ff20!important;background-image:radial-gradient(ellipse at 30% 0%,#ffffff30,transparent 70%)!important}.lm-root[data-glass="light"].glass-rich-motion .chosen.glass-push{background-image:radial-gradient(ellipse at var(--water-x,50%) var(--water-y,50%),#ffffff59,transparent 66%)!important}.lm-root[data-glass="light"].glass-rich-motion .glass-push{transform:none;scale:1.045 .92;border-radius:43% 57% 49% 51% / 53% 39% 61% 47%;transition:scale .19s cubic-bezier(.2,.74,.25,1),border-radius .23s cubic-bezier(.2,.72,.25,1);background-image:radial-gradient(ellipse at var(--water-x,50%) var(--water-y,50%),#ffffff59,transparent 66%),radial-gradient(ellipse at 30% 0%,#ffffff23,transparent 70%);box-shadow:inset 0 2px 2px #ffffff8a,inset 0 -2px 5px #bde9ff50,0 3px 8px #0002}
-.lm-root[data-glass="light"].glass-rich-motion .glass-rebound{transform:none;animation:water-rebound .48s cubic-bezier(.22,.75,.27,1) both}
-@keyframes water-rebound{0%{scale:1.045 .92;border-radius:43% 57% 49% 51% / 53% 39% 61% 47%}37%{scale:.98 1.055;border-radius:55% 45% 43% 57% / 48% 56% 44% 52%}68%{scale:1.015 .985}100%{scale:1 1}}
+
+.lm-root[data-glass="light"] .chosen{background-color:#18293d44!important;background-image:radial-gradient(ellipse at 30% 0%,#c4e7ff15,transparent 70%)!important}
+.lm-root[data-glass="light"].glass-rich-motion .chosen.glass-push{background-image:radial-gradient(ellipse at var(--water-x,50%) var(--water-y,50%),#a6d8ff24,transparent 66%)!important}
+.lm-root[data-glass="light"].glass-rich-motion .glass-push{transform:none;translate:var(--pull-x,0px) var(--pull-y,0px);scale:1.026 .988;transition:translate .1s ease-out,scale .17s cubic-bezier(.2,.74,.25,1);background-image:radial-gradient(ellipse at var(--water-x,50%) var(--water-y,50%),#b7dfff24,transparent 66%),radial-gradient(ellipse at 30% 0%,#b9e6ff10,transparent 70%);box-shadow:inset 0 1px 2px #b5dfff45,inset 0 -1px 3px #a2d2f323,0 3px 8px #0002}
+.lm-root[data-glass="light"].glass-rich-motion .glass-rebound{transform:none;animation:water-rebound .43s cubic-bezier(.22,.75,.27,1) both}
+.lm-root[data-glass="light"].glass-rich-motion .glass-merge:not(.glass-push){scale:1.025 1.012;transition:scale .18s ease-out;box-shadow:inset 0 1px 2px #aad9ff35,inset 0 -1px 2px #88bce42a}
+@keyframes water-rebound{0%{translate:var(--pull-x,0px) var(--pull-y,0px);scale:1.026 .988}38%{translate:0 0;scale:.993 1.018}68%{scale:1.009 .997}100%{translate:0 0;scale:1 1}}
+/* Fixed controls can claim a held pull; scrollable tiles keep native touch action. */
+.lm-root[data-glass="light"].glass-rich-motion :is(.rail .capsule,.rail .circle,.mini,.transport button){touch-action:none}
+.glass-flow{position:absolute;inset:0;width:100%;height:100%;z-index:64;pointer-events:none!important;overflow:hidden;opacity:0;transition:opacity .24s ease-out;display:none}
+.lm-root[data-glass="light"].glass-rich-motion .glass-flow{display:block}
+.glass-flow.glass-flow-on{opacity:1;transition:opacity .09s ease-out}.glass-flow.glass-flow-cut{transition:none!important;opacity:0!important}
+.glass-flow-link,.glass-flow-drop{fill:var(--lm-accent,#90c6ee);fill-opacity:.14;stroke:#b4def9;stroke-opacity:.25;stroke-width:.85;stroke-linejoin:round}
+.glass-flow-join{fill-opacity:.2;stroke-opacity:.35}.glass-flow-drop{fill-opacity:.17}
+.quality-light .glass-flow,.quality-balanced .glass-flow,.lm-no-motion .glass-flow{display:none!important}
 .lm-no-motion .glass-push,.lm-no-motion .glass-rebound{animation:none!important;scale:1 1!important}
 .lm-root.quality-light .orb,.lm-root:not(.lm-open) .orb{animation:none!important}
 .lm-root.quality-light :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.current-card){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.lm-root.quality-balanced[data-glass="light"] :is(.pill,.circle,.primary,.accent,.current-card){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 @media(prefers-reduced-motion:reduce){.lm-root .orb{animation:none!important}}
 `;
 
-CSS+=`.glass-touch-light{position:absolute;pointer-events:none!important;z-index:65;display:none;opacity:0;overflow:hidden;isolation:isolate;transition:opacity .38s cubic-bezier(.2,.7,.25,1);background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(255,255,255,calc(.10 + var(--glass-refraction)*.25)),transparent 72%)}
+CSS+=`.glass-touch-light{position:absolute;pointer-events:none!important;z-index:65;display:none;opacity:0;overflow:hidden;isolation:isolate;transition:opacity .38s cubic-bezier(.2,.7,.25,1);background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(181,220,250,calc(.035 + var(--glass-refraction)*.12)),transparent 72%)}
 .lm-root[data-glass="light"] .glass-touch-light{display:block}
 .glass-touch-light.glass-visible{opacity:var(--reflect,1);transition:opacity .14s ease-out}
-.glass-touch-light.glass-pressed{background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(255,255,255,calc(.17 + var(--glass-refraction)*.32)),transparent 76%)}
+.glass-touch-light.glass-pressed{background:radial-gradient(ellipse at var(--gx,50%) var(--gy,50%),rgba(181,220,250,calc(.05 + var(--glass-refraction)*.16)),transparent 76%)}
 /* Edge-only reflection on nearby controls: the side facing the light source is bright, the far side stays clear. */
-.glass-touch-light:before{content:'';position:absolute;inset:0;border-radius:inherit;padding:2px;background:radial-gradient(ellipse 82% 85% at var(--gx,50%) var(--gy,50%),rgba(255,255,255,calc(.48 + var(--glass-edge)*.48)),rgba(198,234,255,.34) 32%,transparent 78%);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.glass-touch-light:before{content:'';position:absolute;inset:0;border-radius:inherit;padding:2px;background:radial-gradient(ellipse 82% 85% at var(--gx,50%) var(--gy,50%),rgba(213,237,255,calc(.20 + var(--glass-edge)*.31)),rgba(157,208,244,.16) 32%,transparent 78%);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
 .glass-touch-light.glass-secondary{background:none;box-shadow:none}
-.glass-touch-light.glass-secondary:before{padding:2.4px;background:radial-gradient(ellipse 75% 75% at var(--gx,50%) var(--gy,50%),#fff,#c9eeff80 34%,transparent 80%)}
+.glass-touch-light.glass-secondary:before{padding:2.4px;background:radial-gradient(ellipse 75% 75% at var(--gx,50%) var(--gy,50%),#d3ecff82,#9ad1f52b 34%,transparent 80%)}
 .glass-touch-light.glass-local.glass-visible{opacity:0}
 .glass-touch-light.glass-cut{transition:none!important}
-.glass-touch-light.glass-release:after{content:'';pointer-events:none;position:absolute;left:var(--gx);top:var(--gy);width:10px;height:10px;border:1px solid rgba(255,255,255,.56);border-radius:50%;background:#ffffff10;animation:glass-release .45s ease-out both}
+.glass-touch-light.glass-release:after{content:'';pointer-events:none;position:absolute;left:var(--gx);top:var(--gy);width:10px;height:10px;border:1px solid rgba(181,223,255,.30);border-radius:50%;background:#a9d7ff09;animation:glass-release .45s ease-out both}
 @keyframes glass-release{0%{transform:translate(-50%,-50%) scale(.6);opacity:.7}100%{transform:translate(-50%,-50%) scale(18);opacity:0}}
 .lm-no-motion .glass-touch-light,.lm-no-motion .glass-touch-light:after{transition:none!important;animation:none!important}
 .quality-light .glass-touch-light,.quality-balanced .glass-touch-light{display:none!important}
 @media(prefers-reduced-motion:reduce){.glass-touch-light,.glass-touch-light:after{transition:none!important;animation:none!important}}
 `;
 
-window.LeviMusicWebUI={destroy:function(){glassTouch=null;glassClear(true);glassLayers=[];glassLens=null;saveSession(true);clearTimeout(sessionTimer);stopped=true;clearInterval(timer);clearTimeout(scrollTimer);if(revealObserver)revealObserver.disconnect();if(clockId)cancelAnimationFrame(clockId);if(qualityId)cancelAnimationFrame(qualityId);if(revealObserver)revealObserver.disconnect();if(paletteImage){paletteImage.onload=null;paletteImage.onerror=null;paletteImage=null;}paletteCache.clear();if(root)root.remove();root=null;}};
+window.LeviMusicWebUI={destroy:function(){glassTouch=null;glassClear(true);glassLayers=[];glassLens=null;glassFluid=null;saveSession(true);clearTimeout(sessionTimer);stopped=true;clearInterval(timer);clearTimeout(scrollTimer);if(revealObserver)revealObserver.disconnect();if(clockId)cancelAnimationFrame(clockId);if(qualityId)cancelAnimationFrame(qualityId);if(revealObserver)revealObserver.disconnect();if(paletteImage){paletteImage.onload=null;paletteImage.onerror=null;paletteImage=null;}paletteCache.clear();if(root)root.remove();root=null;}};
 CSS+=".app-layer:before,.app-layer:after,.player-layer .right:after{content:none!important;display:none!important;background:none!important;backdrop-filter:none!important}.main,.queue-list,.lyrics-scroll{mask-image:none;-webkit-mask-image:none}.edge-vertical{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%)}.category-strip,.category-strip.settings-nav{position:relative;display:flex;flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;align-items:center;gap:6px;padding:5px 18px;margin:8px 0 14px;background:transparent!important;border-radius:0;scrollbar-width:none;touch-action:pan-x pan-y;overscroll-behavior-x:contain;max-width:100%}.category-strip::-webkit-scrollbar{display:none}.category-strip .pill{flex:0 0 auto;white-space:nowrap;min-height:36px}.edge-horizontal{-webkit-mask-image:linear-gradient(to right,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%);mask-image:linear-gradient(to right,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%)}.main.edge-vertical,.queue-list.edge-vertical,.lyrics-scroll.edge-vertical{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 var(--edge-start,0px),#000 calc(100% - var(--edge-end,0px)),transparent 100%)}.library-heading{margin:14px 0 7px;color:var(--lm-accent);font-size:13px;letter-spacing:.035em}.library-entry{padding:6px 9px;border-radius:14px;margin:5px 0;background:#ffffff08}.library-actions{gap:6px;flex-wrap:wrap}.library-entry .playlist-main{padding:5px 2px}.library-entry .circle{flex:none}.library-nav{margin-top:4px}.settings-nav .pill{font-size:12px}";
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 }());</script></body></html>
