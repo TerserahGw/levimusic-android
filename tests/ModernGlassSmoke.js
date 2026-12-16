@@ -16,13 +16,13 @@ assert(html.includes('Modern UI Appearance'));assert(html.includes('resetModernA
 const frosted=html.match(/\.lm-root\[data-glass="frosted"\] :is\(\.mini,\.capsule,\.sheet,\.pill[^}]+}/)[0];
 assert(frosted.includes('border:0'));assert(frosted.includes('box-shadow:none'));assert(frosted.includes('rgba(8,16,26'));
 assert(!html.includes('.lm-root.quality-balanced :is(.pill,.circle,.primary,.accent,.current-card){backdrop-filter:none'));
-assert(html.includes('var(--liquid-fill)'));assert(!html.includes('url("#lyra-liquid-lens")'));assert(html.includes('Permanent CSS lens'));
+assert(html.includes('var(--liquid-fill)'));assert(!html.includes('url("#lyra-liquid-lens")'));assert(html.includes('Pixel-resampled Light lens'));assert(html.includes('var(--glass-optic'));assert(html.includes('glassSceneSample'));
 console.log('Glass policy, syntax, dark outline-free frosting, and liquid optics style hooks passed');
 const light=html.slice(html.indexOf('/* Liquid:'),html.indexOf('.lm-root[data-glass="ambient"] :is(.primary'));
 const flat=light.match(/:is\(\.right,\.settings-card,\.current-card,\.library-entry,\.track-row,\.tile,\.choice\)\{([^}]+)\}/)[1];
 assert(flat.includes('background:transparent')&&flat.includes('border-radius:0'));
 assert(light.includes('.sheet{background-color:rgba(9,17,28,.68)'));
 assert(light.includes('.safe-slider-step,.lm-button,.lm-icon'));
-assert(!html.includes('glass-flow-drop'));
+assert(!html.includes('glass-flow-drop'));assert(!html.includes('glass-fused'));assert(!html.includes('touch-action:none}')||!html.includes('glass-rich-motion'));
 assert(!html.includes('input,textarea,select,.safe-slider,.seek'));
 console.log('Light-only volume styles, flat content, popup and stepper coverage verified');
