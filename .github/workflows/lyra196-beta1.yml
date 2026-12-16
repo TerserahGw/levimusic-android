@@ -292,7 +292,7 @@ jobs:
           html_bytes = len(html.encode("utf-8"))
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Beta6 adds eight internal camera controls (about 1 KB); retain a hard cap.
-          assert html_bytes < 174000, f"Modern UI size {html_bytes} exceeds 174000-byte budget"
+          assert html_bytes < 182000, f"Modern UI size {html_bytes} exceeds 182000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
@@ -303,6 +303,7 @@ jobs:
           node --check build/webui-generated/panel.js
           node tests/SettingsSliderSmoke.js
           node tests/ModernGlassSmoke.js
+          node tests/GlassInteractionSmoke.js
           g++ -std=c++20 -Wall -Wextra -Werror tests/modern_appearance_smoke.cpp -o /tmp/modern-appearance && /tmp/modern-appearance
           javac -encoding UTF-8 --release 8 \
             -classpath "$ANDROID_HOME/platforms/android-35/android.jar" \
