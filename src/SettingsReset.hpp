@@ -251,6 +251,12 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"ambientNebula","true"},
     {"ambientMeteor","true"},
     {"ambientConstellation","true"},
+    {"ambientHaloMode","1"},
+    {"ambientHaloLayers","3"},
+    {"ambientHaloWidth","100"},
+    {"ambientStreamMode","1"},
+    {"ambientStreamLayers","3"},
+    {"ambientStreamWidth","100"},
     {"ambientHalo","false"},
     {"ambientStream","false"},
     {"ambientSkyAltitude","true"},
@@ -388,3 +394,4 @@ inline std::string_view ordinaryResetValue(std::string_view key){
     return {};
 }
 }
+

@@ -31,6 +31,7 @@
 #include "CinematicLyricsLayout.hpp"
 #include "CinematicTypography.hpp"
 #include "CelestialVisuals.hpp"
+#include "CelestialRework.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include "LyraRuntimePressure.hpp"
@@ -109,6 +110,8 @@ inline std::atomic<int> ambientMeteorSize{130};
 inline std::atomic<int> ambientConstellationHeight{22};
 inline std::atomic<int> ambientConstellationRadius{48};
 inline std::atomic<int> ambientConstellationSize{140};
+inline std::atomic<int> ambientHaloMode{1},ambientHaloLayers{3},ambientHaloWidth{100};
+inline std::atomic<int> ambientStreamMode{1},ambientStreamLayers{3},ambientStreamWidth{100};
 inline std::atomic<int> ambientHaloHeight{25};
 inline std::atomic<int> ambientHaloRadius{48};
 inline std::atomic<int> ambientHaloSize{130};
@@ -1780,7 +1783,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
        if(volume){
         const float glow=auroraGlow;
         const auto& baseColor=auroraBaseColor;
-        const float ga=aa*.32f*glow,gb=ab*.32f*glow;
+        const float ga=aa*.29f*glow,gb=ab*.29f*glow;
         // Soft sloping underside: a nonzero horizontal projected area even at nadir.
         emitGradient(point(a,.06f,-1.),point(b,.06f,-1.),point(b,.12f,0.),point(a,.12f,0.),baseColor,{0.f,0.f,gb,ga},baseColor,true,true);
         emitGradient(point(a,.12f,0.),point(b,.12f,0.),point(b,.06f,1.),point(a,.06f,1.),baseColor,{ga,gb,0.f,0.f},baseColor,true,true);
@@ -1827,9 +1830,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       const float lo=float(band)/bands,hi=float(band+1)/bands;
       const float low=lyra_sky::auroraBand(lo),high=lyra_sky::auroraBand(hi);
       auto shade=[&](float v){return lyra_sky::shade(f.effectPalettes[0],k,v);};
-      emitGradient(point(a,lo),point(b,lo),point(b,hi),point(a,hi),shade(lo),{a.alpha*low,b.alpha*low,b.alpha*high,a.alpha*high},shade(hi));
+      emitGradient(point(a,lo),point(b,lo),point(b,hi),point(a,hi),shade(lo),{a.alpha*low,b.alpha*low,b.alpha*high,a.alpha*high},shade(hi),false,true);
      }
-     if(curtain.glow)emitGradient(point(a,.12f),point(b,.12f),point(b,.85f),point(a,.85f),f.effectPalettes[0][size_t(k)%3],{a.alpha*.12f,b.alpha*.12f,0.f,0.f});
+     if(curtain.glow)emitGradient(point(a,.12f),point(b,.12f),point(b,.85f),point(a,.85f),f.effectPalettes[0][size_t(k)%3],{a.alpha*.12f,b.alpha*.12f,0.f,0.f},f.effectPalettes[0][size_t(k)%3],false,true);
     }
     a=b;
    }
@@ -1842,7 +1845,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   const Vec3 anchor=skyCenter;
   auto polarSky=[&](float angle,float r,float y){return anchor+Vec3{std::cos(angle)*r,y,std::sin(angle)*r};};
   auto visibilityAt=[&](Vec3 p){const Vec3 rel=p-visualCam;return lyra_ambient::softView(dot(rel,basis.forward),dot(rel,basis.right),dot(rel,basis.up))*protect(p);};
-  auto line=[&](Vec3 p,Vec3 q,float width,lm_lyrics_fx::Color rgb,float alpha){const Vec3 side=normalized(cross(q-p,normalized((p+q)*.5f-visualCam)))*width;emitGradient(p-side,q-side,q+side,p+side,rgb,{alpha,alpha,alpha,alpha});};
+  auto line=[&](Vec3 p,Vec3 q,float width,lm_lyrics_fx::Color rgb,float alpha){const Vec3 side=normalized(cross(q-p,normalized((p+q)*.5f-visualCam)))*width;emitGradient(p-side,q-side,q+side,p+side,rgb,{alpha,alpha,alpha,alpha},rgb,false,true);};
   for(unsigned effect=0;effect<5;++effect){
    if(!(skyMask&(1U<<effect)))continue;
    const size_t share=astronomical?lyra_astronomy::starShare(skyReserve,skyMask,effect):lyra_sky::weightedQuota(skyReserve,skyMask,effect);
@@ -1860,7 +1863,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    if(effect==0&&ambientDeepSpaceMode.load()==0){
     const auto clouds=lyra_cosmos::cloudsNear(visualCam.x,visualCam.z,std::clamp(int(radius*3.f),128,660),int(altitude),ambientRealAuroraSeed.load(),ambientEffectDensity[effect].load());
     const int wedges=f.tier>=2?8:6;
-    const float sz=std::clamp(radius*.24f*size,5.f,80.f);
+    const float sz=std::clamp(radius*.24f*size*(1.f+.075f*reaction[1]),5.f,80.f);
     const Vec3 eye=visualCam-cam;
     // Select visible whole clouds before allocating slices. Keep the
     // conservative bound for clouds intersecting the near plane.
@@ -1888,12 +1891,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const float depth=sz*ambientNebulaDepth.load()*.01f;
      for(int layer=0;layer<layers;++layer){
       const float q=layers==1?0.f:2.f*layer/float(layers-1)-1.f;
-      const Vec3 p=center+axis*(q*depth*.45f)+Vec3{0,sz*.17f*q,0};
+      const Vec3 p=center+axis*(q*depth*.45f)+side*(sz*.23f*std::sin(phi+q*2.f))+Vec3{0,sz*.20f*q,0};
       // Crossed fixed planes, not camera-facing shells; visible from below too.
-      const Vec3 u=layer%2?axis:side,v=normalized(Vec3{0,1,0}+axis*.55f);
+      const Vec3 u=normalized(axis*std::cos(q*1.4f)+side*std::sin(q*1.4f)),v=normalized(Vec3{0,1,0}+side*(.48f+.22f*q));
       const auto rgb=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.4f*std::sin(phi+q));
-      const float a=lyra_sky::volumeAlpha(gain*(.78f+.12f*std::sin(clock*.16f+phi)),layers)*(.75f-.15f*std::abs(q));
-      auto rim=[&](float angle){const float rr=sz*lyra_sky::nebulaRim(angle,phi,q,clock,effectStrength);return p+u*(rr*1.5f*std::cos(angle))+v*(rr*.7f*std::sin(angle));};
+      const float a=lyra_sky::volumeAlpha(gain*lyra_celestial::cloudBreath(clock,phi,reaction[1]),layers)*(.75f-.15f*std::abs(q));
+      auto rim=[&](float angle){const float rr=sz*lyra_celestial::cloudRim(angle,phi,q,clock,reaction[1])*lyra_celestial::cloudBreath(clock,phi,reaction[1]);return p+u*(rr*1.5f*std::cos(angle))+v*(rr*.7f*std::sin(angle));};
       for(int k=0;k<wedges;++k){
        const Vec3 a0=rim(lyra_sky::tau*k/wedges),b0=rim(lyra_sky::tau*(k+1)/wedges);
        emitGradient(p+(a0-p)*.04f,p+(b0-p)*.04f,b0,a0,rgb,{a,a,0.f,0.f},rgb,true,true);
@@ -1946,7 +1949,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       const float alpha=lyra_sky::volumeAlpha(power*v*(.72f+.18f*reaction[1]),usable)*lyra_sky::nebulaDensity(0,q);
       for(int k=0;k<wedges;++k){
        const float x=lyra_sky::tau*k/wedges,y=lyra_sky::tau*(k+1)/wedges;
-       auto rim=[&](float a){const float r=extent*lyra_sky::nebulaRim(a,cl.angle,q,clock,lyra_atmosphere::effectAmount(look.palette,effectControls[1]));return center+horizontal*(std::cos(a)*r*1.5f)+vertical*(std::sin(a)*r*.65f);};
+       auto rim=[&](float a){const float r=extent*lyra_celestial::cloudRim(a,cl.angle,q,clock,reaction[1]);return center+horizontal*(std::cos(a)*r*1.5f)+vertical*(std::sin(a)*r*.65f);};
        const Vec3 a=rim(x),b=rim(y);
        // Real nondegenerate quad with inner and outer radii, soft edge and bright core.
        const Vec3 innerA=center+(a-center)*.06f,innerB=center+(b-center)*.06f;
@@ -1978,7 +1981,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      if(magnitude2(crossAxis)<.001f)crossAxis=cross(d,Vec3{0,1,0});
      const Vec3 side=normalized(crossAxis)*w;
      const Vec3 side2=normalized(cross(d,side))*w*.65f;
-     emitGradient(tail-side*.05f,p-side,p+side,tail+side*.05f,rgb,{0.f,gain,gain,0.f},rgb,true,true);
+     emitGradient(tail-side*.05f,p-side,p+side,tail+side*.05f,rgb,{0.f,gain,gain,0.f},lyra_sky::blend(rgb,{.92f,.96f,1.f},.25f),true,true);
      emitGradient(tail-side2*.05f,p-side2,p+side2,tail+side2*.05f,rgb,{0.f,gain*.65f,gain*.65f,0.f},rgb,true,true);
      const Vec3 h=basis.right*w*1.3f,v=basis.up*w*1.3f;
      emitGradient(p-h-v,p+h-v,p+h+v,p-h+v,{.92f,.96f,1.f},{gain,gain,gain,gain},{.92f,.96f,1.f},true);
@@ -2024,7 +2027,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       const double a=2.*lyra_astronomy::pi*j/segments,b=2.*lyra_astronomy::pi*(j+1)/segments;
       const auto da=direction(lyra_astronomy::galactic(a,0.)),db=direction(lyra_astronomy::galactic(b,0.));
       if((da.y<-.10f&&db.y<-.10f)||(dot(da,basis.forward)<-.10f&&dot(db,basis.forward)<-.10f))continue;
-      const double width=.075+.035*std::sin(a*7.);
+      const double width=.075+.028*std::sin(a*7.)+.012*std::sin(a*13.+.7);
       const float ga=brightness*.16f*lyra_astronomy::galacticGlow(a),gb=brightness*.16f*lyra_astronomy::galacticGlow(b);
       const lm_lyrics_fx::Color col{.65f,.72f,.92f};
       emitGradient(point(a,-width),point(b,-width),point(b,0.),point(a,0.),col,{0.f,0.f,gb,ga},col,true,true);
@@ -2106,6 +2109,44 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }else if(effect==2){ // Classic small linked star figures on a world-space arc.
     const int clusters=std::max(1,int(std::ceil(f.celestialCount[effect])));
     for(int j=0;j<clusters;++j){const float a=lyra_sky::slotAngle(unsigned(j))+.01f*clock;const Vec3 center=polarSky(a,radius,altitude);std::array<Vec3,5> stars{};const Vec3 tangent{-std::sin(a),0,std::cos(a)};for(int k=0;k<5;++k){const float q=lyra_sky::tau*k/5.f+float(j)*.73f;const float r=(.075f+.025f*lyra_ambient::rand01(123U+unsigned(j)*11U+unsigned(k)))*radius*size;stars[k]=center+tangent*(std::cos(q)*r)+Vec3{0,std::sin(q)*r*.75f*celestialPose.arc,0};}const auto rgb=lyra_sky::shade(f.effectPalettes[effect+1],j%3,.6f);for(int k=0;k<5;++k){const float v=power*visibilityAt(stars[k])*lyra_sky::slotFade(unsigned(j),f.celestialCount[effect]);billboard(stars[k],radius*.0035f*size*celestialPose.size,1.f,rgb,v*.85f);if(k<4)line(stars[k],stars[k+1],radius*.0009f*size,rgb,v*.32f);}}
+   }else if((effect==3&&ambientHaloMode.load()==1)||(effect==4&&ambientStreamMode.load()==1)){
+    const bool halo=effect==3;
+    const int layers=halo?ambientHaloLayers.load():ambientStreamLayers.load();
+    const float width=std::clamp(float(halo?ambientHaloWidth.load():ambientStreamWidth.load())*.01f,.25f,2.5f);
+    const auto plan=lyra_celestial::plan(limit-count,f.tier,layers,ambientEffectDensity[effect].load());
+    const float widthBase=std::clamp(radius*(halo?.012f:.024f)*std::clamp(size,.25f,2.5f)*width*celestialPose.size,.04f,halo?6.f:10.f);
+    auto point=[&](float u,int layer){
+     const auto p=halo?lyra_celestial::halo(u*lyra_sky::tau,clock,layer,radius,altitude,reaction[4],f.bass,size):lyra_celestial::stream(u,clock,layer,radius,altitude,f.mid,f.treble,size);
+     return anchor+Vec3{p.x,p.y,p.z};
+    };
+    auto glow=[&](float u,int layer){return halo?lyra_celestial::haloLight(u*lyra_sky::tau,clock,layer):lyra_celestial::streamLight(u,clock,layer);};
+    const auto& pal=f.effectPalettes[effect+1];
+    for(int layer=0;layer<plan.layers;++layer){
+     const float gain=power*(1.f-.16f*layer);
+     Vec3 p=point(0.f,layer);
+     for(int j=0;j<plan.segments;++j){
+      const float u=float(j)/plan.segments,v=float(j+1)/plan.segments;
+      const Vec3 q=point(v,layer);
+      // Radial and vertical winding makes actual world-space strips, not screen overlays.
+      const Vec3 ds=q-p,radial=normalized(Vec3{(p.x+q.x)*.5f-anchor.x,0.f,(p.z+q.z)*.5f-anchor.z});
+      const Vec3 side=normalized(radial*(halo?1.f:.45f)+Vec3{0.f,halo?.30f:1.f,0.f})*widthBase;
+      if(magnitude2(ds)<.0001f){p=q;continue;}
+      const float va=std::max(visibilityAt(p),visibilityAt((p+q)*.5f)),vb=std::max(visibilityAt(q),visibilityAt((p+q)*.5f));
+      const float aa=gain*va*glow(u,layer),ab=gain*vb*glow(v,layer);
+      const auto rgb=lyra_sky::blend(pal[size_t(layer)%3],pal[size_t(layer+1)%3],.5f+.5f*std::sin(u*lyra_sky::tau));
+      const auto core=lyra_sky::blend(rgb,pal[1],.25f);
+      if(plan.bands==2){
+       emitGradient(p-side,q-side,q,p,rgb,{0.f,0.f,ab,aa},core,false,true);
+       emitGradient(p,q,q+side,p+side,core,{aa,ab,0.f,0.f},rgb,false,true);
+      }else emitGradient(p-side*.50f,q-side*.50f,q+side*.50f,p+side*.50f,rgb,{aa*.8f,ab*.8f,ab*.65f,aa*.65f},core,false,true);
+      p=q;
+     }
+    }
+    for(int i=0;i<plan.sparks&&count<limit;++i){
+     const float u=lyra_sky::wrap(.31f*i+lyra_celestial::phase(clock,.085f+.012f*i)/lyra_sky::tau);
+     const Vec3 p=point(u,i);
+     billboard(p,widthBase*.65f,1.f,pal[size_t(i)%3],power*visibilityAt(p)*glow(u,i)*.85f);
+    }
    }else if(effect==3){ // Tilted astral halo, sparse inner arc on higher tiers.
     const int segments=std::max(6,int(f.celestialCount[effect])/2);const float rot=clock*.035f;
     for(int j=0;j<segments;++j){const float a=lyra_sky::tau*j/segments+rot,b=lyra_sky::tau*(j+1)/segments+rot;auto point=[&](float x){return polarSky(x,radius,altitude+std::sin(x)*std::min(12.f,radius*.13f)*size*celestialPose.arc);};const Vec3 p=point(a),q=point(b);const float v=std::max(visibilityAt(p),visibilityAt(q));const auto rgb=lyra_sky::blend(f.effectPalettes[effect+1][0],f.effectPalettes[effect+1][2],.5f+.5f*std::sin(a));line(p,q,radius*(.0018f+.0012f*reaction[4])*size*celestialPose.size,rgb,power*v*.6f);}

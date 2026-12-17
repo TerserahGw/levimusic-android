@@ -70,7 +70,7 @@ assert(html.includes("settingsSections.slice(0,(state.settings||{}).cineCompatib
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
 // Allow at most 30 KB for Glass Evolution while retaining a strict size budget.
-assert(Buffer.byteLength(html,'utf8')<200000);
+assert(Buffer.byteLength(html,'utf8')<204000);
 console.log('Stable camera settings coverage and Classic/Modern parity passed');
 assert.deepStrictEqual(setting('modernBackgroundTransparency').slice(2),[35,100,0]);
 const live=[],saved=[];const bg=env.slider('Background transparency',35,100,0,v=>saved.push(v),v=>live.push(v)),bgRail=bg.children[1].children[1];

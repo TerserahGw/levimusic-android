@@ -2622,6 +2622,12 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientNebula","Celestial Nebula",19,0,1,true},
     {"ambientMeteor","Meteor Shower",19,0,1,true},
     {"ambientConstellation","Dynamic Constellation",19,0,1,true},
+    {"ambientHaloMode","Halo style (0 Classic / 1 Reworked)",19,0,1,false},
+    {"ambientHaloLayers","Halo ring count",19,1,4,false},
+    {"ambientHaloWidth","Halo width (%)",19,25,250,false},
+    {"ambientStreamMode","Stream style (0 Classic / 1 Reworked)",19,0,1,false},
+    {"ambientStreamLayers","Stream lane count",19,1,4,false},
+    {"ambientStreamWidth","Stream width (%)",19,25,250,false},
     {"ambientHalo","Astral Halo",19,0,1,true},
     {"ambientStream","Celestial Stream",19,0,1,true},
     {"ambientSkyAltitude","Fixed sky altitude",19,0,1,true},
@@ -5106,6 +5112,18 @@ private:
             lm_world3d::ambientMeteor=v=="true"||v=="1";
         } else if(k=="ambientConstellation") {
             lm_world3d::ambientConstellation=v=="true"||v=="1";
+        } else if(k=="ambientHaloMode") {
+            try{lm_world3d::ambientHaloMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientHaloLayers") {
+            try{lm_world3d::ambientHaloLayers=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="ambientHaloWidth") {
+            try{lm_world3d::ambientHaloWidth=std::clamp(std::stoi(std::string(v)),25,250);}catch(...){}
+        } else if(k=="ambientStreamMode") {
+            try{lm_world3d::ambientStreamMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientStreamLayers") {
+            try{lm_world3d::ambientStreamLayers=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="ambientStreamWidth") {
+            try{lm_world3d::ambientStreamWidth=std::clamp(std::stoi(std::string(v)),25,250);}catch(...){}
         } else if(k=="ambientHalo") {
             lm_world3d::ambientHalo=v=="true"||v=="1";
         } else if(k=="ambientStream") {
@@ -5556,7 +5574,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -5906,6 +5924,12 @@ private:
         if(k=="ambientNebula")return lm_world3d::ambientNebula;
         if(k=="ambientMeteor")return lm_world3d::ambientMeteor;
         if(k=="ambientConstellation")return lm_world3d::ambientConstellation;
+        if(k=="ambientHaloMode")return lm_world3d::ambientHaloMode.load();
+        if(k=="ambientHaloLayers")return lm_world3d::ambientHaloLayers.load();
+        if(k=="ambientHaloWidth")return lm_world3d::ambientHaloWidth.load();
+        if(k=="ambientStreamMode")return lm_world3d::ambientStreamMode.load();
+        if(k=="ambientStreamLayers")return lm_world3d::ambientStreamLayers.load();
+        if(k=="ambientStreamWidth")return lm_world3d::ambientStreamWidth.load();
         if(k=="ambientHalo")return lm_world3d::ambientHalo;
         if(k=="ambientStream")return lm_world3d::ambientStream;
         if(k=="ambientSkyAltitude")return lm_world3d::ambientSkyAltitude;

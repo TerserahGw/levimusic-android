@@ -3,10 +3,10 @@ const html=fs.readFileSync('webui/index.html','utf8'),script=html.match(/<script
 const handlers={},callbacks=new Map();let serial=0,clock=0;
 function make(rect={left:10,top:20,right:110,bottom:60,width:100,height:40},kind='volume'){
  const classes=new Set();
- return {kind,style:{setProperty(k,v){this[k]=v;}},attrs:{},classList:{add(...k){k.forEach(x=>classes.add(x));},remove(...k){k.forEach(x=>classes.delete(x));},contains(k){return classes.has(k);},toggle(k,v){v?classes.add(k):classes.delete(k);}},setAttribute(k,v){this.attrs[k]=v;},children:[],appendChild(t){if(t.parentElement)t.parentElement.children=t.parentElement.children.filter(c=>c!==t);this.children.push(t);t.parentElement=this;},querySelector(){return this.children[0]||null;},contains(t){return t===this;},matches(s){if(s==='.switch,.field,.searchbar input')return false;if(s.startsWith('.sheet'))return kind==='sheet';return kind==='volume';},getBoundingClientRect(){return rect;}};
+ return {kind,style:{setProperty(k,v){this[k]=v;}},attrs:{},classList:{add(...k){k.forEach(x=>classes.add(x));},remove(...k){k.forEach(x=>classes.delete(x));},contains(k){return classes.has(k);},toggle(k,v){v?classes.add(k):classes.delete(k);}},setAttribute(k,v){this.attrs[k]=v;},children:[],appendChild(t){if(t.parentElement)t.parentElement.children=t.parentElement.children.filter(c=>c!==t);this.children.push(t);t.parentElement=this;},querySelector(sel){if(sel==='img')return kind==='artwork'?{tagName:'IMG'}:null;return this.children[0]||null;},contains(t){return t===this;},matches(s){if(s==='.picture')return kind==='artwork';if(s==='.switch,.field,.searchbar input')return false;if(s.startsWith('.sheet'))return kind==='sheet';return kind==='volume';},getBoundingClientRect(){return rect;}};
 }
 const target=make(),neighbor=make({left:116,top:20,right:160,bottom:60,width:44,height:40}),above=make({left:15,top:-28,right:105,bottom:12,width:90,height:40}),far=make({left:235,top:20,right:270,bottom:60,width:35,height:40}),blank=make(undefined,'blank');
-for(const t of [target,neighbor,above,far,blank])t.closest=function(selector){return selector.includes('input')&&!selector.startsWith('.capsule')||selector==='[hidden]'||selector==='.shade'?null:this===blank?null:this;};
+for(const t of [target,neighbor,above,far,blank])t.closest=function(selector){return selector.includes('input')&&!selector.startsWith('.capsule')||selector==='[hidden]'||selector==='.shade'||selector==='.picture'?null:this===blank?null:this;};
 const root={...make(),dataset:{glass:'light'},contains:()=>true,addEventListener(name,fn,options){(handlers[name]??=[]).push(fn);assert.equal(options.passive,true,'all glass event listeners must remain passive');},removeEventListener(name,fn){handlers[name]=(handlers[name]||[]).filter(f=>f!==fn);},getBoundingClientRect(){return {left:0,top:-40,right:320,bottom:300,width:320,height:340};}};root.classList.add('glass-rich-motion');
 const ctx={root,target,window:{},quality:0,state:{settings:{}},performance:{now:()=>clock},document:{hidden:false,createElementNS:()=>make(),elementFromPoint(x,y){if(x>=235&&x<=270&&y>=20&&y<=60)return far;if(x>=116&&x<=160&&y>=20&&y<=60)return neighbor;if(x>15&&x<105&&y<12&&y>=-28)return above;if(x>=10&&x<=110&&y>=20&&y<=60)return target;return blank;}},glassInt:(s,k,d)=>s[k]??d,requestAnimationFrame:fn=>{callbacks.set(++serial,fn);return serial;},cancelAnimationFrame:id=>callbacks.delete(id),node:()=>make(),getComputedStyle:()=>({borderRadius:'20px',position:'static'}),motionEnabled:()=>true,setTimeout:()=>1,clearTimeout:()=>{}};
 vm.createContext(ctx);vm.runInContext(script.slice(script.indexOf('var glassLayers='),script.indexOf('function qualityMode()')),ctx);
@@ -51,6 +51,21 @@ assert(run("glassLayers.every(l=>l.parentElement===root&&!l.classList.contains('
 assert(!target.classList.contains('glass-light-anchor'));
 assert(!neighbor.classList.contains('glass-light-anchor'));
 console.log('Fast scroll ownership and complete layer cleanup verified');
+const cover=make({left:20,top:70,right:120,bottom:170,width:100,height:100},'artwork');
+cover.closest=selector=>selector==='.picture'?cover:null;
+ctx.cover=cover;
+assert(run("glassArtwork(cover)"));
+run("glassPaint(glassLayers[0],cover,75,95,true,false,1)");
+assert(run("glassLayers[0].parentElement===cover&&glassLayers[0].classList.contains('glass-cover-light')"));
+assert.equal(run("Number(glassLayers[0].style['--reflect'])"),.25);
+ctx.state.settings.modernCoverGlow=10;
+run("glassPaint(glassLayers[0],cover,75,95,true,false,1)");
+assert.equal(run("Number(glassLayers[0].style['--reflect'])"),.10);
+run("glassPaint(glassLayers[0],target,75,40,true,false,1)");
+assert(!run("glassLayers[0].classList.contains('glass-cover-light')"));
+assert.equal(run("Number(glassLayers[0].style['--reflect'])"),1);
+run('glassClear(true)');
+console.log('Cover interaction has independent, bounded, non-glass lighting');
 // Pixel refraction uses a palette-aligned scene and actually samples displaced coordinates.
 const scene=ctx.glassScenePixels(100,60,['#435372','#39425a','#a7bbef']);
 assert.equal(scene.data.length,100*60*4);
