@@ -172,7 +172,7 @@ std::atomic<bool> overlayReady{false};
 std::atomic<uint64_t> drawnLyricVisibility{0},transportEpoch{0},cosmosObservation{0};
 constexpr std::string_view FadeModule="levimusic.cinematic.overlay";
 std::atomic<bool> exactIdentity{false},ready{false},runtime{false},playingMusic{false},uiBlocked{false},requested{false};
-std::atomic<uint64_t> lastInput{0};
+std::atomic<uint64_t> lastInput{0},acknowledgedInput{0};
 std::atomic<int> cineDelay{60};
 std::atomic<int> cineStyle{0},cineMoodStyle{0},cinePredictBeat{1},cineOrchestrate{1},cineSmartType{1};
 std::atomic<int> cineSpeed{100};
@@ -248,6 +248,7 @@ bool fresh(uint64_t stamp,uint64_t now,uint64_t limit){return stamp&&now>=stamp&
 bool forceAllowed(){
     const auto now=millis();
     return active.load()&&armed.load()&&!testFinished.load()&&forceThird.load()
+        &&lastInput.load(std::memory_order_acquire)==acknowledgedInput.load(std::memory_order_acquire)
         &&(!cineMusicOnly.load()||musicAllowed(now))&&!uiBlocked.load()&&fresh(playerHeartbeat.load(),now,750)&&fresh(renderHeartbeat.load(),now,250);
 }
 void acceptPose(void* player,float x,float y,float z,float pitch,float yaw,uintptr_t world){
@@ -300,6 +301,8 @@ constexpr float Tau=6.28318530718f;
 struct InputTest {
     uintptr_t owner=0;
     uint64_t start=0,lastRender=0,validFrames=0,lastSetup=0,pairSetup=0,lastReject=0;
+    lyra_afk::Warmup warmup{};lyra_afk::CameraEvidence idleEvidence{};
+    uint64_t lastIdleDiagnostic=0;
     int stage=-1,round=-1,appliedStage=-1,appliedRound=-1;
     float yaw=0,pitch=0,roll=0,shift=0,appliedYaw=0,appliedPitch=0,appliedRoll=0;
     uintptr_t pendingOutput=0;
@@ -413,7 +416,7 @@ void stopTest(const char* why){
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
     drawnLyricVisibility=0;forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.skyOffset={};cosmosObservation=0;test.dolly=1.f;test.lyricFlyby=0.f;test.visualDirector={};test.adaptiveLook={};test.prebeat=0.f;test.corridorMotion={};test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
-    test.idleSince=now;test.start=0;test.phaseSince=now;
+    test.idleEvidence.reset();test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
     test.exitBars=letterboxAmount.load();
@@ -503,6 +506,11 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
 bool poseMoved(const PlayerPose& a,const PlayerPose& b){
     return a.actor!=b.actor||a.world!=b.world||lyra_afk::playerMotion(dist(a.pos,b.pos),a.yaw-b.yaw,a.pitch-b.pitch);
 }
+void idleDiagnostic(const char* why,uint64_t now){
+    if(!test.lastIdleDiagnostic||now-test.lastIdleDiagnostic>=5000){
+        test.lastIdleDiagnostic=now;log("AFK waiting: %s",why);
+    }
+}
 void advanceTest(const Sample& s,uint64_t now){
     if(!armed.load()||testFinished.load()||!inputCodeVerified||!setupTarget||!transformTarget||!profile||!cameraNative)return;
     {std::lock_guard lock(poseMutex);test.player=pose;}
@@ -517,8 +525,9 @@ void advanceTest(const Sample& s,uint64_t now){
     if(!valid||(test.owner&&test.owner!=s.rp)){
         if(test.owner&&test.owner!=s.rp){test.recovery.reset();manualRequest=0;}
         if(test.stage==1||test.stage==3)++test.pauses;
-        leaveCinematic("world/owner/frame guard",now,false);
-        test.validFrames=0;test.owner=0;test.lastRender=0;test.rawValid=false;
+        idleDiagnostic("native world/owner/frame guard",now);
+        if(test.stage!=0||test.idleValid)leaveCinematic("world/owner/frame guard",now,false);
+        test.warmup.reset();test.validFrames=0;test.owner=0;test.lastRender=0;test.rawValid=false;
         renderHeartbeat=0;letterboxAmount=0;return;
     }
     renderHeartbeat=now;test.owner=s.rp;test.lastRender=now;test.lastPos=s.pos;
@@ -530,10 +539,22 @@ void advanceTest(const Sample& s,uint64_t now){
         test.terrainRestricted=restricted;test.waterReported=terrain.waterKnown&&terrain.inWater;test.terrainSamples=terrain.terrain;
     }
     // Positive enclosure evidence: restore native camera rather than risk a shot through solid blocks.
-    if(test.terrainRestricted&&test.stage!=4){if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction (see terrain gate)",now,false);test.idleValid=false;return;}
-    const auto input=lastInput.load();
-    if(input!=test.observedInput||uiBlocked.load()||(cineMusicOnly.load()&&!musicAllowed(now))){test.observedInput=input;leaveCinematic("activity/menu/music condition",now,false);return;}
-    if(test.validFrames<120){++test.validFrames;test.idleValid=false;return;}
+    if(test.terrainRestricted&&test.stage!=4){idleDiagnostic("terrain restriction",now);if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction (see terrain gate)",now,false);test.idleValid=false;test.idleEvidence.reset();return;}
+    const auto input=lastInput.load(std::memory_order_acquire);
+    const bool realInput=input!=test.observedInput;
+    const bool blocked=uiBlocked.load(),noMusic=cineMusicOnly.load()&&!musicAllowed(now);
+    if(realInput||blocked||noMusic){
+        const char* reason=realInput?"explicit touch/key/mouse activity":blocked?"menu or text input open":"music condition";
+        idleDiagnostic(reason,now);
+        test.observedInput=input;
+        if(test.stage!=0||test.idleValid)leaveCinematic(reason,now,false);
+        acknowledgedInput.store(input,std::memory_order_release);
+        test.idleValid=false;test.idleEvidence.reset();return;
+    }
+    // Require two seconds of distinct verified render epochs at any FPS.
+    // Do not tie AFK availability to a fixed 120 rendered frames.
+    if(test.validFrames<120)++test.validFrames;
+    if(!test.warmup.update(now)||test.validFrames<30){test.idleValid=false;return;}
     clearAngles();
     if(test.stage==4){
         const auto age=now-test.phaseSince;
@@ -551,9 +572,10 @@ void advanceTest(const Sample& s,uint64_t now){
             const auto age=now-test.phaseSince;
             fadeAlpha=int(255.f*smooth01(float(age)/float(fadeMs())));
             letterboxAmount=int(1000.f*smooth01(float(age)/float(fadeMs())));
-            if(!test.start&&(nativePerspective.load()!=test.idleMode||lyra_afk::cameraMotion(dist(test.idleCam,test.rawPos),dot(test.idleForward,test.rawForward),dot(test.idleUp,test.rawUp),lyra_afk::Phase::Entry))){
+            if(!test.start&&(nativePerspective.load()!=test.idleMode||test.idleEvidence.moved(dist(test.idleCam,test.rawPos),dot(test.idleForward,test.rawForward),dot(test.idleUp,test.rawUp),lyra_afk::Phase::Entry,now))){
                 leaveCinematic("camera activity during entry",now);return;
             }
+            if(!test.start&&test.idleEvidence.since)return;
             if(age>=fadeMs()&&!forceThird.load()){
                 if(test.start){leaveCinematic("perspective override lost during entry",now);return;}
                 const int mode=nativePerspective.load();
@@ -631,13 +653,18 @@ void advanceTest(const Sample& s,uint64_t now){
     test.stage=0;fadeAlpha=0;letterboxAmount=0;
     const int mode=nativePerspective.load();
     if(!test.rawValid||mode<0||mode>2||!fresh(perspectiveAt.load(),now,2000)){
-        test.idleValid=false;return;
+        idleDiagnostic(!test.rawValid?"native raw camera unavailable":"native perspective not fresh",now);
+        test.idleValid=false;test.idleEvidence.reset();return;
     }
-    if(!test.idleValid||poseMoved(test.activityPose,test.player)||test.idleMode!=mode||
-        lyra_afk::cameraMotion(dist(test.idleCam,test.rawPos),dot(test.idleForward,test.rawForward),dot(test.idleUp,test.rawUp),lyra_afk::Phase::Idle)){
-        test.activityPose=test.player;test.idleCam=test.rawPos;test.idleForward=test.rawForward;test.idleUp=test.rawUp;
+    const bool playerMoved=test.idleValid&&poseMoved(test.activityPose,test.player);
+    const bool cameraMoved=test.idleValid&&test.idleEvidence.moved(dist(test.idleCam,test.rawPos),dot(test.idleForward,test.rawForward),dot(test.idleUp,test.rawUp),lyra_afk::Phase::Idle,now);
+    if(!test.idleValid||playerMoved||test.idleMode!=mode||cameraMoved){
+        if(test.idleValid)idleDiagnostic(playerMoved?"player pose activity":cameraMoved?"persistent camera activity":"perspective changed",now);
+        test.idleEvidence.reset();test.activityPose=test.player;test.idleCam=test.rawPos;test.idleForward=test.rawForward;test.idleUp=test.rawUp;
         test.idleMode=mode;test.idleSince=now;test.idleValid=true;return;
     }
+    // Don't begin a cinematic while moderate input evidence is being confirmed.
+    if(test.idleEvidence.since)return;
     auto request=manualRequest.load();
     const bool manual=cineManual.load()!=0;
     const bool enterManual=manual&&fresh(request,now,30000)&&now-test.idleSince>=800;
@@ -912,7 +939,7 @@ bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detou
 
 std::mutex lifecycleMutex;
 std::thread fadeWorker;bool fadeRegistered=false;
-void syncArmed(){const bool on=runtime.load()&&ready.load()&&requested.load()&&active.load();if(armed.exchange(on)!=on){drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
+void syncArmed(){const bool on=runtime.load()&&ready.load()&&requested.load()&&active.load();if(armed.exchange(on)!=on){acknowledgedInput=lastInput.load();drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
 }
 namespace lyra_camera {
 void configureLog(std::string path){std::lock_guard lock(logMutex);reportPath=std::move(path);}
@@ -1248,7 +1275,7 @@ void publishLyricVisibility(float opacity){if(armed.load()&&playingMusic.load()&
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}
 void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);if(!requested.load()||!playingMusic.load())return;songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}
-void activity(){if(armed.load()){lastInput=millis();if(trackStart.load()||trackDeadline.load())clearTrack();}}
+void activity(){if(armed.load()){lastInput.fetch_add(1,std::memory_order_acq_rel);if(trackStart.load()||trackDeadline.load())clearTrack();}}
 bool hideHud(){return (cineHideHud.load()||cineBars.load()||trackTransitionVisible())&&presentationLive(millis());}
 void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;playingMusic=false;clearCue();clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
 bool unload(){shutdown();std::lock_guard lock(lifecycleMutex);bool ok=true;
