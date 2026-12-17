@@ -299,18 +299,20 @@ inline void publishSpectrum(float bass,float mid,float treble,float onset,float 
     if(!sample.valid)return;
     audioEnergy=sample.energy;audioBass=sample.bass;audioMid=sample.mid;audioTreble=sample.treble;
     audioOnset=sample.onset;audioBpm=sample.bpm;audioConfidence=sample.confidence;
-    audioSpectrumReady=true;beatStrength=std::max({sample.bass,sample.mid,sample.treble,sample.onset});
+    const bool wasReady=audioSpectrumReady.exchange(true);beatStrength=std::max({sample.bass,sample.mid,sample.treble,sample.onset});
     const auto previous=beatPulseSerial.exchange(count);
-    if(count>previous)beatPulseTime=sample.beatAt?int64_t(sample.beatAt):now;
-    else if(count<previous)beatPulseTime=0;
-    beatUpdated=now;beatState=3;
+    if(wasReady&&count>previous&&sample.beatAt&&stamp>=sample.beatAt&&stamp-sample.beatAt<=240)beatPulseTime=int64_t(sample.beatAt);
+    else if(!wasReady||count<previous||count>previous)beatPulseTime=0;
+    beatUpdated=int64_t(sample.stamp);beatState=3;
 }
 
 inline void publishAudioEnvelope(float level){
+    const bool fromPcm=audioSpectrumReady.exchange(false);
     lyra_music_signal::shared.clear();
-    audioSpectrumReady=false;
-    static float average=.05f,previous=0.f;static int64_t lastPulse=0;
-    const auto now=nowMs();level=std::clamp(level,0.f,1.f);
+    static float average=.05f,previous=0.f;static int64_t lastPulse=0,lastEnvelope=0;
+    const auto now=nowMs();level=lyra_music::unit(level);
+    if(fromPcm||!lastEnvelope||now-lastEnvelope>350||now<lastEnvelope||beatUpdated.load()==0){average=std::max(.05f,level);previous=level;lastPulse=now;beatPulseTime=0;}
+    lastEnvelope=now;
     average=.94f*average+.06f*level;
     beatStrength=std::clamp(level/std::max(.15f,average*1.8f),0.f,1.f);
     if(level>.07f&&level>average*1.25f&&level>previous+.018f&&now-lastPulse>220){

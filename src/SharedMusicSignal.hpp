@@ -20,10 +20,12 @@ inline std::atomic<bool> resonanceEnabled{true},resonanceBalance{true};
 inline std::atomic<int> resonanceMode{0},resonanceSensitivity{65},resonanceIntensity{75},resonanceSmoothing{70};
 struct Resonance {
  float baseline=.18f;
+ bool enhanced=false;
  Sample apply(Sample raw,const Sample& prev){
-  if(!resonanceEnabled.load()){baseline=.18f;return raw;}
-  const bool contiguous=prev.fresh(raw.stamp)&&raw.serial>=prev.serial;
+  if(!resonanceEnabled.load()){baseline=.18f;enhanced=false;return raw;}
+  const bool contiguous=enhanced&&prev.fresh(raw.stamp)&&raw.serial>=prev.serial;
   if(!contiguous)baseline=std::max(.10f,raw.energy);
+  enhanced=true;
   const float dt=contiguous?std::clamp(float(raw.stamp-prev.stamp)*.001f,0.f,.35f):.04f;
   if(contiguous&&dt==0.f&&raw.serial==prev.serial)return prev;
   baseline+=(raw.energy-baseline)*(1.f-std::exp(-dt/3.5f));
@@ -37,6 +39,7 @@ struct Resonance {
   raw.treble=response(prev.treble,raw.treble*gain*norm);
   const float onset=unit(raw.onset*gain*(.55f+std::clamp(resonanceSensitivity.load(),0,100)*.007f));
   raw.onset=contiguous&&raw.serial>prev.serial?onset:response(prev.onset,onset);
+  if(gain==0.f)raw.bass=raw.mid=raw.treble=raw.onset=0.f;
   raw.energy=response(prev.energy,raw.energy);
   return raw;
  }
