@@ -2121,25 +2121,28 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     };
     auto glow=[&](float u,int layer){return halo?lyra_celestial::haloLight(u*lyra_sky::tau,clock,layer):lyra_celestial::streamLight(u,clock,layer);};
     const auto& pal=f.effectPalettes[effect+1];
+    // Each neighbouring quad shares its actual edge and endpoint opacity.
+    auto ribbonSide=[&](const Vec3& p){
+     const Vec3 radial=normalized(Vec3{p.x-anchor.x,0.f,p.z-anchor.z});
+     return normalized(radial*(halo?1.f:.45f)+Vec3{0.f,halo?.30f:1.f,0.f})*widthBase;
+    };
     for(int layer=0;layer<plan.layers;++layer){
      const float gain=power*(1.f-.16f*layer);
-     Vec3 p=point(0.f,layer);
+     Vec3 p=point(0.f,layer),ps=ribbonSide(p);
+     float aa=gain*visibilityAt(p)*glow(0.f,layer);
      for(int j=0;j<plan.segments;++j){
       const float u=float(j)/plan.segments,v=float(j+1)/plan.segments;
-      const Vec3 q=point(v,layer);
-      // Radial and vertical winding makes actual world-space strips, not screen overlays.
-      const Vec3 ds=q-p,radial=normalized(Vec3{(p.x+q.x)*.5f-anchor.x,0.f,(p.z+q.z)*.5f-anchor.z});
-      const Vec3 side=normalized(radial*(halo?1.f:.45f)+Vec3{0.f,halo?.30f:1.f,0.f})*widthBase;
-      if(magnitude2(ds)<.0001f){p=q;continue;}
-      const float va=std::max(visibilityAt(p),visibilityAt((p+q)*.5f)),vb=std::max(visibilityAt(q),visibilityAt((p+q)*.5f));
-      const float aa=gain*va*glow(u,layer),ab=gain*vb*glow(v,layer);
-      const auto rgb=lyra_sky::blend(pal[size_t(layer)%3],pal[size_t(layer+1)%3],.5f+.5f*std::sin(u*lyra_sky::tau));
-      const auto core=lyra_sky::blend(rgb,pal[1],.25f);
-      if(plan.bands==2){
-       emitGradient(p-side,q-side,q,p,rgb,{0.f,0.f,ab,aa},core,false,true);
-       emitGradient(p,q,q+side,p+side,core,{aa,ab,0.f,0.f},rgb,false,true);
-      }else emitGradient(p-side*.50f,q-side*.50f,q+side*.50f,p+side*.50f,rgb,{aa*.8f,ab*.8f,ab*.65f,aa*.65f},core,false,true);
-      p=q;
+      const Vec3 q=point(v,layer),qs=ribbonSide(q);
+      const float ab=gain*visibilityAt(q)*glow(v,layer);
+      if(magnitude2(q-p)>.0001f){
+       const auto rgb=lyra_sky::blend(pal[size_t(layer)%3],pal[size_t(layer+1)%3],.5f+.5f*std::sin(u*lyra_sky::tau));
+       const auto core=lyra_sky::blend(rgb,pal[1],.25f);
+       if(plan.bands==2){
+        emitGradient(p-ps,q-qs,q,p,rgb,{0.f,0.f,ab,aa},core,false,true);
+        emitGradient(p,q,q+qs,p+ps,core,{aa,ab,0.f,0.f},rgb,false,true);
+       }else emitGradient(p-ps*.50f,q-qs*.50f,q+qs*.50f,p+ps*.50f,rgb,{aa*.8f,ab*.8f,ab*.65f,aa*.65f},core,false,true);
+      }
+      p=q;ps=qs;aa=ab;
      }
     }
     for(int i=0;i<plan.sparks&&count<limit;++i){

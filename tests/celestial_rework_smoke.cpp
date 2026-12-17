@@ -23,5 +23,12 @@ int main(){
    assert(cloudRim(u*tau,1,.3,100,1)>.5f&&cloudRim(u*tau,1,.3,100,1)<1.5f);
   }
  }
+ // Just before and after phase wrap no geometry should teleport.
+ for(int l=0;l<4;++l)for(float u:{0.f,.2f,.5f,.8f,1.f}){
+  const float t=tau/(2.f*.045f);
+  const auto p=stream(u,t-.001f,l,48,25,.8,.7);
+  const auto q=stream(u,t+.001f,l,48,25,.8,.7);
+  assert(std::hypot(std::hypot(p.x-q.x,p.z-q.z),p.y-q.y)<.03f);
+ }
  assert(streamLight(0,0,0)==0&&streamLight(1,0,0)==0);
 }

@@ -2,7 +2,7 @@
 #include <cassert>
 int main(){
  std::map<std::string,std::string> fresh;lm_defaults::seedFresh(fresh);
- assert(fresh.size()==162&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
+ assert(fresh.size()==168&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
  assert(fresh.at("hudKaraokeStyle")=="3"&&fresh.at("ambientEnvironment")=="true"&&fresh.at("ambientAuroraRadius")=="175"&&fresh.at("ambientFlightAura")=="false"&&fresh.at("ambientGroundOffset")=="-16"&&fresh.at("ambientGroundStyle")=="3");
  assert(fresh.at("ambientAuroraMode")=="0"&&fresh.at("ambientRealAuroraDistance")=="384");
  assert(fresh.at("ambientRealAuroraVolume")=="true"&&fresh.at("ambientRealAuroraIntensity")=="100"&&fresh.at("ambientMeteorMode")=="0"&&fresh.at("ambientAstronomyMode")=="0"&&fresh.at("ambientEnvironmentStable")=="true");
@@ -19,6 +19,7 @@ int main(){
  assert(fresh.at("ambientGround")=="false");
  assert(fresh.at("ambientGroundOffset")=="-16");
  assert(fresh.at("ambientGroundStyle")=="3");
+ for(const char* effect:{"Halo","Stream"}){const std::string prefix=std::string("ambient")+effect;assert(fresh.at(prefix+"Mode")=="1"&&fresh.at(prefix+"Layers")=="3"&&fresh.at(prefix+"Width")=="100");}
  assert(fresh.at("ambientHalo")=="false");
  assert(fresh.at("ambientHaloHeight")=="25");
  assert(fresh.at("ambientHaloRadius")=="19");

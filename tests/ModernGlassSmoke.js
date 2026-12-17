@@ -36,7 +36,7 @@ assert(html.includes('.lm-root[data-glass="light"]{background:transparent;--glas
 assert(html.includes('.lm-root[data-glass="light"] .ambient{opacity:var(--glass-backdrop-opacity,.65)'));
 assert(html.includes("['modernRefraction','modernInteraction','modernBackgroundTransparency'].includes(k)&&Number(cfg.modernStyle)!==2"));
 const props={};
-const syncCtx={root:{dataset:{},style:{setProperty(k,v){props[k]=v;} }},state:{settings:{modernStyle:2,globalVisualQuality:2,performanceMode:false}},quality:0,qualityFloor:()=>0,glassSignature:'',glassInteractive:()=>true,glassLensSchedule:()=>{},glassClear:()=>{},glassClamp:(v,a,b)=>Math.max(a,Math.min(b,v))};
+const syncCtx={root:{dataset:{},style:{setProperty(k,v){props[k]=v;} }},state:{settings:{modernStyle:2,globalVisualQuality:2,performanceMode:false}},quality:0,qualityFloor:()=>0,glassSignature:'',glassInteractive:()=>true,glassLensSchedule:()=>{},glassRefreshArtwork:()=>{},glassClear:()=>{},glassClamp:(v,a,b)=>Math.max(a,Math.min(b,v))};
 vm.createContext(syncCtx);vm.runInContext(script.slice(start,script.indexOf('// Light optical surfaces',start)),syncCtx);
 syncCtx.syncGlass();assert.equal(props['--glass-backdrop-opacity'],.65);
 syncCtx.glassPreviewBackdrop(90);assert(Math.abs(props['--glass-backdrop-opacity']-.1)<.0001);

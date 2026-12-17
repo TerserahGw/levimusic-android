@@ -36,9 +36,9 @@ inline float haloLight(float a,float clock,int layer){
 inline Point stream(float u,float clock,int layer,float radius,float altitude,float mid,float treble,float size=1.f){
  const float p=phase(clock,.045f),a=(u-.5f)*4.65f+p+layer*.74f;
  const float s=std::clamp(size,.25f,2.5f),m=unit(mid),t=unit(treble);
- const float wave=std::sin(a*2.1f+phase(clock,.37f)+layer*1.7f);
+ const float wave=std::sin(a*2.f+phase(clock,.37f)+layer*1.7f);
  const float r=radius*(1.f+layer*.075f+.085f*s*wave*(1.f+.4f*m));
- const float y=altitude+radius*(.075f*layer+s*(.11f*wave+.045f*std::sin(a*4.1f-phase(clock,.31f)+layer))*(1.f+.25f*t));
+ const float y=altitude+radius*(.075f*layer+s*(.11f*wave+.045f*std::sin(a*4.f-phase(clock,.31f)+layer))*(1.f+.25f*t));
  return {std::cos(a)*r,y,std::sin(a)*r};
 }
 inline float streamLight(float u,float clock,int lane){
