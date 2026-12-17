@@ -736,6 +736,7 @@ function syncGlass(){if(!root)return;var cfg=state.settings||{},p=glassPolicy(cf
 
 // Light optical surfaces and independent, passive pointer illumination.
 var glassLayers=[],glassPending=null,glassRaf=0,glassFinger=null,glassProbeCache=null,glassHover=null;
+var glassReach=120;
 var glassSelector='.capsule,.mini,.sheet,.pill,.circle,.nav-button,.mini-main,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.switch,.field,.searchbar input';
 var glassVolumes='.capsule,.mini,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.switch,.field,.searchbar input';
 var glassExcluded='input,textarea,select,.safe-slider-rail,.seek,.lyric-line';
@@ -747,12 +748,12 @@ function glassVolume(t){return !!(t&&t.matches(glassVolumes));}
 function glassCandidates(el,x,y,near){
  
  var direct=glassInteractiveTarget(el),seen=new Set(),items=[],popupScope=el&&el.closest?el.closest('.shade'):null;
- function add(t){if(!t||seen.has(t)||t.closest('.shade')!==popupScope)return;seen.add(t);var r=t.getBoundingClientRect();if(r.width<2||r.height<2)return;var distance=glassDistance(r,x,y);if(distance>94||t!==direct&&!glassVolume(t)&&!t.matches('.sheet,.switch,.field,.searchbar input'))return;items.push({target:t,distance:distance});}
+ function add(t){if(!t||seen.has(t)||t.closest('.shade')!==popupScope)return;seen.add(t);var r=t.getBoundingClientRect();if(r.width<2||r.height<2)return;var distance=glassDistance(r,x,y);if(distance>glassReach||t!==direct&&!glassVolume(t)&&!t.matches('.sheet,.switch,.field,.searchbar input'))return;items.push({target:t,distance:distance});}
  add(direct);if(direct){var parent=direct.parentElement&&direct.parentElement.closest('.capsule,.mini,.sheet');add(parent);}
  if(near){
   var now=performance.now(),cached=glassProbeCache;if(cached&&cached.direct===direct&&now-cached.at<35&&Math.hypot(x-cached.x,y-cached.y)<5){cached.targets.forEach(add);}else{
   // Bounded probes find separate sibling controls, including through gaps; never scan a track list.
-  for(var d of [[-12,0],[12,0],[0,-12],[0,12],[-24,0],[24,0],[0,-24],[0,24],[-46,0],[46,0],[0,-46],[0,46],[-32,-32],[32,-32],[-32,32],[32,32],[-78,0],[78,0],[0,-78],[0,78],[-57,-57],[57,-57],[-57,57],[57,57]]){
+  for(var d of [[-12,0],[12,0],[0,-12],[0,12],[-24,0],[24,0],[0,-24],[0,24],[-46,0],[46,0],[0,-46],[0,46],[-32,-32],[32,-32],[-32,32],[32,32],[-78,0],[78,0],[0,-78],[0,78],[-57,-57],[57,-57],[-57,57],[57,57],[-104,0],[104,0],[0,-104],[0,104],[-78,-78],[78,-78],[-78,78],[78,78]]){
    var t=glassInteractiveTarget(document.elementFromPoint(x+d[0],y+d[1]));add(t);
    if(t&&t.parentElement)add(t.parentElement.closest('.capsule,.mini,.sheet'));
   }glassProbeCache={direct:direct,x:x,y:y,at:now,targets:items.map(function(i){return i.target;})};}
@@ -767,20 +768,29 @@ function glassPaint(layer,target,x,y,pressed,secondary,strength){
  var r=target.getBoundingClientRect(),b=root.getBoundingClientRect();if(r.width<1||r.height<1){layer.classList.remove('glass-visible');return;}
  var q=glassPoint(r,x,y),sx=(root.clientWidth||b.width)/b.width,sy=(root.clientHeight||b.height)/b.height;
  layer.classList.remove('glass-cut');layer.style.left=(r.left-b.left)*sx+'px';layer.style.top=(r.top-b.top)*sy+'px';layer.style.width=r.width*sx+'px';layer.style.height=r.height*sy+'px';
- layer.style.borderRadius=getComputedStyle(target).borderRadius;layer.style.setProperty('--gx',q.x.toFixed(1)+'%');layer.style.setProperty('--gy',q.y.toFixed(1)+'%');layer.style.setProperty('--reflect',strength.toFixed(3));layer.style.setProperty('--gw',Math.max(15,Math.min(46,r.width*.46))+'px');layer.style.setProperty('--gh',Math.max(15,Math.min(38,r.height*.52))+'px');
- var dx=(q.x-50)/50,dy=(q.y-50)/50,n=Math.max(.25,Math.hypot(dx,dy));layer.style.setProperty('--rx',(-dx/n*2).toFixed(1)+'px');layer.style.setProperty('--ry',(-dy/n*2).toFixed(1)+'px');
+ layer.style.borderRadius=getComputedStyle(target).borderRadius;layer.style.setProperty('--gx',q.x.toFixed(1)+'%');layer.style.setProperty('--gy',q.y.toFixed(1)+'%');layer.style.setProperty('--reflect',strength.toFixed(3));layer.style.setProperty('--gw',Math.max(26,Math.min(76,r.width*.66))+'px');layer.style.setProperty('--gh',Math.max(24,Math.min(64,r.height*.76))+'px');
+ // Locate the nearest facing perimeter even when the finger is inside the clear centre.
+ var px=x-(r.left+r.width/2),py=y-(r.top+r.height/2),dx=px/Math.max(1,r.width/2),dy=py/Math.max(1,r.height/2);
+ if(Math.abs(dx)+Math.abs(dy)<.035){dx=-.32;dy=-1;}
+ var m=Math.max(Math.abs(dx),Math.abs(dy)),n=Math.max(.001,Math.hypot(dx,dy)),hw=r.width/2,hh=r.height/2,raw=getComputedStyle(target).borderRadius||'0',radius=parseFloat(raw)||0;
+ if(raw.includes('%'))radius=Math.min(hw,hh)*radius/50;radius=glassClamp(radius,0,Math.min(hw,hh));
+ var lo=0,hi=1/m;for(var step=0;step<7;step++){var mid=(lo+hi)/2,ax=Math.abs(dx*mid*hw)-hw+radius,ay=Math.abs(dy*mid*hh)-hh+radius,sd=Math.hypot(Math.max(0,ax),Math.max(0,ay))+Math.min(0,Math.max(ax,ay))-radius;if(sd>0)hi=mid;else lo=mid;}
+ var ex=50+dx*lo*50,ey=50+dy*lo*50;
+ layer.style.setProperty('--ex',ex.toFixed(1)+'%');layer.style.setProperty('--ey',ey.toFixed(1)+'%');
+ layer.style.setProperty('--rx',(-dx/n*4).toFixed(1)+'px');layer.style.setProperty('--ry',(-dy/n*4).toFixed(1)+'px');
+ layer.style.setProperty('--ox',(dx/n*3).toFixed(1)+'px');layer.style.setProperty('--oy',(dy/n*3).toFixed(1)+'px');
  layer.classList.toggle('glass-secondary',secondary);layer.classList.toggle('glass-pressed',pressed);layer.classList.add('glass-visible');
 }
 function glassFlush(){glassRaf=0;var e=glassPending;glassPending=null;if(!e||!glassInteractive()){glassClear(true);return;}
  var found=glassCandidates(document.elementFromPoint(e.x,e.y),e.x,e.y,true);
  // Smooth distance falloff; only the edge facing the finger catches the strongest reflection.
  for(var i=0;i<glassLayers.length;i++){var item=found.items[i];if(!item){glassPaint(glassLayers[i],null,0,0,false,false,0);continue;}
-  var secondary=item.target!==found.direct,fall=Math.max(0,1-item.distance/94),strength=secondary?fall*fall*(3-2*fall)*.88:1;
+  var secondary=item.target!==found.direct,fall=Math.max(0,1-item.distance/glassReach),strength=secondary?Math.pow(fall*fall*(3-2*fall),.72)*.94:1;
   glassPaint(glassLayers[i],item.target,e.x,e.y,e.pressed,secondary,strength);}
 }
 function glassQueue(e,pressed){glassPending={x:e.clientX,y:e.clientY,pressed:pressed};if(!glassRaf)glassRaf=requestAnimationFrame(glassFlush);}
 function glassRelease(){glassFinger=null;glassHover=null;if(glassRaf)cancelAnimationFrame(glassRaf);glassRaf=0;glassPending=null;glassHide(false);}
-function glassInit(){for(var i=0;i<6;i++){var l=node('span','glass-touch-light');l.setAttribute('aria-hidden','true');root.appendChild(l);glassLayers.push(l);}
+function glassInit(){for(var i=0;i<8;i++){var l=node('span','glass-touch-light');l.setAttribute('aria-hidden','true');root.appendChild(l);glassLayers.push(l);}
  var passive={capture:true,passive:true};
  root.addEventListener('pointerdown',function(e){if(glassInteractive()&&e.isPrimary!==false)glassQueue(e,true);},passive);
  root.addEventListener('pointermove',function(e){if(!glassInteractive()||e.isPrimary===false||e.pointerType==='touch')return;glassHover={clientX:e.clientX,clientY:e.clientY};glassQueue(e,!!e.buttons);},passive);
@@ -789,7 +799,7 @@ function glassInit(){for(var i=0;i<6;i++){var l=node('span','glass-touch-light')
  root.addEventListener('touchstart',finger,passive);root.addEventListener('touchmove',finger,passive);
  root.addEventListener('touchend',function(e){if(!e.touches.length)glassRelease();},passive);
  root.addEventListener('touchcancel',glassRelease,passive);
- root.addEventListener('pointerup',function(e){if(e.pointerType!=='touch'&&glassInteractive()){glassHover={clientX:e.clientX,clientY:e.clientY};glassQueue(glassHover,false);}else glassRelease();},passive);
+ root.addEventListener('pointerup',function(e){if(e.pointerType!=='touch'&&glassInteractive()){glassHover={clientX:e.clientX,clientY:e.clientY};glassQueue(glassHover,false);}else if(!glassFinger)glassRelease();},passive);
  root.addEventListener('pointercancel',function(){if(glassFinger)glassQueue(glassFinger,true);else glassRelease();},passive);
  root.addEventListener('pointerleave',function(e){if(e.pointerType!=='touch')glassRelease();},passive);
  root.addEventListener('scroll',function(){if(glassFinger)glassQueue(glassFinger,true);else if(glassHover)glassQueue(glassHover,false);else glassHide(false);glassLensSchedule(true);},passive);
@@ -809,7 +819,7 @@ function glassScenePixels(w,h,palette){
 function glassSceneSample(scene,u,v,k){var x=glassClamp(u,0,1)*(scene.width-1),y=glassClamp(v,0,1)*(scene.height-1),x0=Math.floor(x),y0=Math.floor(y),x1=Math.min(x0+1,scene.width-1),y1=Math.min(y0+1,scene.height-1),fx=x-x0,fy=y-y0,d=scene.data,w=scene.width;
  return (d[(y0*w+x0)*4+k]*(1-fx)+d[(y0*w+x1)*4+k]*fx)*(1-fy)+(d[(y1*w+x0)*4+k]*(1-fx)+d[(y1*w+x1)*4+k]*fx)*fy;
 }
-function glassRefractionOffset(depth,nz,amount){var eta=.75,cosT=Math.sqrt(Math.max(0,1-eta*eta*(1-nz*nz)));return (cosT-eta*nz)*depth*3.2*amount;}
+function glassRefractionOffset(depth,nz,amount){var eta=.75,cosT=Math.sqrt(Math.max(0,1-eta*eta*(1-nz*nz)));return (cosT-eta*nz)*depth*4.5*amount;}
 function glassLensPixels(scene,rect,base,amount,w,h,edgeSetting){
  var data=new Uint8ClampedArray(w*h*4),hw=rect.width/2,hh=rect.height/2,short=Math.min(hw,hh),rad=glassClamp(rect.radius,0,short),depth=Math.max(3,Math.min(short,30));edgeSetting=edgeSetting==null?.45:edgeSetting;
  // A single convex cap: a capsule is a swept dome (cylindrical middle and round ends).
@@ -817,18 +827,19 @@ function glassLensPixels(scene,rect,base,amount,w,h,edgeSetting){
   var px=(x+.5)/w*rect.width-hw,py=(y+.5)/h*rect.height-hh,qx=Math.abs(px)-hw+rad,qy=Math.abs(py)-hh+rad,ox=Math.max(qx,0),oy=Math.max(qy,0),len=Math.hypot(ox,oy),dist=-(len+Math.min(0,Math.max(qx,qy))-rad);
   if(dist<-.7)continue;
   var rim=glassClamp(1-dist/depth,0,1),nnx=len?ox/len*Math.sign(px):qx>=qy?Math.sign(px):0,nny=len?oy/len*Math.sign(py):qx<qy?Math.sign(py):0;
-  var nx=nnx*rim*.78,ny=nny*rim*.78,nz=Math.sqrt(Math.max(.05,1-nx*nx-ny*ny));
+  var slope=rim*rim*(3-2*rim)*.88;var nx=nnx*slope,ny=nny*slope,nz=Math.sqrt(Math.max(.05,1-nx*nx-ny*ny));
   // Snell's law, air/water ratio. A shallow cap magnifies the scene toward its centre.
   var shift=glassRefractionOffset(depth,nz,amount);
   var u=(rect.left+hw+px-nx*shift-base.left)/base.width,v=(rect.top+hh+py-ny*shift-base.top)/base.height;
   var idx=(y*w+x)*4,light=Math.max(0,-nnx*.48-nny*.88),opp=Math.max(0,nnx*.48+nny*.88);
   // No circumferential dark rim. Two small asymmetric Fresnel glints sit on a clear convex body.
-  var fresnel=.021+.979*Math.pow(1-nz,5),band=Math.exp(-Math.pow((dist-1.15)/Math.max(.75,Math.min(1.5,short*.08)),2));
-  var spec=band*Math.pow(light,5)*(.54+edgeSetting*.43),caustic=Math.exp(-Math.pow((dist-2.6)/Math.max(1,Math.min(2,short*.13)),2))*Math.pow(opp,4)*(.15+edgeSetting*.32);
-  var halfVector=Math.max(0,-nx*.36-ny*.45+nz*.816),flash=Math.pow(halfVector,34)*Math.exp(-Math.pow((px/hw+.31)/.52,2)-Math.pow((py/hh+.57)/.30,2))*.19;
+  var fresnel=.021+.979*Math.pow(1-nz,5),band=Math.exp(-Math.pow((dist-1.35)/Math.max(.90,Math.min(1.85,short*.10)),2));
+  var spec=band*Math.pow(light,4)*(.59+edgeSetting*.46),caustic=Math.exp(-Math.pow((dist-3.1)/Math.max(1,Math.min(2.6,short*.15)),2))*Math.pow(opp,3)*(.20+edgeSetting*.38);
+  var meniscus=Math.exp(-Math.pow((dist-depth*.34)/Math.max(1.2,depth*.19),2))*Math.pow(light,2)*(.025+edgeSetting*.09);
+  var halfVector=Math.max(0,-nx*.36-ny*.45+nz*.816),flash=Math.pow(halfVector,34)*Math.exp(-Math.pow((px/hw+.31)/.52,2)-Math.pow((py/hh+.57)/.30,2))*.23;
   // Composite displaced light and neutral reflection in premultiplied form. Centre stays transparent.
-  var refrA=amount*(.20+rim*.28),reflection=(spec+caustic+flash+fresnel*.045)*(0.65+amount*.35),alpha=glassClamp(refrA+reflection,0,.88),coverage=glassClamp((dist+.7)/1.2,0,1);
-  for(var k=0;k<3;k++){var dispersion=(k-1)*amount*rim*.48,c=glassSceneSample(scene,u+nx*dispersion/base.width,v+ny*dispersion/base.height,k),white=224+c*.1;
+  var refrA=amount*(.16+rim*.39),reflection=(spec+caustic+meniscus+flash+fresnel*.045)*(0.65+amount*.35),alpha=glassClamp(refrA+reflection,0,.88),coverage=glassClamp((dist+.7)/1.2,0,1);
+  for(var k=0;k<3;k++){var dispersion=(k-1)*amount*rim*.72,c=glassSceneSample(scene,u+nx*dispersion/base.width,v+ny*dispersion/base.height,k),white=224+c*.1;
    data[idx+k]=alpha?(c*refrA+white*reflection)/Math.max(.001,refrA+reflection):0;}
   data[idx+3]=alpha*coverage*255;
  }return {width:w,height:h,data:data};
@@ -892,7 +903,7 @@ CSS+=`.lm-root{--glass-opacity:.78;--glass-blur:8px;--glass-edge:.45;--glass-ref
 .lm-root[data-glass="frosted"] .capsule .highlight{background:rgba(80,110,140,.30);background:color-mix(in srgb,var(--lm-accent) 28%,transparent);border:0;box-shadow:none;opacity:.68}
 /* Liquid: Aqua convex water droplets, neutral and asymmetric highlights, transparent centre. */
 .lm-root[data-glass="light"] .ambient{background-image:var(--glass-scene,radial-gradient(ellipse at 10% 12%,var(--lm-a),transparent 66%),radial-gradient(ellipse at 90% 80%,var(--lm-b),transparent 70%));background-size:100% 100%}
-.lm-root[data-glass="light"]{--liquid-fill:rgba(255,255,255,calc(.008 + var(--glass-opacity)*.027));--liquid-spec:rgba(255,255,255,calc(.04 + var(--glass-edge)*.20));--aqua-backdrop:blur(calc(var(--lens-blur,8px)*.08)) saturate(1.06)}
+.lm-root[data-glass="light"]{--liquid-fill:rgba(255,255,255,calc(.008 + var(--glass-opacity)*.027));--liquid-spec:rgba(255,255,255,calc(.06 + var(--glass-edge)*.28));--aqua-backdrop:blur(calc(var(--lens-blur,8px)*.08)) saturate(1.06)}
 .lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.searchbar input,.field){
  --glass-optic:linear-gradient(transparent,transparent);background-color:var(--liquid-fill);background-image:var(--glass-optic),radial-gradient(ellipse 64% 35% at 27% -4%,var(--liquid-spec),transparent 77%),radial-gradient(ellipse 47% 21% at 78% 99%,#ffffff0a,transparent 79%);background-size:100% 100%;background-repeat:no-repeat;background-clip:padding-box;border:0;color:#f6faff;box-shadow:0 2px 3px #00000017
 }
@@ -922,14 +933,15 @@ CSS+=`.lm-root{--glass-opacity:.78;--glass-blur:8px;--glass-edge:.45;--glass-ref
 @media(prefers-reduced-motion:reduce){.lm-root .orb{animation:none!important}}
 `;
 
-CSS+=`.glass-touch-light{position:absolute;pointer-events:none!important;z-index:65;display:none;opacity:0;overflow:hidden;isolation:isolate;transition:opacity .27s cubic-bezier(.2,.7,.25,1);background:radial-gradient(ellipse var(--gw,30px) var(--gh,24px) at var(--gx,50%) var(--gy,50%),#ffffff16,transparent 88%)}
+CSS+=`.glass-touch-light{position:absolute;pointer-events:none!important;z-index:65;display:none;opacity:0;overflow:visible;isolation:isolate;transition:opacity .33s cubic-bezier(.2,.7,.25,1);background:radial-gradient(ellipse var(--gw,45px) var(--gh,38px) at var(--gx,50%) var(--gy,50%),#ffffff20,transparent 90%);box-shadow:var(--ox,0px) var(--oy,0px) 13px -6px #ffffff60}
 .lm-root[data-glass="light"] .glass-touch-light{display:block}
-.glass-touch-light.glass-visible{opacity:var(--reflect,1);transition:opacity .08s ease-out}
-.glass-touch-light.glass-pressed{background:radial-gradient(ellipse var(--gw,30px) var(--gh,24px) at var(--gx,50%) var(--gy,50%),#ffffff2c,transparent 85%)}
-.glass-touch-light:before{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset var(--rx,0px) var(--ry,0px) 3px -2px #ffffff73;pointer-events:none}
-.glass-touch-light:after{content:'';position:absolute;inset:0;border-radius:inherit;padding:1.25px;background:radial-gradient(ellipse var(--gw,30px) var(--gh,24px) at var(--gx,50%) var(--gy,50%),#ffffffe6 0%,#ffffff57 36%,transparent 93%);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.glass-touch-light.glass-visible{opacity:var(--reflect,1);transition:opacity .10s ease-out}
+.glass-touch-light.glass-pressed{background:radial-gradient(ellipse var(--gw,45px) var(--gh,38px) at var(--gx,50%) var(--gy,50%),#ffffff38,transparent 95%);box-shadow:var(--ox,0px) var(--oy,0px) 18px -5px #ffffff7c}
+.glass-touch-light:before{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset var(--rx,0px) var(--ry,0px) 5px -3px #ffffffa0;pointer-events:none;background:radial-gradient(ellipse var(--gw,45px) var(--gh,38px) at var(--ex,50%) var(--ey,50%),#ffffff2e,transparent 80%)}
+.glass-touch-light:after{content:'';position:absolute;inset:0;border-radius:inherit;padding:1.5px;background:radial-gradient(ellipse var(--gw,45px) var(--gh,38px) at var(--ex,50%) var(--ey,50%),#fff 0%,#ffffffa8 28%,#ffffff38 63%,transparent 96%);-webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none}
+.glass-touch-light.glass-pressed:after{padding:2px}
 @supports not ((-webkit-mask-composite:xor) or (mask-composite:exclude)){.glass-touch-light:after{display:none}}
-.glass-touch-light.glass-secondary{background:radial-gradient(ellipse var(--gw,30px) var(--gh,24px) at var(--gx,50%) var(--gy,50%),#ffffff10,transparent 92%)}
+.glass-touch-light.glass-secondary{background:radial-gradient(ellipse var(--gw,45px) var(--gh,38px) at var(--ex,50%) var(--ey,50%),#ffffff13,transparent 92%)}
 .glass-touch-light.glass-cut{transition:none!important}
 .lm-no-motion .glass-touch-light{transition:none!important}
 .quality-light .glass-touch-light{display:none!important}

@@ -14,15 +14,18 @@ const run=code=>vm.runInContext(code,ctx),emit=(name,e)=>[...(handlers[name]||[]
 function flush(){const a=[...callbacks.values()];callbacks.clear();a.forEach(f=>f());clock+=16;}
 function evt(x=92,y=40,type='touch',t=target){return {isPrimary:true,pointerId:1,button:0,buttons:0,clientX:x,clientY:y,pointerType:type,target:t};}
 function raw(x,y){return {touches:[{clientX:x,clientY:y}],cancelable:true,preventDefault(){this.prevented=true;}};}
-run('glassInit()');assert.equal(run('glassLayers.length'),6);assert.equal(handlers.touchmove.length,1);
+run('glassInit()');assert.equal(run('glassLayers.length'),8);assert.equal(handlers.touchmove.length,1);
 assert(!handlers.click&&!handlers.contextmenu,'no gesture interception or click suppression');
 const r=target.getBoundingClientRect();assert.equal(ctx.glassPoint(r,5,90).x,0);assert.equal(ctx.glassDistance(r,5,30),5);
 emit('pointerdown',evt(113,40,'touch',blank));emit('touchstart',raw(113,40));flush();
 assert(run("glassLayers[0].classList.contains('glass-visible')"));assert(run("glassLayers[0].classList.contains('glass-secondary')"));
+assert(Number(run("glassLayers[0].style['--reflect']"))>.8,'strong nearby reflection');
+assert(Number.parseFloat(run("glassLayers[0].style['--ex']"))>90,'edge facing gap');
 assert(run("glassLayers.filter(l=>l.classList.contains('glass-visible')).length>=2"));
 emit('pointercancel',evt(113,40,'touch',blank));let move=raw(159,40);emit('touchmove',move);flush();assert(!move.prevented);assert(run("glassLayers[0].classList.contains('glass-visible')"));
 emit('scroll',{});flush();assert(run("glassLayers[0].classList.contains('glass-visible')"));emit('touchend',{touches:[]});assert(!run("glassLayers[0].classList.contains('glass-visible')"));
 emit('pointermove',evt(92,40,'mouse'));flush();assert(run("glassLayers[0].classList.contains('glass-visible')"));assert(!run("glassLayers[0].classList.contains('glass-secondary')"));
+emit('pointermove',evt(60,40,'mouse'));flush();assert(run("parseFloat(glassLayers[0].style['--ey'])<5"),'touch at centre still lights a perimeter');
 emit('pointerup',evt(92,40,'mouse'));flush();assert(run("glassLayers[0].classList.contains('glass-visible')"));
 emit('pointerleave',evt(92,40,'mouse'));assert(!run("glassLayers[0].classList.contains('glass-visible')"));
 ctx.quality=2;emit('pointerdown',evt());assert.equal(callbacks.size,0);
