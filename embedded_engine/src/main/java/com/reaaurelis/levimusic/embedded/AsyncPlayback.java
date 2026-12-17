@@ -174,7 +174,7 @@ final class AsyncPlayback {
         final String previewPath=j.optString("localPath");
         if(!previewPath.isEmpty()&&j.optBoolean("meter"))requestOfflinePreview(previewPath,Math.max(0,j.optInt("seek")),ticket);
         if(pending!=null)pending.cancel(true);
-        final String cachedReply=next.equals(prefetchId)&&PlaybackRecovery.prefetchFresh(prefetchAt,SystemClock.elapsedRealtime())?prefetched:"";
+        final String cachedReply=next.equals(prefetchId)&&PlaybackRecovery.prefetchFresh(prefetchAt,SystemClock.elapsedRealtime())&&PlaybackRecovery.hasCandidates(prefetched)?prefetched:"";
         clearPrefetch();
         resolver.purge();
         snapshot="{\"state\":\"loading\"}";
@@ -198,7 +198,7 @@ final class AsyncPlayback {
                 }catch(Exception ignored){}
             }
             if(local.isEmpty())reply=cachedReply;
-            if(local.isEmpty()&&reply.isEmpty()&&!closed&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
+            if(local.isEmpty()&&!PlaybackRecovery.hasCandidates(reply)&&!closed&&!Thread.currentThread().isInterrupted())reply=LocalEngine.resolve(next);
             if(local.isEmpty()&&j.optBoolean("media3")&&context!=null&&!closed&&!Thread.currentThread().isInterrupted()){
                 boolean empty=true;try{JSONArray builtIn=new JSONObject(reply).optJSONArray("urls");empty=builtIn==null||builtIn.length()==0;}catch(Exception ignored){}
                 if(empty){
@@ -277,6 +277,7 @@ final class AsyncPlayback {
         if(candidates==null||candidateIndex>=candidates.length()||SystemClock.elapsedRealtime()>=prepareDeadline){recover(ticket,false);return;}
         final String url=candidates.optString(candidateIndex);
         final boolean external=url.startsWith("lyra-extension:");
+        if(url.startsWith("https://")&&!StreamCandidatePolicy.fresh(url,System.currentTimeMillis())){candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);return;}
         if(external&&!media3){candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);return;}
         try{
             Backend p=media3?new Media3Backend(context):new Platform();
@@ -311,7 +312,7 @@ final class AsyncPlayback {
         }catch(Exception|LinkageError e){release(incoming);incoming=null;if(media3&&!external)attempt(ticket,false);else{candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);}}
     }
     synchronized void prefetch(String next){
-        if(closed||next==null||next.isEmpty()||snapshot.contains("\"state\":\"loading\"")||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||PlaybackRecovery.prefetchFresh(prefetchAt,SystemClock.elapsedRealtime()))))return;
+        if(closed||next==null||next.isEmpty()||snapshot.contains("\"state\":\"loading\"")||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||(PlaybackRecovery.prefetchFresh(prefetchAt,SystemClock.elapsedRealtime())&&PlaybackRecovery.hasCandidates(prefetched)))))return;
         clearPrefetch();
         prefetchId=next;
         final long prefetchTicket=prefetchGeneration;

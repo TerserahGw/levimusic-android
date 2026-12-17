@@ -12,4 +12,12 @@ int main(){
  assert(r.alpha>.99f);
  assert(r.update(2,false,false,true,false,0,10000,5,.1f)==0);
  assert(r.update(0,true,true,true,false,0,10000,5,.1f)==0);
+ Reveal join;assert(join.update(3,true,false,true,false,40000,200000,5,.1f)==0);
+ assert(join.update(3,true,false,true,false,100,200000,5,.1f)>0);
+ assert(join.update(3,false,false,true,false,100,200000,5,.2f)==0);
+ Detail d;assert(d.update(3,.1f)==3);assert(d.update(0,.1f)==0);
+ for(int i=0;i<5;++i)assert(d.update(3,.2f)==0);
+ assert(d.update(3,.2f)==1);
+ assert(d.update(0,.2f)==0);
+ assert(approach(0,1,.1f,5)>0&&approach(0,1,.1f,5)<1);
 }

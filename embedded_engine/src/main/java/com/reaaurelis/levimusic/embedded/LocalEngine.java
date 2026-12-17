@@ -423,11 +423,15 @@ public final class LocalEngine {
                 append(info.getRelatedItems(),related,known,24,true);related=rankedRelated(info,related);remember("related:"+video,reply(related,""),related.length());
             }catch(Exception ignored){}
             List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
-            List<AudioStream> candidates=new ArrayList<>();
-            for(AudioStream s:streams){String url=s.getContent();if(url!=null&&url.startsWith("https://")&&url.length()<=16000)candidates.add(s);}
-            int mode=playbackQuality;candidates.sort((a,b)->{int track=Integer.compare(trackRank(b),trackRank(a));return track!=0?track:Integer.compare(score(b,mode),score(a,mode));});
-            JSONArray urls=new JSONArray();Set<String> seen=new HashSet<>();
-            for(AudioStream s:candidates){if(urls.length()>=3)break;if(seen.add(s.getContent()))urls.put(s.getContent());}
+            final int mode=playbackQuality;
+            List<StreamCandidatePolicy.Candidate> candidates=new ArrayList<>();
+            for(AudioStream stream:streams){
+                if(stream==null)continue;
+                String url=stream.getContent(),format=stream.getFormat()==null?"":stream.getFormat().name();
+                candidates.add(new StreamCandidatePolicy.Candidate(url,format,trackRank(stream),score(stream,mode)));
+            }
+            JSONArray urls=new JSONArray();
+            for(String url:StreamCandidatePolicy.select(candidates,System.currentTimeMillis()))urls.put(url);
             return new JSONObject().put("urls",urls).toString();
         }catch(Exception|LinkageError e){return failed("Audio",e);}finally{deadline.remove();}
     }

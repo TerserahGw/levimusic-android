@@ -31,7 +31,7 @@ final class PlaybackRecovery {
     static boolean prefetchFresh(long cachedAt,long now){return cachedAt>0&&now>=cachedAt&&now-cachedAt<45000;}
     static boolean hasCandidates(String result){
         if(result==null||result.isEmpty())return false;
-        try{org.json.JSONArray urls=new org.json.JSONObject(result).optJSONArray("urls");return urls!=null&&urls.length()>0&&!urls.optString(0).isEmpty();}catch(Exception e){return false;}
+        try{org.json.JSONArray urls=new org.json.JSONObject(result).optJSONArray("urls");if(urls!=null)for(int i=0;i<urls.length();i++)if(StreamCandidatePolicy.fresh(urls.optString(i),System.currentTimeMillis()))return true;return false;}catch(Exception e){return false;}
     }
     static int resume(int position,int duration){
         return Math.max(0,duration>0?Math.min(position,Math.max(0,duration-250)):position);

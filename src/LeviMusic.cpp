@@ -479,6 +479,49 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     return !result.empty();
 }
 
+
+// Shape non-Latin titles using the existing Android font path, then quantize
+// into a small set of horizontal coverage spans for the native world card.
+lm_world3d::HoloTextPtr shapeHoloText(JNIEnv* env,std::string_view value){
+    if(!env||value.empty()||std::none_of(value.begin(),value.end(),[](unsigned char c){return c>=128;}))return {};
+    const std::string owned(value.substr(0,std::min<size_t>(value.size(),192)));
+    value=std::string_view(owned).substr(0,lm_hud_layout::safePrefix(owned,std::min<size_t>(owned.size(),96)));
+    std::vector<lm_world3d::GlyphMesh> meshes;
+    if(!rasterizeWorldText(env,value,1,{},meshes,6,4,true,true,0))return {};
+    float width=0.f,yMin=0.f,yMax=0.f;
+    for(const auto& mesh:meshes){
+        width+=mesh.width*mesh.scale+.03f;
+        for(const auto& pixel:mesh.pixels){yMin=std::min(yMin,(pixel.y-1.f)*mesh.scale);yMax=std::max(yMax,pixel.y*mesh.scale);}
+    }
+    if(width<=0.f||yMax-yMin<=.001f)return {};
+    constexpr int maxCols=100,maxRows=14;
+    const float step=std::max(width/maxCols,(yMax-yMin)/maxRows);
+    const int cols=std::clamp(int(std::ceil(width/step)),1,maxCols),rows=std::clamp(int(std::ceil((yMax-yMin)/step)),1,maxRows);
+    std::array<uint8_t,maxCols*maxRows> cells{};
+    float cursor=0.f;
+    for(const auto& mesh:meshes){
+        for(const auto& pixel:mesh.pixels){
+            const float px=cursor+(pixel.x+mesh.width*.5f)*mesh.scale,py=(pixel.y-1.f)*mesh.scale-yMin;
+            const int x0=std::clamp(int(std::floor(px/step)),0,cols-1),x1=std::clamp(int(std::floor((px+mesh.scale*.8f)/step)),x0,cols-1);
+            const int y0=std::clamp(int(std::floor(py/step)),0,rows-1),y1=std::clamp(int(std::floor((py+mesh.scale*.8f)/step)),y0,rows-1);
+            if(pixel.coverage<40)continue;
+            const uint8_t ink=pixel.coverage>=150?255:160;
+            for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x)cells[size_t(y)*maxCols+x]=std::max(cells[size_t(y)*maxCols+x],ink);
+        }
+        cursor+=mesh.width*mesh.scale+.03f;
+    }
+    auto shape=std::make_shared<lm_world3d::HoloText>();shape->width=float(cols);shape->height=float(rows);
+    shape->runs.reserve(256);
+    for(int y=0;y<rows;++y)for(int x=0;x<cols;){
+        const auto ink=cells[size_t(y)*maxCols+x];int end=x+1;
+        while(end<cols&&cells[size_t(y)*maxCols+end]==ink)++end;
+        if(ink)shape->runs.push_back({float(x),float(y),float(end-x),1.f,ink});
+        x=end;
+    }
+    if(shape->runs.size()>480||shape->runs.empty())return {};
+    return shape;
+}
+
 // Remove share/tracking suffixes only for the exact Spotify origin.
 std::string canonicalSpotifyShare(std::string value){
     if(value.rfind("https://open.spotify.com/",0)==0){
@@ -6867,7 +6910,16 @@ private:
             if(lm_world3d::holoEnabled.load()){
                 const int q=globalVisualQuality_.load();
                 const int tier=q==4?3:q==3?lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load()):q;
-                lm_world3d::publishHolo(worldTrack,title,artist,paletteKey,elapsed,total,playing,vocal==1,tier);
+                struct HoloTextCache {std::string title,artist;lm_world3d::HoloTextPtr titleMesh,artistMesh;};
+                static thread_local HoloTextCache cache;
+                if(cache.title!=title||cache.artist!=artist){
+                    cache={title,artist,{},{}};
+                    if(std::any_of(title.begin(),title.end(),[](unsigned char c){return c>=128;})||std::any_of(artist.begin(),artist.end(),[](unsigned char c){return c>=128;})){
+                        EnvScope scope(vm_);
+                        if(scope){cache.titleMesh=shapeHoloText(scope.env,title);cache.artistMesh=shapeHoloText(scope.env,artist);}
+                    }
+                }
+                lm_world3d::publishHolo(worldTrack,title,artist,paletteKey,elapsed,total,playing,vocal==1,tier,cache.titleMesh,cache.artistMesh);
             }
             lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
             if(playing&&!worldTrack.empty())lm_world3d::ambientTrackKey=lyra_atmosphere::trackKey(worldTrack);
@@ -8197,6 +8249,7 @@ private:
                 if(!raw.empty()){
                     image="levimusic.offline.current";
                     paletteKey="offline-cover:"+tr.id;
+                    lm_world3d::pinHoloCover(paletteKey);
                     if(!registerCover(env,paletteKey,image,raw))image.clear();
                     // Use the bounded cached thumbnail for the web UI, not a file URI.
                     static constexpr char abc[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -8211,9 +8264,10 @@ private:
                 // Publish the new cover identity before decoding; the visual palette
                 // holds its current color while this cover is pending.
                 {std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_=tr.art;ambientPaletteKey_=tr.art;}
+                lm_world3d::pinHoloCover(tr.art);
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
                 lm_oreui::Palette decoded;
-                if(!lm_oreui::knownPalette(tr.art,decoded)&&tr.art.rfind("https://",0)==0)registerCover(env,tr.art,"");
+                if((!lm_oreui::knownPalette(tr.art,decoded)||(lm_world3d::holoEnabled.load()&&!lm_world3d::knownHoloCover(tr.art)))&&tr.art.rfind("https://",0)==0)registerCover(env,tr.art,"");
                 std::lock_guard lock(mu_);coverImageId_=one.front().imageId;
             }else{
                 std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_.clear();ambientPaletteKey_.clear();
