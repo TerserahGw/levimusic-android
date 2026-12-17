@@ -292,17 +292,20 @@ inline void invalidateSpectrum(){
     std::lock_guard lock(audioVisualMutex);audioVisualSignal={};
 }
 inline void publishSpectrum(float bass,float mid,float treble,float onset,float bpm,float confidence,uint64_t count,float energy=-1.f,int sampleAgeMs=0,float futureEnergy=-1.f,int measuredBeatAge=-1){
-    audioEnergy=lyra_music::unit(energy<0.f?(.5f*bass+.3f*mid+.2f*treble):energy);
-    audioBass=std::clamp(bass,0.f,1.f);audioMid=std::clamp(mid,0.f,1.f);audioTreble=std::clamp(treble,0.f,1.f);
-    audioOnset=std::clamp(onset,0.f,1.f);audioBpm=std::clamp(bpm,0.f,240.f);audioConfidence=std::clamp(confidence,0.f,1.f);
-    audioSpectrumReady=true;beatStrength=std::max({audioBass.load(),audioMid.load(),audioTreble.load(),audioOnset.load()});
-    const auto previous=beatPulseSerial.exchange(count);if(count>previous)beatPulseTime=nowMs();else if(count<previous)beatPulseTime=0;
-    beatUpdated=nowMs();beatState=3;
-    const auto stamp=uint64_t(beatUpdated.load());
-    if(sampleAgeMs>=0&&sampleAgeMs<=350&&stamp>=uint64_t(sampleAgeMs))
-        lyra_music_signal::shared.publish(bass,mid,treble,onset,audioEnergy.load(),bpm,confidence,count,stamp-uint64_t(sampleAgeMs),futureEnergy,measuredBeatAge);
-    else lyra_music_signal::shared.clear();
+    const auto now=nowMs();
+    const auto stamp=uint64_t(now);
+    if(sampleAgeMs<0||sampleAgeMs>350||stamp<uint64_t(sampleAgeMs)){invalidateSpectrum();return;}
+    const auto sample=lyra_music_signal::shared.publish(bass,mid,treble,onset,lyra_music::unit(energy<0.f?(.5f*bass+.3f*mid+.2f*treble):energy),bpm,confidence,count,stamp-uint64_t(sampleAgeMs),futureEnergy,measuredBeatAge);
+    if(!sample.valid)return;
+    audioEnergy=sample.energy;audioBass=sample.bass;audioMid=sample.mid;audioTreble=sample.treble;
+    audioOnset=sample.onset;audioBpm=sample.bpm;audioConfidence=sample.confidence;
+    audioSpectrumReady=true;beatStrength=std::max({sample.bass,sample.mid,sample.treble,sample.onset});
+    const auto previous=beatPulseSerial.exchange(count);
+    if(count>previous)beatPulseTime=sample.beatAt?int64_t(sample.beatAt):now;
+    else if(count<previous)beatPulseTime=0;
+    beatUpdated=now;beatState=3;
 }
+
 inline void publishAudioEnvelope(float level){
     lyra_music_signal::shared.clear();
     audioSpectrumReady=false;

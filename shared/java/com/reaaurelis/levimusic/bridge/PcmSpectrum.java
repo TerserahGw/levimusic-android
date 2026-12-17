@@ -7,6 +7,7 @@ public final class PcmSpectrum {
     private static final int N=2048;
     public static final int BANDS=12, TRACE=24;
     private final double[] powers=new double[BANDS];
+    private final float[] previousBands=new float[BANDS];
     private final float[] edges=new float[BANDS];
     private final float[] samples=new float[N],re=new float[N],im=new float[N],window=new float[N];
     private final float[] cos=new float[N/2],sin=new float[N/2];
@@ -39,14 +40,14 @@ public final class PcmSpectrum {
             this.bands=bands;this.trace=trace;
             this.bass=b;this.mid=m;this.treble=t;this.energy=e;this.onset=o;this.bpm=bpm;this.confidence=confidence;this.beatCount=count;this.beatAgeMs=beatAgeMs;this.stamp=System.nanoTime();
         }
-        public boolean fresh(){return this!=EMPTY&&System.nanoTime()-stamp<700_000_000L;}
+        public boolean fresh(){return this!=EMPTY&&System.nanoTime()-stamp<350_000_000L;}
     }
     public PcmSpectrum(){
         for(int i=0;i<BANDS;i++)edges[i]=(float)(35*Math.pow(12000.0/35,(i+1.0)/BANDS));
         for(int i=0;i<N;i++){window[i]=(float)(.5-.5*Math.cos(2*Math.PI*i/(N-1)));reverse[i]=Integer.reverse(i)>>>21;}
         for(int i=0;i<N/2;i++){cos[i]=(float)Math.cos(-2*Math.PI*i/N);sin[i]=(float)Math.sin(-2*Math.PI*i/N);}
     }
-    private void clearState(){fill=write=since=0;analyzed=0;frames=lastOnset=previousBeat=0;average=.02f;fluxAverage=.03f;prevBass=prevMid=prevTreble=tempo=confidence=0;snapshot=Frame.EMPTY;}
+    private void clearState(){fill=write=since=0;analyzed=0;frames=lastOnset=previousBeat=0;average=.02f;fluxAverage=.03f;prevBass=prevMid=prevTreble=tempo=confidence=0;java.util.Arrays.fill(previousBands,0);snapshot=Frame.EMPTY;}
     public void reset(int sampleRate){rate=Math.max(8000,sampleRate);int generation=resetGeneration.incrementAndGet();clearState();appliedGeneration=publishedGeneration=generation;}
     /** Immediately invalidates published audio and resets the FFT on its audio thread. */
     public void discontinuity(){resetGeneration.incrementAndGet();snapshot=Frame.EMPTY;}
@@ -68,7 +69,7 @@ public final class PcmSpectrum {
         final float decay=(float)Math.pow(.95,elapsed/(double)N),confidenceDecay=(float)Math.pow(.97,elapsed/(double)N);
         double sum=0;for(float v:samples)sum+=(double)v*v;
         // Near-silence does not need a transform or new band/trace arrays.
-        if(sum/N<.00000025){frames+=elapsed;prevBass=prevMid=prevTreble=0;average*=decay;fluxAverage*=decay;
+        if(sum/N<.00000025){frames+=elapsed;prevBass=prevMid=prevTreble=0;java.util.Arrays.fill(previousBands,0);average*=decay;fluxAverage*=decay;
             // Silence between beats is normal; preserve tempo until the actual
             // no-onset timeout, then decay exactly as in the full FFT path.
             if(previousBeat>0&&frames-previousBeat>rate*2L)confidence*=confidenceDecay;
@@ -91,7 +92,10 @@ public final class PcmSpectrum {
         float bass=unit((float)Math.sqrt(b)*5f/N),mid=unit((float)Math.sqrt(m)*5f/N),treble=unit((float)Math.sqrt(t)*5f/N);
         float rms=(float)Math.sqrt(sum/N);
         float energy=unit(rms*2.8f);
+        float spectralRise=0f;
+        for(int i=0;i<BANDS;i++){bands[i]=unit((float)Math.sqrt(powers[i])*5f/N);spectralRise+=Math.max(0f,bands[i]-previousBands[i])*(i<5?1f:i<9?.55f:.25f);previousBands[i]=bands[i];}
         float flux=unit(3.5f*Math.max(0f,bass-prevBass)+1.7f*Math.max(0f,mid-prevMid)+.8f*Math.max(0f,treble-prevTreble));
+        flux=unit(.78f*flux+.22f*unit(spectralRise*2.8f));
         float hit=unit(Math.max(flux,Math.max(0f,(bass-average)/(average+.045f))*.24f+Math.max(0f,bass-prevBass)*3f));
         float threshold=Math.max(.18f,Math.min(.48f,fluxAverage*1.65f+.12f));
         fluxAverage=decay*fluxAverage+(1f-decay)*flux;
@@ -108,9 +112,9 @@ public final class PcmSpectrum {
         }
         if(previousBeat>0&&frames-previousBeat>rate*2L)confidence*=confidenceDecay;
         average=decay*average+(1f-decay)*bass;prevBass=bass;prevMid=mid;prevTreble=treble;
-        for(int i=0;i<BANDS;i++)bands[i]=unit((float)Math.sqrt(powers[i])*5f/N);
         // Signed representative sample in each segment; never synthesize waveform data.
         for(int i=0;i<TRACE;i++){int start=i*N/TRACE,end=(i+1)*N/TRACE;float peak=0;for(int q=start;q<end;q++)if(Math.abs(samples[(write+q)&(N-1)])>Math.abs(peak))peak=samples[(write+q)&(N-1)];trace[i]=Math.max(-1f,Math.min(1f,peak));}
         publish(new Frame(bass,mid,treble,energy,hit,confidence>=.55f?tempo:0f,confidence,beatCount,beatAgeMs(),bands,trace),generation);
     }
 }
+
