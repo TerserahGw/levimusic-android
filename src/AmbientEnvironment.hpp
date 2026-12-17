@@ -172,5 +172,5 @@ inline int coverStyle(float r,float g,float b,float energy){
  if(g>r*1.10f||b>g*1.08f)return 4;
  return 7;
 }
-inline int style(int selected,float energy){return selected==0?(energy>.65f?5:energy<.25f?3:7):std::clamp(selected,1,8);}
+inline int style(int selected,float energy){return selected==0?(energy>.65f?5:energy<.25f?3:7):std::clamp(selected,1,10);}
 }

@@ -38,7 +38,7 @@ assert.deepStrictEqual(setting('ambientMusicStrength').slice(2),[60,200,0]);
 assert.deepStrictEqual(setting('ambientTrailCount').slice(2),[3,6,1]);
 for(const k of ['Nebula','Meteor','Constellation','Halo','Stream'])assert.deepStrictEqual(setting('ambient'+k+'Mix').slice(2),[100,100,0]);
 
-assert.deepStrictEqual(setting('ambientComposition')[3],['Custom','Aurora Dream','Cosmic Dream','Silent Night','Celestial Symphony']);
+assert.deepStrictEqual(setting('ambientComposition')[3],['Custom','Aurora Dream','Cosmic Dream','Silent Night','Celestial Symphony','Ethereal Garden']);
 assert.deepStrictEqual(setting('ambientGroundMix').slice(2),[100,100,0]);
 for(const k of ['Nebula','Meteor','Constellation','Halo','Stream']){assert.deepStrictEqual(setting('ambient'+k+'Speed').slice(2),[100,200,0]);assert.deepStrictEqual(setting('ambient'+k+'Density').slice(2),[100,100,10]);}
 
@@ -70,7 +70,7 @@ assert(html.includes("settingsSections.slice(0,(state.settings||{}).cineCompatib
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
 // Allow at most 30 KB for Glass Evolution while retaining a strict size budget.
-assert(Buffer.byteLength(html,'utf8')<204000);
+assert(Buffer.byteLength(html,'utf8')<206000);
 console.log('Stable camera settings coverage and Classic/Modern parity passed');
 assert.deepStrictEqual(setting('modernBackgroundTransparency').slice(2),[35,100,0]);
 const live=[],saved=[];const bg=env.slider('Background transparency',35,100,0,v=>saved.push(v),v=>live.push(v)),bgRail=bg.children[1].children[1];

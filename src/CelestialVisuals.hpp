@@ -202,11 +202,12 @@ inline constexpr std::array<std::string_view,16> compositionKeys{
  "ambientStyle","ambientIntensity","ambientDensity","ambientGround","ambientGroundMix","ambientAuroraBrightness",
  "ambientNebula","ambientMeteor","ambientConstellation","ambientHalo","ambientStream",
  "ambientNebulaMix","ambientMeteorMix","ambientConstellationMix","ambientHaloMix","ambientStreamMix"};
-inline constexpr std::array<Composition,4> compositions{{
+inline constexpr std::array<Composition,5> compositions{{
  {4,80,60,0,70,125,0,0,1,0,0,65,45,55,55,50},
  {1,88,65,0,75,95,1,1,1,0,1,100,65,80,60,65},
  {6,42,35,0,50,60,0,1,1,0,0,40,25,42,35,35},
- {7,100,100,1,85,125,1,1,1,1,1,100,80,90,65,80}
+ {7,100,100,1,85,125,1,1,1,1,1,100,80,90,65,80},
+ {10,78,65,0,65,80,0,0,0,0,0,55,45,50,50,50}
 }};
 inline int compositionId(const Composition& current){for(size_t i=0;i<compositions.size();++i)if(current==compositions[i])return int(i)+1;return 0;}
 inline std::string encodeComposition(const Composition& value){std::string out="1";for(int x:value){out+=',';out+=std::to_string(x);}return out;}
@@ -215,7 +216,7 @@ inline bool decodeComposition(std::string_view input,Composition& result){
  input.remove_prefix(2);Composition parsed{};
  for(size_t i=0;i<parsed.size();++i){
   const auto end=input.find(',');const auto token=input.substr(0,end);int value=0;
-  const int low=i==2?10:i==5?25:0,high=i==0?8:i==3||(i>=6&&i<=10)?1:i==5?150:100;
+  const int low=i==2?10:i==5?25:0,high=i==0?10:i==3||(i>=6&&i<=10)?1:i==5?150:100;
   if(token.empty())return false;
   const auto r=std::from_chars(token.data(),token.data()+token.size(),value);
   if(r.ec!=std::errc{}||r.ptr!=token.data()+token.size()||value<low||value>high)return false;
@@ -230,3 +231,4 @@ inline float advanceClock(float clock,float dt,int speed){return clock+std::clam
 inline float qualityCount(float previous,float target,float dt){return std::min(target,previous+std::max(0.f,dt)*18.f);}
 inline size_t quota(size_t reserve,unsigned active,unsigned ordinal){return active?reserve/active+(ordinal<reserve%active?1:0):0;}
 }
+

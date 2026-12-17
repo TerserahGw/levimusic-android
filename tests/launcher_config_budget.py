@@ -145,8 +145,10 @@ beta3_trails={"ambientMusicalTrails","ambientTrailCount","ambientTrailRadius","a
 assert beta3_trails.issubset(ambient)
 beta196_celestial = {f"ambient{effect}{option}" for effect in ("Halo","Stream") for option in ("Mode","Layers","Width")}
 assert beta196_celestial.issubset(ambient) and beta196_celestial.isdisjoint(keys)
-assert len(ambient - beta4_music - beta4_colors - beta193_environment - cosmos - beta2_cosmos - beta3_trails - beta196_celestial) == 87
-assert len(ambient) == 153
+beta196_living = {"ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights"}
+assert beta196_living.issubset(ambient) and beta196_living.isdisjoint(keys)
+assert len(ambient - beta4_music - beta4_colors - beta193_environment - cosmos - beta2_cosmos - beta3_trails - beta196_celestial - beta196_living) == 87
+assert len(ambient) == 160
 assert "ambientAuroraRadius" in ambient
 import json
 sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
@@ -198,7 +200,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 383 and len(dict(ordinary)) == len(ordinary)
+assert len(ordinary) == 390 and len(dict(ordinary)) == len(ordinary)
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
@@ -209,7 +211,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 383 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 390 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}

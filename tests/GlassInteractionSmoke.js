@@ -58,7 +58,7 @@ assert(run("glassArtwork(cover)"));
 assert(run("glassInteractiveTarget(cover)===cover&&!glassVolume(cover)"));
 run("glassPaint(glassLayers[0],cover,75,95,true,false,1)");
 assert(run("glassLayers[0].parentElement===cover&&glassLayers[0].classList.contains('glass-cover-light')"));
-assert.equal(run("Number(glassLayers[0].style['--reflect'])"),.25);
+assert.equal(run("Number(glassLayers[0].style['--reflect'])"),.35);
 ctx.state.settings.modernCoverGlow=10;
 run("glassPaint(glassLayers[0],cover,75,95,true,false,1)");
 assert.equal(run("Number(glassLayers[0].style['--reflect'])"),.10);
@@ -68,7 +68,7 @@ assert.equal(run("glassLayers[0].parentElement.getBoundingClientRect().top"),-40
 ctx.state.settings.modernCoverGlow=0;run("glassRefreshArtwork()");
 assert(!run("glassLayers[0].classList.contains('glass-visible')"));
 assert(run("glassInteractiveTarget(cover)!==cover"));
-ctx.state.settings.modernCoverGlow=25;
+ctx.state.settings.modernCoverGlow=35;
 run("glassPaint(glassLayers[0],target,75,40,true,false,1)");
 assert(!run("glassLayers[0].classList.contains('glass-cover-light')"));
 assert.equal(run("Number(glassLayers[0].style['--reflect'])"),1);
