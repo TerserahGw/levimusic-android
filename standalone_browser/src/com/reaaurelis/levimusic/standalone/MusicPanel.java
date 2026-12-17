@@ -20,6 +20,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.util.function.Consumer;
 
 /** Local-only WebView. No arbitrary navigation, network scripts, files or frames.
  * Native operations are registered by the mod and limited to its music commands.
@@ -32,6 +33,9 @@ public final class MusicPanel {
     private static long generation;
     private static Dialog dialog;
     private static WebView web;
+    private static WindowManager blurManager;
+    private static Consumer<Boolean> blurListener;
+    private static boolean blurAvailable;
     private static native Activity nativeActivity();
     private static native String nativeSnapshot();
     private static native boolean nativeCommand(String action,String setting,String value);
@@ -116,11 +120,8 @@ public final class MusicPanel {
                 if(win!=null){
                     win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
                     win.getDecorView().setSystemUiVisibility(a.getWindow().getDecorView().getSystemUiVisibility());
-                    if(Build.VERSION.SDK_INT>=31&&a.getWindowManager().isCrossWindowBlurEnabled()){
-                        WindowManager.LayoutParams p=win.getAttributes();
-                        p.setBlurBehindRadius(36);win.setAttributes(p);
-                        win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-                    }
+                    // Window compositor, not CSS backdrop-filter, blurs the game behind the dialog.
+                    if(Build.VERSION.SDK_INT>=31)installBackgroundBlur(a.getWindowManager(),win,token);
                 }
                 Log.i(TAG,"Dialog shown, loading bundled HTML");
                 w.loadDataWithBaseURL("https://levimusic.invalid/",MusicPanelHtml.VALUE,"text/html","UTF-8",null);
@@ -128,9 +129,39 @@ public final class MusicPanel {
             } catch(Throwable t){Log.e(TAG,"Web UI unavailable; using classic UI",t);dispose(true,0);}
         }
     }
+    private static void applyBackgroundBlur(Window win, boolean enabled) {
+        if(Build.VERSION.SDK_INT<31)return;
+        try {
+            if(enabled){
+                WindowManager.LayoutParams p=win.getAttributes();
+                p.setBlurBehindRadius(36);win.setAttributes(p);
+                win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            }else win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            blurAvailable=enabled;
+        }catch(Throwable ignored){blurAvailable=false;}
+    }
+    private static void installBackgroundBlur(WindowManager manager,Window win,long token){
+        if(Build.VERSION.SDK_INT<31)return;
+        try{
+            applyBackgroundBlur(win,manager.isCrossWindowBlurEnabled());
+            blurManager=manager;
+            blurListener=enabled->MAIN.post(()->{synchronized(GATE){
+                if(active&&generation==token&&dialog!=null&&dialog.getWindow()==win){
+                    applyBackgroundBlur(win,enabled);
+                }
+            }});
+            manager.addCrossWindowBlurEnabledListener(blurListener);
+        }catch(Throwable ignored){/* transparent fallback, never fail the panel */}
+    }
+    private static void removeBackgroundBlur(){
+        if(Build.VERSION.SDK_INT>=31&&blurManager!=null&&blurListener!=null)
+            try{blurManager.removeCrossWindowBlurEnabledListener(blurListener);}catch(Throwable ignored){}
+        blurManager=null;blurListener=null;blurAvailable=false;
+    }
     private static void dispose(boolean notify,int reason) {
         boolean wasActive=active;
         active=false;ready=false;
+        removeBackgroundBlur();
         Dialog d=dialog;WebView w=web;dialog=null;web=null;
         if(d!=null){d.setOnDismissListener(null);try{d.dismiss();}catch(Throwable ignored){}}
         if(w!=null){
@@ -147,6 +178,7 @@ public final class MusicPanel {
         private final long token;
         Bridge(long token){this.token=token;}
         private boolean current(){return active&&token==generation;}
+        @JavascriptInterface public boolean backgroundBlurAvailable(){synchronized(GATE){return current()&&blurAvailable;}}
         @JavascriptInterface public boolean startInSearch(){synchronized(GATE){return current()&&search;}}
         @JavascriptInterface public void ready(){
             synchronized(GATE){if(current()&&!ready){ready=true;Log.i(TAG,"HTML mounted and ready");nativeState(1);}}

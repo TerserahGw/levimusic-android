@@ -61,3 +61,10 @@ const stripeNormal=ctx.glassLensPixels(stripe,rect,base,.55,100,40),stripeOn=ctx
 let shifted=0;for(let x=84;x<99;x++){let i=(20*100+x)*4;if(Math.abs(stripeNormal.data[i]-stripeOn.data[i])>65)shifted++;}
 assert(shifted>=2,'optical displacement changes the striped scene');
 console.log('Convex water normals, Snell-inspired displacement, transparent body, asymmetric neutral highlights passed');
+// The opaque synthetic scene must disappear when the native background is fully exposed.
+const transparent=ctx.glassLensPixels(flat,rect,base,.55,100,40,.45,0);
+const partial=ctx.glassLensPixels(flat,rect,base,.55,100,40,.45,.5);
+assert(transparent.data[center+3]<partial.data[center+3]);
+assert(partial.data[center+3]<neutral.data[center+3]);
+assert(transparent.data[edge+3]>0,'water edge retains reflection without synthetic opaque backdrop');
+console.log('Backdrop opacity preserves transparent body and independent reflections');
