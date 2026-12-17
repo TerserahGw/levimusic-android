@@ -2514,7 +2514,11 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
     {"ambientGround","Ground Visualizer",17,0,1,true},
     {"ambientGroundMix","Ground intensity (%)",17,0,100,false},
-    {"ambientGroundStyle","Ground style",17,0,15,false},
+    {"ambientGroundStyle","Ground style",17,0,19,false},
+    {"ambientGroundLayers","Ground layers",17,1,4,false},
+    {"ambientGroundGlow","Ground glow (%)",17,0,100,false},
+    {"ambientGroundFadeDistance","Anchor fade distance (%)",17,100,400,false},
+    {"ambientGroundPlacement","Ground placement",17,0,1,false},
     {"ambientGroundOffset","Ground vertical offset (0.1 block)",17,-40,20,false},
     {"ambientAdaptiveGround","Adaptive ground height (Experimental)",17,0,1,true},
     {"ambientTrails","Motion trails",17,0,1,true},
@@ -3893,6 +3897,10 @@ public:
             });
             pl::input::registerTextInputCallback([](const pl::input::TextInputEvent& e){return instance().input(e);});
             pl::input::registerKeyCallback([](const pl::input::KeyEvent& e){return instance().key(e);});
+            pl::input::registerMouseCallback([](const pl::input::MouseEvent& e){
+                if(e.isDown)lyra_camera::activity();
+                return false; // Never consume gameplay clicks.
+            });
         });
         levimusic_icons::registerAll();
         enabled_=true;
@@ -4904,7 +4912,15 @@ private:
         } else if(k=="ambientGround") {
             lm_world3d::ambientGround=v=="true"||v=="1";
         } else if(k=="ambientGroundStyle") {
-            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,15);}catch(...){}
+            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,19);}catch(...){}
+        } else if(k=="ambientGroundLayers") {
+            try{lm_world3d::ambientGroundLayers=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="ambientGroundGlow") {
+            try{lm_world3d::ambientGroundGlow=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientGroundFadeDistance") {
+            try{lm_world3d::ambientGroundFadeDistance=std::clamp(std::stoi(std::string(v)),100,400);}catch(...){}
+        } else if(k=="ambientGroundPlacement") {
+            try{lm_world3d::ambientGroundPlacement=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
         } else if(k=="ambientAdaptiveGround") {
             lm_world3d::ambientAdaptiveGround=v=="true"||v=="1";
         } else if(k=="ambientGroundOffset") {
@@ -5581,7 +5597,9 @@ private:
             if(k.starts_with("ambientAstronomy")&&k!="ambientAstronomyMode"&&lm_world3d::ambientAstronomyMode.load()==1)return false;
             if(k.starts_with("ambientRealAurora")&&lm_world3d::ambientAuroraMode.load()==1)return false;
             if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraSpeed"||k=="ambientAuroraBrightness"||k=="ambientAuroraLayers"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity"||k=="ambientAuroraColor"||k=="ambientMusicAurora")&&lm_world3d::ambientAuroraMode.load()==0)return false;
-            if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;}
+            if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;
+            if((k=="ambientGroundLayers"||k=="ambientGroundGlow"||k=="ambientGroundPlacement"||k=="ambientGroundFadeDistance")&&lm_world3d::ambientGroundStyle.load()<16)return false;
+            if(k=="ambientGroundFadeDistance"&&!lm_world3d::ambientGroundPlacement.load())return false;}
         if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
         if((k=="hudInactiveOpacity"||k=="hudHighlightMs"||k=="hudKaraokeStyle")&&!hudFullKaraoke_)return false;
         if(k=="hudHighlightMs"&&hudKaraokeStyle_!=1&&hudKaraokeStyle_<3)return false;
@@ -5835,6 +5853,10 @@ private:
         if(k=="ambientStyle")return lm_world3d::ambientStyle;
         if(k=="ambientIntensity")return lm_world3d::ambientIntensity;
         if(k=="ambientGround")return lm_world3d::ambientGround;
+        if(k=="ambientGroundLayers")return lm_world3d::ambientGroundLayers;
+        if(k=="ambientGroundGlow")return lm_world3d::ambientGroundGlow;
+        if(k=="ambientGroundFadeDistance")return lm_world3d::ambientGroundFadeDistance;
+        if(k=="ambientGroundPlacement")return lm_world3d::ambientGroundPlacement;
         if(k=="ambientGroundStyle")return lm_world3d::ambientGroundStyle;
         if(k=="ambientComposition")return lyra_sky::compositionId(lm_world3d::ambientComposition());
         if(k=="ambientGroundMix")return lm_world3d::ambientGroundMix;
@@ -7181,7 +7203,8 @@ private:
                         else if(settingKey=="ambientComposition")displayValue=std::array<const char*,6>{"Custom","Aurora Dream","Cosmic Dream","Silent Night","Celestial Symphony","Ethereal Garden"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,11>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom","Spirit Lights","Ethereal Garden"}[size_t(std::clamp(value,0,10))];
                          else if(settingKey.starts_with("ambient")&&settingKey.ends_with("Color"))displayValue=std::array<const char*,8>{"Ambient","Astral","Red","Amber","Green","Cyan","Blue","Violet"}[size_t(std::clamp(value,0,7))];
-                         else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,16>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom","Twin Spectrum","Energy Field","Pulse Wavefront"}[size_t(std::clamp(value,0,15))];
+                         else if(settingKey=="ambientGroundPlacement")displayValue=value?"World Anchored":"Player Relative";
+                         else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,20>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom","Twin Spectrum","Energy Field","Pulse Wavefront","Resonance Ring","Pulse Wave","Holographic Field","Harmonic Waves"}[size_t(std::clamp(value,0,19))];
                          else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,5>{"Low","Medium","High","Custom","Ultra"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="uiQualityMode")displayValue=std::array<const char*,4>{"Auto","Full","Lite","Minimal"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricQualityProfile")displayValue=std::array<const char*,5>{"Adaptive","Efficiency","Balanced","Quality","Ultra"}[size_t(std::clamp(value,0,4))];

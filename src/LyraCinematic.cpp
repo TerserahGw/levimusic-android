@@ -2,6 +2,7 @@
 #include <pl/ModMenu.hpp>
 #include "CinematicScenes.hpp"
 #include "CinematicMotion.hpp"
+#include "UniversalAfkInput.hpp"
 #include "CinematicDirectorCore.hpp"
 #include "AdaptiveCinematic.hpp"
 #include "CinematicProcedural.hpp"
@@ -500,8 +501,7 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     log("AFK scene session=%u style=%s duration_ms=%llu direction=%d bag=%d/%d radius_scale=%.3f height_bias=%.3f",test.session,lyra_cine::names[test.scene],(unsigned long long)test.sceneMs,test.sceneDirection,test.director.cursor(),test.director.count(),test.variation.radius,test.variation.height);
 }
 bool poseMoved(const PlayerPose& a,const PlayerPose& b){
-    return a.actor!=b.actor||a.world!=b.world||dist(a.pos,b.pos)>.035f||
-        std::abs(std::remainder(a.yaw-b.yaw,360.f))>.45f||std::abs(a.pitch-b.pitch)>.45f;
+    return a.actor!=b.actor||a.world!=b.world||lyra_afk::playerMotion(dist(a.pos,b.pos),a.yaw-b.yaw,a.pitch-b.pitch);
 }
 void advanceTest(const Sample& s,uint64_t now){
     if(!armed.load()||testFinished.load()||!inputCodeVerified||!setupTarget||!transformTarget||!profile||!cameraNative)return;
@@ -551,7 +551,7 @@ void advanceTest(const Sample& s,uint64_t now){
             const auto age=now-test.phaseSince;
             fadeAlpha=int(255.f*smooth01(float(age)/float(fadeMs())));
             letterboxAmount=int(1000.f*smooth01(float(age)/float(fadeMs())));
-            if(!test.start&&(nativePerspective.load()!=test.idleMode||dist(test.idleCam,test.rawPos)>.065f||dot(test.idleForward,test.rawForward)<.99985f||dot(test.idleUp,test.rawUp)<.99985f)){
+            if(!test.start&&(nativePerspective.load()!=test.idleMode||lyra_afk::cameraMotion(dist(test.idleCam,test.rawPos),dot(test.idleForward,test.rawForward),dot(test.idleUp,test.rawUp),lyra_afk::Phase::Entry))){
                 leaveCinematic("camera activity during entry",now);return;
             }
             if(age>=fadeMs()&&!forceThird.load()){
@@ -567,7 +567,7 @@ void advanceTest(const Sample& s,uint64_t now){
             // keeping a fixed black screen for every entry. Never enter on an
             // unobserved perspective override or a moving native camera.
             if(test.start&&test.rawValid&&forceThird.load()&&forcedCalls.load()!=test.forcedStart&&fresh(lastForcedAt.load(),now,2000)){
-                if(!test.settledSince||dist(test.settlePos,test.rawPos)>.012f||dot(test.settleForward,test.rawForward)<.99998f||dot(test.settleUp,test.rawUp)<.99998f){
+                if(!test.settledSince||lyra_afk::cameraMotion(dist(test.settlePos,test.rawPos),dot(test.settleForward,test.rawForward),dot(test.settleUp,test.rawUp),lyra_afk::Phase::Settle)){
                     test.settledSince=now;test.settlePos=test.rawPos;test.settleForward=test.rawForward;test.settleUp=test.rawUp;
                 }
             }else test.settledSince=0;
@@ -634,7 +634,7 @@ void advanceTest(const Sample& s,uint64_t now){
         test.idleValid=false;return;
     }
     if(!test.idleValid||poseMoved(test.activityPose,test.player)||test.idleMode!=mode||
-        dist(test.idleCam,test.rawPos)>.035f||dot(test.idleForward,test.rawForward)<.99996f||dot(test.idleUp,test.rawUp)<.99996f){
+        lyra_afk::cameraMotion(dist(test.idleCam,test.rawPos),dot(test.idleForward,test.rawForward),dot(test.idleUp,test.rawUp),lyra_afk::Phase::Idle)){
         test.activityPose=test.player;test.idleCam=test.rawPos;test.idleForward=test.rawForward;test.idleUp=test.rawUp;
         test.idleMode=mode;test.idleSince=now;test.idleValid=true;return;
     }
