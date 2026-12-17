@@ -39,6 +39,50 @@ inline Profile blend(Profile a,Profile b,float dt,bool reset){
 }
 inline float gain(Profile p,int s){return s==2?p.petals:s==3?p.fireflies:s==6?p.dust:s==9?p.spirit:1.f;}
 struct Motion {float x,y,z;};
+struct EnvironmentLatch {
+ int active=0,pending=0;float unknown=0.f,dwell=0.f;
+ int update(int kind,bool water,bool enabled,float dt,bool reset){
+  dt=std::clamp(dt,0.f,.2f);kind=water?5:std::clamp(kind,0,5);
+  if(!enabled||reset){active=pending=enabled?kind:0;unknown=dwell=0.f;return active;}
+  if(!kind){unknown+=dt;if(unknown<.7f)return active;}
+  else unknown=0.f;
+  if(kind==5){active=pending=5;dwell=0.f;return active;}
+  if(kind!=pending){pending=kind;dwell=0.f;}
+  dwell+=dt;if(dwell>=.24f)active=pending;
+  return active;
+ }
+};
+// Keep the spawn in the softly visible field and bias it ahead of travel,
+// including vertical flight; never translate already-visible particles.
+inline Motion spawnOffset(Motion offset,Motion velocity,float radius,float height,bool lead){
+ radius=std::max(.1f,radius);height=std::max(.1f,height);
+ if(lead){
+  const float planar=std::hypot(velocity.x,velocity.z);
+  const float factor=planar>.001f?std::min(.19f,radius*.42f/planar):0.f;
+  offset.x+=velocity.x*factor;offset.z+=velocity.z*factor;
+  offset.y+=std::clamp(velocity.y*.14f,-height*.35f,height*.35f);
+ }
+ const float d=std::hypot(offset.x,offset.z),edge=radius*.88f;
+ if(d>edge){offset.x*=edge/d;offset.z*=edge/d;}
+ offset.y=std::clamp(offset.y,-height*.84f,height*.84f);
+ return offset;
+}
+inline Motion clusterOffset(float a,float r,float h){
+ const float angle=tau*unit(a),distance=.35f+1.45f*unit(r);
+ return {std::cos(angle)*distance,(unit(h)-.5f)*1.3f,std::sin(angle)*distance};
+}
+inline float travelFade(Motion relative,Motion velocity,float radius,float height,float stable){
+ const float speed=std::hypot(std::hypot(velocity.x,velocity.z),velocity.y);
+ const float mix=smooth((speed-4.f)/12.f)*unit(stable);
+ const float look=.12f*mix;
+ const float d=std::hypot(relative.x-velocity.x*look,relative.z-velocity.z*look);
+ const float y=std::abs(relative.y-velocity.y*look);
+ const float fade=smooth((radius-d)/std::max(1.f,radius*.18f))*smooth((height-y)/std::max(.5f,height*.19f));
+ return 1.f+mix*(fade-1.f);
+}
+inline float detailGain(std::size_t available,std::size_t demand){
+ return demand?std::sqrt(std::min(1.f,float(available)/float(demand))):0.f;
+}
 inline Motion wind(float time,float music,float strength,Profile p){
  const float a=phase(time,.094f)+.6f*std::sin(phase(time,.071f));
  const float force=std::clamp(strength,0.f,1.f)*p.wind*(.13f+.13f*std::sin(phase(time,.32f))+.20f*unit(music));
