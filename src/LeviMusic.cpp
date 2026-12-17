@@ -1741,7 +1741,7 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,cons
     if(recycle){env->CallVoidMethod(reduced,recycle);clearException(env,"recycle scaled cover");}
     env->DeleteLocalRef(reduced);
     if(bmp)env->DeleteLocalRef(bmp);
-    if(okay)lm_oreui::rememberPalette(url,rgba);
+    if(okay){lm_oreui::rememberPalette(url,rgba);lm_world3d::rememberHoloCover(url,rgba,dimension);}
     // Palette-only extraction is independent of launcher texture slots.
     return okay && (id.empty()||pl::modmenu::registerImage(id,rgba,dimension,dimension));
 }
@@ -2512,6 +2512,19 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientStyle","Atmosphere style",17,0,10,false},
     {"ambientComposition","Environment preset",17,0,5,false},
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
+    {"holoEnabled","Holographic Now Playing",17,0,1,true},
+    {"holoStyle","Hologram style",17,0,3,false},
+    {"holoAlways","Always show hologram",17,0,1,true},
+    {"holoIntro","World music intro & outro",17,0,1,true},
+    {"holoStay","Stay anchored in world",17,0,1,true},
+    {"holoFacing","Face camera",17,0,1,true},
+    {"holoSize","Hologram size (%)",17,50,150,false},
+    {"holoDistance","Hologram distance (0.1 block)",17,25,80,false},
+    {"holoHeight","Hologram height (0.1 block)",17,-10,30,false},
+    {"holoOpacity","Hologram opacity (%)",17,20,100,false},
+    {"holoGlow","Hologram edge glow (%)",17,0,100,false},
+    {"holoDuration","Intro duration (seconds)",17,1,20,false},
+    {"holoReactive","Music reactivity",17,0,1,true},
     {"ambientGround","Ground Visualizer",17,0,1,true},
     {"ambientGroundMix","Ground intensity (%)",17,0,100,false},
     {"ambientGroundStyle","Ground style",17,0,19,false},
@@ -4066,6 +4079,7 @@ private:
         return (ambientReactive_&&webVisible_)||
           (lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||
           (hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3)||
+          (lm_world3d::holoEnabled.load()&&lm_world3d::holoReactive.load())||
           (lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0)||
           (lyra_camera::get("cineEnabled")&&lyra_camera::get("cineAudioAware"));
     }
@@ -4907,6 +4921,32 @@ private:
             try{lm_world3d::ambientStyle=std::clamp(std::stoi(std::string(v)),0,10);}catch(...){}
         } else if(k=="ambientIntensity") {
             try{lm_world3d::ambientIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="holoEnabled") {
+            lm_world3d::holoEnabled=v=="true"||v=="1";
+        } else if(k=="holoStyle") {
+            try{lm_world3d::holoStyle=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="holoAlways") {
+            lm_world3d::holoAlways=v=="true"||v=="1";
+        } else if(k=="holoIntro") {
+            lm_world3d::holoIntro=v=="true"||v=="1";
+        } else if(k=="holoStay") {
+            lm_world3d::holoStay=v=="true"||v=="1";
+        } else if(k=="holoFacing") {
+            lm_world3d::holoFacing=v=="true"||v=="1";
+        } else if(k=="holoSize") {
+            try{lm_world3d::holoSize=std::clamp(std::stoi(std::string(v)),50,150);}catch(...){}
+        } else if(k=="holoDistance") {
+            try{lm_world3d::holoDistance=std::clamp(std::stoi(std::string(v)),25,80);}catch(...){}
+        } else if(k=="holoHeight") {
+            try{lm_world3d::holoHeight=std::clamp(std::stoi(std::string(v)),-10,30);}catch(...){}
+        } else if(k=="holoOpacity") {
+            try{lm_world3d::holoOpacity=std::clamp(std::stoi(std::string(v)),20,100);}catch(...){}
+        } else if(k=="holoGlow") {
+            try{lm_world3d::holoGlow=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="holoDuration") {
+            try{lm_world3d::holoDuration=std::clamp(std::stoi(std::string(v)),1,20);}catch(...){}
+        } else if(k=="holoReactive") {
+            lm_world3d::holoReactive=v=="true"||v=="1";
         } else if(k=="ambientGroundMix") {
             try{lm_world3d::ambientGroundMix=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="ambientGround") {
@@ -5591,6 +5631,7 @@ private:
         if(extKey.starts_with("extension"))return true;
         if(!showSettingRow(row))return false;
         const std::string_view k=row.key;
+        if(k.starts_with("holo")&&k!="holoEnabled"&&!lm_world3d::holoEnabled.load())return false;
         if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&k!="ambientComposition"&&!lm_world3d::ambientEnvironment.load())return false;
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust"||k=="ambientSpiritLights")&&lm_world3d::ambientStyle.load()!=8)return false;
             if(k.starts_with("ambientTrail")&&k!="ambientTrails"&&!lm_world3d::ambientMusicalTrails.load())return false;
@@ -5613,7 +5654,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -5625,6 +5666,20 @@ private:
         const std::string_view k=row.key;
         if(k=="hud"){std::lock_guard lock(mu_);return hud_;}
         if(k=="worldLyrics3D")return worldLyrics3D_;
+        if(k=="holoEnabled")return lm_world3d::holoEnabled.load();
+        if(k=="holoStyle")return lm_world3d::holoStyle.load();
+        if(k=="holoAlways")return lm_world3d::holoAlways.load();
+        if(k=="holoIntro")return lm_world3d::holoIntro.load();
+        if(k=="holoStay")return lm_world3d::holoStay.load();
+        if(k=="holoFacing")return lm_world3d::holoFacing.load();
+        if(k=="holoSize")return lm_world3d::holoSize.load();
+        if(k=="holoDistance")return lm_world3d::holoDistance.load();
+        if(k=="holoHeight")return lm_world3d::holoHeight.load();
+        if(k=="holoOpacity")return lm_world3d::holoOpacity.load();
+        if(k=="holoGlow")return lm_world3d::holoGlow.load();
+        if(k=="holoDuration")return lm_world3d::holoDuration.load();
+        if(k=="holoReactive")return lm_world3d::holoReactive.load();
+
         if(k=="lyricTrailFollow")return lm_world3d::lyricTrailFollow;
         if(k=="audioProfile")return lm_world3d::audioProfile;
         if(k=="audioBassSensitivity")return lm_world3d::audioBassSensitivity;
@@ -6718,7 +6773,7 @@ private:
             collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||lyra_camera::get("cineEnabled")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_)){
+            if(worldLyrics3D_||lm_world3d::holoEnabled.load()||lyra_camera::get("cineEnabled")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_)){
                 if(paintedLyricRevision_!=lyricPaintRevision_){paintLyricsCache_=lyrics_;paintedLyricRevision_=lyricPaintRevision_;}
                 timedSnapshot=&paintLyricsCache_;
             }else if(!paintLyricsCache_.empty()){std::vector<Lyric>().swap(paintLyricsCache_);paintedLyricRevision_=0;}
@@ -6803,11 +6858,16 @@ private:
             const auto& targetPalette=paletteReady?readyPalette:lm_oreui::Palette{"#808080","#808080","#808080"};
             lyra_ambient::Palette target{};for(size_t i=0;i<3;++i)target[i]=lm_lyrics_fx::fromArgb(paletteColor(targetPalette[i]));lm_world3d::publishAmbientPalette(target);
         }
-        if(lm_world3d::ambientEnvironment.load()){
+        if(lm_world3d::ambientEnvironment.load()||lm_world3d::holoEnabled.load()){
             int vocal=-1;
             if(!timedLyrics.empty()){
                 vocal=0;const auto it=std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int v,const Lyric& line){return v<line.ms;});
                 if(it!=timedLyrics.begin()){const auto& line=*(it-1);const int next=it!=timedLyrics.end()?it->ms:std::max(line.ms+5000,total);const int end=line.endMs>line.ms?std::min(line.endMs,next):std::min(next,line.ms+6000);if(elapsed<end&&!line.line.empty())vocal=1;}
+            }
+            if(lm_world3d::holoEnabled.load()){
+                const int q=globalVisualQuality_.load();
+                const int tier=q==4?3:q==3?lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load()):q;
+                lm_world3d::publishHolo(worldTrack,title,artist,paletteKey,elapsed,total,playing,vocal==1,tier);
             }
             lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
             if(playing&&!worldTrack.empty())lm_world3d::ambientTrackKey=lyra_atmosphere::trackKey(worldTrack);
@@ -7203,6 +7263,7 @@ private:
                         else if(settingKey=="ambientComposition")displayValue=std::array<const char*,6>{"Custom","Aurora Dream","Cosmic Dream","Silent Night","Celestial Symphony","Ethereal Garden"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,11>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom","Spirit Lights","Ethereal Garden"}[size_t(std::clamp(value,0,10))];
                          else if(settingKey.starts_with("ambient")&&settingKey.ends_with("Color"))displayValue=std::array<const char*,8>{"Ambient","Astral","Red","Amber","Green","Cyan","Blue","Violet"}[size_t(std::clamp(value,0,7))];
+                         else if(settingKey=="holoStyle")displayValue=std::array<const char*,4>{"Minimal","Album","Spectrum","Cinematic"}[size_t(std::clamp(value,0,3))];
                          else if(settingKey=="ambientGroundPlacement")displayValue=value?"World Anchored":"Player Relative";
                          else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,20>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom","Twin Spectrum","Energy Field","Pulse Wavefront","Resonance Ring","Pulse Wave","Holographic Field","Harmonic Waves"}[size_t(std::clamp(value,0,19))];
                          else if(settingKey=="globalVisualQuality")displayValue=std::array<const char*,5>{"Low","Medium","High","Custom","Ultra"}[size_t(std::clamp(value,0,4))];

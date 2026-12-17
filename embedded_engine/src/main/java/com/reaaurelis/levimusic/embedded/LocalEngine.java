@@ -16,6 +16,7 @@ import org.schabi.newpipe.extractor.search.SearchExtractor;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.AudioStream;
+import org.schabi.newpipe.extractor.stream.AudioTrackType;
 import okhttp3.OkHttpClient;
 import okhttp3.RequestBody;
 import okhttp3.MediaType;
@@ -424,11 +425,17 @@ public final class LocalEngine {
             List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
             List<AudioStream> candidates=new ArrayList<>();
             for(AudioStream s:streams){String url=s.getContent();if(url!=null&&url.startsWith("https://")&&url.length()<=16000)candidates.add(s);}
-            int mode=playbackQuality;candidates.sort((a,b)->Integer.compare(score(b,mode),score(a,mode)));
+            int mode=playbackQuality;candidates.sort((a,b)->{int track=Integer.compare(trackRank(b),trackRank(a));return track!=0?track:Integer.compare(score(b,mode),score(a,mode));});
             JSONArray urls=new JSONArray();Set<String> seen=new HashSet<>();
             for(AudioStream s:candidates){if(urls.length()>=3)break;if(seen.add(s.getContent()))urls.put(s.getContent());}
             return new JSONObject().put("urls",urls).toString();
         }catch(Exception|LinkageError e){return failed("Audio",e);}finally{deadline.remove();}
+    }
+    private static int trackRank(AudioStream s){
+        AudioTrackType t=s.getAudioTrackType();
+        if(t==AudioTrackType.ORIGINAL)return 3;
+        if(t==null)return 2;
+        return t==AudioTrackType.SECONDARY?1:0;
     }
     private static int score(AudioStream s,int mode){
         String f=s.getFormat()==null?"":s.getFormat().name().toLowerCase(Locale.ROOT);

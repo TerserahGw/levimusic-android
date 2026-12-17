@@ -34,6 +34,7 @@
 #include "CelestialRework.hpp"
 #include "LivingEnvironment.hpp"
 #include "GroundResonance.hpp"
+#include "WorldMusicExperience.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include "LyraRuntimePressure.hpp"
@@ -74,6 +75,34 @@ template<class T> inline T read(void* ptr,size_t offset){T value{};std::memcpy(&
 enum class State {Idle,Preparing,Ready,Unsupported,BindingMismatch,HookFailed};
 inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
+inline std::atomic<bool> holoEnabled{false},holoAlways{false},holoIntro{true},holoReactive{true},holoStay{false},holoFacing{true};
+inline std::atomic<int> holoStyle{1},holoSize{100},holoDistance{40},holoHeight{10},holoOpacity{85},holoGlow{65},holoDuration{5};
+using HoloCover=std::array<uint32_t,24*24>;
+struct HoloCue{uint64_t track=0;std::string title,artist;uint64_t art=0;int elapsed=0,total=0;bool playing=false,vocal=false;int64_t time=0;int tier=0;};
+inline std::mutex holoMutex;
+inline HoloCue holoCue;
+inline std::array<std::pair<uint64_t,std::shared_ptr<const HoloCover>>,12> holoCovers{};
+inline size_t holoCoverCursor=0;
+inline uint64_t holoKey(std::string_view s){if(s.empty())return 0;uint64_t h=1469598103934665603ULL;for(unsigned char c:s){h^=c;h*=1099511628211ULL;}return h?h:1;}
+inline void rememberHoloCover(std::string_view key,const std::vector<unsigned char>& rgba,int dim){
+    if(key.empty()||dim<24||rgba.size()!=size_t(dim)*dim*4)return;
+    auto cover=std::make_shared<HoloCover>();
+    for(int y=0;y<24;++y)for(int x=0;x<24;++x){
+        unsigned r=0,g=0,b=0,a=0,count=0;
+        for(int j=y*dim/24;j<(y+1)*dim/24;++j)for(int i=x*dim/24;i<(x+1)*dim/24;++i){size_t k=(size_t(j)*dim+i)*4;r+=rgba[k];g+=rgba[k+1];b+=rgba[k+2];a+=rgba[k+3];++count;}
+        (*cover)[y*24+x]=(a/count<<24)|(r/count<<16)|(g/count<<8)|(b/count);
+    }
+    std::lock_guard lock(holoMutex);const auto id=holoKey(key);
+    for(auto& entry:holoCovers)if(entry.first==id){entry.second=std::move(cover);return;}
+    holoCovers[holoCoverCursor++%holoCovers.size()]={id,std::move(cover)};
+}
+inline void publishHolo(std::string_view track,std::string_view title,std::string_view artist,std::string_view art,int elapsed,int total,bool playing,bool vocal,int tier){
+    std::lock_guard lock(holoMutex);
+    const uint64_t id=holoKey(track.empty()?title:track);
+    if(holoCue.track!=id||holoCue.title!=title||holoCue.artist!=artist){holoCue.title=title.substr(0,192);holoCue.artist=artist.substr(0,192);}
+    holoCue.track=id;holoCue.art=holoKey(art);holoCue.elapsed=elapsed;holoCue.total=total;holoCue.playing=playing;holoCue.vocal=vocal;holoCue.time=nowMs();holoCue.tier=tier;
+}
+
 inline std::atomic<int> seasonalPreview{0};
 struct SeasonClock{int kind=0;bool midnight=false;int64_t checked=0;};
 inline SeasonClock seasonClock(){
@@ -866,7 +895,7 @@ inline void tickHook(void* player){
     if(exact26703)nativeTrace26703(7,"terrain/water sample begin");
     lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?effectivePressure():0,ambientProbe||cinematicProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load(),cinematicProbe);
     if(exact26703)nativeTrace26703(8,"terrain/water sample returned");
-    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed)){
+    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load()){
         if(exact26703){lastPlayerActor26703=reinterpret_cast<uintptr_t>(player);lastPlayerWorld=world;lastPlayerTick=nowMs();}
         return;
     }
@@ -2488,6 +2517,100 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  alignas(8) char texture[0x58]{};nativeTrace26703(46,"mesh begin");renderMesh(ctx,tess,&material,texture);nativeTrace26703(47,"mesh returned");
 }
 
+
+// Independent native colored-quad card; no undocumented texture binding.
+inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
+    if(!installed.load()||!profile||!valid(renderer)||!valid(ctx))return;
+    if(native26703Active.load()&&!currentPose26703(view,now))return;
+    if(lyra_camera::trackTransitionVisible())return;
+    struct State{lyra_world_music::Reveal reveal;HoloCue cue;std::shared_ptr<const HoloCover> cover;std::vector<Pixel> title,artist;Vec3 anchor{};CameraBasis orientation{};uintptr_t world=0,actor=0;int64_t last=0;bool anchored=false;};
+    static thread_local State st;
+    if(!holoEnabled.load()){if(st.last)st=State{};return;}
+    auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
+    if(!valid(rp)||!valid(tess)||!valid(colors))return;
+    const Vec3 cam=read<Vec3>(rp,profile->camera);
+    if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
+    bool reset=st.world!=view.world||st.actor!=view.player||!st.last||now<st.last||now-st.last>1500;
+    if(reset){st=State{};st.world=view.world;st.actor=view.player;}
+    const float dt=reset?.016f:std::clamp(float(now-st.last)*.001f,0.f,.2f);st.last=now;
+    {std::unique_lock lock(holoMutex,std::try_to_lock);if(lock){
+        if(st.cue.track!=holoCue.track||st.cue.title!=holoCue.title||st.cue.artist!=holoCue.artist){
+            auto title=latinDisplay(holoCue.title),artist=latinDisplay(holoCue.artist);
+            title=title.substr(0,28);artist=artist.substr(0,24);
+            st.title=glyphs(title.empty()?"NOW PLAYING":title);st.artist=glyphs(artist);st.anchored=false;
+        }
+        if(st.cue.art!=holoCue.art)st.cover.reset();
+        if(holoCue.art&&!st.cover)for(const auto& entry:holoCovers)if(entry.first==holoCue.art){st.cover=entry.second;break;}
+        st.cue=holoCue;
+    }}
+    const bool fresh=st.cue.time&&now>=st.cue.time&&now-st.cue.time<1800;
+    float alpha=st.reveal.update(st.cue.track,fresh&&st.cue.playing,holoAlways.load(),holoIntro.load(),st.cue.vocal,st.cue.elapsed,st.cue.total,holoDuration.load(),dt);
+    if(alpha<.005f){st.anchored=false;return;}
+    alpha*=holoOpacity.load()*.01f;
+    // During vocals a persistent card shifts to the upper side and dims.
+    if(st.cue.vocal)alpha*=.62f;
+    const int tier=lyra_world_music::style(holoStyle.load(),st.cue.tier,effectivePressure());
+    bool native=false;auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);
+    const float dist=holoDistance.load()*.1f,scale=holoSize.load()*.01f*dist*.25f;
+    const Vec3 desired=cam+basis.forward*dist+basis.up*(holoHeight.load()*.1f)+basis.right*(st.cue.vocal?dist*.26f:0.f);
+    if(!st.anchored||!holoStay.load()){
+        // Camera-relative tracking avoids tick-rate jitter; never interpolate across teleports.
+        st.anchor=desired;if(!st.anchored)st.orientation=basis;st.anchored=true;
+    }
+    const float d2=magnitude2(st.anchor-cam);if(d2>36.f*36.f||dot(st.anchor-cam,basis.forward)<.3f)return;
+    alpha*=1.f-lyra_world_music::unit((std::sqrt(d2)-24.f)/12.f);
+    if(!holoFacing.load())basis=st.orientation;
+    const Vec3 center=st.anchor-cam;
+    resolveMaterial(now);if(!material)return;
+    struct Quad{float x,y,w,h,z;lm_lyrics_fx::Color color;float a;};
+    static thread_local std::array<Quad,1800> quads{};size_t count=0;
+    auto rect=[&](float x,float y,float w,float h,float z,lm_lyrics_fx::Color c,float a){if(count<quads.size()&&a>.002f)quads[count++]={x,y,w,h,z,c,a*alpha};};
+    const auto accent=lm_lyrics_fx::fromArgb(lyricCoverColors[2].load());
+    const auto primary=lm_lyrics_fx::fromArgb(lyricCoverColors[0].load());
+    const float glow=holoGlow.load()*.01f;
+    const float width=2.0f,height=tier==0?.45f:.95f;
+    rect(-width*.5f,-height*.5f,width,height,.018f,{.025f,.04f,.07f},.77f);
+    rect(-width*.5f,height*.5f,width,.012f,.012f,accent,.86f);
+    rect(-width*.5f,-height*.5f,width,.012f,.012f,accent,.8f);
+    if(glow>.01f){rect(-1.025f,height*.5f,2.05f,.035f,.022f,primary,glow*.35f);rect(-1.025f,-height*.5f-.025f,2.05f,.035f,.022f,primary,glow*.35f);}
+    const int grid=lyra_world_music::coverGrid(tier);
+    if(grid&&st.cover){float step=.70f/float(grid);for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
+        uint32_t pixel=(*st.cover)[(y*24/grid)*24+(x*24/grid)];
+        rect(-.94f+x*step,.37f-(y+1)*step,step*1.01f,step*1.01f,0.f,lm_lyrics_fx::fromArgb(pixel),float(pixel>>24)/255.f);
+    }}else if(grid){rect(-.94f,-.33f,.70f,.70f,0.f,primary,.5f);rect(-.72f,-.12f,.26f,.26f,-.005f,accent,.75f);}
+    // Text geometry is regenerated on track changes only. Fit each line to its available width.
+    auto text=[&](const std::vector<Pixel>& pixels,float x,float y,float available,float maxScale,lm_lyrics_fx::Color color){
+        float extent=1.f;for(auto& p:pixels)extent=std::max(extent,std::abs(p.x)+1.f);
+        const float px=std::min(maxScale,available/(2.f*extent));
+        for(auto& p:pixels)rect(x+p.x*px,y+(p.y-5.f)*px,px*.94f,px*.94f,-.006f,color,float(p.coverage)/255.f);
+    };
+    const float tx=grid?.34f:0.f,tw=grid?1.08f:1.8f;
+    text(st.title,tx,tier==0?.08f:.22f,tw,.022f,{.93f,.97f,1.f});
+    text(st.artist,tx,tier==0?-.04f:.06f,tw,.016f,accent);
+    float progress=lyra_world_music::progress(st.cue.elapsed,st.cue.total);
+    rect(-.88f,-height*.5f+.055f,1.76f,.028f,0.f,accent,.2f);
+    rect(-.88f,-height*.5f+.055f,1.76f*progress,.028f,-.006f,accent,.95f);
+    const auto signal=lyra_music_signal::shared.read();const bool reactive=holoReactive.load()&&signal.fresh(uint64_t(now));
+    if(tier==3){
+        float pulse=reactive?lyra_world_music::unit(signal.onset):0.f;
+        for(int i=0;i<12;++i){
+            const float phase=float(now%7000)*.0008975979f+i*.52359878f;
+            float x=std::cos(phase)*(1.12f+.12f*pulse),y=std::sin(phase)*(.56f+.07f*pulse);
+            rect(x,y,.018f+.018f*pulse,.018f+.018f*pulse,-.012f,accent,.4f+.45f*pulse);
+        }
+    }
+    const int bars=lyra_world_music::bars(tier);
+    for(int i=0;i<bars;++i){float f=float(i)/float(std::max(1,bars-1));float e=reactive?(f<.33f?signal.bass:f<.67f?signal.mid:signal.treble):.08f;
+        float h=.025f+.19f*lyra_world_music::unit(e)*(.75f+.25f*std::sin(float(i)*2.f));
+        rect(-.13f+float(i)*1.02f/float(bars),-.30f, .68f/float(bars),h,-.006f,accent,.85f);}
+    ColorGuard guard(colors);tessBegin(tess,nullptr,1,int(count*4),0);
+    for(size_t i=0;i<count;++i){const auto& q=quads[i];Vec3 p=center+basis.right*(q.x*scale)+basis.up*(q.y*scale)+basis.forward*(q.z*scale);auto r=basis.right*(q.w*scale),u=basis.up*(q.h*scale);
+        tessColor(tess,q.color[0],q.color[1],q.color[2],q.a);
+        for(auto v:{p,p+r,p+r+u,p+u})tessVertex(tess,v.x,v.y,v.z);
+    }
+    alignas(8) char texture[0x58]{};renderMesh(ctx,tess,&material,texture);
+}
+
 inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool exact26703=native26703Active.load(std::memory_order_relaxed);
     if(exact26703)nativeTrace26703(12,"original render begin");
@@ -2497,7 +2620,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Scene owns the expanded CPU geometry; retire it on the render thread,
         // not from the UI/worker that toggled the feature.
         if(!scene.panels.empty()||!scene.previous.empty()||!scene.words.empty())scene=Scene{};
-        if(!ambientEnvironment.load(std::memory_order_relaxed))return;
+        if(!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load())return;
     }
     if(exact26703){
         nativeTrace26703(13,"original render returned");
@@ -2505,9 +2628,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto guardNow=nowMs();
         if(!installed.load(std::memory_order_acquire)||!lastPlayerWorld.load()||
            !tick||guardNow<tick||guardNow-tick>1000)return;
-        if(!enabled.load()&&!ambientEnvironment.load())return;
+        if(!enabled.load()&&!ambientEnvironment.load()&&!holoEnabled.load())return;
         // Do not resolve materials just because a loading/world frame ran.
-        if(!material&&!cuePlaying.load()&&!ambientPlaying.load())return;
+        if(!material&&!cuePlaying.load()&&!ambientPlaying.load()&&!holoEnabled.load())return;
         if(!valid(renderer)||!valid(ctx)||!nativeRenderContext26703(renderer,ctx))return;
     }
     // Both render passes consume one coherent pose. For the exact native
@@ -2526,10 +2649,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(exact26703){if(!currentPose26703(view,now))return;nativeTrace26703(14,"render context accepted");}
     static thread_local lyra_pressure::RenderFilter frameFilter;
     static thread_local int64_t lastPressureFrame=0;static thread_local uintptr_t pressureWorld=0;
-    const bool visualActive=globalAdaptivePerformance.load()&&(cuePlaying.load()||ambientPlaying.load());
+    const bool visualActive=globalAdaptivePerformance.load()&&(cuePlaying.load()||ambientPlaying.load()||holoEnabled.load());
     if(!visualActive||pressureWorld!=view.world){frameFilter={};lastPressureFrame=0;pressureWorld=view.world;renderPressure=0;renderPressureStamp=0;}
     if(visualActive&&(!lastPressureFrame||now-lastPressureFrame>=5)){const float interval=lastPressureFrame?float(now-lastPressureFrame):0.f;lastPressureFrame=now;renderPressure=frameFilter.update(interval,true);renderPressureStamp=now;}
     if(ambientEnvironment.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
+    renderHolo(renderer,ctx,view,now);
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;
     static thread_local float cardReveal=1.f;
@@ -4708,6 +4832,7 @@ inline bool inWorld(){
 inline void shutdown(){
     lyra_camera::shutdown();
     motionDiagnosticStamp=0;renderPressure=0;renderPressureStamp=0;
+    holoEnabled=false;{std::lock_guard lock(holoMutex);holoCue={};holoCovers={};holoCoverCursor=0;}
     ambientEnvironment=false;ambientPlaying=false;ambientVocal=-1;++ambientEpoch;
     request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;lastPlayerActor26703=0;
     lm_immersive::request(false);
