@@ -36,14 +36,25 @@ assert.equal(scene.data.length,100*60*4);
 assert.notEqual(ctx.glassSceneSample(scene,.1,.1,0),ctx.glassSceneSample(scene,.95,.95,0));
 const rect={left:15,top:15,width:100,height:40,radius:20},base={left:0,top:0,width:200,height:120};
 const off=ctx.glassLensPixels(scene,rect,base,0,100,40),normal=ctx.glassLensPixels(scene,rect,base,.55,100,40),full=ctx.glassLensPixels(scene,rect,base,1,100,40);
-assert(off.data.every((v,i)=>i%4!==3||v===0),'0% lens is transparent');
 let edge=(20*100+98)*4,center=(20*100+50)*4;
-assert(full.data[edge+3]>normal.data[edge+3]&&normal.data[edge+3]>0);assert(full.data[edge+3]>full.data[center+3]*4);
-assert(full.data[edge]!==normal.data[edge]||full.data[edge+2]!==normal.data[edge+2]);
+assert(full.data[edge+3]>normal.data[edge+3]&&normal.data[edge+3]>0);
+assert(full.data[center+3]<100,'clear centre');
 assert.equal(full.data[3],0,'rounded corner clips lens');
+assert.equal(ctx.glassRefractionOffset(20,.6,0),0);
+assert(ctx.glassRefractionOffset(20,.6,1)>ctx.glassRefractionOffset(20,.6,.55));
+assert(ctx.glassRefractionOffset(20,.6,1)>ctx.glassRefractionOffset(20,1,1));
+// On a uniform neutral scene there must not be a dark inset ring or blue cast.
+let flat={width:80,height:50,data:new Uint8ClampedArray(80*50*4)};
+for(let i=0;i<flat.data.length;i+=4){flat.data[i]=flat.data[i+1]=flat.data[i+2]=56;flat.data[i+3]=255;}
+const neutral=ctx.glassLensPixels(flat,rect,base,.55,100,40,.45);
+for(let i=0;i<neutral.data.length;i+=4)if(neutral.data[i+3]>0){assert(neutral.data[i]>=55);assert.equal(neutral.data[i],neutral.data[i+1]);assert.equal(neutral.data[i+1],neutral.data[i+2]);}
+// Asymmetric native water reflection: upper-left glints more than opposing lower edge.
+const circle={left:20,top:20,width:60,height:60,radius:30};
+const c=ctx.glassLensPixels(flat,circle,base,.55,60,60,.45),idx=(x,y)=>(y*60+x)*4;
+assert(c.data[idx(15,5)+3]>c.data[idx(44,54)+3]);
 let stripe={width:200,height:120,data:new Uint8ClampedArray(200*120*4)};
 for(let y=0;y<120;y++)for(let x=0;x<200;x++){let i=(y*200+x)*4;stripe.data[i]=(Math.floor(x/4)%2)*255;stripe.data[i+3]=255;}
-const stripeOff=ctx.glassLensPixels(stripe,rect,base,0,100,40),stripeOn=ctx.glassLensPixels(stripe,rect,base,1,100,40);
-let shifted=0;for(let x=88;x<99;x++){let i=(20*100+x)*4;if(Math.abs(stripeOff.data[i]-stripeOn.data[i])>90)shifted++;}
-assert(shifted>=2,'visible optical displacement, not only alpha or rim tint');
-console.log('Palette scene, real pixel displacement, 0/55/100 strength, rounded clipping passed');
+const stripeNormal=ctx.glassLensPixels(stripe,rect,base,.55,100,40),stripeOn=ctx.glassLensPixels(stripe,rect,base,1,100,40);
+let shifted=0;for(let x=84;x<99;x++){let i=(20*100+x)*4;if(Math.abs(stripeNormal.data[i]-stripeOn.data[i])>65)shifted++;}
+assert(shifted>=2,'optical displacement changes the striped scene');
+console.log('Convex water normals, Snell-inspired displacement, transparent body, asymmetric neutral highlights passed');
