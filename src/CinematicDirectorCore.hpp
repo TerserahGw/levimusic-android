@@ -9,6 +9,7 @@ struct Settings {
  int beatDelayMs=0;
  uint64_t entryOverhead=0;
  int mood=0;
+ unsigned sky=0;int pressure=0;
 };
 struct Decision {
  int shot=-1,family=-1;
@@ -22,20 +23,22 @@ class DirectorCore {
  Story story_{};
  ShotMemory memory_{};
  lyra_cine_smart::PhaseLatch latch_{};
+ int usedHologram_=0;
 public:
- void resetStory(){story_.reset();latch_={};}
+ void resetStory(){story_.reset();latch_={};usedHologram_=0;}
  // A cover card may hold a completed path, not restart it repeatedly.
  static bool shouldAdvance(uint64_t age,uint64_t end,bool covered){return !covered&&age>=end;}
  Phase phase()const{return story_.phase;}
  int cursor()const{return bag_.cursor;}
  int count()const{return bag_.count;}
- int earlyCut(const lyra_cine_smart::Cue& c,uint64_t now,uint64_t age,uint64_t duration,int currentShot){
+ int earlyCut(const lyra_cine_smart::Cue& c,uint64_t now,uint64_t age,uint64_t duration,int currentShot,const lyra_cine_v2::Context& context={}){
   if(currentShot<0||currentShot>=lyra_cine::shotCount)return -1;
   const bool initial=!story_.last;
   const bool seek=story_.last&&(int64_t(c.elapsed)+250<story_.position||int64_t(c.elapsed)-story_.position>2500);
   story_.update(c,now);
   const int family=story_.family(c);
   if(initial||seek){latch_.reset(lyra_cine::family(currentShot),now);return -1;}
+  if(lyra_cine_v2::specialCut(context,usedHologram_,age,duration)){usedHologram_=int(context.holo);return lyra_cine_v2::family(context,family);}
   const int stable=latch_.update(family,now);
   return lyra_cine_smart::adaptiveCut(c,age,duration,lyra_cine::family(currentShot),stable)?stable:-1;
  }
@@ -58,13 +61,15 @@ public:
   if(d.intelligent)story_.update(effective,now);
   else resetStory();
   d.phase=story_.phase;
-  d.family=s.preferred>=0?s.preferred:(d.intelligent?story_.family(effective):lyra_cine_smart::preferredFamily(effective));
+  const auto context=d.intelligent?lyra_cine_v2::context(effective,signal,now,s.sky,s.pressure):lyra_cine_v2::Context{};
+  if(context.holo!=lyra_cine_v2::Hologram::None)usedHologram_=int(context.holo);
+  d.family=s.preferred>=0?s.preferred:(d.intelligent?lyra_cine_v2::family(context,story_.family(effective)):lyra_cine_smart::preferredFamily(effective));
   d.timeline=d.intelligent?plan(effective,signal,now,d.family):Timeline{};
   if(d.timeline.beat>=0&&s.audioAware){
    const int64_t shifted=int64_t(d.timeline.beat)+std::clamp(s.beatDelayMs,0,500);
    d.timeline.beat=shifted<=std::numeric_limits<int>::max()&&(cue.trackDuration<=0||shifted<=cue.trackDuration)?int(shifted):-1;
   }
-  d.shot=d.intelligent?memory_.select(seed,d.family,d.phase,s.terrainRestricted,previous,s.mood):bag_.next(seed,s.group,d.family);
+  d.shot=d.intelligent?memory_.select(seed,d.family,d.phase,s.terrainRestricted,previous,s.mood,context):bag_.next(seed,s.group,d.family);
   latch_.reset(d.family,now);
   const int duration=std::clamp(s.duration+int(lyra_cine::randomNext(seed)%7)-3,8,60);
   const float pace=lyra_cine_smart::durationFactor(effective,s.dynamics)*(d.intelligent?lyra_cine_smart::phasePace(effective):1.f);

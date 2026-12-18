@@ -102,6 +102,8 @@ inline float angularTravel(int style){
  case 20:return 1.4f*pi;case 18:return 2.f*pi+1.28f*pi;case 23:return 2.1f*pi;
  case 28:return .32f*pi;case 29:return .8f*pi;case 30:return 1.15f*pi;case 31:return .7f*pi;
  case 11:return 1.2f*pi;case 9:return 1.4f*pi;case 13:return 1.1f*pi;case 16:case 27:return 1.3f*pi;
+ case 32:return .68f*pi;case 33:return .36f*pi;case 34:return .44f*pi;case 35:return 1.25f*pi;
+ case 36:return .45f*pi;case 37:return .18f*pi;case 38:return .58f*pi;case 39:return 1.41f*pi;
  case 17:return 1.55f*pi;case 22:return .4f*pi;case 24:return .85f*pi;default:return 2.f*pi;
  }
 }

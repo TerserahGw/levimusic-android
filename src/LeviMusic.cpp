@@ -7025,6 +7025,7 @@ private:
                     letter.alpha=std::clamp(float(elapsed-item.ms)/180.f,0.f,1.f)*std::clamp(float(cue.end-elapsed)/180.f,0.f,1.f)*hudVisibility;
                 }
             }
+            cue.hologramStage=int(lyra_cine_v2::hologramIntent(lm_world3d::holoEnabled.load(),lm_world3d::holoIntro.load(),playing,cue.vocal,elapsed,total,lm_world3d::holoDuration.load()));
             lyra_camera::setCue(cue,std::move(letter));
         }
         const int season=lm_world3d::activeSeason();
@@ -7338,7 +7339,7 @@ private:
                         const std::string_view settingKey=item.key;
                         std::string displayValue=std::to_string(value);
                         if(settingKey=="lyricAnimationStyle")displayValue=std::array<const char*,9>{"Classic","Edit","Karaoke","Cinematic","Typewriter","Wave","Impact","Elastic","Drift"}[size_t(std::clamp(value,0,8))];
-                        else if(settingKey=="cineMoodStyle")displayValue=std::array<const char*,6>{"Adaptive","Emotional","Energetic","Dreamscape","Epic","Minimal"}[size_t(std::clamp(value,0,5))];
+                        else if(settingKey=="cineMoodStyle")displayValue=std::array<const char*,6>{"Adaptive","Calm","Dynamic","Dreamy","Epic","Minimal"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricV2Entrance")displayValue=std::array<const char*,6>{"Fade","Impact","Elastic","Slide","Rise","Typewriter"}[size_t(std::clamp(value,0,5))];
                          else if(settingKey=="lyricV2Idle")displayValue=std::array<const char*,5>{"Static","Floating","Wave","Breath","Pulse"}[size_t(std::clamp(value,0,4))];
                          else if(settingKey=="lyricV2Exit")displayValue=std::array<const char*,5>{"Fade","Drift","Shrink","Dissolve","Scatter"}[size_t(std::clamp(value,0,4))];

@@ -2,6 +2,7 @@
 #include "CinematicScenes.hpp"
 #include "CinematicSmart.hpp"
 #include "SharedMusicSignal.hpp"
+#include "CinematicDirector2.hpp"
 #include <limits>
 namespace lyra_cine_intel {
 using Phase=lyra_cine_smart::Phase;
@@ -71,12 +72,12 @@ inline uint64_t alignDuration(uint64_t duration,const Timeline& p,const lyra_mus
 // Movement signatures are distinct from the original UI shot families.
 inline int motionSignature(int shot){
  switch(shot){
- case 5:case 12:case 16:case 24:case 28:return 1; // rising / crane
- case 6:case 7:case 10:return 2; // push
- case 8:case 15:case 27:case 31:return 3; // retreat
- case 11:case 17:case 21:case 22:case 25:case 29:return 4; // sweep
+ case 5:case 12:case 16:case 24:case 28:case 34:return 1; // rising / crane
+ case 6:case 7:case 10:case 33:case 37:return 2; // push
+ case 8:case 15:case 27:case 31:case 38:return 3; // retreat
+ case 11:case 17:case 21:case 22:case 25:case 29:case 35:case 39:return 4; // sweep
  case 18:case 20:case 23:case 30:return 5; // oscillating
- case 19:case 26:return 6; // intimate drift
+ case 19:case 26:case 32:case 36:return 6; // intimate drift
  default:return 0; // orbit
  }
 }
@@ -94,17 +95,17 @@ inline float moodShotBias(int mood,int shot,Phase phase){
  }
 }
 struct ShotMemory {
- std::array<int,6> recent{{-1,-1,-1,-1,-1,-1}};
+ std::array<int,8> recent{{-1,-1,-1,-1,-1,-1,-1,-1}};
  int cursor=0;
- int select(uint32_t& seed,int preferred,Phase phase,bool terrainRestricted,int previous,int mood=0){
+ int select(uint32_t& seed,int preferred,Phase phase,bool terrainRestricted,int previous,int mood=0,const lyra_cine_v2::Context& context={}){
   int best=-1;float bestScore=-std::numeric_limits<float>::infinity();
   for(int i=0;i<lyra_cine::shotCount;++i){
    if(i==previous)continue;
    const int family=lyra_cine::family(i);
-   float score=(family==preferred?2.4f:0.f)+moodShotBias(mood,i,phase);
+   float score=(family==preferred?2.4f:0.f)+moodShotBias(mood,i,phase)+lyra_cine_v2::shotBias(context,i,mood,phase);
    for(int j=0;j<int(recent.size());++j)if(recent[j]==i){
     const int age=(cursor-1-j+int(recent.size()))%int(recent.size());
-    score-=3.2f-.30f*age;
+    score-=4.5f-.30f*age;
    }
    if(previous>=0&&family==lyra_cine::family(previous))score-=.65f;
    if(previous>=0&&motionSignature(i)==motionSignature(previous))score-=1.15f;

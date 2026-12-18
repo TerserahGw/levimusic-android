@@ -52,5 +52,5 @@ int main(){
  lm_defaults::seedCamera(camera);
  assert(camera.size()==72&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
  std::map<std::string,std::string> defaults;lm_defaults::seedCamera(defaults);
- assert(defaults.size()==71&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
+ assert(defaults.size()==71&&defaults.at("cineEnabled")=="false"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
 }

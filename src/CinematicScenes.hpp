@@ -4,12 +4,13 @@
 #include <cmath>
 #include <cstdint>
 namespace lyra_cine {
-inline constexpr int shotCount=32;
+inline constexpr int shotCount=40;
 inline constexpr const char* names[shotCount]={
 "Classic Orbit","Elevated Orbit","Low Angle Orbit","Wide Orbit","Elliptical Orbit","Spiral Orbit",
 "Hero Reveal","Slow Push In","Slow Pull Out","Dutch Angle Orbit","Ground-Up Reveal","Side Arc",
 "Crane Shot","Aerial Sweep","Overhead Orbit","Landscape Reveal","Rising Panorama","Diagonal Flyaround",
-"Figure Eight","Floating Drift","Pendulum Arc","Over Shoulder Reveal","Vertical Parallax","Dreamlike Drift","Sunrise Arc","Slow Side Glide","High Portrait","Orbit Pullback","Skyward Reveal","Low Side Track","Gentle S Curve","Evening Panorama"};
+"Figure Eight","Floating Drift","Pendulum Arc","Over Shoulder Reveal","Vertical Parallax","Dreamlike Drift","Sunrise Arc","Slow Side Glide","High Portrait","Orbit Pullback","Skyward Reveal","Low Side Track","Gentle S Curve","Evening Panorama",
+"Velvet Orbit","Low Angle Portrait","Sky Reveal 2.0","Dynamic Side Tracking","Hologram Orbit","Hologram Dolly","Wide Celestial Reveal","Resonant Swoop"};
 inline int family(int shot){return shot<24?shot/6:(shot-24)%4;}
 inline constexpr float pi=3.14159265358979323846f;
 inline constexpr uint64_t fadeMs=800,blackHoldMs=160,transitionMs=2*fadeMs+2*blackHoldMs;
@@ -90,6 +91,14 @@ inline Shot path(int style,float p,float base,int direction,Variation v={}){
  case 29: radius=3.45f;height=-.25f+.3f*w;angle=base+d*.8f*pi*t;aimY=.12f;break;
  case 30: radius=3.7f+.25f*w;height=1.15f+.4f*std::sin(2*pi*t);angle=base+d*(.75f*pi*t+.2f*std::sin(2*pi*t));break;
  case 31: radius=4.65f;height=1.6f+.5f*w;angle=base+d*.7f*pi*t;framing=.40f;break;
+ case 32: radius=3.45f+.15f*w;height=1.15f+.20f*w;angle=base+d*.68f*pi*t;framing=.12f*w;break;
+ case 33: radius=3.6f-.60f*t;height=-.25f+.55f*t;angle=base+d*.36f*pi*t;framing=.18f;aimY=.16f;break;
+ case 34: radius=4.2f+.55f*t;height=.20f+2.65f*t;angle=base+d*.44f*pi*t;framing=.40f*t;aimY=.27f*t;break;
+ case 35: radius=3.7f+.38f*w;height=.65f+.55f*w;angle=base+d*(1.05f*pi*t+.10f*std::sin(2*pi*t));framing=.32f*w;break;
+ case 36: radius=3.5f+.35f*t;height=1.1f+.18f*w;angle=base+d*.45f*pi*t;framing=.30f;break;
+ case 37: radius=4.4f-1.35f*t;height=.85f+.45f*t;angle=base+d*.18f*pi*t;framing=.28f*(1.f-.50f*t);aimY=.08f;break;
+ case 38: radius=3.2f+1.7f*t;height=1.f+1.7f*t;angle=base+d*.58f*pi*t;framing=.43f*t;aimY=.23f*t;break;
+ case 39: radius=4.2f-.55f*w;height=.75f+1.3f*w;angle=base+d*(1.15f*pi*t+.13f*std::sin(2*pi*t));framing=.32f*w;roll=.035f*w*v.side;break;
  default:break;
  }
  const float drift=.07f*w*w*std::sin(2*pi*t+v.phase);

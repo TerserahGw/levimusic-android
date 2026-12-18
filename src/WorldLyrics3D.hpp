@@ -27,6 +27,7 @@
 #include "AmbientEnvironment.hpp"
 #include "ReactiveAtmosphere.hpp"
 #include "AdaptiveCinematic.hpp"
+#include "CinematicDirector2.hpp"
 #include "LyraCinematic.hpp"
 #include "CinematicLyricsLayout.hpp"
 #include "CinematicTypography.hpp"
@@ -2574,14 +2575,17 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     const int tier=std::clamp(holoStyle.load(),0,3);
     st.coverMix=lyra_world_music::approach(st.coverMix,st.cover?1.f:0.f,dt,7.f);
     bool native=false;auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);
-    const float dist=holoDistance.load()*.1f,scale=holoSize.load()*.01f*dist*.25f;
+    const float dist=holoDistance.load()*.1f;float scale=holoSize.load()*.01f*dist*.25f;
     Vec3 visualCam=cam;
     const auto cinematic=lyra_camera::view();
     if(cinematic.valid){
         const Vec3 p{cinematic.x,cinematic.y,cinematic.z},fwd{cinematic.fx,cinematic.fy,cinematic.fz},up{cinematic.ux,cinematic.uy,cinematic.uz};
         if(magnitude2(p-cam)<100.f&&magnitude2(fwd)>.9f&&magnitude2(fwd)<1.1f&&magnitude2(up)>.9f&&magnitude2(up)<1.1f&&std::abs(dot(fwd,up))<.05f){visualCam=p;basis={fwd,normalized(cross(fwd,up)),up};}
     }
-    const Vec3 desired=visualCam+basis.forward*dist+basis.up*(holoHeight.load()*.1f)+basis.right*(st.vocalMix*dist*.26f);
+    const bool autoCine=cinematic.valid&&lyra_camera::get("cineDirector")&&lyra_camera::get("cineStyle")==0&&lyra_camera::get("cineAdaptiveComposition")&&!holoStay.load();
+    const auto layout=lyra_cine_v2::cardLayout(st.vocalMix,cinematic.shot,cinematic.shotProgress,autoCine);
+    if(autoCine)scale*=layout.size;
+    const Vec3 desired=visualCam+basis.forward*dist+basis.up*(holoHeight.load()*.1f+layout.y*dist)+basis.right*(autoCine?layout.x*dist:st.vocalMix*dist*.26f);
     if(!st.anchored||!holoStay.load()){
         // Camera-relative tracking avoids tick-rate jitter; never interpolate across teleports.
         st.anchor=desired;if(!st.anchored)st.orientation=basis;st.anchored=true;
@@ -3907,8 +3911,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             cineWantedSide=lyra_cine_lyrics::compositionSide(avatarX,cineWantedSide,cinematicView.shot,identityReset||!cineControls.ready);
             cineLastShot=cinematicView.shot;
         }
-        const int shotFamily=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
-        const float nextLane=lyra_camera::get("cineAdaptiveComposition")?(shotFamily==2?.30f:shotFamily==1?.34f:.32f):.32f;
+        const float nextLane=lyra_camera::get("cineAdaptiveComposition")?lyra_cine_v2::lyricLane(cinematicView.shot,cinematicView.cue):.32f;
         cineLane=lyra_cine_type::smoothLane(cineLane,nextLane,scene.frameMs,identityReset);
         const float skyRow=lyra_cosmos_director::lyricRowOffset(cinematicView.skyMask,lyra_camera::get("cineAdaptiveComposition")!=0,cinematicView.cue.vocal);
         cineSkyRow=identityReset?skyRow:lyra_cine_smart::smooth(cineSkyRow,skyRow,scene.frameMs,85);
@@ -4163,7 +4166,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto expressiveTarget=lyra_expressive::sample(!leaving&&!panel.reading&&panel.experienceStage==0?expressiveStyle:0,entryAge,panel.partIndex,
             scene.expressiveBass,scene.expressiveMid,
             scene.expressiveTreble,scene.expressiveOnset,
-            expressiveStrength,motionDamping*(pressure==2?.55f:1.f));
+            expressiveStrength,motionDamping*(cinematicLyrics?lyra_cine_v2::lyricMotionGain(cinematicView.shot,cinematicView.cue,pressure):(pressure==2?.55f:1.f)));
         panel.expressivePose=lyra_expressive::approach(panel.expressivePose,expressiveTarget,dt,leaving?220.f:95.f);
         const auto expressiveMotion=panel.expressivePose;
         scale*=expressiveMotion.scale;tilt+=expressiveMotion.tilt;

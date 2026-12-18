@@ -1,0 +1,103 @@
+#pragma once
+#include "CinematicScenes.hpp"
+#include "CinematicSmart.hpp"
+#include "SharedMusicSignal.hpp"
+namespace lyra_cine_v2 {
+using Phase=lyra_cine_smart::Phase;
+inline float unit(float x){return lyra_music_signal::unit(x);}
+enum class Hologram : int {None=0,Intro=1,Outro=2};
+// Outro anticipation permits a path to prepare before the short actual card.
+inline Hologram hologramIntent(bool enabled,bool intro,bool playing,bool vocal,int elapsed,int total,int openingSeconds){
+    if(!enabled||!intro||!playing||elapsed<0)return Hologram::None;
+    if(total>=15000&&elapsed<total&&total-elapsed<=9000)return Hologram::Outro;
+    if(!vocal&&elapsed<1000*std::clamp(openingSeconds,1,20))return Hologram::Intro;
+    return Hologram::None;
+}
+struct Context {
+    bool active=false,fresh=false,vocal=false;
+    float energy=0,bass=0,tempo=0,density=0;
+    unsigned sky=0;int pressure=0;
+    Hologram holo=Hologram::None;
+};
+inline Context context(const lyra_cine_smart::Cue& cue,const lyra_music_signal::Sample& signal,uint64_t now,unsigned sky,int pressure){
+    Context c;c.active=true;c.fresh=cue.audioValid&&signal.fresh(now);c.vocal=cue.timed&&cue.vocal;
+    c.energy=c.fresh?unit(cue.energy):0.f;c.bass=c.fresh?unit(signal.bass):0.f;
+    c.tempo=c.fresh&&signal.tempoReady(now)?unit((signal.bpm-65.f)/110.f):0.f;
+    c.density=c.vocal?unit(lyra_cine_smart::density(cue)/5.f):0.f;
+    c.sky=sky&31u;c.pressure=std::clamp(pressure,0,2);
+    c.holo=static_cast<Hologram>(std::clamp(cue.hologramStage,0,2));
+    return c;
+}
+inline int family(const Context& c,int fallback){
+    if(!c.active)return fallback;
+    if(c.holo==Hologram::Intro&&!c.vocal)return 1;
+    if(c.holo==Hologram::Outro&&c.density<.7f)return 2;
+    if(c.density>.68f)return 1;
+    if(!c.vocal&&c.sky&&c.pressure<2)return (c.sky&2u)&&c.energy>.50f?3:2;
+    if(c.fresh&&!c.vocal&&c.energy>.72f&&c.tempo>.45f)return 3;
+    return fallback;
+}
+inline float shotBias(const Context& c,int shot,int mood,Phase phase){
+    if(!c.active)return 0.f;
+    const bool sky=shot==28||shot==34||shot==38||shot==15||shot==24;
+    const bool intimate=shot==32||shot==33||shot==19||shot==26||shot==7;
+    const bool tracking=shot==35||shot==39||shot==17||shot==29;
+    const bool wide=shot==38||shot==34||shot==27||shot==15||shot==31;
+    const bool card=shot==36||shot==37;
+    float score=0.f;
+    if(card)score+=(c.holo==Hologram::Intro&&!c.vocal)?3.6f:c.holo==Hologram::Outro?1.65f:-1.4f;
+    if(c.holo==Hologram::Outro&&wide)score+=2.0f;
+    if(c.sky&&!c.vocal&&sky)score+=1.1f;
+    if(c.vocal){score+=intimate?1.3f*c.density:0.f;score-=tracking?1.2f*c.density:0.f;}
+    if(c.fresh&&tracking&&!c.vocal)score+=1.35f*(.5f*c.energy+.3f*c.bass+.2f*c.tempo);
+    if(mood==1||mood==5)score+=intimate?.55f:tracking?-.6f:0.f;
+    if(mood==3)score+=sky?.65f:tracking?-.45f:0.f;
+    if(mood==2&&!c.vocal&&tracking)score+=.65f;
+    if(phase==Phase::Quiet&&intimate)score+=.45f;
+    if(c.pressure>=2&&tracking)score-=.75f;
+    return std::clamp(score,-3.f,4.5f);
+}
+inline bool specialCut(const Context& c,int used,uint64_t age,uint64_t duration){
+    return c.active&&c.holo!=Hologram::None&&int(c.holo)!=used&&c.density<.55f&&
+           age>=6500&&duration>age&&duration-age>=3000;
+}
+struct Look {float dolly=1.f,roll=1.f,framing=1.f,aim=0.f;};
+inline Look target(const Context& c,int mood,int dynamics){
+    if(!c.active||c.pressure>=2)return {};
+    const float g=unit(float(dynamics)/100.f)*(c.pressure==1?.5f:1.f);
+    const float moodGain=mood==1?.60f:mood==2?1.20f:mood==3?.75f:mood==5?.35f:1.f;
+    const float energy=c.fresh?(.5f*c.energy+.3f*c.bass+.2f*c.tempo):0.f;
+    const float focus=c.vocal?(.35f+.65f*c.density):0.f;
+    const float spectacle=(1.f-focus)*energy;
+    return {1.f+g*moodGain*(.04f*spectacle-.025f*focus),
+            1.f- g*(.42f*focus+(mood==1?.15f:0.f)),
+            1.f-g*.25f*focus,
+            g*(c.holo==Hologram::Intro?.035f:c.holo==Hologram::Outro?.07f:0.f)};
+}
+inline Look approach(Look old,Look next,float dt){
+    const float w=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,100.f)/280.f);
+    auto b=[&](float a,float v){return a+(v-a)*w;};
+    return {b(old.dolly,next.dolly),b(old.roll,next.roll),b(old.framing,next.framing),b(old.aim,next.aim)};
+}
+// Hologram stays out of the upper lyric rows during vocals, with a stable
+// lower lane; no forced world anchor or camera teleport is introduced.
+inline float lyricLane(int shot,const lyra_cine_smart::Cue& cue){
+    const int f=lyra_cine::family(std::max(0,shot));
+    const float dense=cue.vocal?unit(lyra_cine_smart::density(cue)/5.f):0.f;
+    const float base=f==2?.30f:f==1?.34f:.32f;
+    return std::clamp(base+.035f*dense+((shot==36||shot==37)?.035f:0.f),.28f,.39f);
+}
+inline float lyricMotionGain(int shot,const lyra_cine_smart::Cue& cue,int pressure){
+    const float dense=cue.vocal?unit(lyra_cine_smart::density(cue)/5.f):0.f;
+    const float rapid=(shot==35||shot==39||shot==17)?.12f:0.f;
+    return std::clamp(1.f-.32f*dense-rapid-.12f*std::clamp(pressure,0,2),.35f,1.f);
+}
+struct CardLayout{float x=0,y=0,size=1.f;};
+inline CardLayout cardLayout(float vocal,int shot,float progress,bool adaptive){
+    if(!adaptive)return {};
+    vocal=unit(vocal);progress=unit(progress);
+    const bool card=shot==36||shot==37;
+    const float drift=card?.045f*std::sin(progress*lyra_cine::pi):0.f;
+    return {drift*(1.f-vocal)+.14f*vocal,-.34f*vocal,1.f-.20f*vocal};
+}
+}

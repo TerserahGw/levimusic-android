@@ -353,7 +353,7 @@ allSettings.set("lyricOutlineStrength",["lyricOutlineStrength","Shadow / outline
 allSettings.set("lyricFocusMode",["lyricFocusMode","Focus mode",2,["Default","Active Word","Spotlight","Progressive","Minimal"]]);
 allSettings.set("lyricFocusStrength",["lyricFocusStrength","Focus strength",65,0,100]);
 allSettings.set("ambientEnvironment",["ambientEnvironment","Ambient Environment",true]);
-allSettings.set("cineEnabled",["cineEnabled","Cinematic AFK View",true]);
+allSettings.set("cineEnabled",["cineEnabled","Cinematic AFK View",false]);
 allSettings.set("cineDelay",["cineDelay","AFK delay (seconds)",60,180,10]);
 allSettings.set("cineStyle",["cineStyle","Shot family",0,["Mixed","Orbit","Dramatic","Environmental","Artistic"]]);
 allSettings.set("cineSpeed",["cineSpeed","Camera speed (%)",100,200,50]);
@@ -384,7 +384,7 @@ allSettings.set("cineAudioAware",["cineAudioAware","Audio reactive camera",true]
 allSettings.set("cineSmartTiming",["cineSmartTiming","Smart shot timing",true]);
 allSettings.set("cineDynamics",["cineDynamics","Camera dynamics (%)",50,100,0]);
  allSettings.set("cineDirector",["cineDirector","Intelligent director",true]);
-allSettings.set("cineMoodStyle",["cineMoodStyle","Cinematic style",0,["Adaptive","Emotional","Energetic","Dreamscape","Epic","Minimal"]]);
+allSettings.set("cineMoodStyle",["cineMoodStyle","Cinematic style",0,["Adaptive","Calm","Dynamic","Dreamy","Epic","Minimal"]]);
 allSettings.set("cinePredictBeat",["cinePredictBeat","Predictive beat tracking",true]);
 allSettings.set("cineOrchestrate",["cineOrchestrate","Visual orchestration",true]);
 allSettings.set("cineSmartType",["cineSmartType","Adaptive 3D typography",true]);
@@ -727,12 +727,12 @@ var categorized=[
 ['3D Size & Scale','Live scale for normal cameras; Cinematic AFK has independent settings.',['lyricScaleMode','lyricScaleAll','lyricScaleFirst','lyricScaleBack','lyricScaleFront']],
 ['Interface & HUD','Menu renderer and music HUD.',['menuRenderer','compactUi','animation','hud','hudTheme','hudSize','hudX','hudY','hudShowCover','hudShowArtist','hudShowProgress','hudShowEqualizer','hudPanelOpacity','panelTop']],
 ['HUD Lyrics','Independent lyric overlay styling and placement.',['hudLyrics','hudLyricPosition','hudLyricFree','hudLyricX','hudLyricY','hudLyricSize','hudLyricOpacity','hudLyricAlign','hudLyricColor','hudLyricBackdrop','hudLyricCorner','hudLyricOutline','hudLyricRomanized','hudLyricReadingSize','hudLyricReadingGap','hudLyricMotion','hudLyricTransition','hudLyricSlide','hudLyricMaxChars','hudLyricWidth','hudCapsuleLength','hudCapsuleHeight','hudCapsuleOverflow','hudCapsuleIntensity','hudCapsuleMusic','hudCapsuleWeight','hudCapsuleWordHeight','hudCapsuleWordOpacity','hudCapsuleWordColor','hudLyricPadding','hudLyricWrap','hudLyricExitMs','hudLyricEmphasis','hudFullKaraoke','hudInactiveOpacity','hudHighlightMs','hudKaraokeStyle','hudContextLyrics','hudPresetSlot','hudPresetSave','hudPresetApply','hudPresetDelete']],
-["Cinematic AFK","Minecraft 1.26.70.3 only.",["cineEnabled","cineDelay","cineMusicOnly","cineResume","cineManual"]],
+["Cinematic AFK","Experimental; verified native Minecraft builds only.",["cineEnabled","cineDelay","cineMusicOnly","cineResume","cineManual"]],
 ['Engine & connection','Presets restore Custom settings.',['globalVisualQuality','performanceMode','performanceDiagnostics','performanceReport','uiQualityMode','engineProfile','discoveryMode','engineWarmup','smartPrefetch','asyncPreparation','embeddedMedia3','aurelisFallback','chruServer','embeddedBrowser']],
 ['Keybinds','Android key shortcuts.',['keyOpen','keySearch','keyNext','keyPrevious','keyPlay','keyStop','keyRepeat','keyShuffle','keyVolumeUp','keyVolumeDown','keyLyrics','keyHud']],
 ["Camera Movement","Path and camera motion.",["cineStyle","cineSpeed","cineRadius","cineHeight","cineRoll","cineDynamics","cineProcedural","cineVariation","cineRollStrength"]],
 ["Music Reactivity","Beat and rhythm response.",["cineAudioAware","cinePredictBeat","cineBeatMotion","cineBeatDelay","cineRhythmRoll","cineBassImpact","cineBeatSway"]],
-["Smart Shot Director","Shot selection and composition.",["cineDuration","cineComposition","cineAware","cineSmartTiming","cineDirector","cineMoodStyle","cineOrchestrate","cineAdaptiveComposition","cineInstrumentDirector","cineVisualSync","cineEnvironmentAware"]],
+["Smart Shot Director","40 shots; adaptive music, lyrics, sky and hologram composition.",["cineDuration","cineComposition","cineAware","cineSmartTiming","cineDirector","cineMoodStyle","cineOrchestrate","cineAdaptiveComposition","cineInstrumentDirector","cineVisualSync","cineEnvironmentAware"]],
 ["Cinematic Lyrics","3D typography and effects.",["cineLyrics","cineLyricSize","cineLyricAdaptive","cineLyricTarget","cineLyricLens","cinePlacement","cineWorldChance","cineSpatialSpread","cineSmartType","cineTypography","cineTypeFlyby","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineFx","cineFxScale","cineFxIntensity","cineInstrumentIntensity"]],
 ["Transitions & Bars","Fades, letterbox and track cards.",["cineTransitionMs","cineFade","cineBars","cineBarSize","cineFadeMs","cineDynamicBars","cineLetterLyrics","cineLetterSize","cineLetterRoman","cineLetterKaraoke","cineLetterOpacity","cineHideHud","cineTrackTransition","cineTrackDuration","cineTrackCover","cineTrackAmbient","cineTrackStyle"]],
 ["Stabilization","Motion continuity and smoothing.",["cineSmoothing","cineComposeSmooth","cineContinuity","cinePredictAim"]],

@@ -13,12 +13,12 @@ struct ShotAccent {float radius=0,height=0,angle=0,framing=0,aim=0;};
 inline ShotAccent accent(int style,float t){
  const float w=std::sin(pi*t),s=std::sin(2*pi*t),e=cinemaEase(t),d=e-t;
  switch(style){
-  case 5:case 12:case 16:case 24:case 28:return {.12f*w,.55f*d,.22f*d,.08f*w,.08f*w};
-  case 6:case 7:case 10:return {-.30f*w,.10f*w,.08f*s,-.10f*w,.08f*w};
-  case 8:case 15:case 27:case 31:return {.40f*w,.18f*w,-.12f*s,.12f*w,.04f*w};
-  case 11:case 17:case 21:case 22:case 25:case 29:return {.12f*s,.14f*s,.30f*d,.16f*s,.025f*s};
+  case 5:case 12:case 16:case 24:case 28:case 34:return {.12f*w,.55f*d,.22f*d,.08f*w,.08f*w};
+  case 6:case 7:case 10:case 33:case 37:return {-.30f*w,.10f*w,.08f*s,-.10f*w,.08f*w};
+  case 8:case 15:case 27:case 31:case 38:return {.40f*w,.18f*w,-.12f*s,.12f*w,.04f*w};
+  case 11:case 17:case 21:case 22:case 25:case 29:case 35:case 39:return {.12f*s,.14f*s,.30f*d,.16f*s,.025f*s};
   case 18:case 20:case 23:case 30:return {.24f*s,.28f*s,.12f*s,.10f*s,.05f*s};
-  case 19:case 26:return {-.12f*w,.05f*w,.06f*s,.04f*w,.025f*w};
+  case 19:case 26:case 32:case 36:return {-.12f*w,.05f*w,.06f*s,.04f*w,.025f*w};
   default:return {.14f*w,.17f*w,.10f*s,.06f*w,0};
  }
 }

@@ -189,7 +189,7 @@ assert 'configureIdentity(exact26703||exact26711)' in renderer
 defaults = Path("src/DefaultSettings.hpp").read_text()
 profile = dict(re.findall(r'\{"(cine[^"]+)","([^"]+)"\}', defaults))
 assert set(profile) == cine and len(profile) == 71
-assert profile["cineEnabled"] == "true" and profile["cineDelay"] == "60" and profile["cineManual"] == "false"
+assert profile["cineEnabled"] == "false" and profile["cineDelay"] == "60" and profile["cineManual"] == "false"
 assert "lm_defaults::seedCamera(savedSettings_)" in source
 cam = Path("src/LyraCinematic.cpp").read_text()
 for key in ("cineMoodStyle","cinePredictBeat","cineOrchestrate","cineSmartType"):

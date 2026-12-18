@@ -16,7 +16,7 @@ int main(){
   Director filtered;int prior=-1;
   for(int cycle=0;cycle<12;++cycle){
    std::array<bool,shotCount> seen{};
-   for(int i=0;i<8;++i){int n=filtered.next(seed,group);assert(family(n)==group-1&&!seen[n]&&prior!=n);seen[n]=true;prior=n;}
+   for(int i=0;i<shotCount/4;++i){int n=filtered.next(seed,group);assert(family(n)==group-1&&!seen[n]&&prior!=n);seen[n]=true;prior=n;}
   }
  }
  for(int i=0;i<shotCount;++i)for(int direction:{-1,1})for(int k=0;k<=200;k++)for(float scale:{.91f,1.09f}){

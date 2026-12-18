@@ -59,7 +59,7 @@ for(const [i,name] of cameraNames.entries()){
   assert.deepStrictEqual(keys,cameraRows.filter(m=>Number(m[2])===20+i).map(m=>m[1]));
   for(const k of keys)assert.strictEqual(setting(k)[0],k);
 }
-assert.strictEqual(setting('cineEnabled')[2],true);
+assert.strictEqual(setting('cineEnabled')[2],false);
 assert.strictEqual(setting('cineDelay')[2],60);
 assert.deepStrictEqual(setting('ambientAuroraMode').slice(2),[0,['Realistic','Classic']]);
 assert.deepStrictEqual(setting('ambientRealAuroraIntensity').slice(2),[100,200,0]);
