@@ -482,22 +482,22 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
 
 // Shape non-Latin titles using the existing Android font path, then quantize
 // into a small set of horizontal coverage spans for the native world card.
-lm_world3d::HoloTextPtr shapeHoloText(JNIEnv* env,std::string_view value){
-    if(!env||value.empty()||std::none_of(value.begin(),value.end(),[](unsigned char c){return c>=128;}))return {};
+lm_world3d::HoloTextPtr shapeHoloText(JNIEnv* env,std::string_view value,int tier){
+    if(!env||value.empty()||(tier==0&&std::none_of(value.begin(),value.end(),[](unsigned char c){return c>=128;})))return {};
     const std::string owned(value.substr(0,std::min<size_t>(value.size(),192)));
     value=std::string_view(owned).substr(0,lm_hud_layout::safePrefix(owned,std::min<size_t>(owned.size(),96)));
     std::vector<lm_world3d::GlyphMesh> meshes;
-    if(!rasterizeWorldText(env,value,1,{},meshes,6,4,true,true,0))return {};
+    if(!rasterizeWorldText(env,value,1,{},meshes,6,4,true,tier<2,std::min(tier,2)))return {};
     float width=0.f,yMin=0.f,yMax=0.f;
     for(const auto& mesh:meshes){
         width+=mesh.width*mesh.scale+.03f;
         for(const auto& pixel:mesh.pixels){yMin=std::min(yMin,(pixel.y-1.f)*mesh.scale);yMax=std::max(yMax,pixel.y*mesh.scale);}
     }
     if(width<=0.f||yMax-yMin<=.001f)return {};
-    constexpr int maxCols=100,maxRows=14;
+    const int maxCols=std::array<int,4>{100,150,200,300}[size_t(std::clamp(tier,0,3))],maxRows=std::array<int,4>{14,21,28,42}[size_t(std::clamp(tier,0,3))];
     const float step=std::max(width/maxCols,(yMax-yMin)/maxRows);
     const int cols=std::clamp(int(std::ceil(width/step)),1,maxCols),rows=std::clamp(int(std::ceil((yMax-yMin)/step)),1,maxRows);
-    std::array<uint8_t,maxCols*maxRows> cells{};
+    std::vector<uint8_t> cells(size_t(maxCols)*maxRows);
     float cursor=0.f;
     for(const auto& mesh:meshes){
         for(const auto& pixel:mesh.pixels){
@@ -505,7 +505,7 @@ lm_world3d::HoloTextPtr shapeHoloText(JNIEnv* env,std::string_view value){
             const int x0=std::clamp(int(std::floor(px/step)),0,cols-1),x1=std::clamp(int(std::floor((px+mesh.scale*.8f)/step)),x0,cols-1);
             const int y0=std::clamp(int(std::floor(py/step)),0,rows-1),y1=std::clamp(int(std::floor((py+mesh.scale*.8f)/step)),y0,rows-1);
             if(pixel.coverage<40)continue;
-            const uint8_t ink=pixel.coverage>=150?255:160;
+            const uint8_t ink=tier==0?(pixel.coverage>=150?255:160):uint8_t(std::max(64,int(pixel.coverage)/32*32));
             for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x)cells[size_t(y)*maxCols+x]=std::max(cells[size_t(y)*maxCols+x],ink);
         }
         cursor+=mesh.width*mesh.scale+.03f;
@@ -518,7 +518,8 @@ lm_world3d::HoloTextPtr shapeHoloText(JNIEnv* env,std::string_view value){
         if(ink)shape->runs.push_back({float(x),float(y),float(end-x),1.f,ink});
         x=end;
     }
-    if(shape->runs.size()>480||shape->runs.empty())return {};
+    if(shape->runs.size()>size_t(tier==0?480:1200))return tier>0?shapeHoloText(env,value,tier-1):lm_world3d::HoloTextPtr{};
+    if(shape->runs.empty())return {};
     return shape;
 }
 
@@ -2385,6 +2386,10 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
     {"lyricTrailFollow","Legacy tracking: follow and rise",12,0,1,true},
     {"lyricAnimationStyle","3D animation style",9,0,8,false},
+    {"lyricExpressiveWords","Expressive word karaoke",9,0,1,true},
+    {"lyricExpressiveReactive","Expressive music response",9,0,1,true},
+    {"lyricExpressiveStrength","Expressive intensity (%)",9,0,100,false},
+    {"lyricExpressiveStyle","Expressive animation",9,0,5,false},
     {"lyricAnimationSpeed","Animation speed (%)",9,50,200,false},
     {"lyricMotionStrength","Motion strength (%)",9,0,100,false},
     {"lyricIdleMotion","Idle motion (new styles)",9,0,1,true},
@@ -2557,6 +2562,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
     {"holoEnabled","Holographic Now Playing",17,0,1,true},
     {"holoStyle","Hologram style",17,0,3,false},
+    {"holoResolution","Hologram resolution (Custom)",17,0,4,false},
     {"holoAlways","Always show hologram",17,0,1,true},
     {"holoIntro","World music intro & outro",17,0,1,true},
     {"holoStay","Stay anchored in world",17,0,1,true},
@@ -4964,6 +4970,16 @@ private:
             try{lm_world3d::ambientStyle=std::clamp(std::stoi(std::string(v)),0,10);}catch(...){}
         } else if(k=="ambientIntensity") {
             try{lm_world3d::ambientIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricExpressiveStyle") {
+            try{lm_world3d::lyricExpressiveStyle=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+        } else if(k=="lyricExpressiveStrength") {
+            try{lm_world3d::lyricExpressiveStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricExpressiveReactive") {
+            lm_world3d::lyricExpressiveReactive=v=="true"||v=="1";
+        } else if(k=="lyricExpressiveWords") {
+            lm_world3d::lyricExpressiveWords=v=="true"||v=="1";
+        } else if(k=="holoResolution") {
+            try{lm_world3d::holoResolution=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
         } else if(k=="holoEnabled") {
             lm_world3d::holoEnabled=v=="true"||v=="1";
         } else if(k=="holoStyle") {
@@ -5675,6 +5691,8 @@ private:
         if(!showSettingRow(row))return false;
         const std::string_view k=row.key;
         if(k.starts_with("holo")&&k!="holoEnabled"&&!lm_world3d::holoEnabled.load())return false;
+        if(k=="holoResolution"&&globalVisualQuality_.load()!=3)return false;
+        if(k.starts_with("lyricExpressive")&&k!="lyricExpressiveStyle"&&!lm_world3d::lyricExpressiveStyle.load())return false;
         if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&k!="ambientComposition"&&!lm_world3d::ambientEnvironment.load())return false;
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust"||k=="ambientSpiritLights")&&lm_world3d::ambientStyle.load()!=8)return false;
             if(k.starts_with("ambientTrail")&&k!="ambientTrails"&&!lm_world3d::ambientMusicalTrails.load())return false;
@@ -5697,7 +5715,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -5709,6 +5727,11 @@ private:
         const std::string_view k=row.key;
         if(k=="hud"){std::lock_guard lock(mu_);return hud_;}
         if(k=="worldLyrics3D")return worldLyrics3D_;
+        if(k=="lyricExpressiveStyle")return lm_world3d::lyricExpressiveStyle.load();
+        if(k=="lyricExpressiveStrength")return lm_world3d::lyricExpressiveStrength.load();
+        if(k=="lyricExpressiveReactive")return lm_world3d::lyricExpressiveReactive.load();
+        if(k=="lyricExpressiveWords")return lm_world3d::lyricExpressiveWords.load();
+        if(k=="holoResolution")return lm_world3d::holoResolution.load();
         if(k=="holoEnabled")return lm_world3d::holoEnabled.load();
         if(k=="holoStyle")return lm_world3d::holoStyle.load();
         if(k=="holoAlways")return lm_world3d::holoAlways.load();
@@ -6909,14 +6932,19 @@ private:
             }
             if(lm_world3d::holoEnabled.load()){
                 const int q=globalVisualQuality_.load();
-                const int tier=q==4?3:q==3?lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load()):q;
-                struct HoloTextCache {std::string title,artist;lm_world3d::HoloTextPtr titleMesh,artistMesh;};
+                const int tier=lyra_world_music::resolutionTier(q,lm_lyrics_fx::qualityTier(lm_world3d::lyricQualityProfile.load(),lm_world3d::lyricFxQuality.load()),lm_world3d::holoResolution.load(),0);
+                static thread_local lyra_world_music::Detail textDetail;
+                static thread_local int64_t textStamp=0;
+                const float textDt=textStamp?std::clamp(float(visualNow-textStamp)*.001f,0.f,.2f):.016f;
+                textStamp=visualNow;
+                const int textTier=textDetail.update(std::max(0,tier-lm_world3d::effectivePressure()),textDt);
+                struct HoloTextCache {std::string title,artist;int tier=-1;lm_world3d::HoloTextPtr titleMesh,artistMesh;};
                 static thread_local HoloTextCache cache;
-                if(cache.title!=title||cache.artist!=artist){
-                    cache={title,artist,{},{}};
-                    if(std::any_of(title.begin(),title.end(),[](unsigned char c){return c>=128;})||std::any_of(artist.begin(),artist.end(),[](unsigned char c){return c>=128;})){
+                if(cache.title!=title||cache.artist!=artist||cache.tier!=textTier){
+                    cache={title,artist,textTier,{},{}};
+                    if(textTier>0||std::any_of(title.begin(),title.end(),[](unsigned char c){return c>=128;})||std::any_of(artist.begin(),artist.end(),[](unsigned char c){return c>=128;})){
                         EnvScope scope(vm_);
-                        if(scope){cache.titleMesh=shapeHoloText(scope.env,title);cache.artistMesh=shapeHoloText(scope.env,artist);}
+                        if(scope){cache.titleMesh=shapeHoloText(scope.env,title,textTier);cache.artistMesh=shapeHoloText(scope.env,artist,textTier);}
                     }
                 }
                 lm_world3d::publishHolo(worldTrack,title,artist,paletteKey,elapsed,total,playing,vocal==1,tier,cache.titleMesh,cache.artistMesh);
@@ -7315,6 +7343,8 @@ private:
                         else if(settingKey=="ambientComposition")displayValue=std::array<const char*,6>{"Custom","Aurora Dream","Cosmic Dream","Silent Night","Celestial Symphony","Ethereal Garden"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,11>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom","Spirit Lights","Ethereal Garden"}[size_t(std::clamp(value,0,10))];
                          else if(settingKey.starts_with("ambient")&&settingKey.ends_with("Color"))displayValue=std::array<const char*,8>{"Ambient","Astral","Red","Amber","Green","Cyan","Blue","Violet"}[size_t(std::clamp(value,0,7))];
+                         else if(settingKey=="lyricExpressiveStyle")displayValue=std::array<const char*,6>{"Existing","Flow","Resonance","Bloom","Drift","Impact"}[size_t(std::clamp(value,0,5))];
+                         else if(settingKey=="holoResolution")displayValue=std::array<const char*,5>{"Adaptive","Low","Medium","High","Ultra"}[size_t(std::clamp(value,0,4))];
                          else if(settingKey=="holoStyle")displayValue=std::array<const char*,4>{"Minimal","Album","Spectrum","Cinematic"}[size_t(std::clamp(value,0,3))];
                          else if(settingKey=="ambientGroundPlacement")displayValue=value?"World Anchored":"Player Relative";
                          else if(settingKey=="ambientGroundStyle")displayValue=std::array<const char*,20>{"Pulse","Spectrum","Aurora","Rune","Bloom","Ripple","Orbit","3D Spectrum Ring","Celestial Pillars","Resonance Dome","Aurelis Vortex","3D Aurora Wave","Astral Bloom","Twin Spectrum","Energy Field","Pulse Wavefront","Resonance Ring","Pulse Wave","Holographic Field","Harmonic Waves"}[size_t(std::clamp(value,0,19))];

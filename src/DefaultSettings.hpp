@@ -143,6 +143,12 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"ambientGroundOffset","-16"},
         {"holoEnabled","false"},
     {"holoStyle","1"},
+    {"lyricExpressiveStyle","0"},
+    {"lyricExpressiveStrength","65"},
+    {"lyricExpressiveReactive","true"},
+    {"lyricExpressiveWords","true"},
+    {"holoResolution","0"},
+
     {"holoAlways","false"},
     {"holoIntro","true"},
     {"holoStay","false"},

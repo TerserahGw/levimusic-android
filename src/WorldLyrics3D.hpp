@@ -35,6 +35,7 @@
 #include "LivingEnvironment.hpp"
 #include "GroundResonance.hpp"
 #include "WorldMusicExperience.hpp"
+#include "ExpressiveLyrics.hpp"
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include "LyraRuntimePressure.hpp"
@@ -77,7 +78,10 @@ inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
 inline std::atomic<bool> holoEnabled{false},holoAlways{false},holoIntro{true},holoReactive{true},holoStay{false},holoFacing{true};
 inline std::atomic<int> holoStyle{1},holoSize{100},holoDistance{40},holoHeight{10},holoOpacity{85},holoGlow{65},holoDuration{5};
-using HoloCover=std::array<uint32_t,24*24>;
+inline std::atomic<int> holoResolution{0};
+inline std::atomic<int> lyricExpressiveStyle{0},lyricExpressiveStrength{65};
+inline std::atomic<bool> lyricExpressiveReactive{true},lyricExpressiveWords{true};
+struct HoloCover{std::array<std::vector<uint32_t>,4> levels;};
 struct HoloTextRun{float x,y,w,h;uint8_t coverage;};
 struct HoloText{float width=0,height=0;std::vector<HoloTextRun> runs;};
 using HoloTextPtr=std::shared_ptr<const HoloText>;
@@ -98,10 +102,17 @@ inline bool knownHoloCover(std::string_view key){
 inline void rememberHoloCover(std::string_view key,const std::vector<unsigned char>& rgba,int dim){
     if(key.empty()||dim<24||rgba.size()!=size_t(dim)*dim*4)return;
     auto cover=std::make_shared<HoloCover>();
-    for(int y=0;y<24;++y)for(int x=0;x<24;++x){
-        unsigned r=0,g=0,b=0,a=0,count=0;
-        for(int j=y*dim/24;j<(y+1)*dim/24;++j)for(int i=x*dim/24;i<(x+1)*dim/24;++i){size_t k=(size_t(j)*dim+i)*4;r+=rgba[k];g+=rgba[k+1];b+=rgba[k+2];a+=rgba[k+3];++count;}
-        (*cover)[y*24+x]=(a/count<<24)|(r/count<<16)|(g/count<<8)|(b/count);
+    for(int level=0;level<4;++level){
+        const int grid=lyra_world_music::resolutionGrid(level);
+        auto& cells=cover->levels[size_t(level)];cells.resize(size_t(grid)*grid);
+        for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
+            unsigned r=0,g=0,b=0,a=0,count=0;
+            for(int j=y*dim/grid;j<std::max(y*dim/grid+1,(y+1)*dim/grid);++j)
+                for(int i=x*dim/grid;i<std::max(x*dim/grid+1,(x+1)*dim/grid);++i){
+                    const size_t k=(size_t(j)*dim+i)*4;r+=rgba[k];g+=rgba[k+1];b+=rgba[k+2];a+=rgba[k+3];++count;
+                }
+            cells[size_t(y)*grid+x]=(a/count<<24)|(r/count<<16)|(g/count<<8)|(b/count);
+        }
     }
     std::lock_guard lock(holoMutex);const auto id=holoKey(key);
     for(auto& entry:holoCovers)if(entry.first==id){entry.second=std::move(cover);return;}
@@ -1002,6 +1013,7 @@ struct Panel{
     Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineDrawWeight=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;lyra_cine_type::AnchorGate cineAnchorGate{};lyra_cine_adaptive::AnchorRecovery cineAnchorRecovery{};
 };
 struct Scene{
+    float expressiveBass=0.f,expressiveMid=0.f,expressiveTreble=0.f,expressiveOnset=0.f;
     uint64_t serial=0,generation=0,timelineEpoch=0,explicitEpoch=0;
     uintptr_t world=0,player=0,renderer=0;
     Vec3 origin{};
@@ -2565,8 +2577,9 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     // During vocals a persistent card shifts to the upper side and dims.
     st.vocalMix=lyra_world_music::approach(st.vocalMix,st.cue.vocal?1.f:0.f,dt,7.f);
     alpha*=1.f-.38f*st.vocalMix;
-    const int wanted=lyra_world_music::style(holoStyle.load(),st.cue.tier,effectivePressure());
-    const int tier=st.detail.update(wanted,dt);
+    const int wanted=std::max(0,std::clamp(st.cue.tier,0,3)-effectivePressure());
+    const int resolution=st.detail.update(wanted,dt);
+    const int tier=std::clamp(holoStyle.load(),0,3);
     st.coverMix=lyra_world_music::approach(st.coverMix,st.cover?1.f:0.f,dt,7.f);
     bool native=false;auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);
     const float dist=holoDistance.load()*.1f,scale=holoSize.load()*.01f*dist*.25f;
@@ -2587,7 +2600,7 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     const Vec3 center=st.anchor-cam;
     resolveMaterial(now);if(!material)return;
     struct Quad{float x,y,w,h,z;lm_lyrics_fx::Color color;float a;};
-    static thread_local std::array<Quad,1800> quads{};size_t count=0;
+    static thread_local std::array<Quad,8192> quads{};size_t count=0;
     auto rect=[&](float x,float y,float w,float h,float z,lm_lyrics_fx::Color c,float a){if(count<quads.size()&&a>.002f)quads[count++]={x,y,w,h,z,c,a*alpha};};
     const auto wantAccent=lm_lyrics_fx::fromArgb(lyricCoverColors[2].load());
     const auto wantPrimary=lm_lyrics_fx::fromArgb(lyricCoverColors[0].load());
@@ -2600,10 +2613,10 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     rect(-width*.5f,height*.5f,width,.012f,.012f,accent,.86f);
     rect(-width*.5f,-height*.5f,width,.012f,.012f,accent,.8f);
     if(glow>.01f){rect(-1.025f,height*.5f,2.05f,.035f,.022f,primary,glow*.35f);rect(-1.025f,-height*.5f-.025f,2.05f,.035f,.022f,primary,glow*.35f);}
-    const int grid=lyra_world_music::coverGrid(tier);
+    const int grid=tier?lyra_world_music::resolutionGrid(resolution):0;
     if(grid){rect(-.94f,-.33f,.70f,.70f,.004f,primary,.5f*(1.f-st.coverMix));rect(-.72f,-.12f,.26f,.26f,-.005f,accent,.75f*(1.f-st.coverMix));}
     if(grid&&st.cover){float step=.70f/float(grid);for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
-        uint32_t pixel=(*st.cover)[(y*24/grid)*24+(x*24/grid)];
+        uint32_t pixel=st.cover->levels[size_t(resolution)][size_t(y)*grid+x];
         rect(-.94f+x*step,.37f-(y+1)*step,step*1.01f,step*1.01f,0.f,lm_lyrics_fx::fromArgb(pixel),float(pixel>>24)/255.f*st.coverMix);
     }}
     // Text geometry is regenerated on track changes only. Fit each line to its available width.
@@ -2633,7 +2646,7 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
             rect(x,y,.018f+.018f*pulse,.018f+.018f*pulse,-.012f,accent,.4f+.45f*pulse);
         }
     }
-    const int bars=lyra_world_music::bars(tier);
+    const int bars=lyra_world_music::spectrumBars(tier,resolution);
     for(int i=0;i<bars;++i){float f=float(i)/float(std::max(1,bars-1));float e=reactive?(f<.33f?signal.bass:f<.67f?signal.mid:signal.treble):.08f;
         float h=.025f+.19f*lyra_world_music::unit(e)*(.75f+.25f*std::sin(float(i)*2.f));
         rect(-.13f+float(i)*1.02f/float(bars),-.30f, .68f/float(bars),h,-.006f,accent,.85f);}
@@ -3231,6 +3244,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     response(scene.reactiveTreble,spectrum?std::clamp(music.treble*float(audioTrebleSensitivity.load())*.02f*reactProfile,0.f,1.f):0.f);
     response(scene.reactiveOnset,spectrum?music.onset:0.f);
     const float rb=scene.reactiveBass,rm=scene.reactiveMid,rt=scene.reactiveTreble,ro=scene.reactiveOnset;
+    const bool expressSignal=lyricExpressiveStyle.load()>0&&lyricExpressiveReactive.load()&&playing&&music.fresh(uint64_t(now));
+    response(scene.expressiveBass,expressSignal?music.bass:0.f);
+    response(scene.expressiveMid,expressSignal?music.mid:0.f);
+    response(scene.expressiveTreble,expressSignal?music.treble:0.f);
+    response(scene.expressiveOnset,expressSignal?music.onset:0.f);
     if(spectrum&&audioWave.load()){
         std::unique_lock lock(audioVisualMutex,std::try_to_lock);
         if(lock){
@@ -3777,6 +3795,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         return panel.transitionWords.empty()?1.f:
             panel.transitionWords[std::min<size_t>(word,panel.transitionWords.size()-1)];
     };
+    const int expressiveStyle=lyricExpressiveStyle.load();
+    const float expressiveStrength=lyricExpressiveStrength.load()*.01f;
+    const bool expressive=expressiveStyle>0&&expressiveStrength>0.f;
+    const bool expressiveReactive=expressive&&lyricExpressiveReactive.load()&&playing&&music.fresh(uint64_t(now));
     const int animationSpeed=lyricAnimationSpeed.load();
     const int motionStrength=selectedProfile==3&&beats?std::clamp(int(float(lyricMotionStrength.load())*(.65f+.35f*scene.directorEnergy)),0,100):lyricMotionStrength.load();
     const bool idleMotion=lyricIdleMotion.load();
@@ -3810,7 +3832,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const float glowGain=(audioGlow.load()?1.f+1.10f*lyricReactiveGlow.load()*.01f*rb:1.f)*(1.f+.25f*scene.caveVisual);
     const float splitGain=audioSplit.load()?1.f+.6f*ro:1.f;
     const float trailGain=(audioTrail.load()?1.f+.7f*rm:1.f)*(.40f+2.f*lyricReactiveTrail.load()*.01f);
-    const float particleGain=audioParticles.load()?lm_lyrics_fx::reactiveParticleGain(rt,ro,lyricReactiveStardust.load()*.01f):1.f;
+    const float particleGain=(audioParticles.load()?lm_lyrics_fx::reactiveParticleGain(rt,ro,lyricReactiveStardust.load()*.01f):1.f)*(expressiveReactive?1.f+.45f*scene.expressiveTreble*expressiveStrength:1.f);
     const float fxPhase=position*.00012f*float(lyricFxSpeed.load())*.01f;
     const auto colorA=lm_lyrics_fx::colorChoice(lyricFxColorA.load()),colorB=lm_lyrics_fx::colorChoice(lyricFxColorB.load());
     if(fxMode==4)for(size_t i=0;i<3;++i){
@@ -3818,8 +3840,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float blend=lyricFxSmoothColor.load()?1.f-std::exp(-std::max(1.f,dt)*float(lyricFxSpeed.load())*.00002f):1.f;
         scene.coverColors[i]=lm_lyrics_fx::mix(scene.coverColors[i],target,blend);
     }
-    const unsigned wantedFx=(lyricFxGlow.load()?unsigned(lm_lyrics_fx::Glow):0U)|(lyricFxSplit.load()?unsigned(lm_lyrics_fx::Split):0U)|(lyricFxTrail.load()?unsigned(lm_lyrics_fx::Trail):0U);
-    const bool particles=lyricFxParticles.load();
+    const unsigned expressiveFx=expressive?(unsigned(lm_lyrics_fx::Glow)|((expressiveStyle==1||expressiveStyle==4)?unsigned(lm_lyrics_fx::Trail):0U)):0U;
+    const unsigned wantedFx=expressiveFx|(lyricFxGlow.load()?unsigned(lm_lyrics_fx::Glow):0U)|(lyricFxSplit.load()?unsigned(lm_lyrics_fx::Split):0U)|(lyricFxTrail.load()?unsigned(lm_lyrics_fx::Trail):0U);
+    const bool particles=lyricFxParticles.load()||(expressive&&(expressiveStyle==2||expressiveStyle==3||expressiveStyle==5));
     const bool impactFx=lyricV2Echo.load()||lyricV2Glitch.load()||lyricV2Glow.load();
     const float impactBeatAge=float(now-beatPulseTime.load());
     const float impactBeat=beats&&impactBeatAge>=0.f&&impactBeatAge<300.f?std::clamp(beat,0.f,1.f)*(1.f-smoothstep(impactBeatAge/300.f)):0.f;
@@ -4130,6 +4153,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(layered&&leaving){tilt+=exitMotion.tilt;scale*=exitMotion.scale;}
         const float motionDamping=panel.motionSlotValid?lm_flight::animationGain(lyricV3Readability.load()?panelFlight:0.f,scene.frameMs,lyricFlightAnimStrength.load()):1.f;
         tilt*=motionDamping;scale=baseScale+(scale-baseScale)*motionDamping;
+        const auto expressiveMotion=lyra_expressive::sample(!leaving&&!panel.reading&&panel.experienceStage==0?expressiveStyle:0,entryAge,panel.partIndex,
+            expressiveReactive?scene.expressiveBass:0.f,expressiveReactive?scene.expressiveMid:0.f,
+            expressiveReactive?scene.expressiveTreble:0.f,expressiveReactive?scene.expressiveOnset:0.f,
+            expressiveStrength,motionDamping*(pressure==2?.55f:1.f));
+        scale*=expressiveMotion.scale;tilt+=expressiveMotion.tilt;
         if((panel.layoutMode==1||panel.layoutMode==6||panel.layoutMode==8)&&!panel.reading&&panel.experienceStage==0&&!leaving)
             tilt+=lm_flight::spatialTilt(panel.partIndex,viewSide,lyricSpatialRotation.load()*.01f)*(.35f+.65f*panelFlight*lyricV5Cinematic.load()*.01f);
         const int typeFamily=cinematicView.shot<24?cinematicView.shot/6:(cinematicView.shot-24)%4;
@@ -4223,7 +4251,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             lift+=.022f*std::sin(t*1.15f+panel.partIndex*.32f)
                   +panel.entryStrength*.055f*pulseFade;
         else lift=motion.lift;
-        lift=(lift+beatLift)*layoutMotion;
+        lift=(lift+beatLift)*layoutMotion+expressiveMotion.lift;
+        if(!cinematicLyrics)anchor=anchor+right*expressiveMotion.lateral;
         if(!leaving&&playing)lift+=scene.waterVisual*.035f*std::sin(t*1.3f+panel.partIndex*.62f);
         const int focusMode=lyricFocusMode.load();
         const float emphasis=float(lyricFocusStrength.load())*.01f;
@@ -4301,7 +4330,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             glowProfile.opacity=std::min(panel.blocky?.32f:.8f,glowProfile.opacity*(panel.blocky?1.12f:1.3f));
         }
         const auto haloProfile=panel.blocky?lm_lyrics_fx::pixelHalo(glowProfile):lm_lyrics_fx::outerGlow(glowProfile);
-        const bool persistentGlow=lyricFxGlow.load();
+        const bool persistentGlow=lyricFxGlow.load()||expressive;
         std::array<lm_lyrics_animation::WordMotion,4> vocalMotion{};
         if(!leaving&&layered&&panel.explicitWordMap&&panel.wordCount>1&&!panel.reading){
             const int entrance=directPanel(panel)?panelDirection(panel).entrance:lyricV2Entrance.load();
@@ -4326,13 +4355,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Word-specific color and focus are invariant across raster pixels.
         // Cache lazily so even large Unicode glyph batches only calculate
         // them once per word, per panel.
-        const bool karaoke=!leaving&&!panel.reading&&animationStyle==lm_lyrics_animation::Style::Karaoke;
+        const bool expressiveWordsEnabled=expressive&&lyricExpressiveWords.load()&&!leaving&&!panel.reading&&panel.experienceStage==0;
+        const bool karaoke=!leaving&&!panel.reading&&(animationStyle==lm_lyrics_animation::Style::Karaoke||expressiveWordsEnabled);
         const bool emphasizeWord=!leaving&&panel.explicitWordMap&&panel.wordCount>1;
         const float wordSizeGain=emphasizeWord?(.12f*float(lyricV2WordSize.load())*.01f+.12f*lyricSpatialWordScale.load()*.01f):0.f;
         std::array<float,4> wordScales{};
         for(size_t wi=0;wi<wordScales.size();++wi){
             const float base=emphasizeWord?(1.f+wordSizeGain*panel.wordEmphases[wi])*(1.f+(vocalMotion[wi].scale-1.f)*motionDamping):1.f;
-            wordScales[wi]=base*typePoses[wi].scale;
+            wordScales[wi]=base*typePoses[wi].scale*(expressiveWordsEnabled&&panel.explicitWordMap?lyra_expressive::wordScale(panel.wordEmphases[wi],expressiveStrength,motionDamping):1.f);
         }
         std::array<lm_lyrics_fx::Color,256> karaokeTint{};
         std::array<lm_lyrics_fx::Color,256> wordTint{};
@@ -4386,7 +4416,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                             if(wi>=0&&size_t(wi)<scene.words.size()){
                                 const auto& word=scene.words[size_t(wi)];
                                 sung=lm_lyrics_animation::karaokeWeight(position,word.startMs,word.endMs)>=.99f;
-                                karaokeTint[p.word]=sung?lm_lyrics_fx::Color{.62f,.92f,1.f}:lm_lyrics_fx::Color{.29f,.32f,.40f};
+                                karaokeTint[p.word]=expressiveWordsEnabled?lm_lyrics_fx::mix(lm_lyrics_fx::Color{.54f,.62f,.75f},lm_lyrics_fx::Color{.85f,.97f,1.f},lyra_expressive::wordWeight(position,word.startMs,word.endMs)):(sung?lm_lyrics_fx::Color{.62f,.92f,1.f}:lm_lyrics_fx::Color{.29f,.32f,.40f});
                             }
                         }else karaokeTint[p.word]=sung?lm_lyrics_fx::Color{.62f,.92f,1.f}:lm_lyrics_fx::Color{.29f,.32f,.40f};
                     }

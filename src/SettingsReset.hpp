@@ -151,6 +151,12 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"ambientGroundMix","100"},
     {"holoEnabled","false"},
     {"holoStyle","1"},
+    {"lyricExpressiveStyle","0"},
+    {"lyricExpressiveStrength","65"},
+    {"lyricExpressiveReactive","true"},
+    {"lyricExpressiveWords","true"},
+    {"holoResolution","0"},
+
     {"holoAlways","false"},
     {"holoIntro","true"},
     {"holoStay","false"},

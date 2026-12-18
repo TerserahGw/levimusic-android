@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 namespace lyra_world_music {
@@ -11,6 +12,13 @@ inline int style(int requested,int tier,int pressure){
     return std::min(std::clamp(requested,0,3),std::max(0,std::clamp(tier,0,3)-std::clamp(pressure,0,2)));
 }
 inline int coverGrid(int s){return s==0?0:s==1?12: s==2?16:24;}
+inline int resolutionTier(int global,int custom,int manual,int pressure){
+    const int requested=global==4?3:global==3?(manual?manual-1:custom):global;
+    return std::max(0,std::clamp(requested,0,3)-std::clamp(pressure,0,2));
+}
+// Beta6's maximum 24x24 geometry is the Low baseline.
+inline int resolutionGrid(int tier){return std::array<int,4>{24,36,48,72}[std::clamp(tier,0,3)];}
+inline int spectrumBars(int s,int tier){return s<2?0:(s==2?12:20)+4*std::clamp(tier,0,3);}
 inline int bars(int s){return s<2?0:s==2?12:20;}
 inline float progress(int elapsed,int total){return total>0?unit(float(elapsed)/float(total)):0.f;}
 struct Detail{
