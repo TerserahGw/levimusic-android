@@ -202,7 +202,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 412 and len(dict(ordinary)) == len(ordinary)
+assert len(ordinary) == 413 and len(dict(ordinary)) == len(ordinary)
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
@@ -213,7 +213,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 412 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 413 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}
@@ -229,13 +229,13 @@ assert 'lm_world3d::lyricScaleReady=true;' in source
 assert 'baseScale*=panel.continuityScale*panel.screenFit*ordinaryFactor;' in renderer
 assert 'lyricPresetApply' in source and 'slot+"_scale"' in source
 print("Universal lyrics UI, reset and renderer routing verified")
-holo_keys={"holoResolution","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive"}
+holo_keys={"holoCinematicMode","holoResolution","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive"}
 assert holo_keys.issubset(dict(ordinary)) and holo_keys.isdisjoint(keys)
 for key in holo_keys:
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui
 assert "renderHolo(renderer,ctx,view,now);" in renderer
 assert 'World Music Experience' in ui and dict(ordinary)['holoEnabled']=='false'
-print("World Music Experience: 14 bounded internal controls; native pass independent of lyrics and environment")
+print("World Music Experience: 15 bounded internal controls; native pass independent of lyrics and environment")
 expressive_keys={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords"}
 assert expressive_keys.issubset(dict(ordinary)) and expressive_keys.isdisjoint(keys)
 for key in expressive_keys:

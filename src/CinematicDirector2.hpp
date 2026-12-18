@@ -52,7 +52,9 @@ inline float shotBias(const Context& c,int shot,int mood,Phase phase){
     if(c.holo==Hologram::Outro&&wide)score+=2.0f;
     if(c.sky&&!c.vocal&&sky)score+=1.1f;
     if(c.vocal){score+=intimate?1.3f*c.density:0.f;score-=tracking?1.2f*c.density:0.f;}
-    if(c.fresh&&tracking&&!c.vocal)score+=1.35f*(.5f*c.energy+.3f*c.bass+.2f*c.tempo);
+    if(c.fresh&&tracking&&!c.vocal)score+=1.10f*(.5f*c.energy+.3f*c.bass+.2f*c.tempo);
+    if(c.fresh&&c.energy>.76f&&c.tempo>.7f&&tracking)score-=.45f;
+    if(c.nextLyricMs>=0&&c.nextLyricMs<1800&&tracking)score-=.9f;
     if(mood==1||mood==5)score+=intimate?.55f:tracking?-.6f:0.f;
     if(mood==3)score+=sky?.65f:tracking?-.45f:0.f;
     if(mood==2&&!c.vocal&&tracking)score+=.65f;
@@ -73,7 +75,7 @@ inline Look target(const Context& c,int mood,int dynamics){
     const float moodGain=mood==1?.60f:mood==2?1.20f:mood==3?.75f:mood==5?.35f:1.f;
     const float energy=c.fresh?(.5f*c.energy+.3f*c.bass+.2f*c.tempo):0.f;
     const float focus=c.vocal?(.35f+.65f*c.density):0.f;
-    const float spectacle=(1.f-focus)*energy;
+    const float spectacle=(1.f-focus)*std::min(energy,.82f);
     return {1.f+g*moodGain*(.04f*spectacle-.025f*focus),
             1.f- g*(.42f*focus+(mood==1?.15f:0.f)),
             1.f-g*.25f*focus,

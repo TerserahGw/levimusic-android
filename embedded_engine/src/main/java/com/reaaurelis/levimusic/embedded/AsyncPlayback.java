@@ -92,6 +92,7 @@ final class AsyncPlayback {
     private Future<?> pending,prefetchTask,relatedTask;
     private volatile String prefetchId="",prefetched="",relatedId="",relatedResult="";
     private volatile long prefetchAt;
+    private long prefetchAttemptAt;
     private long prefetchGeneration; // guarded by this
     private Backend current,incoming,outgoing;
     private String state="idle",id="",backend="";
@@ -164,7 +165,7 @@ final class AsyncPlayback {
     private synchronized void clearPrefetch(){
         ++prefetchGeneration;
         if(prefetchTask!=null)prefetchTask.cancel(true);
-        prefetchTask=null;prefetchId="";prefetched="";prefetchAt=0;
+        prefetchTask=null;prefetchId="";prefetched="";prefetchAt=0;prefetchAttemptAt=0;
         resolver.purge();
     }
     synchronized void start(JSONObject j){
@@ -312,16 +313,18 @@ final class AsyncPlayback {
         }catch(Exception|LinkageError e){release(incoming);incoming=null;if(media3&&!external)attempt(ticket,false);else{candidateIndex++;attempt(ticket,wantsMedia3&&context!=null);}}
     }
     synchronized void prefetch(String next){
+        final long now=SystemClock.elapsedRealtime();
+        if(next!=null&&next.equals(prefetchId)&&prefetchAttemptAt>0&&now>=prefetchAttemptAt&&now-prefetchAttemptAt<5000)return;
         if(closed||next==null||next.isEmpty()||snapshot.contains("\"state\":\"loading\"")||(next.equals(prefetchId)&&(prefetchTask!=null&&!prefetchTask.isDone()||(PlaybackRecovery.prefetchFresh(prefetchAt,SystemClock.elapsedRealtime())&&PlaybackRecovery.hasCandidates(prefetched)))))return;
         clearPrefetch();
-        prefetchId=next;
+        prefetchId=next;prefetchAttemptAt=now;
         final long prefetchTicket=prefetchGeneration;
         final int requestedQuality=quality;
         try{prefetchTask=resolver.submit(()->{
             if(closed||Thread.currentThread().isInterrupted())return;
             String result=LocalEngine.resolve(next);
             synchronized(this){if(!closed&&!Thread.currentThread().isInterrupted()&&prefetchTicket==prefetchGeneration&&next.equals(prefetchId)&&quality==requestedQuality&&PlaybackRecovery.hasCandidates(result)){prefetched=result;prefetchAt=SystemClock.elapsedRealtime();}}
-        });}catch(RejectedExecutionException e){prefetchId="";prefetched="";prefetchAt=0;}
+        });}catch(RejectedExecutionException e){prefetched="";prefetchAt=0;}
     }
     private long relatedGeneration;
     synchronized void requestRelated(String video,boolean force){

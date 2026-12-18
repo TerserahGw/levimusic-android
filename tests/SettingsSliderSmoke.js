@@ -41,7 +41,8 @@ assert.deepStrictEqual(setting('ambientMusicStrength').slice(2),[60,200,0]);
 assert.deepStrictEqual(setting('ambientTrailCount').slice(2),[3,6,1]);
 for(const k of ['Nebula','Meteor','Constellation','Halo','Stream'])assert.deepStrictEqual(setting('ambient'+k+'Mix').slice(2),[100,100,0]);
 
-assert.deepStrictEqual(setting('ambientComposition')[3],['Custom','Aurora Dream','Cosmic Dream','Silent Night','Celestial Symphony','Ethereal Garden']);
+assert.deepStrictEqual(setting('ambientComposition')[3],['Custom','Aurora Dream','Cosmic Dream','Silent Night','Celestial Symphony','Ethereal Garden','Elysian Night','Astral Symphony','Neon Resonance','Silent Horizon','Grand Symphony']);
+assert.deepStrictEqual(setting('holoCinematicMode').slice(2),[0,['Adaptive','Intro Only','Hidden']]);
 assert.deepStrictEqual(setting('ambientGroundMix').slice(2),[100,100,0]);
 for(const k of ['Nebula','Meteor','Constellation','Halo','Stream']){assert.deepStrictEqual(setting('ambient'+k+'Speed').slice(2),[100,200,0]);assert.deepStrictEqual(setting('ambient'+k+'Density').slice(2),[100,100,10]);}
 
