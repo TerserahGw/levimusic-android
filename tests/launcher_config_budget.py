@@ -168,7 +168,7 @@ assert len(cine)==71 and cine.isdisjoint(keys)
 assert 'cineBeatDelay' in cine
 assert {'cineTrackTransition','cineTrackDuration','cineTrackCover','cineTrackAmbient','cineTrackStyle'}.issubset(cine)
 assert {'cineDirector','cineAdaptiveComposition','cineFx','cineFxScale','cineFxIntensity','cineInstrumentIntensity','cineBeatMotion','cineEnvironmentAware'}.issubset(cine)
-assert 'playing&&cue.vocal&&lyricsOn_&&hudLyrics_' in source
+assert 'playing&&cue.vocal&&hudEnabled&&lyricsOn_&&hudLyrics_' in source
 for k in cine: assert f'allSettings.set("{k}"' in ui
 assert 'lyra_camera::available()' in source and 'cineAvailable' in ui
 native=Path("src/LyraCinematic.cpp").read_text()
@@ -178,7 +178,7 @@ assert 'ready.load()&&requested.load()&&active.load()' in native
 assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineDynamicBars","cineInstrumentDirector","cineVisualSync"}.issubset(cine)
 print("Cinematic settings: 71 internal controls, exact profile gate")
 
-assert '"CAMERA SETTINGS"' in source and 'Camera Settings' in ui
+assert '"CINEMATIC CAMERA"' in source and 'Cinematic Camera' in ui
 assert '"cineEnabled","Cinematic AFK View",20,' in source
 assert 'cineCompatible' in ui and 'lyra_camera::compatible()' in source
 assert 'Experimental Crossfade' not in source and 'Experimental crossfade' not in ui

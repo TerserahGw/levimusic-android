@@ -17,6 +17,7 @@
 #include "LyraDeviceProfile.hpp"
 #include "LyraVisualQuality.hpp"
 #include "ModernAppearance.hpp"
+#include "UniversalKeybind.hpp"
 #include "LyraRuntimePressure.hpp"
 #include <dlfcn.h>
 #include "OreUIProfile.hpp"
@@ -57,6 +58,7 @@
 #include <fstream>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <iomanip>
 #include <set>
 #include <random>
@@ -2299,14 +2301,14 @@ float lyricTextWidth(std::string_view value,float size){
     return units*size;
 }
 std::string keyName(int code){
-    if(code>=29&&code<=54)return std::string(1,char('A'+code-29));
-    if(code>=131&&code<=142)return "F"+std::to_string(code-130);
-    if(code==62)return "SPACE";
-    if(code==66)return "ENTER";
-    if(code==67)return "BACKSPACE";
-    if(code==19)return "UP";if(code==20)return "DOWN";
-    if(code==21)return "LEFT";if(code==22)return "RIGHT";
-    return "KEY "+std::to_string(code);
+    if(code==0)return "Unbound";
+    std::string prefix;if(code&1024)prefix+="Ctrl + ";if(code&2048)prefix+="Alt + ";if(code&4096)prefix+="Shift + ";code&=1023;
+    if(code>=29&&code<=54)return prefix+char('A'+code-29);
+    if(code>=7&&code<=16)return prefix+char('0'+code-7);
+    if(code>=131&&code<=142)return prefix+"F"+std::to_string(code-130);
+    if(code>=144&&code<=153)return prefix+"Num "+std::to_string(code-144);
+    switch(code){case 19:return prefix+"Up";case 20:return prefix+"Down";case 21:return prefix+"Left";case 22:return prefix+"Right";case 55:return prefix+",";case 56:return prefix+".";case 57:case 58:return prefix+"Alt";case 59:case 60:return prefix+"Shift";case 61:return prefix+"Tab";case 62:return prefix+"Space";case 66:return prefix+"Enter";case 67:return prefix+"Backspace";case 68:return prefix+"`";case 69:return prefix+"-";case 70:return prefix+"=";case 71:return prefix+"[";case 72:return prefix+"]";case 73:return prefix+"\\";case 74:return prefix+";";case 75:return prefix+"'";case 76:return prefix+"/";case 85:return prefix+"Media Play/Pause";case 86:return prefix+"Media Stop";case 87:return prefix+"Media Next";case 88:return prefix+"Media Previous";case 92:return prefix+"Page Up";case 93:return prefix+"Page Down";case 111:return prefix+"Esc";case 112:return prefix+"Delete";case 113:case 114:return prefix+"Ctrl";case 115:return prefix+"Caps Lock";case 116:return prefix+"Scroll Lock";case 117:case 118:return prefix+"Meta";case 120:return prefix+"Print Screen";case 121:return prefix+"Pause";case 122:return prefix+"Home";case 123:return prefix+"End";case 124:return prefix+"Insert";case 143:return prefix+"Num Lock";case 154:return prefix+"Num /";case 155:return prefix+"Num *";case 156:return prefix+"Num -";case 157:return prefix+"Num +";case 158:return prefix+"Num .";case 160:return prefix+"Num Enter";}
+    return prefix+"Key "+std::to_string(code);
 }
 struct Rect {
     float x{},y{},w{},h{};
@@ -2920,14 +2922,16 @@ inline Rect settingsSidebar(const UI& l){
     const float u=l.m;
     return {l.outer.x+20*u,l.outer.y+82*u,std::min(158*u,l.outer.w*.25f),l.outer.h-130*u};
 }
-inline constexpr const char* settingsTopNames[]={"AUDIO","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","ENVIRONMENT VISUAL","GENERAL / HUD","ADVANCED","CAMERA SETTINGS"};
+inline constexpr const char* settingsTopNames[]={"AUDIO","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","ENVIRONMENT VISUAL","GENERAL / HUD","CINEMATIC CAMERA","ADVANCED"};
 inline constexpr int settingsTopCount=8,settingsSubCount=9,settingsSidebarCount=settingsTopCount+settingsSubCount;
-inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1,-1,-1},{8,12,1,9,13,10,14,11,-1},{16,-1,-1,-1,-1,-1,-1,-1,-1},{17,18,19,-1,-1,-1,-1,-1,-1},{3,-1,-1,-1,-1,-1,-1,-1,-1},{6,5,-1,-1,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26,-1,-1}};
+inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1,-1,-1},{8,12,1,9,13,10,14,11,-1},{16,-1,-1,-1,-1,-1,-1,-1,-1},{17,18,19,-1,-1,-1,-1,-1,-1},{3,-1,-1,-1,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26,-1,-1},{6,5,-1,-1,-1,-1,-1,-1,-1}};
 inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","3D SIZE & SCALE","RETIRED","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY","CINEMATIC AFK","CAMERA MOVEMENT","MUSIC REACTIVITY","SMART SHOT DIRECTOR","CINEMATIC LYRICS","TRANSITIONS / BARS","STABILIZATION"};
 inline constexpr bool cameraSettingsPage(int page){return page>=20&&page<=26;}
 inline int settingsGroupFor(int page){for(int g=0;g<settingsTopCount;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
-inline int settingsSidebarPage(int current,int row){if(row<0||row>=settingsSidebarCount)return -1;const int p=row<settingsTopCount?settingsSubPages[row][0]:settingsSubPages[settingsGroupFor(current)][row-settingsTopCount];return cameraSettingsPage(p)&&!lyra_camera::compatible()?-1:p;}
-inline int settingsVisibleRows(int page){int n=settingsTopCount;for(int p:settingsSubPages[settingsGroupFor(page)])if(p>=0)++n;return n;}
+inline int settingsTopVisible(){return settingsTopCount-(lyra_camera::compatible()?0:1);}
+inline int settingsTopGroupAt(int row){return !lyra_camera::compatible()&&row>=6?row+1:row;}
+inline int settingsSidebarPage(int current,int row){if(row<0||row>=settingsSidebarCount)return -1;const int top=settingsTopVisible();if(row>=top+settingsSubCount)return -1;const int p=row<top?settingsSubPages[settingsTopGroupAt(row)][0]:settingsSubPages[settingsGroupFor(current)][row-top];return cameraSettingsPage(p)&&!lyra_camera::compatible()?-1:p;}
+inline int settingsVisibleRows(int page){int n=settingsTopVisible();for(int p:settingsSubPages[settingsGroupFor(page)])if(p>=0)++n;return n;}
 inline Rect settingsCategoryRow(const UI& l,int index,int page){
     const float u=l.m;const Rect side=settingsSidebar(l);
     // All current categories always fit; on shorter surfaces the rows compact
@@ -3184,7 +3188,10 @@ class LeviMusic {
     std::atomic<int> crossfadeSeconds_{5},immersiveMode_{0},hudTheme_{0},engineProfile_{1},discoveryMode_{0};
     // Open, Search, Next, Previous, Play/Pause, Stop, Repeat, Shuffle,
     // Volume+, Volume-, Lyrics and HUD.
-    std::array<int,12> keybinds_{{139,136,140,138,137,141,135,134,133,132,131,142}};
+    lyra_keys::Bindings keybinds_=lyra_keys::defaults();
+    int bindingPending_=0,mutedVolume_=75;
+    std::set<int> heldModifiers_;
+    int loneModifier_=0;
     int bindingAction_=-1;
     std::set<int> pressedKeys_;
     std::set<int> menuPointers_;
@@ -3211,6 +3218,9 @@ class LeviMusic {
     std::atomic<int> hudCapsuleLength_{50},hudCapsuleHeight_{100},hudCapsuleOverflow_{0},hudCapsuleIntensity_{75};
     std::atomic<int> hudInactiveOpacity_{35},hudHighlightMs_{140},hudKaraokeStyle_{1},hudPresetSlot_{1};
     std::string webSession_; // game-process lifetime only, never persisted to disk
+    int webKeyNavigation_=-1;
+    uint64_t webLyricsRevision_=0;
+    std::shared_ptr<const std::string> webLyricsJson_; // revision-cached, only one current track
     mutable std::mutex settingsFileMu_;
     bool settingsWritePending_=true; // guarded by settingsFileMu_
     inline static thread_local bool deferSettingWrites_=false;
@@ -3321,15 +3331,16 @@ public:
     std::string oreSnapshot(bool web=false){
         if(!enabled_||(!web&&!lm_oreui::profileSupported))return "{}";
         std::string title,artist,art,playlist,server,language,info,stats,session;
-        std::array<int,12> webKeys{};
+        lyra_keys::Bindings webKeys{};
         std::vector<Track> search,queue,songs;
         std::vector<std::string> names;
         std::vector<Lyric> cues;
-        int pos,dur,vol,repeat;bool playing,shuffle,hud,lyricsOn,playlistLoaded;
+        int pos,dur,vol,repeat,keyNavigation=-1;bool playing,shuffle,hud,lyricsOn,playlistLoaded;
+        uint64_t lyricsRevision=0;std::shared_ptr<const std::string> lyricsJson;
         {
             std::lock_guard lock(mu_);
             title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;info=info_;stats=listeningStats_;
-            webKeys=keybinds_;session=webSession_;
+            webKeys=keybinds_;session=webSession_;if(web)keyNavigation=std::exchange(webKeyNavigation_,-1);
 #if defined(LEVI_STANDALONE)
             server=chruBase_;language=romanizationLanguage_;
 #endif
@@ -3338,7 +3349,11 @@ public:
             if(playlistLoaded)songs=results_;
             pos=elapsed_;dur=total_;vol=volume_;repeat=repeatMode_;
             playing=playing_;shuffle=shuffle_;hud=hud_;lyricsOn=lyricsOn_;
-            if(lyricsOn)cues=lyrics_;
+            if(lyricsOn){
+                lyricsRevision=lyricPaintRevision_;
+                if(web&&webLyricsRevision_==lyricsRevision&&webLyricsJson_)lyricsJson=webLyricsJson_;
+                else cues=lyrics_;
+            }else if(web){webLyricsJson_.reset();webLyricsRevision_=0;}
             if(playing){
                 const auto stamp=useBridge_?bridgePositionStamp_:playerPositionStamp_;
                 auto age=std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -3402,7 +3417,7 @@ public:
                 out+="]}";
             }
         }
-        out+=",\"season\":"+std::to_string(lm_world3d::activeSeason());
+        out+=",\"season\":"+std::to_string(lm_world3d::activeSeason())+",\"keyNavigation\":"+std::to_string(keyNavigation);
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         out+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()))+",\"cineCompatible\":"+boolean(lyra_camera::compatible())+",\"cineStatus\":"+jsonQuoted(lyra_camera::status());
         for(const auto& row:quickSettings){
@@ -3419,22 +3434,25 @@ public:
             const auto presetNameKey="custom3d_name"+std::to_string(lyricPresetSlot_.load());
             out+=",\"lyricPresetName\":"+jsonQuoted(remembered(presetNameKey.c_str(),""));
             out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language)+",\"chruServer\":"+jsonQuoted(server);
-            static constexpr const char* keys[]={"keyOpen","keySearch","keyNext","keyPrevious","keyPlay","keyStop","keyRepeat","keyShuffle","keyVolumeUp","keyVolumeDown","keyLyrics","keyHud"};
-            for(size_t i=0;i<webKeys.size();++i)out+=","+jsonQuoted(keys[i])+":"+std::to_string(webKeys[i]);
+            for(size_t i=0;i<webKeys.size();++i)out+=","+jsonQuoted(lyra_keys::actions[i].key)+":"+std::to_string(webKeys[i]);
         }
         out+="},\"lyrics\":[";
+        if(lyricsJson)return out+*lyricsJson+"]}";
+        std::string encoded;
         for(size_t i=0;i<std::min<size_t>(cues.size(),1500);++i){
-            const auto& c=cues[i];if(i)out+=',';
-            out+="{\"ms\":"+std::to_string(c.ms)+",\"endMs\":"+std::to_string(c.endMs)+
+            const auto& c=cues[i];if(i)encoded+=',';
+            encoded+="{\"ms\":"+std::to_string(c.ms)+",\"endMs\":"+std::to_string(c.endMs)+
                 ",\"line\":"+jsonQuoted(c.line)+",\"romanized\":"+jsonQuoted(c.romanized)+",\"words\":[";
             for(size_t j=0;j<std::min<size_t>(c.words.size(),160);++j){
-                const auto& w=c.words[j];if(j)out+=',';
-                out+="{\"text\":"+jsonQuoted(w.text)+",\"startMs\":"+std::to_string(w.startMs)+
+                const auto& w=c.words[j];if(j)encoded+=',';
+                encoded+="{\"text\":"+jsonQuoted(w.text)+",\"startMs\":"+std::to_string(w.startMs)+
                     ",\"endMs\":"+std::to_string(w.endMs)+"}";
             }
-            out+="]}";
+            encoded+="]}";
         }
-        return out+"]}";
+        // Never cache old lyrics if the track or source changed while encoding.
+        if(web&&lyricsOn){std::lock_guard lock(mu_);if(webVisible_&&lyricPaintRevision_==lyricsRevision){webLyricsJson_=std::make_shared<const std::string>(encoded);webLyricsRevision_=lyricsRevision;}}
+        return out+encoded+"]}";
     }
     // Adapter must call on the verified game UI thread, after authentic view
     // handshake. No public listener or unverified Gameface ABI is installed.
@@ -3553,6 +3571,9 @@ public:
             for(const auto& option:lyra_glass::options)savedSettings_.erase(option.key);
             writeSettingsLocked();return true;
         }
+        if(web&&action=="keybindReplace"){int i=lyra_keys::index(setting),v=lyra_keys::parse(value);return i>=0&&v>=0&&assignKey(i,v,true);}
+        if(web&&action=="keybindReset"){if(value!="confirm")return false;resetKeys(setting=="clear");return true;}
+        if(web&&action=="keybindInvoke"){int code=lyra_keys::parse(value);if(code<=0)return false;int idx=-1;{std::lock_guard lock(mu_);for(size_t i=0;i<keybinds_.size();++i)if(keybinds_[i]==code){idx=int(i);break;}}return invokeKey(idx);}
         if(action=="setting"){
             if(web){
                 if(const auto* option=lyra_glass::find(setting)){
@@ -3564,9 +3585,9 @@ public:
                 if((setting=="floatingLyrics"||setting=="lyricBelow"||setting=="embeddedBrowser")&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
                 if(setting=="romanizeLanguage"&&(value=="auto"||value=="ja"||value=="ko"||value=="zh")){setConfig(setting,value);return true;}
                 if(setting=="chruServer"&&value.size()<350&&(value.starts_with("https://")||value.starts_with("http://127.0.0.1:")||value.starts_with("http://localhost:"))){setConfig(setting,value);return true;}
-                static constexpr std::array<std::string_view,12> keys{{"keyOpen","keySearch","keyNext","keyPrevious","keyPlay","keyStop","keyRepeat","keyShuffle","keyVolumeUp","keyVolumeDown","keyLyrics","keyHud"}};
-                bool key=std::find(keys.begin(),keys.end(),setting)!=keys.end();
-                if(key||setting=="panelTop"||setting=="worldTextScript"){try{size_t n=0;int v=std::stoi(value,&n);int lo=key?1:setting=="panelTop"?12:0,hi=key?288:setting=="panelTop"?32:1;if(n==value.size()&&v>=lo&&v<=hi){setConfig(setting,value);return true;}}catch(...){}return false;}
+                const int key=lyra_keys::index(setting);
+                if(key>=0){const int v=lyra_keys::parse(value);if(v<0)return false;return assignKey(key,v,false);}
+                if(setting=="panelTop"||setting=="worldTextScript"){try{size_t n=0;int v=std::stoi(value,&n);int lo=setting=="panelTop"?12:0,hi=setting=="panelTop"?32:1;if(n==value.size()&&v>=lo&&v<=hi){setConfig(setting,value);return true;}}catch(...){}return false;}
             }
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
             for(const auto& row:quickSettings)if(setting==row.key){
@@ -3718,6 +3739,7 @@ public:
             const bool fresh=savedSettings_.empty();
             savedSettings_.erase("native26703Stage"); // retired diagnostic selector
             lm_defaults::seedFresh(savedSettings_);
+            lyra_keys::migrate(savedSettings_);
             lm_lyrics_scale::migrate(savedSettings_,fresh);
             savedSettings_.try_emplace("ambientEnvironment","true");
             savedSettings_.try_emplace("ambientMusicalTrails","false");
@@ -3785,7 +3807,7 @@ public:
             // These experiments are intentionally Standard-only. Ignore stale
             // values left by an older Standalone installation.
             savedSettings_.erase("lyricBeats");
-            savedSettings_.erase("immersiveSound");
+            // Preserve the user’s immersive sound setting across Beta upgrades.
             if(savedSettings_["chruServer"].empty()||
                savedSettings_["chruServer"]=="http://127.0.0.1:8080")
                 savedSettings_["chruServer"]="https://aurelis-symphony.go.altare.global";
@@ -4057,7 +4079,8 @@ private:
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
-            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings";});
+            if(state!=1){mod.webLyricsJson_.reset();mod.webLyricsRevision_=0;}
+            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
         }catch(...){}
@@ -4115,7 +4138,7 @@ private:
         }
         webVisible_=false;webAttempted_=false;webSearchWanted_=false;
         if(releaseClass)webStopping_=false;
-        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings";});
+        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
     }
     void tickWebPanel() {
         bool opened,search,canOpen;
@@ -4127,7 +4150,7 @@ private:
         }
         // Commit accepted settings even when the panel closes before the draw tick.
         for(auto& cmd:pending){
-            if(cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
+            if(cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
             try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
             catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
         }
@@ -5630,16 +5653,8 @@ private:
             try{panelTop_=std::clamp(std::stoi(std::string(v)),12,32);}catch(...){}
         } else if(k=="animation") {
             animation_ = v=="1"||v=="true";
-        } else if(k.rfind("key",0)==0) {
-            static constexpr std::array<std::string_view,12> keys{{"keyOpen","keySearch","keyNext",
-                "keyPrevious","keyPlay","keyStop","keyRepeat","keyShuffle","keyVolumeUp",
-                "keyVolumeDown","keyLyrics","keyHud"}};
-            const auto it=std::find(keys.begin(),keys.end(),k);
-            if(it!=keys.end())try{
-                std::lock_guard lock(mu_);
-                keybinds_[static_cast<size_t>(it-keys.begin())]=
-                    std::clamp(std::stoi(std::string(v)),1,288);
-            }catch(...){}
+        } else if(lyra_keys::index(k)>=0) {
+            const int v2=lyra_keys::parse(v);if(v2>=0){std::lock_guard lock(mu_);keybinds_[size_t(lyra_keys::index(k))]=v2;}
         } else {
             std::lock_guard lock(mu_);
 #if defined(LEVI_STANDALONE)
@@ -5668,6 +5683,18 @@ private:
                 jobs_.push_back({Action::SetVolume,{}});cv_.notify_one();
             }
         }
+        paint();
+    }
+    bool assignKey(int i,int code,bool replace){
+        if(i<0||i>=int(keybinds_.size())||!lyra_keys::valid(code))return false;
+        int other=-1;{std::lock_guard lock(mu_);other=lyra_keys::conflict(keybinds_,i,code);if(other>=0&&!replace)return false;if(other>=0)keybinds_[size_t(other)]=0;keybinds_[size_t(i)]=code;}
+        {std::lock_guard lock(settingsFileMu_);if(other>=0)savedSettings_[lyra_keys::actions[size_t(other)].key]="0";savedSettings_[lyra_keys::actions[size_t(i)].key]=std::to_string(code);writeSettingsLocked();}
+        paint();return true;
+    }
+    void resetKeys(bool clear){
+        const auto next=clear?lyra_keys::Bindings{}:lyra_keys::defaults();
+        {std::lock_guard lock(mu_);keybinds_=next;bindingAction_=-1;bindingPending_=0;}
+        {std::lock_guard lock(settingsFileMu_);for(size_t i=0;i<next.size();++i)savedSettings_[lyra_keys::actions[i].key]=std::to_string(next[i]);writeSettingsLocked();}
         paint();
     }
     void addJob(Action action,std::string arg={}){
@@ -6345,7 +6372,7 @@ private:
                 if(std::abs(delta)>8*l.s)pointerDragged_.insert(e.pointerId);
                 size_t count=0;
                 if(settingsOpen_){
-                    if(settingsPage_==5)count=keybinds_.size();
+                    if(settingsPage_==5)count=keybinds_.size()+2;
                     else count=static_cast<size_t>(std::count_if(
                         quickSettings.begin(),quickSettings.end(),[&](const SettingRow& row){
                             return row.page==settingsPage_&&visibleSettingRow(row);
@@ -6412,7 +6439,7 @@ private:
                 for(int row=0;row<settingsVisibleRows(settingsPage);++row)if(settingsCategoryRow(l,row,settingsPage).contains(e.x,e.y)){
                     const int page=settingsSidebarPage(settingsPage,row);if(page<0)continue;
                     {std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;cameraResetPage_=-1;settingsScroll_=classicSettingScroll_[size_t(page)];
-                    classicExtensionEdit_=-1;typing_=false;bindingAction_=-1;contentChanged_=std::chrono::steady_clock::now();}
+                    classicExtensionEdit_=-1;typing_=false;bindingAction_=-1;bindingPending_=0;contentChanged_=std::chrono::steady_clock::now();}
                     pl::input::hideKeyboard();
                     category=true;break;
                 }
@@ -6421,8 +6448,13 @@ private:
                         for(int visible=0;visible<7;++visible){
                             if(!settingsContentRow(l,visible).contains(e.x,e.y))continue;
                             const int bind=settingsScroll_+visible;
-                            if(bind>=0&&bind<static_cast<int>(keybinds_.size())){
-                                std::lock_guard lock(mu_);bindingAction_=bind;
+                            const Rect row=settingsContentRow(l,visible);
+                            if(bind==int(keybinds_.size())||bind==int(keybinds_.size()+1)){
+                                bool confirmed=false;const auto now=std::chrono::steady_clock::now();{std::lock_guard lock(mu_);confirmed=bindingAction_==bind&&now<cameraResetUntil_;bindingAction_=confirmed?-1:bind;cameraResetUntil_=now+std::chrono::seconds(4);}if(confirmed)resetKeys(bind==int(keybinds_.size()));}
+                            else if(bind>=0&&bind<int(keybinds_.size())){
+                                if(e.x>row.x+row.w-35*l.s){assignKey(bind,0,false);}
+                                else if(e.x>row.x+row.w-70*l.s){assignKey(bind,lyra_keys::actions[size_t(bind)].initial,false);}
+                                else {std::lock_guard lock(mu_);bindingAction_=bind;bindingPending_=0;}
                             }
                             break;
                         }
@@ -6514,7 +6546,7 @@ private:
                 lyricsAutoScroll_=true;
                 contentChanged_=std::chrono::steady_clock::now();
                 int active=0;
-                for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
+                active=int(std::upper_bound(lyrics_.begin(),lyrics_.end(),elapsed_,[](int t,const Lyric& l){return t<l.ms;})-lyrics_.begin())-1;
                 page_=lm_hud_layout::followPage(active,lyrics_.size(),l.rows.size());
             }
             pl::input::hideKeyboard();
@@ -6605,7 +6637,7 @@ private:
                 std::lock_guard lock(mu_);
                 lyricsAutoScroll_=true;
                 int active=0;
-                for(size_t i=0;i<lyrics_.size();++i){if(lyrics_[i].ms>elapsed_)break;active=int(i);}
+                active=int(std::upper_bound(lyrics_.begin(),lyrics_.end(),elapsed_,[](int t,const Lyric& l){return t<l.ms;})-lyrics_.begin())-1;
                 page_=compactUi_?std::max(0,active-2):std::max(0,active-2);
                 contentChanged_=std::chrono::steady_clock::now();
             }else{
@@ -6730,24 +6762,28 @@ private:
         constexpr bool native=false;
         if(!enabled_)return false;
         if(e.isKeyDown)lyra_camera::activity();
-        int bind=-1;
+        int bind=-1,code=e.keyCode;
         {
             std::lock_guard lock(mu_);
-            bind=bindingAction_;
-            if(!e.isKeyDown){
-                const bool was=pressedKeys_.erase(e.keyCode)>0;
-                return was||bind>=0;
+            bind=bindingAction_;if(bind>=int(keybinds_.size()))bind=-1;
+            const int m=lyra_keys::modifier(e.keyCode);
+            if(m){
+                if(e.isKeyDown){if(heldModifiers_.empty())loneModifier_=e.keyCode;heldModifiers_.insert(e.keyCode);return bind>=0;}
+                heldModifiers_.erase(e.keyCode);const bool lone=loneModifier_==e.keyCode;loneModifier_=0;
+                if(!lone)return bind>=0;
+                // A lone modifier is dispatched on key-up rather than consuming chord prefixes.
+            }else{
+                if(!e.isKeyDown){const bool was=pressedKeys_.erase(e.keyCode)>0;return was||bind>=0;}
+                loneModifier_=0;for(int held:heldModifiers_)code|=lyra_keys::modifier(held);
             }
         }
         if(bind>=0){
-            {std::lock_guard lock(mu_);if(!pressedKeys_.insert(e.keyCode).second)return true;}
-            static constexpr const char* keys[]={"keyOpen","keySearch","keyNext","keyPrevious",
-                "keyPlay","keyStop","keyRepeat","keyShuffle","keyVolumeUp","keyVolumeDown",
-                "keyLyrics","keyHud"};
-            {std::lock_guard lock(mu_);bindingAction_=-1;}
-            setConfig(keys[bind],std::to_string(e.keyCode));
+            bool replace=false,cancel=false,conflict=false;
+            {std::lock_guard lock(mu_);if(e.isKeyDown&&!pressedKeys_.insert(e.keyCode).second)return true;if(e.keyCode==111){bindingAction_=-1;bindingPending_=0;cancel=true;}else{conflict=lyra_keys::conflict(keybinds_,bind,code)>=0;replace=bindingPending_==code;if(!replace)bindingPending_=code;else{bindingAction_=-1;bindingPending_=0;}}}
+            if(!cancel&&replace)assignKey(bind,code,conflict);else paint();
             return true;
         }
+        if(webVisible_)return false; // WebView dispatches its own focused keyboard events.
         bool editing=false,submit=false;std::string query;
         {
             std::lock_guard lock(mu_);
@@ -6772,8 +6808,12 @@ private:
         if(editing)return true;
         int action=-1;
         {std::lock_guard lock(mu_);
-            for(int i=0;i<12;++i)if(keybinds_[static_cast<size_t>(i)]==e.keyCode){action=i;break;}}
-        if(action>=0){std::lock_guard lock(mu_);if(!pressedKeys_.insert(e.keyCode).second)return true;}
+            for(size_t i=0;i<keybinds_.size();++i)if(code>0&&keybinds_[i]==code){action=int(i);break;}}
+        if(action>=0&&e.isKeyDown){std::lock_guard lock(mu_);if(!pressedKeys_.insert(e.keyCode).second)return true;}
+        return invokeKey(action);
+    }
+    bool invokeKey(int action){
+        constexpr bool native=false;
         if(action==0){
             bool opened;
             {std::lock_guard lock(mu_);open_=!open_;opened=open_;settingsOpen_=false;
@@ -6802,6 +6842,21 @@ private:
         }
         if(action==10){setConfig("lyrics",lyricsOn_?"false":"true");return true;}
         if(action==11){setConfig("hud",hud_?"false":"true");return true;}
+        if(action==12){int v;{std::lock_guard lock(mu_);if(volume_>0){mutedVolume_=volume_;v=0;}else v=mutedVolume_;}setConfig("volume",std::to_string(v));return true;}
+        if(action==13||action==14){int v;{std::lock_guard lock(mu_);v=elapsed_+(action==13?10000:-10000);}seekTo(v);return true;}
+        if(action>=15&&action<=17){ {std::lock_guard lock(mu_);if(modernMenu_)webKeyNavigation_=action;open_=true;typing_=false;settingsOpen_=action==15;rightTab_=action==16?1:action==17?3:0;libraryMode_=action==17?1:0;page_=0;webSearchWanted_=false;}pl::input::hideKeyboard();paint();return true;}
+        if(action==19){{std::lock_guard lock(mu_);open_=false;typing_=false;settingsOpen_=false;webSearchWanted_=false;}pl::input::hideKeyboard();paint();return true;}
+        const char* setting=nullptr;
+        switch(action){
+          case 18:setting="hudTheme";break;
+          case 20:setting="worldLyrics3D";break;case 21:setting="hudLyrics";break;case 22:setting="romanizeLyrics";break;case 23:setting="lyricFxGlow";break;case 24:setting="lyricExpressiveWords";break;case 25:setting="lyricFxTrail";break;case 26:setting="lyricAnimationStyle";break;
+          case 27:setting="ambientEnvironment";break;case 28:setting="ambientGround";break;case 29:setting="holoEnabled";break;case 30:setting="ambientAurora";break;case 31:setting="ambientNebula";break;case 32:setting="ambientMeteor";break;case 33:setting="ambientHalo";break;case 34:setting="ambientStream";break;case 35:setting="ambientSpiritLights";break;case 36:setting="resonanceEnabled";break;
+          case 37:setting="cineEnabled";break;case 38:setting="cineManual";break;case 39:setting="cineBars";break;case 40:setting="cineLyrics";break;case 41:setting="cineRoll";break;case 42:setting="cineAudioAware";break;case 43:setting="cineTrackTransition";break;
+          case 44:setting="immersiveSound";break;case 45:setting="crossfade";break;case 46:setting="normalization";break;case 47:setting="eqPreset";break;
+        }
+        if(!setting)return false;
+        if(std::string_view(setting).starts_with("cine")&&!lyra_camera::compatible())return false;
+        for(const auto& row:quickSettings)if(std::string_view(row.key)==setting){int old=quickValue(row);setConfig(setting,row.toggle?(old?"false":"true"):std::to_string(old>=row.high?row.low:old+1));return true;}
         return false;
     }
     // Measure proportional glyph advances at a fixed reference size. Cache
@@ -6854,10 +6909,10 @@ private:
         const std::vector<Lyric>* timedSnapshot=&emptyLyrics;
         float lyricAge=100.f;
         int current,page,elapsed,total,volume,libraryMode,rightTab,settingsPage,settingsScroll,
-            repeatMode,bindingAction;
-        bool open,showHud,playing,typing,settingsOpen,shuffle,bridgePlaylist,playlistQueue,
+            repeatMode,bindingAction,bindingPending;
+        bool open,showHud,hudEnabled,playing,typing,settingsOpen,shuffle,bridgePlaylist,playlistQueue,
             lyricsAutoScroll;
-        std::array<int,12> keybinds{};
+        lyra_keys::Bindings keybinds{};
         float panelAge=1.f,contentAge=1.f;
         {
             std::lock_guard lock(mu_);
@@ -6888,10 +6943,10 @@ private:
             current=selected_;page=page_;lyricsAutoScroll=lyricsAutoScroll_;
             elapsed=elapsed_;total=total_;volume=volume_;
             lyra_camera::setPlayback(playing_,open_||settingsOpen_||webVisible_||typing_);
-            open=open_;showHud=hud_&&!lyra_camera::hideHud();playing=playing_;typing=typing_;
+            open=open_;hudEnabled=hud_;showHud=hud_&&!lyra_camera::hideHud();playing=playing_;typing=typing_;
             repeatMode=repeatMode_;shuffle=shuffle_;bridgePlaylist=bridgePlaylistQueue_;
             playlistQueue=standalonePlaylistQueue_;
-            keybinds=keybinds_;bindingAction=bindingAction_;
+            keybinds=keybinds_;bindingAction=bindingAction_;bindingPending=bindingPending_;
             if(useBridge_ && playing_) {
                 auto age=std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now()-bridgePositionStamp_).count();
@@ -7011,7 +7066,7 @@ private:
                 if(!item.words.empty()&&item.words.back().endMs>item.ms)cue.end=std::min(cue.end,item.words.back().endMs+250);
                 cue.vocal=elapsed<cue.end&&!item.line.empty();cue.words=int(item.words.size());cue.duration=std::max(1,cue.end-item.ms);
                 const auto phrase=lyra_cine_smart::wordPhrase(item.words,elapsed,cue.end);cue.phraseEnd=phrase.end;cue.localDensity=phrase.density;
-                if(playing&&cue.vocal&&lyricsOn_&&hudLyrics_&&lyra_camera::get("cineEnabled")&&lyra_camera::get("cineBars")&&lyra_camera::get("cineLetterLyrics")){
+                if(playing&&cue.vocal&&hudEnabled&&lyricsOn_&&hudLyrics_&&lyra_camera::get("cineEnabled")&&lyra_camera::get("cineBars")&&lyra_camera::get("cineLetterLyrics")){
                     letter.line=item.line;letter.reading=romanizeLyrics_&&hudLyricRomanized_?item.romanized:"";
                     letter.timed=!item.words.empty();
                     if(letter.timed&&lyra_camera::get("cineLetterKaraoke"))letter.sung=lm_timing::revealedText(item.line,item.words,elapsed);
@@ -7264,16 +7319,13 @@ private:
             if(cameraSettingsPage(settingsPage))text(content.x+content.w*.44f,content.y-9*u,lyra_camera::status(),8.2f*u,C_DIM,32);
             for(int n=0;n<settingsVisibleRows(settingsPage);++n){
                 const int target=settingsSidebarPage(settingsPage,n);if(target<0)continue;
-                Rect tab=settingsCategoryRow(l,n,settingsPage);const bool active=n<settingsTopCount?settingsGroupFor(settingsPage)==n:target==settingsPage;
+                Rect tab=settingsCategoryRow(l,n,settingsPage);const bool active=n<settingsTopVisible()?settingsGroupFor(settingsPage)==settingsTopGroupAt(n):target==settingsPage;
                 box(tab,active?withAlpha(ambientAccent,180):withAlpha(ambientCard,205),9.f);
                 if(active)box({tab.x,tab.y+tab.h*.15f,3*u,tab.h*.7f},ambientSoft,2.f);
-                text(tab.x+11*u,tab.y+tab.h*.61f,n<settingsTopCount?settingsTopNames[n]:settingsPageNames[target],std::min(9.2f*u,tab.h*.68f),
+                text(tab.x+11*u,tab.y+tab.h*.61f,n<settingsTopVisible()?settingsTopNames[settingsTopGroupAt(n)]:settingsPageNames[target],std::min(9.2f*u,tab.h*.68f),
                      active?C_TEXT:C_DIM,20);
             }
-            static constexpr const char* keyLabels[]={"Open + Search","Focus Search","Next Song",
-                    "Previous Song","Pause / Resume","Stop Song","Repeat Mode","Shuffle Playlist",
-                    "Volume +5","Volume -5","Toggle Lyrics","Toggle HUD"};
-            int categoryCount=settingsPage==5?static_cast<int>(keybinds.size()):0;
+            int categoryCount=settingsPage==5?static_cast<int>(keybinds.size()+2):0;
             if(settingsPage!=5)categoryCount=static_cast<int>(std::count_if(
                 quickSettings.begin(),quickSettings.end(),[&](const SettingRow& item){
                     return item.page==settingsPage&&visibleSettingRow(item);
@@ -7284,12 +7336,15 @@ private:
                     if(bind>=categoryCount)break;
                     const Rect row=settingsContentRow(l,visible);
                     box(row,withAlpha(ambientCard,bind%2?196:218),10.f);
-                    text(row.x+13*u,row.y+row.h*.60f,keyLabels[bind],10.7f*u,C_TEXT,31);
+                    if(bind>=int(keybinds.size())){text(row.x+13*u,row.y+row.h*.60f,bindingAction==bind?"Tap again to confirm":bind==int(keybinds.size())?"Clear All Bindings":"Reset All Bindings",10.7f*u,C_TEXT,31);continue;}
+                    text(row.x+13*u,row.y+row.h*.60f,lyra_keys::actions[size_t(bind)].label,10.7f*u,C_TEXT,31);
                     const bool waiting=bindingAction==bind;
-                    const std::string shown=waiting?"PRESS A KEY":keyName(keybinds[static_cast<size_t>(bind)]);
-                    box({row.x+row.w-139*u,row.y+6*u,126*u,row.h-12*u},
+                    const std::string shown=waiting?(bindingPending?(lyra_keys::conflict(keybinds,bind,bindingPending)>=0?"Replace "+keyName(bindingPending):"Confirm "+keyName(bindingPending)):"PRESS A KEY"):keyName(keybinds[static_cast<size_t>(bind)]);
+                    box({row.x+row.w-209*u,row.y+6*u,132*u,row.h-12*u},
                         waiting?withAlpha(ambientAccent,210):withAlpha(ambientCard,245),8.f);
-                    text(row.x+row.w-128*u,row.y+row.h*.60f,shown,10.1f*u,C_TEXT,18);
+                    text(row.x+row.w-198*u,row.y+row.h*.60f,shown,10.1f*u,C_TEXT,18);
+                    text(row.x+row.w-66*u,row.y+row.h*.60f,"Reset",8.0f*u,C_DIM,5);
+                    text(row.x+row.w-28*u,row.y+row.h*.60f,"X",10.f*u,C_TEXT,2);
                 }
             }else{
                 int categoryIndex=0;

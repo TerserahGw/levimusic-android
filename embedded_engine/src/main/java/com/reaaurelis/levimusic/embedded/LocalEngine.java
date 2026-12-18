@@ -45,7 +45,7 @@ public final class LocalEngine {
     private static final class Entry {final String json;final long at;Entry(String json){this.json=json;at=System.nanoTime();}}
     private static final LinkedHashMap<String,Entry> catalogCache=new LinkedHashMap<>(16,.75f,true);
     private static String cached(String key){synchronized(catalogCache){Entry e=catalogCache.get(key);if(e==null)return null;if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);return null;}return e.json;}}
-    private static String remember(String key,String json,int count){synchronized(catalogCache){if(!cancelled&&count>0&&json.length()<=180000){catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}}
+    private static String remember(String key,String json,int count){synchronized(catalogCache){if(!cancelled&&count>0&&json.length()<=180000){long now=System.nanoTime();catalogCache.entrySet().removeIf(e->now-e.getValue().at>=CACHE_TTL);catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}}
     private static final Set<String> YOUTUBE_HOSTS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("www.youtube.com","youtube.com","m.youtube.com","music.youtube.com","youtu.be")));
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
@@ -111,7 +111,7 @@ public final class LocalEngine {
         else if(input.startsWith("@cat:")){int sep=input.indexOf(':',5);if(sep<0)return CatalogExplorer.empty("Invalid category");category=input.substring(5,sep);query=input.substring(sep+1);if(CatalogExplorer.filter(category).isEmpty())return CatalogExplorer.empty("Invalid category");
             filter=category.equals("videos")?"videos":category.equals("songs")?"music_songs":category.equals("artists")?"channels":category.equals("playlists")?"playlists":"music_albums";
         }
-        CatalogSession x=more?pipeSessions.get(input):new CatalogSession();
+        CatalogSession x;synchronized(pipeSessions){x=more?pipeSessions.get(input):new CatalogSession();}
         if(x==null||more&&x.next==null)return CatalogExplorer.empty("Search expired; refresh");
         if(!more){
             if(browse){
@@ -132,13 +132,13 @@ public final class LocalEngine {
             }else if(category.equals("albums")||category.equals("artists")||category.equals("playlists"))row=pipeEntity(entry,category);
             if(row!=null&&!row.optString("title").isEmpty()&&x.seen.add(row.optString("id")))x.tracks.put(row);
         }
-        x.next=page.getNextPage();if(x.next!=null&&(x.tracks.length()>=2000||old==x.tracks.length())){pipeSessions.remove(input);return CatalogExplorer.empty("Collection continuation incomplete; refresh to retry");}
+        x.next=page.getNextPage();synchronized(pipeSessions){if(cancelled)return "";if(x.next!=null&&(x.tracks.length()>=2000||old==x.tracks.length())){pipeSessions.remove(input);return CatalogExplorer.empty("Collection continuation incomplete; refresh to retry");}
         pipeSessions.put(input,x);
         int total=0;for(CatalogSession s:pipeSessions.values())total+=s.tracks.length();
         while(pipeSessions.size()>1&&(pipeSessions.size()>6||total>4000)){
             String victim=null;for(String key:pipeSessions.keySet())if(!key.equals(input)){victim=key;break;}
             if(victim==null)break;total-=pipeSessions.remove(victim).tracks.length();
-        }
+        }}
         return new JSONObject().put("ok",true).put("tracks",x.tracks).put("name",x.title).put("source","newpipe").put("hasMore",x.next!=null).toString();
     }
     private static final String HOST="https://www.youtube.com/watch?v=";
@@ -447,7 +447,7 @@ public final class LocalEngine {
         return AudioTuning.quality(s.getAverageBitrate(),mode,f.contains("m4a")||f.contains("aac"));
     }
     public static synchronized void close(){
-        ready=false;cancel();DiscoveryDispatcher dd=dispatcher;dispatcher=null;if(dd!=null)dd.close();explorer=null;MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();}synchronized(typedProviders){typedProviders.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
+        ready=false;cancel();DiscoveryDispatcher dd=dispatcher;dispatcher=null;if(dd!=null)dd.close();explorer=null;MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();}synchronized(pipeSessions){pipeSessions.clear();}synchronized(typedProviders){typedProviders.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }

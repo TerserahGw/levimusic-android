@@ -70,13 +70,13 @@ assert.strictEqual(setting('ambientAstronomyLines')[2],true);
 assert.deepStrictEqual(setting('ambientAstronomyLineThickness').slice(2),[100,300,25]);
 assert.deepStrictEqual(setting('ambientAstronomyLineOpacity').slice(2),[62,100,0]);
 assert.deepStrictEqual(setting('ambientRealAuroraDistance').slice(2),[384,768,128]);
-assert(html.includes("settingsSections.slice(0,(state.settings||{}).cineCompatible?8:7)"));
+assert(html.includes("i!==6||(state.settings||{}).cineCompatible"));
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
-// Allow at most 30 KB for Glass Evolution while retaining a strict size budget.
-assert(Buffer.byteLength(html,'utf8')<210000);
+// Allow 10 KB for universal keybind expansion while retaining a strict size budget.
+assert(Buffer.byteLength(html,'utf8')<220000);
 console.log('Stable camera settings coverage and Classic/Modern parity passed');
-assert.deepStrictEqual(setting('modernBackgroundTransparency').slice(2),[35,100,0]);
+assert.deepStrictEqual(setting('modernBackgroundTransparency').slice(2),[100,100,0]);
 const live=[],saved=[];const bg=env.slider('Background transparency',35,100,0,v=>saved.push(v),v=>live.push(v)),bgRail=bg.children[1].children[1];
 bgRail.events.pointerdown(ev(35,0));bgRail.events.pointermove(ev(70,1));assert.deepStrictEqual(live,[70]);assert.deepStrictEqual(saved,[]);
 bgRail.events.pointercancel(ev(70,1));assert.deepStrictEqual(live,[70,35]);assert.deepStrictEqual(saved,[]);

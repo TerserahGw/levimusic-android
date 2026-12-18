@@ -1,0 +1,14 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync('webui/index.html','utf8'),native=fs.readFileSync('src/UniversalKeybind.hpp','utf8');
+const start=html.indexOf('var keybindCatalog='), catalog=html.slice(start,html.indexOf(';',start)+1);
+const funcs=html.slice(html.indexOf('function androidKey('),html.indexOf('function keyDialog('));
+const ctx={state:{settings:{}}};vm.createContext(ctx);vm.runInContext(catalog+funcs,ctx);
+const list=vm.runInContext('keybindCatalog',ctx);assert.equal(list.length,48);
+const rows=Array.from(native.matchAll(/\{"(key\w+)","([^"]+)",(\d+),"([^"]+)"\}/g)).map(m=>[m[1],m[2],+m[3],m[4]]);
+assert.equal(JSON.stringify(list),JSON.stringify(rows));
+assert.equal(ctx.androidKey({code:'KeyL',ctrlKey:true}),1064);
+assert.equal(ctx.androidKey({code:'F1'}),131);assert.equal(ctx.androidKey({code:'Numpad5'}),149);
+assert.equal(ctx.androidKey({code:'ArrowDown'}),20);assert.equal(ctx.androidKey({code:'MediaTrackNext'}),87);
+assert.equal(ctx.keyName(0),'Unbound');assert.equal(ctx.keyName(1064),'Ctrl + L');assert.equal(ctx.keyName(149),'Num 5');
+assert.equal(ctx.keyConflict('keySearch',43)[0],'keyOpen');ctx.state.settings.keyOpen=0;assert(!ctx.keyConflict('keySearch',43));
+console.log('Universal keybind native/Modern parity, Android key mapping, names and conflicts passed');
