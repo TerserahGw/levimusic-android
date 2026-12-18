@@ -25,7 +25,12 @@ int main(){
  const auto slow=approach({},look,16);assert(slow.roll<1.f&&slow.roll>look.roll);
  const auto stale=context(cue,s,3000,0,2);assert(!stale.fresh&&stale.energy==0&&target(stale,0,100).roll==1);
  assert(lyricMotionGain(39,cue,2)<lyricMotionGain(32,cue,0));
- const auto card=cardLayout(1,37,.5f,true);assert(card.y<0.f&&card.size<1.f);
+ const auto card=cardLayout(1,37,.5f,true);assert(card.y<0.f&&card.x>.25f&&card.size<.65f);
+ assert(!cardVisible(2,38,.5f,false,true,false));
+ assert(cardVisible(1,0,.5f,false,true,false));
+ assert(!cardVisible(1,38,.5f,false,false,true));
+ assert(cardVisible(0,38,.5f,false,false,false));
+ assert(!cardVisible(0,38,.5f,true,true,false));
  assert(cardLayout(1,37,.5f,false).size==1.f);
  VocalEnvelope envelope;
  for(int i=0;i<60;++i)envelope.update(true,.016f);

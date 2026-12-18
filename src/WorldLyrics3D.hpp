@@ -79,7 +79,7 @@ inline std::atomic<State> state{State::Idle};
 inline std::atomic<bool> enabled{false},installed{false};
 inline std::atomic<bool> holoEnabled{false},holoAlways{false},holoIntro{true},holoReactive{true},holoStay{false},holoFacing{true};
 inline std::atomic<int> holoStyle{1},holoSize{100},holoDistance{40},holoHeight{10},holoOpacity{85},holoGlow{65},holoDuration{5};
-inline std::atomic<int> holoResolution{0};
+inline std::atomic<int> holoResolution{0},holoCinematicMode{0};
 inline std::atomic<int> lyricExpressiveStyle{0},lyricExpressiveStrength{65};
 inline std::atomic<bool> lyricExpressiveReactive{true},lyricExpressiveWords{true};
 struct HoloCover{std::array<lyra_world_music::CoverLevel,4> levels;};
@@ -89,7 +89,7 @@ using HoloTextPtr=std::shared_ptr<const HoloText>;
 struct HoloCue{uint64_t track=0;std::string title,artist;uint64_t art=0;int elapsed=0,total=0;bool playing=false,vocal=false;int64_t time=0;int tier=0;HoloTextPtr titleMesh,artistMesh;};
 inline std::mutex holoMutex;
 inline HoloCue holoCue;
-inline std::array<std::pair<uint64_t,std::shared_ptr<const HoloCover>>,12> holoCovers{};
+inline std::array<std::pair<uint64_t,std::shared_ptr<const HoloCover>>,6> holoCovers{};
 inline size_t holoCoverCursor=0;
 inline uint64_t holoPinnedArt=0;
 inline uint64_t holoKey(std::string_view s){if(s.empty())return 0;uint64_t h=1469598103934665603ULL;for(unsigned char c:s){h^=c;h*=1099511628211ULL;}return h?h:1;}
@@ -2541,7 +2541,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
 inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     if(!installed.load()||!profile||!valid(renderer)||!valid(ctx))return;
     if(native26703Active.load()&&!currentPose26703(view,now))return;
-    struct State{lyra_world_music::Reveal reveal;lyra_world_music::Detail detail;lyra_world_music::CoverBlend coverBlend;lyra_cine_v2::VocalEnvelope vocal;lyra_cine_v2::CardLayoutBlend layoutBlend;HoloCue cue;std::shared_ptr<const HoloCover> cover;std::vector<Pixel> title,artist;Vec3 anchor{};CameraBasis orientation{};uintptr_t world=0,actor=0;int64_t last=0;bool anchored=false;float vocalMix=0.f,coverMix=0.f;lm_lyrics_fx::Color primary{},accent{};bool paletteReady=false;std::array<float,3> band{};};
+    struct State{lyra_world_music::Reveal reveal;lyra_world_music::Detail detail;lyra_world_music::CoverBlend coverBlend;lyra_cine_v2::VocalEnvelope vocal;lyra_cine_v2::CardLayoutBlend layoutBlend;HoloCue cue;std::shared_ptr<const HoloCover> cover;std::vector<Pixel> title,artist;Vec3 anchor{};CameraBasis orientation{};uintptr_t world=0,actor=0;int64_t last=0;bool anchored=false;float vocalMix=0.f,coverMix=0.f,cineAlpha=1.f;lm_lyrics_fx::Color primary{},accent{};bool paletteReady=false;std::array<float,3> band{};};
     static thread_local State st;
     if(!holoEnabled.load()){if(st.last)st=State{};return;}
     auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
@@ -2582,21 +2582,27 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
         const Vec3 p{cinematic.x,cinematic.y,cinematic.z},fwd{cinematic.fx,cinematic.fy,cinematic.fz},up{cinematic.ux,cinematic.uy,cinematic.uz};
         if(magnitude2(p-cam)<100.f&&magnitude2(fwd)>.9f&&magnitude2(fwd)<1.1f&&magnitude2(up)>.9f&&magnitude2(up)<1.1f&&std::abs(dot(fwd,up))<.05f){visualCam=p;basis={fwd,normalized(cross(fwd,up)),up};}
     }
-    const bool autoCine=cinematic.valid&&lyra_camera::get("cineDirector")&&lyra_camera::get("cineStyle")==0&&lyra_camera::get("cineAdaptiveComposition")&&!holoStay.load();
+    const bool autoCine=cinematic.valid;
+    const bool opening=st.cue.elapsed>=0&&st.cue.elapsed<holoDuration.load()*1000;
+    const bool ending=st.cue.total>0&&st.cue.total-st.cue.elapsed<=1800;
+    const bool show=!autoCine||lyra_cine_v2::cardVisible(holoCinematicMode.load(),cinematic.shot,cinematic.shotProgress,st.vocalMix>.25f,opening,ending);
+    st.cineAlpha=lyra_world_music::approach(st.cineAlpha,show?1.f:0.f,dt,show?4.f:12.f);
+    alpha*=st.cineAlpha;
+    if(alpha<.005f||(autoCine&&holoCinematicMode.load()==2)){st.anchored=false;return;}
     const auto layout=st.layoutBlend.update(lyra_cine_v2::cardLayout(st.vocalMix,cinematic.shot,cinematic.shotProgress,autoCine),dt,autoCine);
     if(autoCine)scale*=layout.size;
-    const Vec3 desired=visualCam+basis.forward*dist+basis.up*(holoHeight.load()*.1f+layout.y*dist)+basis.right*(autoCine?layout.x*dist:st.vocalMix*dist*.26f);
-    if(!st.anchored||!holoStay.load()){
+    const Vec3 desired=visualCam+basis.forward*dist+basis.up*((autoCine?0.f:holoHeight.load()*.1f)+layout.y*dist)+basis.right*(autoCine?layout.x*dist:st.vocalMix*dist*.26f);
+    if(!st.anchored||!holoStay.load()||autoCine){
         // Camera-relative tracking avoids tick-rate jitter; never interpolate across teleports.
         st.anchor=desired;if(!st.anchored)st.orientation=basis;st.anchored=true;
     }
     const float d2=magnitude2(st.anchor-visualCam);if(d2>36.f*36.f||dot(st.anchor-visualCam,basis.forward)<.3f)return;
     alpha*=1.f-lyra_world_music::unit((std::sqrt(d2)-24.f)/12.f);
-    if(!holoFacing.load())basis=st.orientation;
+    if(!holoFacing.load()&&!autoCine)basis=st.orientation;
     const Vec3 center=st.anchor-cam;
     resolveMaterial(now);if(!material)return;
     struct Quad{float x,y,w,h,z;lm_lyrics_fx::Color color;float a;};
-    static thread_local std::array<Quad,8192> quads{};size_t count=0;
+    static thread_local std::array<Quad,lyra_world_music::quadBudget> quads{};size_t count=0;
     auto rect=[&](float x,float y,float w,float h,float z,lm_lyrics_fx::Color c,float a){if(count<quads.size()&&a>.002f)quads[count++]={x,y,w,h,z,c,a*alpha};};
     const auto wantAccent=lm_lyrics_fx::fromArgb(lyricCoverColors[2].load());
     const auto wantPrimary=lm_lyrics_fx::fromArgb(lyricCoverColors[0].load());
@@ -2661,12 +2667,16 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     for(int i=0;i<bars;++i){float f=float(i)/float(std::max(1,bars-1));float e=st.band[f<.33f?0:f<.67f?1:2];
         float h=.025f+.19f*lyra_world_music::unit(e)*(.75f+.25f*std::sin(float(i)*2.f));
         rect(-.13f+float(i)*1.02f/float(bars),-.30f, .68f/float(bars),h,-.006f,accent,.85f);}
-    ColorGuard guard(colors);tessBegin(tess,nullptr,1,int(count*4),0);
-    for(size_t i=0;i<count;++i){const auto& q=quads[i];Vec3 p=center+basis.right*(q.x*scale)+basis.up*(q.y*scale)+basis.forward*(q.z*scale);auto r=basis.right*(q.w*scale),u=basis.up*(q.h*scale);
-        tessColor(tess,q.color[0],q.color[1],q.color[2],q.a);
-        for(auto v:{p,p+r,p+r+u,p+u})tessVertex(tess,v.x,v.y,v.z);
+    ColorGuard guard(colors);
+    for(size_t start=0;start<count;start+=lyra_world_music::batchBudget){
+        const size_t end=std::min(count,start+lyra_world_music::batchBudget);
+        tessBegin(tess,nullptr,1,int((end-start)*4),0);
+        for(size_t i=start;i<end;++i){const auto& q=quads[i];Vec3 p=center+basis.right*(q.x*scale)+basis.up*(q.y*scale)+basis.forward*(q.z*scale);auto r=basis.right*(q.w*scale),u=basis.up*(q.h*scale);
+            tessColor(tess,q.color[0],q.color[1],q.color[2],q.a);
+            for(auto v:{p,p+r,p+r+u,p+u})tessVertex(tess,v.x,v.y,v.z);
+        }
+        alignas(8) char texture[0x58]{};renderMesh(ctx,tess,&material,texture);
     }
-    alignas(8) char texture[0x58]{};renderMesh(ctx,tess,&material,texture);
 }
 
 inline void renderHook(void* renderer,void* ctx,void* arg){

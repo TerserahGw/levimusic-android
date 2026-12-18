@@ -148,6 +148,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
     {"lyricExpressiveReactive","true"},
     {"lyricExpressiveWords","true"},
     {"holoResolution","0"},
+    {"holoCinematicMode","0"},
 
     {"holoAlways","false"},
     {"holoIntro","true"},

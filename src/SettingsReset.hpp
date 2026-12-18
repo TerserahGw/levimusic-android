@@ -156,6 +156,7 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"lyricExpressiveReactive","true"},
     {"lyricExpressiveWords","true"},
     {"holoResolution","0"},
+    {"holoCinematicMode","0"},
 
     {"holoAlways","false"},
     {"holoIntro","true"},

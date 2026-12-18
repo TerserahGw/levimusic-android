@@ -21,19 +21,19 @@ int main(){
     assert(resolutionTier(2,0,1,0)==2&&resolutionTier(4,0,1,0)==3);
     assert(resolutionTier(3,1,0,0)==1&&resolutionTier(3,0,4,0)==3);
     assert(resolutionTier(4,0,0,2)==1);
-    assert(resolutionGrid(0)==24&&resolutionGrid(1)==36&&resolutionGrid(2)==48&&resolutionGrid(3)==72);
-    assert(resolutionGrid(3)*resolutionGrid(3)+2400+spectrumBars(3,3)+32<8192);
-    // One solid row becomes one run, without altering the 72x72 grid.
-    std::vector<unsigned char> solid(96*96*4,255);
-    const auto hi=coverLevel(solid,96,3);
-    assert(hi.grid==72&&hi.pixels.size()==5184&&hi.runs.size()==72);
-    for(const auto& r:hi.runs)assert(r.length==72&&r.argb==0xffffffff);
-    std::vector<unsigned char> transparent(96*96*4,0);
-    assert(coverLevel(transparent,96,3).runs.empty());
+    assert(resolutionGrid(0)==48&&resolutionGrid(1)==72&&resolutionGrid(2)==96&&resolutionGrid(3)==144);
+    assert(size_t(resolutionGrid(3)*resolutionGrid(3)+9600+spectrumBars(3,3)+32)<quadBudget);
+    // One solid row becomes one run, without altering the 144x144 grid.
+    std::vector<unsigned char> solid(192*192*4,255);
+    const auto hi=coverLevel(solid,192,3);
+    assert(hi.grid==144&&hi.pixels.size()==20736&&hi.runs.size()==144);
+    for(const auto& r:hi.runs)assert(r.length==144&&r.argb==0xffffffff);
+    std::vector<unsigned char> transparent(192*192*4,0);
+    assert(coverLevel(transparent,192,3).runs.empty());
     assert(coverLevel(transparent,0,0).grid==0);
     // A transparent black sample does not darken neighboring red ink.
-    for(size_t i=0;i<96*96;i+=2){transparent[4*i]=255;transparent[4*i+3]=255;}
-    const auto low=coverLevel(transparent,96,0);
+    for(size_t i=0;i<192*192;i+=2){transparent[4*i]=255;transparent[4*i+3]=255;}
+    const auto low=coverLevel(transparent,192,0);
     assert((low.pixels[0]&0xffffff)==0xff0000&&(low.pixels[0]>>24)==128);
     assert(blendArgb(0,0xffff0000,.5f)==0x80ff0000);
     assert(blendArgb(0xffff0000,0xff0000ff,1.f)==0xff0000ff);

@@ -202,12 +202,17 @@ inline constexpr std::array<std::string_view,16> compositionKeys{
  "ambientStyle","ambientIntensity","ambientDensity","ambientGround","ambientGroundMix","ambientAuroraBrightness",
  "ambientNebula","ambientMeteor","ambientConstellation","ambientHalo","ambientStream",
  "ambientNebulaMix","ambientMeteorMix","ambientConstellationMix","ambientHaloMix","ambientStreamMix"};
-inline constexpr std::array<Composition,5> compositions{{
+inline constexpr std::array<Composition,10> compositions{{
  {4,80,60,0,70,125,0,0,1,0,0,65,45,55,55,50},
  {1,88,65,0,75,95,1,1,1,0,1,100,65,80,60,65},
  {6,42,35,0,50,60,0,1,1,0,0,40,25,42,35,35},
  {7,100,100,1,85,125,1,1,1,1,1,100,80,90,65,80},
- {10,78,65,0,65,80,0,0,0,0,0,55,45,50,50,50}
+ {10,78,65,0,65,80,0,0,0,0,0,55,45,50,50,50},
+ {8,65,55,0,55,100,1,0,1,0,0,70,25,45,35,35},
+ {1,92,72,1,75,100,1,1,1,1,1,90,55,85,80,70},
+ {8,95,85,1,100,115,0,1,0,1,1,40,65,35,95,100},
+ {6,30,25,0,45,55,0,0,0,0,0,30,20,30,25,25},
+ {7,100,100,1,100,150,1,1,1,1,1,100,100,100,100,100}
 }};
 inline int compositionId(const Composition& current){for(size_t i=0;i<compositions.size();++i)if(current==compositions[i])return int(i)+1;return 0;}
 inline std::string encodeComposition(const Composition& value){std::string out="1";for(int x:value){out+=',';out+=std::to_string(x);}return out;}

@@ -18,11 +18,11 @@ inline int resolutionTier(int global,int custom,int manual,int pressure){
     const int requested=global==4?3:global==3?(manual?manual-1:custom):global;
     return std::max(0,std::clamp(requested,0,3)-std::clamp(pressure,0,2));
 }
-// Beta6's maximum 24x24 geometry is the Low baseline.
-inline int resolutionGrid(int tier){return std::array<int,4>{24,36,48,72}[std::clamp(tier,0,3)];}
+// Beta8 doubles each Beta7 linear artwork resolution.
+inline int resolutionGrid(int tier){return std::array<int,4>{48,72,96,144}[std::clamp(tier,0,3)];}
 // One cached run per group of identical horizontal pixels. Exact colors,
  // including partially transparent boundaries, are preserved.
-struct CoverRun{uint8_t x,y,length;uint32_t argb;};
+struct CoverRun{uint16_t x,y,length;uint32_t argb;};
 struct CoverLevel{int grid=0;std::vector<uint32_t> pixels;std::vector<CoverRun> runs;};
 inline CoverLevel coverLevel(std::span<const unsigned char> rgba,int dim,int tier){
     CoverLevel out;
@@ -41,7 +41,7 @@ inline CoverLevel coverLevel(std::span<const unsigned char> rgba,int dim,int tie
     for(int y=0;y<grid;++y)for(int x=0;x<grid;){
         const uint32_t color=out.pixels[size_t(y)*grid+x];int end=x+1;
         while(end<grid&&out.pixels[size_t(y)*grid+end]==color)++end;
-        if(color>>24)out.runs.push_back({uint8_t(x),uint8_t(y),uint8_t(end-x),color});
+        if(color>>24)out.runs.push_back({uint16_t(x),uint16_t(y),uint16_t(end-x),color});
         x=end;
     }
     return out;
@@ -65,6 +65,8 @@ struct CoverBlend{
         mix=std::min(1.f,mix+std::clamp(dt,0.f,.2f)*5.f);
     }
 };
+inline constexpr size_t quadBudget=32768;
+inline constexpr size_t batchBudget=4096;
 inline int spectrumBars(int s,int tier){return s<2?0:(s==2?12:20)+4*std::clamp(tier,0,3);}
 inline int bars(int s){return s<2?0:s==2?12:20;}
 inline float progress(int elapsed,int total){return total>0?unit(float(elapsed)/float(total)):0.f;}
