@@ -26,28 +26,6 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 [1.9.6 changelog](release-notes/v1.9.6.md)
 
-## 1.9.5 Stable
-
-- Android ARM64 native profile for Minecraft Bedrock 1.26.71.1, including Cinematic AFK View.
-- Pixel-preserving Minecraft-style lyric glow, correct effect layering and centered glow geometry.
-- Mixed-script timed lyric raster fixes, outline-budget fallback and reduced unnecessary font and renderer work.
-- Adaptive Modern UI default on supported Minecraft profiles for suitable devices.
-
-[1.9.5 changelog](release-notes/v1.9.5.md)
-
-## Cosmos — 1.9.4
-
-- **Realistic Aurora:** layered, world-space curtains with adjustable intensity, shape, depth, color and movement; Classic Aurora remains available.
-- **Astronomical sky:** catalog-based stars and constellations, adjustable observer coordinates and sky time, optional Milky Way and constellation labels.
-- **World-space atmosphere:** redesigned deep-space and meteor modes, with classic alternatives.
-- **Rendering refinements:** double-sided aurora visibility, improved curtain continuity, thinner constellation lines and more stable geometry selection during camera movement.
-
-- **Universal 3D Lyrics:** eight placement styles, live 25–400% Universal or independent First Person, Third Person Back and Third Person Front scaling. Legacy Placement is retired; existing configurations are migrated. Cinematic AFK scaling remains separate.
-
-These are simulated in-game visual effects, not a native volumetric shader or photographic sky survey. Appearance and performance depend on settings and device capability.
-
-[1.9.4 changelog](release-notes/v1.9.4.md)
-
 ## Installation
 
 1. Open the [official Stable downloads](https://github.com/TerserahGw/Aurelis-Lyra/releases/latest).
