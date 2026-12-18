@@ -17,6 +17,7 @@ struct Context {
     bool active=false,fresh=false,vocal=false;
     float energy=0,bass=0,tempo=0,density=0;
     unsigned sky=0;int pressure=0;
+    int remainingMs=-1,nextLyricMs=-1;
     Hologram holo=Hologram::None;
 };
 inline Context context(const lyra_cine_smart::Cue& cue,const lyra_music_signal::Sample& signal,uint64_t now,unsigned sky,int pressure){
@@ -25,6 +26,8 @@ inline Context context(const lyra_cine_smart::Cue& cue,const lyra_music_signal::
     c.tempo=c.fresh&&signal.tempoReady(now)?unit((signal.bpm-65.f)/110.f):0.f;
     c.density=c.vocal?unit(lyra_cine_smart::density(cue)/5.f):0.f;
     c.sky=sky&31u;c.pressure=std::clamp(pressure,0,2);
+    c.remainingMs=cue.trackDuration>0?int(std::clamp<int64_t>(int64_t(cue.trackDuration)-cue.elapsed,0,2147483647)):-1;
+    c.nextLyricMs=cue.timed&&cue.next>=cue.elapsed?int(std::clamp<int64_t>(int64_t(cue.next)-cue.elapsed,0,2147483647)):-1;
     c.holo=static_cast<Hologram>(std::clamp(cue.hologramStage,0,2));
     return c;
 }
@@ -58,7 +61,9 @@ inline float shotBias(const Context& c,int shot,int mood,Phase phase){
     return std::clamp(score,-3.f,4.5f);
 }
 inline bool specialCut(const Context& c,int used,uint64_t age,uint64_t duration){
-    return c.active&&c.holo!=Hologram::None&&int(c.holo)!=used&&c.density<.55f&&
+    return c.active&&c.holo!=Hologram::None&&int(c.holo)!=used&&!c.vocal&&
+           (c.nextLyricMs<0||c.nextLyricMs>=1200)&&
+           (c.holo!=Hologram::Outro||c.remainingMs>=3500)&&
            age>=6500&&duration>age&&duration-age>=3000;
 }
 struct Look {float dolly=1.f,roll=1.f,framing=1.f,aim=0.f;};
@@ -92,7 +97,29 @@ inline float lyricMotionGain(int shot,const lyra_cine_smart::Cue& cue,int pressu
     const float rapid=(shot==35||shot==39||shot==17)?.12f:0.f;
     return std::clamp(1.f-.32f*dense-rapid-.12f*std::clamp(pressure,0,2),.35f,1.f);
 }
+// Brief inter-word gaps should not make a persistent card bob or pulse.
+struct VocalEnvelope {
+    float value=0.f,hold=0.f;
+    float update(bool vocal,float dt){
+        dt=std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f);
+        hold=vocal?.35f:std::max(0.f,hold-dt);
+        const bool focus=vocal||hold>0.f;
+        value+=(float(focus)-value)*(1.f-std::exp(-dt*(focus?8.f:3.f)));
+        return value;
+    }
+};
 struct CardLayout{float x=0,y=0,size=1.f;};
+struct CardLayoutBlend{
+    CardLayout current{};
+    CardLayout update(CardLayout target,float dt,bool adaptive){
+        if(!adaptive){current={};return current;}
+        const float w=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)*5.f);
+        current.x+=(target.x-current.x)*w;
+        current.y+=(target.y-current.y)*w;
+        current.size+=(target.size-current.size)*w;
+        return current;
+    }
+};
 inline CardLayout cardLayout(float vocal,int shot,float progress,bool adaptive){
     if(!adaptive)return {};
     vocal=unit(vocal);progress=unit(progress);

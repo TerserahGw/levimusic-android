@@ -101,6 +101,9 @@ struct ShotMemory {
   int best=-1;float bestScore=-std::numeric_limits<float>::infinity();
   for(int i=0;i<lyra_cine::shotCount;++i){
    if(i==previous)continue;
+   bool tooRecent=false;
+   for(int age=0;age<3;++age)if(recent[(cursor-1-age+int(recent.size()))%int(recent.size())]==i){tooRecent=true;break;}
+   if(tooRecent)continue;
    const int family=lyra_cine::family(i);
    float score=(family==preferred?2.4f:0.f)+moodShotBias(mood,i,phase)+lyra_cine_v2::shotBias(context,i,mood,phase);
    for(int j=0;j<int(recent.size());++j)if(recent[j]==i){

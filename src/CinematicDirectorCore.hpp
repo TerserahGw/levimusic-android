@@ -37,8 +37,8 @@ public:
   const bool seek=story_.last&&(int64_t(c.elapsed)+250<story_.position||int64_t(c.elapsed)-story_.position>2500);
   story_.update(c,now);
   const int family=story_.family(c);
-  if(initial||seek){latch_.reset(lyra_cine::family(currentShot),now);return -1;}
-  if(lyra_cine_v2::specialCut(context,usedHologram_,age,duration)){usedHologram_=int(context.holo);return lyra_cine_v2::family(context,family);}
+  if(initial||seek){if(seek)usedHologram_=0;latch_.reset(lyra_cine::family(currentShot),now);return -1;}
+  if(lyra_cine_v2::specialCut(context,usedHologram_,age,duration)){return lyra_cine_v2::family(context,family);}
   const int stable=latch_.update(family,now);
   return lyra_cine_smart::adaptiveCut(c,age,duration,lyra_cine::family(currentShot),stable)?stable:-1;
  }
@@ -61,8 +61,13 @@ public:
   if(d.intelligent)story_.update(effective,now);
   else resetStory();
   d.phase=story_.phase;
-  const auto context=d.intelligent?lyra_cine_v2::context(effective,signal,now,s.sky,s.pressure):lyra_cine_v2::Context{};
-  if(context.holo!=lyra_cine_v2::Hologram::None)usedHologram_=int(context.holo);
+  auto context=d.intelligent?lyra_cine_v2::context(effective,signal,now,s.sky,s.pressure):lyra_cine_v2::Context{};
+  // Consume a staging opportunity only when selecting a new shot.
+  // Subsequent shots during the same card window return to normal scoring.
+  if(context.holo!=lyra_cine_v2::Hologram::None){
+   if(int(context.holo)==usedHologram_)context.holo=lyra_cine_v2::Hologram::None;
+   else usedHologram_=int(context.holo);
+  }
   d.family=s.preferred>=0?s.preferred:(d.intelligent?lyra_cine_v2::family(context,story_.family(effective)):lyra_cine_smart::preferredFamily(effective));
   d.timeline=d.intelligent?plan(effective,signal,now,d.family):Timeline{};
   if(d.timeline.beat>=0&&s.audioAware){

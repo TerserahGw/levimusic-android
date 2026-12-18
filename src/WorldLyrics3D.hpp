@@ -2541,7 +2541,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
 inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     if(!installed.load()||!profile||!valid(renderer)||!valid(ctx))return;
     if(native26703Active.load()&&!currentPose26703(view,now))return;
-    struct State{lyra_world_music::Reveal reveal;lyra_world_music::Detail detail;lyra_world_music::CoverBlend coverBlend;HoloCue cue;std::shared_ptr<const HoloCover> cover;std::vector<Pixel> title,artist;Vec3 anchor{};CameraBasis orientation{};uintptr_t world=0,actor=0;int64_t last=0;bool anchored=false;float vocalMix=0.f,coverMix=0.f;lm_lyrics_fx::Color primary{},accent{};bool paletteReady=false;std::array<float,3> band{};};
+    struct State{lyra_world_music::Reveal reveal;lyra_world_music::Detail detail;lyra_world_music::CoverBlend coverBlend;lyra_cine_v2::VocalEnvelope vocal;lyra_cine_v2::CardLayoutBlend layoutBlend;HoloCue cue;std::shared_ptr<const HoloCover> cover;std::vector<Pixel> title,artist;Vec3 anchor{};CameraBasis orientation{};uintptr_t world=0,actor=0;int64_t last=0;bool anchored=false;float vocalMix=0.f,coverMix=0.f;lm_lyrics_fx::Color primary{},accent{};bool paletteReady=false;std::array<float,3> band{};};
     static thread_local State st;
     if(!holoEnabled.load()){if(st.last)st=State{};return;}
     auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
@@ -2555,7 +2555,7 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
         if(st.cue.track!=holoCue.track||st.cue.title!=holoCue.title||st.cue.artist!=holoCue.artist){
             auto title=latinDisplay(holoCue.title),artist=latinDisplay(holoCue.artist);
             title=title.substr(0,26);artist=artist.substr(0,20);
-            st.title=glyphs(title.empty()?"NOW PLAYING":title);st.artist=glyphs(artist);st.anchored=false;
+            st.vocal={};st.layoutBlend={};st.title=glyphs(title.empty()?"NOW PLAYING":title);st.artist=glyphs(artist);st.anchored=false;
         }
         if(st.cue.art!=holoCue.art){st.cover.reset();st.coverMix=0.f;st.coverBlend={};}
         if(holoCue.art&&!st.cover)for(const auto& entry:holoCovers)if(entry.first==holoCue.art){st.cover=entry.second;break;}
@@ -2563,11 +2563,11 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     }}
     const bool fresh=st.cue.time&&now>=st.cue.time&&now-st.cue.time<1800;
     float alpha=st.reveal.update(st.cue.track,fresh&&st.cue.playing,holoAlways.load(),holoIntro.load(),st.cue.vocal,st.cue.elapsed,st.cue.total,holoDuration.load(),dt);
-    if(alpha<.005f){st.anchored=false;return;}
+    if(alpha<.005f){st.anchored=false;st.vocal={};st.layoutBlend={};return;}
     if(lyra_camera::trackTransitionVisible())return;
     alpha*=holoOpacity.load()*.01f;
-    // During vocals a persistent card shifts to the upper side and dims.
-    st.vocalMix=lyra_world_music::approach(st.vocalMix,st.cue.vocal?1.f:0.f,dt,7.f);
+    // During vocals a persistent card moves away from the lyric lane and dims.
+    st.vocalMix=st.vocal.update(fresh&&st.cue.vocal,dt);
     alpha*=1.f-.38f*st.vocalMix;
     const int wanted=std::max(0,std::clamp(st.cue.tier,0,3)-effectivePressure());
     const int resolution=st.detail.update(wanted,dt);
@@ -2583,7 +2583,7 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
         if(magnitude2(p-cam)<100.f&&magnitude2(fwd)>.9f&&magnitude2(fwd)<1.1f&&magnitude2(up)>.9f&&magnitude2(up)<1.1f&&std::abs(dot(fwd,up))<.05f){visualCam=p;basis={fwd,normalized(cross(fwd,up)),up};}
     }
     const bool autoCine=cinematic.valid&&lyra_camera::get("cineDirector")&&lyra_camera::get("cineStyle")==0&&lyra_camera::get("cineAdaptiveComposition")&&!holoStay.load();
-    const auto layout=lyra_cine_v2::cardLayout(st.vocalMix,cinematic.shot,cinematic.shotProgress,autoCine);
+    const auto layout=st.layoutBlend.update(lyra_cine_v2::cardLayout(st.vocalMix,cinematic.shot,cinematic.shotProgress,autoCine),dt,autoCine);
     if(autoCine)scale*=layout.size;
     const Vec3 desired=visualCam+basis.forward*dist+basis.up*(holoHeight.load()*.1f+layout.y*dist)+basis.right*(autoCine?layout.x*dist:st.vocalMix*dist*.26f);
     if(!st.anchored||!holoStay.load()){

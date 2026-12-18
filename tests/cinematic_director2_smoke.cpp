@@ -15,6 +15,9 @@ int main(){
  auto intro=context(cue,s,1050,1,0);assert(intro.fresh&&intro.holo==Hologram::Intro&&family(intro,2)==1);
  assert(shotBias(intro,37,0,Phase::Intro)>shotBias(intro,32,0,Phase::Intro));
  assert(!specialCut(intro,0,5000,40000)&&specialCut(intro,0,7000,40000)&&!specialCut(intro,1,7000,40000));
+ auto imminent=intro;imminent.nextLyricMs=400;assert(!specialCut(imminent,0,7000,40000));
+ auto end=intro;end.holo=Hologram::Outro;end.remainingMs=2000;assert(!specialCut(end,0,7000,40000));
+ end.remainingMs=6000;assert(specialCut(end,0,7000,40000));end.vocal=true;assert(!specialCut(end,0,7000,40000));
  cue.hologramStage=0;cue.vocal=true;cue.timed=true;cue.localDensity=6;
  const auto dense=context(cue,s,1050,1,0);assert(family(dense,3)==1);
  assert(shotBias(dense,33,0,Phase::Dense)>shotBias(dense,39,0,Phase::Dense));
@@ -24,10 +27,36 @@ int main(){
  assert(lyricMotionGain(39,cue,2)<lyricMotionGain(32,cue,0));
  const auto card=cardLayout(1,37,.5f,true);assert(card.y<0.f&&card.size<1.f);
  assert(cardLayout(1,37,.5f,false).size==1.f);
+ VocalEnvelope envelope;
+ for(int i=0;i<60;++i)envelope.update(true,.016f);
+ const float sustained=envelope.value;
+ for(int i=0;i<15;++i)envelope.update(false,.016f);
+ assert(envelope.value>=sustained);
+ for(int i=0;i<90;++i)envelope.update(false,.016f);
+ assert(envelope.value<.06f);
+ CardLayoutBlend layout;
+ const auto first=layout.update(card,.016f,true);assert(first.y<0&&first.y>card.y);
+ for(int i=0;i<90;++i)layout.update(card,.016f,true);
+ assert(std::abs(layout.current.y-card.y)<.001f);
+ const auto exit=layout.update({},.016f,true);assert(exit.y<0&&exit.y>card.y);
+ assert(layout.update(card,.016f,false).size==1.f);
+ lyra_cine_intel::ShotMemory memory;
+ uint32_t historySeed=456;int previous=-1;
+ std::array<int,3> last{{-1,-1,-1}};
+ for(int i=0;i<200;++i){
+  const int shot=memory.select(historySeed,1,Phase::Intro,false,previous,3,intro);
+  for(int recent:last)assert(shot!=recent);
+  last[i%3]=shot;previous=shot;
+ }
  lyra_cine_intel::DirectorCore dir;lyra_cine_intel::Settings settings;settings.group=0;settings.sky=1;
  cue={};cue.elapsed=2000;cue.trackDuration=120000;cue.hologramStage=1;
  uint32_t seed=123;auto decision=dir.choose(seed,cue,s,1050,-1,settings);
  assert(decision.shot==36||decision.shot==37);
+ for(int i=0;i<4;++i) {
+  cue.elapsed+=300;
+  decision=dir.choose(seed,cue,s,1050+300*(i+1),decision.shot,settings);
+  assert(decision.shot>=0&&decision.shot<lyra_cine::shotCount);
+ }
  settings.group=4;decision=dir.choose(seed,cue,s,1050,decision.shot,settings);
  assert(!decision.intelligent&&lyra_cine::family(decision.shot)==3);
  for(int shot=32;shot<40;++shot){
