@@ -1,4 +1,4 @@
-# Aurelis Lyra — Feature Guide (1.9.5)
+# Aurelis Lyra — Feature Guide (1.9.6)
 
 Lyra is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
 
@@ -87,6 +87,14 @@ Settings, playlists and histories are stored locally. Keep backups before updati
 - Incremental terrain/water cache and atmosphere director fade for enclosure and underwater evidence; unknown or stale evidence falls back to neutral. Optional Manual / Adaptive / Hybrid PCM reaction with per-effect response, energy-based scene selection and lyric visibility protection. Energy/lyric timing are estimates, not source-separated vocal/chorus detection. Twin Spectrum, Energy Field and Pulse Wavefront ground styles; optional Capsule Music Glow.
 - The aurora is simulated geometry, not a true volumetric shader. Actual in-game rendering, depth behavior, frame pacing and native sky/time-of-day integration require separate verification; no time-of-day adaptation is claimed.
 - Capsule line splitting preserves UTF-8 offsets for karaoke and estimates untimed part transitions by codepoint count, rather than UTF-8 byte count.
+
+## Resonance (1.9.6)
+
+- Modern UI Glass Evolution offers Ambient, Frosted and Light Glass; Frosted has fixed 75% backdrop opacity, and Light has an adjustable backdrop (0% opacity by default). Availability adapts to quality and compositing capability.
+- Shared Resonance audio signals drive celestial, living environment and ground styles. Holographic Now Playing artwork uses adaptive 48/72/96/144-pixel grids according to visual quality.
+- Expressive 3D Lyrics and Cinematic Director 2.0 refine music-aware presentation; cinematic mode remains experimental and off by default on the exact supported profiles.
+- Universal Keybind 2.0 exposes 48 actions in Classic and Modern settings. Defaults: O (open/close), U (search), J/K/L (previous/play-pause/next), H (HUD); the remaining 42 are unbound. Physical key support depends on the launcher and Android input delivery.
+- Adaptive Device remains on by default; resource usage and runtime appearance depend on the device and settings.
 
 ## 1.9.5
 
