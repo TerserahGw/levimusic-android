@@ -23,6 +23,27 @@ int main(){
     assert(resolutionTier(4,0,0,2)==1);
     assert(resolutionGrid(0)==24&&resolutionGrid(1)==36&&resolutionGrid(2)==48&&resolutionGrid(3)==72);
     assert(resolutionGrid(3)*resolutionGrid(3)+2400+spectrumBars(3,3)+32<8192);
+    // One solid row becomes one run, without altering the 72x72 grid.
+    std::vector<unsigned char> solid(96*96*4,255);
+    const auto hi=coverLevel(solid,96,3);
+    assert(hi.grid==72&&hi.pixels.size()==5184&&hi.runs.size()==72);
+    for(const auto& r:hi.runs)assert(r.length==72&&r.argb==0xffffffff);
+    std::vector<unsigned char> transparent(96*96*4,0);
+    assert(coverLevel(transparent,96,3).runs.empty());
+    assert(coverLevel(transparent,0,0).grid==0);
+    // A transparent black sample does not darken neighboring red ink.
+    for(size_t i=0;i<96*96;i+=2){transparent[4*i]=255;transparent[4*i+3]=255;}
+    const auto low=coverLevel(transparent,96,0);
+    assert((low.pixels[0]&0xffffff)==0xff0000&&(low.pixels[0]>>24)==128);
+    assert(blendArgb(0,0xffff0000,.5f)==0x80ff0000);
+    assert(blendArgb(0xffff0000,0xff0000ff,1.f)==0xff0000ff);
+    CoverBlend blend;blend.update(0,.016f);assert(blend.mix==1.f);
+    blend.update(3,.016f);assert(blend.previous==0&&blend.level==3&&blend.mix<1.f);
+    blend.update(3,.2f);assert(blend.mix==1.f);
+    blend.update(0,.016f);assert(blend.level==0&&blend.previous==3);
+    const auto motion=lyra_expressive::approach({},sample(5,0,0,1,1,1,1,1,1),16,95);
+    assert(motion.scale>1.f&&motion.scale<1.15f);
+    assert(lyra_expressive::approach(motion,{},16,220).scale<motion.scale);
     Detail d;assert(d.update(3,.1f)==3);assert(d.update(0,.1f)==0);
     for(int i=0;i<5;++i)assert(d.update(3,.2f)==0);
     assert(d.update(3,.2f)==1);

@@ -3,6 +3,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <span>
+#include <vector>
 namespace lyra_world_music {
 inline float unit(float x){return std::clamp(std::isfinite(x)?x:0.f,0.f,1.f);}
 inline float approach(float x,float target,float dt,float speed){
@@ -18,6 +20,51 @@ inline int resolutionTier(int global,int custom,int manual,int pressure){
 }
 // Beta6's maximum 24x24 geometry is the Low baseline.
 inline int resolutionGrid(int tier){return std::array<int,4>{24,36,48,72}[std::clamp(tier,0,3)];}
+// One cached run per group of identical horizontal pixels. Exact colors,
+ // including partially transparent boundaries, are preserved.
+struct CoverRun{uint8_t x,y,length;uint32_t argb;};
+struct CoverLevel{int grid=0;std::vector<uint32_t> pixels;std::vector<CoverRun> runs;};
+inline CoverLevel coverLevel(std::span<const unsigned char> rgba,int dim,int tier){
+    CoverLevel out;
+    if(dim<=0||dim>512||rgba.size()!=size_t(dim)*dim*4)return out;
+    const int grid=resolutionGrid(tier);out.grid=grid;out.pixels.resize(size_t(grid)*grid);
+    for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
+        uint64_t r=0,g=0,b=0,a=0,n=0;
+        // Alpha-weighted RGB avoids dark borders around rounded covers.
+        for(int j=y*dim/grid;j<std::max(y*dim/grid+1,(y+1)*dim/grid);++j)
+            for(int i=x*dim/grid;i<std::max(x*dim/grid+1,(x+1)*dim/grid);++i){
+                const size_t k=(size_t(j)*dim+i)*4;const unsigned w=rgba[k+3];
+                r+=rgba[k]*w;g+=rgba[k+1]*w;b+=rgba[k+2]*w;a+=w;++n;
+            }
+        out.pixels[size_t(y)*grid+x]=a?uint32_t(((a+n/2)/n<<24)|((r+a/2)/a<<16)|((g+a/2)/a<<8)|((b+a/2)/a)):0;
+    }
+    for(int y=0;y<grid;++y)for(int x=0;x<grid;){
+        const uint32_t color=out.pixels[size_t(y)*grid+x];int end=x+1;
+        while(end<grid&&out.pixels[size_t(y)*grid+end]==color)++end;
+        if(color>>24)out.runs.push_back({uint8_t(x),uint8_t(y),uint8_t(end-x),color});
+        x=end;
+    }
+    return out;
+}
+inline uint32_t blendArgb(uint32_t a,uint32_t b,float t){
+    t=unit(t);const float aa=float(a>>24),ba=float(b>>24),alpha=aa+(ba-aa)*t;
+    if(alpha<.5f)return 0;
+    uint32_t out=uint32_t(std::clamp(std::round(alpha),0.f,255.f))<<24;
+    for(int shift:{0,8,16}){
+        const float ca=float((a>>shift)&255),cb=float((b>>shift)&255);
+        out|=uint32_t(std::clamp(std::round((ca*aa*(1.f-t)+cb*ba*t)/alpha),0.f,255.f))<<shift;
+    }
+    return out;
+}
+struct CoverBlend{
+    int level=-1,previous=-1;float mix=1.f;
+    void update(int next,float dt){
+        next=std::clamp(next,0,3);
+        if(level<0){level=previous=next;mix=1.f;}
+        else if(level!=next){previous=level;level=next;mix=0.f;}
+        mix=std::min(1.f,mix+std::clamp(dt,0.f,.2f)*5.f);
+    }
+};
 inline int spectrumBars(int s,int tier){return s<2?0:(s==2?12:20)+4*std::clamp(tier,0,3);}
 inline int bars(int s){return s<2?0:s==2?12:20;}
 inline float progress(int elapsed,int total){return total>0?unit(float(elapsed)/float(total)):0.f;}

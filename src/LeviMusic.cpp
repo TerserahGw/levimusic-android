@@ -498,18 +498,34 @@ lm_world3d::HoloTextPtr shapeHoloText(JNIEnv* env,std::string_view value,int tie
     const float step=std::max(width/maxCols,(yMax-yMin)/maxRows);
     const int cols=std::clamp(int(std::ceil(width/step)),1,maxCols),rows=std::clamp(int(std::ceil((yMax-yMin)/step)),1,maxRows);
     std::vector<uint8_t> cells(size_t(maxCols)*maxRows);
+    std::vector<float> coverage(tier>0?cells.size():0,0.f);
     float cursor=0.f;
     for(const auto& mesh:meshes){
         for(const auto& pixel:mesh.pixels){
             const float px=cursor+(pixel.x+mesh.width*.5f)*mesh.scale,py=(pixel.y-1.f)*mesh.scale-yMin;
             const int x0=std::clamp(int(std::floor(px/step)),0,cols-1),x1=std::clamp(int(std::floor((px+mesh.scale*.8f)/step)),x0,cols-1);
             const int y0=std::clamp(int(std::floor(py/step)),0,rows-1),y1=std::clamp(int(std::floor((py+mesh.scale*.8f)/step)),y0,rows-1);
-            if(pixel.coverage<40)continue;
-            const uint8_t ink=tier==0?(pixel.coverage>=150?255:160):uint8_t(std::max(64,int(pixel.coverage)/32*32));
-            for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x)cells[size_t(y)*maxCols+x]=std::max(cells[size_t(y)*maxCols+x],ink);
+            if(pixel.coverage<20)continue;
+            if(tier==0){
+                if(pixel.coverage<40)continue;
+                const uint8_t ink=pixel.coverage>=150?255:160;
+                for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x)cells[size_t(y)*maxCols+x]=std::max(cells[size_t(y)*maxCols+x],ink);
+            }else{
+                // Integrate source glyph coverage over the target cell rather
+                // than inflating every touched pixel to a full opaque block.
+                const float right=px+mesh.scale*.98f,top=py+mesh.scale*.98f;
+                const int ex=std::clamp(int(std::floor(right/step)),x0,cols-1),ey=std::clamp(int(std::floor(top/step)),y0,rows-1);
+                for(int y=y0;y<=ey;++y)for(int x=x0;x<=ex;++x){
+                    const float w=std::max(0.f,std::min(right,(x+1)*step)-std::max(px,x*step));
+                    const float h=std::max(0.f,std::min(top,(y+1)*step)-std::max(py,y*step));
+                    auto& dst=coverage[size_t(y)*maxCols+x];dst=std::min(255.f,dst+float(pixel.coverage)*w*h/(step*step));
+                }
+            }
         }
         cursor+=mesh.width*mesh.scale+.03f;
     }
+    if(tier>0)for(size_t i=0;i<cells.size();++i)
+        cells[i]=uint8_t(std::clamp(int(std::round(coverage[i]/16.f))*16,0,255));
     auto shape=std::make_shared<lm_world3d::HoloText>();shape->width=float(cols);shape->height=float(rows);
     shape->runs.reserve(256);
     for(int y=0;y<rows;++y)for(int x=0;x<cols;){
@@ -6938,16 +6954,25 @@ private:
                 const float textDt=textStamp?std::clamp(float(visualNow-textStamp)*.001f,0.f,.2f):.016f;
                 textStamp=visualNow;
                 const int textTier=textDetail.update(std::max(0,tier-lm_world3d::effectivePressure()),textDt);
-                struct HoloTextCache {std::string title,artist;int tier=-1;lm_world3d::HoloTextPtr titleMesh,artistMesh;};
+                struct HoloTextCache {
+                    std::string title,artist;
+                    std::array<lm_world3d::HoloTextPtr,4> titleMesh{},artistMesh{};
+                    std::array<bool,4> ready{};
+                };
                 static thread_local HoloTextCache cache;
-                if(cache.title!=title||cache.artist!=artist||cache.tier!=textTier){
-                    cache={title,artist,textTier,{},{}};
+                if(cache.title!=title||cache.artist!=artist){cache={};cache.title=title;cache.artist=artist;}
+                const size_t level=size_t(textTier);
+                if(!cache.ready[level]){
                     if(textTier>0||std::any_of(title.begin(),title.end(),[](unsigned char c){return c>=128;})||std::any_of(artist.begin(),artist.end(),[](unsigned char c){return c>=128;})){
                         EnvScope scope(vm_);
-                        if(scope){cache.titleMesh=shapeHoloText(scope.env,title,textTier);cache.artistMesh=shapeHoloText(scope.env,artist,textTier);}
-                    }
+                        if(scope){
+                            cache.titleMesh[level]=shapeHoloText(scope.env,title,textTier);
+                            cache.artistMesh[level]=shapeHoloText(scope.env,artist,textTier);
+                            cache.ready[level]=true;
+                        }
+                    }else cache.ready[level]=true;
                 }
-                lm_world3d::publishHolo(worldTrack,title,artist,paletteKey,elapsed,total,playing,vocal==1,tier,cache.titleMesh,cache.artistMesh);
+                lm_world3d::publishHolo(worldTrack,title,artist,paletteKey,elapsed,total,playing,vocal==1,tier,cache.titleMesh[level],cache.artistMesh[level]);
             }
             lm_world3d::ambientVocal=playing?vocal:-1;lm_world3d::ambientSongPosition=elapsed;lm_world3d::ambientSongDuration=total;
             if(playing&&!worldTrack.empty())lm_world3d::ambientTrackKey=lyra_atmosphere::trackKey(worldTrack);
