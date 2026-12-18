@@ -19,6 +19,24 @@ inline int resolutionTier(int global,int custom,int manual,int pressure){
     return std::max(0,std::clamp(requested,0,3)-std::clamp(pressure,0,2));
 }
 // Beta8 doubles each Beta7 linear artwork resolution.
+inline constexpr int coverThumbnailDimension=96,coverSourceDimension=192;
+// HD decoding is only required for the pinned track with no cached HD cover.
+inline bool needsHdCover(uint64_t key,uint64_t pinned,bool known){return key!=0&&key==pinned&&!known;}
+inline std::vector<unsigned char> thumbnail(std::span<const unsigned char> rgba,int dim){
+    if(dim!=coverSourceDimension||rgba.size()!=size_t(dim)*dim*4)return {};
+    std::vector<unsigned char> out(size_t(coverThumbnailDimension)*coverThumbnailDimension*4);
+    for(int y=0;y<coverThumbnailDimension;++y)for(int x=0;x<coverThumbnailDimension;++x){
+        unsigned a=0;std::array<unsigned,3> rgb{};
+        for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
+            const size_t i=(size_t(y*2+dy)*dim+x*2+dx)*4;const unsigned weight=rgba[i+3];a+=weight;
+            for(int ch=0;ch<3;++ch)rgb[ch]+=unsigned(rgba[i+ch])*weight;
+        }
+        const size_t index=(size_t(y)*coverThumbnailDimension+x)*4;
+        for(int ch=0;ch<3;++ch)out[index+ch]=a?static_cast<unsigned char>((rgb[ch]+a/2)/a):0;
+        out[index+3]=static_cast<unsigned char>((a+2)/4);
+    }
+    return out;
+}
 inline int resolutionGrid(int tier){return std::array<int,4>{48,72,96,144}[std::clamp(tier,0,3)];}
 // One cached run per group of identical horizontal pixels. Exact colors,
  // including partially transparent boundaries, are preserved.
@@ -127,11 +145,11 @@ struct Reveal{
     uint64_t track=0;float age=0,alpha=0;bool vocalStarted=false;
     int lastPosition=-1;
     float update(uint64_t key,bool playing,bool always,bool intro,bool vocal,int elapsed,int total,int seconds,float dt){
-        dt=std::clamp(dt,0.f,.2f);
+        dt=std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f);
         const int window=1000*std::clamp(seconds,1,20);
         // Restart only on a new song or a genuine jump to its beginning.
-        const bool restarted=key==track&&key&&lastPosition>=window+2500&&elapsed>=0&&elapsed<1000;
-        if(key!=track||restarted){track=key;age=0;alpha=0;vocalStarted=false;}
+        const bool restarted=key==track&&key&&lastPosition>=2500&&elapsed>=0&&elapsed<1000&&lastPosition-elapsed>=2000;
+        if(key!=track||restarted){track=key;age=0;alpha=0;vocalStarted=false;lastPosition=-1;}
         if(playing){age+=dt;vocalStarted=vocalStarted||vocal;lastPosition=elapsed;}
         bool outro=intro&&total>=3000&&elapsed>=0&&elapsed<=total&&total-elapsed<=1800;
         bool opening=intro&&elapsed>=0&&elapsed<window&&age<float(std::clamp(seconds,1,20))&&!vocalStarted;

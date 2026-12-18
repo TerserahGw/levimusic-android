@@ -100,13 +100,18 @@ inline bool knownHoloCover(std::string_view key){
     for(const auto& entry:holoCovers)if(entry.first==id&&entry.second)return true;
     return false;
 }
+inline bool needsHoloCover(std::string_view key){
+    const auto id=holoKey(key);std::lock_guard lock(holoMutex);
+    const bool known=std::any_of(holoCovers.begin(),holoCovers.end(),[&](const auto& e){return e.first==id&&bool(e.second);});
+    return lyra_world_music::needsHdCover(id,holoPinnedArt,known);
+}
 inline void rememberHoloCover(std::string_view key,const std::vector<unsigned char>& rgba,int dim){
-    if(key.empty()||dim<24||rgba.size()!=size_t(dim)*dim*4)return;
-    if(dim>512||knownHoloCover(key))return;
+    if(dim!=lyra_world_music::coverSourceDimension||rgba.size()!=size_t(dim)*dim*4||!needsHoloCover(key))return;
     auto cover=std::make_shared<HoloCover>();
     for(int level=0;level<4;++level)cover->levels[size_t(level)]=lyra_world_music::coverLevel(rgba,dim,level);
     std::lock_guard lock(holoMutex);const auto id=holoKey(key);
-    for(auto& entry:holoCovers)if(entry.first==id){entry.second=std::move(cover);return;}
+    if(id!=holoPinnedArt)return;
+    for(auto& entry:holoCovers)if(entry.first==id&&entry.second)return;
     for(size_t i=0;i<holoCovers.size();++i){
         auto& entry=holoCovers[holoCoverCursor++%holoCovers.size()];
         if(entry.first&&entry.first==holoPinnedArt)continue;
@@ -2602,12 +2607,13 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     }
     const float d2=magnitude2(st.anchor-visualCam);if(d2>36.f*36.f||dot(st.anchor-visualCam,basis.forward)<.3f)return;
     alpha*=1.f-lyra_world_music::unit((std::sqrt(d2)-24.f)/12.f);
+    if(alpha<.005f)return;
     if(!holoFacing.load()&&!autoCine)basis=st.orientation;
     const Vec3 center=st.anchor-cam;
     resolveMaterial(now);if(!material)return;
     struct Quad{float x,y,w,h,z;lm_lyrics_fx::Color color;float a;};
     static thread_local std::array<Quad,lyra_world_music::quadBudget> quads{};size_t count=0;
-    auto rect=[&](float x,float y,float w,float h,float z,lm_lyrics_fx::Color c,float a){if(count<quads.size()&&a>.002f)quads[count++]={x,y,w,h,z,c,a*alpha};};
+    auto rect=[&](float x,float y,float w,float h,float z,lm_lyrics_fx::Color c,float a){const float opacity=a*alpha;if(count<quads.size()&&opacity>.002f&&w>0.f&&h>0.f)quads[count++]={x,y,w,h,z,c,opacity};};
     const auto wantAccent=lm_lyrics_fx::fromArgb(lyricCoverColors[2].load());
     const auto wantPrimary=lm_lyrics_fx::fromArgb(lyricCoverColors[0].load());
     if(!st.paletteReady){st.accent=wantAccent;st.primary=wantPrimary;st.paletteReady=true;}

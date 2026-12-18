@@ -9,6 +9,9 @@ int main(){
  assert(hologramIntent(true,true,true,false,2000,60000,5)==Hologram::Intro);
  assert(hologramIntent(true,true,true,true,2000,60000,5)==Hologram::None);
  assert(hologramIntent(true,true,true,false,52000,60000,5)==Hologram::Outro);
+ assert(hologramIntent(true,true,true,false,52000,60000,5,1)==Hologram::None);
+ assert(hologramIntent(true,true,true,false,2000,60000,5,1)==Hologram::Intro);
+ assert(hologramIntent(true,true,true,false,2000,60000,5,2)==Hologram::None);
  assert(hologramIntent(true,true,false,false,52000,60000,5)==Hologram::None);
  lyra_music_signal::Sample s{.9f,.5f,.3f,.8f,.85f,140.f,.9f,1,1000,1000,true};
  Cue cue;cue.elapsed=1000;cue.trackDuration=60000;cue.audioValid=true;cue.energy=.85f;cue.hologramStage=1;

@@ -1748,7 +1748,7 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,cons
     if(localBytes.empty()&&(url.rfind("https://",0)!=0 || url.size()>2048))return false;
     const std::string raw=localBytes.empty()?getHttp(env,url):localBytes;
     if(raw.empty() || raw.size()>750000)return false;
-    const int dimension=192;
+    const int dimension=lm_world3d::needsHoloCover(url)?lyra_world_music::coverSourceDimension:lyra_world_music::coverThumbnailDimension;
     jbyteArray bytes=env->NewByteArray(static_cast<jsize>(raw.size()));
     if(!bytes)return false;
     env->SetByteArrayRegion(bytes,0,static_cast<jsize>(raw.size()),reinterpret_cast<const jbyte*>(raw.data()));
@@ -1787,7 +1787,7 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,cons
         // Preloader images have no clip-path primitive. Bake smooth rounded
         // corners into the registered cover so large 1:1 artwork remains clean.
         if(okay){
-            constexpr float radius=22.f;
+            const float radius=dimension*(22.f/192.f);
             for(int y=0;y<dimension;++y)for(int x=0;x<dimension;++x){
                 const float dx=x<radius?radius-x:(x>dimension-1-radius?x-(dimension-1-radius):0.f);
                 const float dy=y<radius?radius-y:(y>dimension-1-radius?y-(dimension-1-radius):0.f);
@@ -1804,13 +1804,11 @@ bool registerCover(JNIEnv* env,const std::string& url,const std::string& id,cons
     if(bmp)env->DeleteLocalRef(bmp);
     if(okay){
         // Preserve the existing 96x96 palette/UI contract; only the hologram uses the 192px source.
-        lm_world3d::rememberHoloCover(url,rgba,dimension);
-        std::vector<unsigned char> small(96*96*4);
-        for(int y=0;y<96;++y)for(int x=0;x<96;++x)for(int ch=0;ch<4;++ch){
-            unsigned sum=0;for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx)sum+=rgba[(size_t(y*2+dy)*dimension+x*2+dx)*4+ch];
-            small[(size_t(y)*96+x)*4+ch]=static_cast<unsigned char>((sum+2)/4);
+        if(dimension==lyra_world_music::coverSourceDimension){
+            lm_world3d::rememberHoloCover(url,rgba,dimension);
+            rgba=lyra_world_music::thumbnail(rgba,dimension);
         }
-        lm_oreui::rememberPalette(url,small);rgba=std::move(small);
+        lm_oreui::rememberPalette(url,rgba);
     }
     // Palette-only extraction is independent of launcher texture slots.
     return okay && (id.empty()||pl::modmenu::registerImage(id,rgba,96,96));
@@ -7039,7 +7037,7 @@ private:
                     letter.alpha=std::clamp(float(elapsed-item.ms)/180.f,0.f,1.f)*std::clamp(float(cue.end-elapsed)/180.f,0.f,1.f)*hudVisibility;
                 }
             }
-            cue.hologramStage=int(lyra_cine_v2::hologramIntent(lm_world3d::holoEnabled.load()&&lm_world3d::holoCinematicMode.load()!=2,lm_world3d::holoIntro.load(),playing,cue.vocal,elapsed,total,lm_world3d::holoDuration.load()));
+            cue.hologramStage=int(lyra_cine_v2::hologramIntent(lm_world3d::holoEnabled.load(),lm_world3d::holoIntro.load(),playing,cue.vocal,elapsed,total,lm_world3d::holoDuration.load(),lm_world3d::holoCinematicMode.load()));
             lyra_camera::setCue(cue,std::move(letter));
         }
         const int season=lm_world3d::activeSeason();
@@ -8311,6 +8309,7 @@ private:
             }
 #if defined(LEVI_STANDALONE)
             update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?("Embedded "+(player.embedded()?player.backend():std::string("MediaPlayer"))+" streaming"):"Aurelis API fallback streaming");
+            lm_world3d::pinHoloCover({});
             if(offline){
                 std::string raw,art,image,paletteKey;
                 try{auto path=cachedAudioPath(self_.getConfigDir()/"music",tr);path.replace_extension(".cover");
@@ -8338,7 +8337,7 @@ private:
                 lm_world3d::pinHoloCover(tr.art);
                 std::vector<Track> one{tr};loadTrackCovers(env,one);
                 lm_oreui::Palette decoded;
-                if((!lm_oreui::knownPalette(tr.art,decoded)||(lm_world3d::holoEnabled.load()&&!lm_world3d::knownHoloCover(tr.art)))&&tr.art.rfind("https://",0)==0)registerCover(env,tr.art,"");
+                if((!lm_oreui::knownPalette(tr.art,decoded)||lm_world3d::needsHoloCover(tr.art))&&tr.art.rfind("https://",0)==0)registerCover(env,tr.art,"");
                 std::lock_guard lock(mu_);coverImageId_=one.front().imageId;
             }else{
                 std::lock_guard lock(mu_);coverImageId_.clear();coverUrl_.clear();ambientPaletteKey_.clear();

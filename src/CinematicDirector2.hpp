@@ -7,9 +7,9 @@ using Phase=lyra_cine_smart::Phase;
 inline float unit(float x){return lyra_music_signal::unit(x);}
 enum class Hologram : int {None=0,Intro=1,Outro=2};
 // Outro anticipation permits a path to prepare before the short actual card.
-inline Hologram hologramIntent(bool enabled,bool intro,bool playing,bool vocal,int elapsed,int total,int openingSeconds){
-    if(!enabled||!intro||!playing||elapsed<0)return Hologram::None;
-    if(total>=15000&&elapsed<total&&total-elapsed<=9000)return Hologram::Outro;
+inline Hologram hologramIntent(bool enabled,bool intro,bool playing,bool vocal,int elapsed,int total,int openingSeconds,int mode=0){
+    if(!enabled||!intro||!playing||elapsed<0||mode==2)return Hologram::None;
+    if(mode!=1&&total>=15000&&elapsed<total&&total-elapsed<=9000)return Hologram::Outro;
     if(!vocal&&elapsed<1000*std::clamp(openingSeconds,1,20))return Hologram::Intro;
     return Hologram::None;
 }
