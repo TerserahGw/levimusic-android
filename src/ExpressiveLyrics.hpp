@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 namespace lyra_expressive {
 inline float unit(float x){return std::clamp(std::isfinite(x)?x:0.f,0.f,1.f);}
 inline float smooth(float x){x=unit(x);return x*x*(3.f-2.f*x);}
@@ -25,6 +26,12 @@ inline Motion approach(Motion from,Motion target,float dt,float ms){
     const float w=1.f-std::exp(-std::clamp(dt,0.f,200.f)/std::max(1.f,ms));
     return {from.scale+(target.scale-from.scale)*w,from.lift+(target.lift-from.lift)*w,
         from.lateral+(target.lateral-from.lateral)*w,from.tilt+(target.tilt-from.tilt)*w};
+}
+// Respect user transition settings, but do not spend most of a very short
+// timestamp fading in. Untimed lines retain the requested duration.
+inline float timingWindow(int requested,int start,int end,float fraction=.35f){
+    const float duration=float(std::max<int64_t>(1,int64_t(end)-int64_t(start)));
+    return std::max(1.f,std::min(float(std::max(1,requested)),duration*std::clamp(fraction,.1f,1.f)));
 }
 inline float wordWeight(float position,int begin,int end){
     if(end<=begin)return position>=begin?1.f:0.f;

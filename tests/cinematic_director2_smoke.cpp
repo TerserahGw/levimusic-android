@@ -40,11 +40,16 @@ int main(){
  for(int i=0;i<90;++i)envelope.update(false,.016f);
  assert(envelope.value<.06f);
  CardLayoutBlend layout;
- const auto first=layout.update(card,.016f,true);assert(first.y<0&&first.y>card.y);
+ const auto first=layout.update(card,.016f,true);assert(first.y==card.y&&first.x==card.x);
  for(int i=0;i<90;++i)layout.update(card,.016f,true);
  assert(std::abs(layout.current.y-card.y)<.001f);
  const auto exit=layout.update({},.016f,true);assert(exit.y<0&&exit.y>card.y);
  assert(layout.update(card,.016f,false).size==1.f);
+ assert(layout.update(card,.016f,true).x==card.x);
+ CardPresence presence;assert(presence.updateMode(true)&&presence.alpha==0.f);
+ assert(presence.update(true,.016f)<.1f);assert(presence.updateMode(false)&&presence.alpha==0.f);
+ assert(cardScale(4.f,4.f,1.f)<=.581f);
+ assert(!cardVisible(0,-1,.5f,false,true,false));assert(!cardVisible(1,38,.99f,false,true,false));
  lyra_cine_intel::ShotMemory memory;
  uint32_t historySeed=456;int previous=-1;
  std::array<int,3> last{{-1,-1,-1}};

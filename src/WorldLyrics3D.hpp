@@ -2541,7 +2541,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
 inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     if(!installed.load()||!profile||!valid(renderer)||!valid(ctx))return;
     if(native26703Active.load()&&!currentPose26703(view,now))return;
-    struct State{lyra_world_music::Reveal reveal;lyra_world_music::Detail detail;lyra_world_music::CoverBlend coverBlend;lyra_cine_v2::VocalEnvelope vocal;lyra_cine_v2::CardLayoutBlend layoutBlend;HoloCue cue;std::shared_ptr<const HoloCover> cover;std::vector<Pixel> title,artist;Vec3 anchor{};CameraBasis orientation{};uintptr_t world=0,actor=0;int64_t last=0;bool anchored=false;float vocalMix=0.f,coverMix=0.f,cineAlpha=1.f;lm_lyrics_fx::Color primary{},accent{};bool paletteReady=false;std::array<float,3> band{};};
+    struct State{lyra_world_music::Reveal reveal;lyra_world_music::Detail detail;lyra_world_music::CoverBlend coverBlend;lyra_world_music::BlendedCover blendCache;lyra_cine_v2::CardPresence presence;lyra_cine_v2::VocalEnvelope vocal;lyra_cine_v2::CardLayoutBlend layoutBlend;HoloCue cue;std::shared_ptr<const HoloCover> cover;std::vector<Pixel> title,artist;Vec3 anchor{};CameraBasis orientation{};uintptr_t world=0,actor=0;int64_t last=0;bool anchored=false;float vocalMix=0.f,coverMix=0.f;lm_lyrics_fx::Color primary{},accent{};bool paletteReady=false;std::array<float,3> band{};};
     static thread_local State st;
     if(!holoEnabled.load()){if(st.last)st=State{};return;}
     auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
@@ -2557,14 +2557,14 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
             title=title.substr(0,26);artist=artist.substr(0,20);
             st.vocal={};st.layoutBlend={};st.title=glyphs(title.empty()?"NOW PLAYING":title);st.artist=glyphs(artist);st.anchored=false;
         }
-        if(st.cue.art!=holoCue.art){st.cover.reset();st.coverMix=0.f;st.coverBlend={};}
+        if(st.cue.art!=holoCue.art){st.cover.reset();st.coverMix=0.f;st.coverBlend={};st.blendCache={};}
         if(holoCue.art&&!st.cover)for(const auto& entry:holoCovers)if(entry.first==holoCue.art){st.cover=entry.second;break;}
         st.cue=holoCue;
     }}
     const bool fresh=st.cue.time&&now>=st.cue.time&&now-st.cue.time<1800;
     float alpha=st.reveal.update(st.cue.track,fresh&&st.cue.playing,holoAlways.load(),holoIntro.load(),st.cue.vocal,st.cue.elapsed,st.cue.total,holoDuration.load(),dt);
     if(alpha<.005f){st.anchored=false;st.vocal={};st.layoutBlend={};return;}
-    if(lyra_camera::trackTransitionVisible())return;
+    if(lyra_camera::trackTransitionVisible()){st.presence.alpha=0.f;st.anchored=false;return;}
     alpha*=holoOpacity.load()*.01f;
     // During vocals a persistent card moves away from the lyric lane and dims.
     st.vocalMix=st.vocal.update(fresh&&st.cue.vocal,dt);
@@ -2578,19 +2578,23 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     const float dist=holoDistance.load()*.1f;float scale=holoSize.load()*.01f*dist*.25f;
     Vec3 visualCam=cam;
     const auto cinematic=lyra_camera::view();
+    bool cineBasis=false;
     if(cinematic.valid){
         const Vec3 p{cinematic.x,cinematic.y,cinematic.z},fwd{cinematic.fx,cinematic.fy,cinematic.fz},up{cinematic.ux,cinematic.uy,cinematic.uz};
-        if(magnitude2(p-cam)<100.f&&magnitude2(fwd)>.9f&&magnitude2(fwd)<1.1f&&magnitude2(up)>.9f&&magnitude2(up)<1.1f&&std::abs(dot(fwd,up))<.05f){visualCam=p;basis={fwd,normalized(cross(fwd,up)),up};}
+        if(magnitude2(p-cam)<100.f&&magnitude2(fwd)>.9f&&magnitude2(fwd)<1.1f&&magnitude2(up)>.9f&&magnitude2(up)<1.1f&&std::abs(dot(fwd,up))<.05f){visualCam=p;basis={fwd,normalized(cross(fwd,up)),up};cineBasis=true;}
     }
     const bool autoCine=cinematic.valid;
     const bool opening=st.cue.elapsed>=0&&st.cue.elapsed<holoDuration.load()*1000;
     const bool ending=st.cue.total>0&&st.cue.total-st.cue.elapsed<=1800;
-    const bool show=!autoCine||lyra_cine_v2::cardVisible(holoCinematicMode.load(),cinematic.shot,cinematic.shotProgress,st.vocalMix>.25f,opening,ending);
-    st.cineAlpha=lyra_world_music::approach(st.cineAlpha,show?1.f:0.f,dt,show?4.f:12.f);
-    alpha*=st.cineAlpha;
-    if(alpha<.005f||(autoCine&&holoCinematicMode.load()==2)){st.anchored=false;return;}
+    if(st.presence.updateMode(autoCine)){st.layoutBlend={};st.anchored=false;}
+    // The validated cinematic basis is mandatory; a stale or incompatible
+    // camera snapshot must not accidentally render a full-size normal card.
+    if(autoCine&&(!cineBasis||holoCinematicMode.load()==2)){st.presence.alpha=0.f;st.anchored=false;return;}
+    const bool show=!autoCine||lyra_cine_v2::cardVisible(holoCinematicMode.load(),cinematic.shot,cinematic.shotProgress,st.cue.vocal||st.vocalMix>.25f,opening,ending);
+    alpha*=st.presence.update(show,dt);
+    if(alpha<.005f){st.anchored=false;return;}
     const auto layout=st.layoutBlend.update(lyra_cine_v2::cardLayout(st.vocalMix,cinematic.shot,cinematic.shotProgress,autoCine),dt,autoCine);
-    if(autoCine)scale*=layout.size;
+    if(autoCine)scale=lyra_cine_v2::cardScale(scale,dist,layout.size);
     const Vec3 desired=visualCam+basis.forward*dist+basis.up*((autoCine?0.f:holoHeight.load()*.1f)+layout.y*dist)+basis.right*(autoCine?layout.x*dist:st.vocalMix*dist*.26f);
     if(!st.anchored||!holoStay.load()||autoCine){
         // Camera-relative tracking avoids tick-rate jitter; never interpolate across teleports.
@@ -2620,17 +2624,12 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     if(grid&&st.cover){
         const auto& level=st.cover->levels[size_t(resolution)];
         const float step=.70f/float(grid);
-        auto cell=[&](int x,int y,int len,uint32_t pixel){
-            rect(-.94f+x*step,.37f-(y+1)*step,step*(len+.01f),step*1.01f,0.f,lm_lyrics_fx::fromArgb(pixel),float(pixel>>24)/255.f*st.coverMix);
-        };
-        if(level.grid==grid&&st.coverBlend.mix<1.f){
+        if(level.grid==grid){
             const auto& old=st.cover->levels[size_t(st.coverBlend.previous)];
-            if(old.grid>0)for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
-                // Blend on the new grid only; no extra high-resolution mesh.
-                const uint32_t a=old.pixels[size_t(y*old.grid/grid)*old.grid+x*old.grid/grid];
-                cell(x,y,1,lyra_world_music::blendArgb(a,level.pixels[size_t(y)*grid+x],st.coverBlend.mix));
-            }
-        }else if(level.grid==grid)for(const auto& run:level.runs)cell(run.x,run.y,run.length,run.argb);
+            const auto& displayed=st.coverBlend.mix<1.f?st.blendCache.get(old,level,st.coverBlend.previous,resolution,st.coverBlend.mix):level;
+            for(const auto& run:displayed.runs)
+                rect(-.94f+run.x*step,.37f-(run.y+run.height)*step,step*run.length,step*run.height,0.f,lm_lyrics_fx::fromArgb(run.argb),float(run.argb>>24)/255.f*st.coverMix);
+        }
     }
     // Text geometry is regenerated on track changes only. Fit each line to its available width.
     auto text=[&](const std::vector<Pixel>& pixels,const HoloTextPtr& shaped,float x,float y,float available,float maxScale,lm_lyrics_fx::Color color){
@@ -3837,11 +3836,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         panel.animationAge=std::max(0.f,position-panel.appearedPosition);
         const int last=panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
         const bool active=scene.words.empty()?panel.partIndex==latestPart:panel.sourceWord>=0&&newestWord>=panel.sourceWord&&newestWord<last;
-        const float weight=lm_lyrics_motion::response(dt,100.f);
+        const float weight=lm_lyrics_motion::response(dt,active?65.f:145.f);
         panel.wordEmphasis+=(float(active)-panel.wordEmphasis)*weight;
         for(int w=0;w<4;++w){
             const bool wordActive=panel.sourceWord>=0&&newestWord==panel.sourceWord+w;
-            panel.wordEmphases[size_t(w)]+=(float(wordActive)-panel.wordEmphases[size_t(w)])*weight;
+            panel.wordEmphases[size_t(w)]+=(float(wordActive)-panel.wordEmphases[size_t(w)])*lm_lyrics_motion::response(dt,wordActive?60.f:145.f);
         }
     }
     const int fxMode=lyricFxColorMode.load(),fxDir=lyricFxDirection.load(),fxQuality=std::max(0,lm_lyrics_fx::qualityTier(qualityProfile,lyricFxQuality.load())-pressure);

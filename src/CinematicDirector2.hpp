@@ -112,17 +112,30 @@ struct VocalEnvelope {
 };
 enum class CinematicCardMode:int {Adaptive=0,IntroOnly=1,Hidden=2};
 inline bool cardVisible(int mode,int shot,float progress,bool vocal,bool opening,bool ending){
-    if(mode==2)return false;
-    if(mode==1)return opening&&!vocal;
-    if(vocal)return false;
+    if(mode==2||shot<0||shot>=lyra_cine::shotCount||!std::isfinite(progress))return false;
+    if(vocal||progress<=.10f||progress>=.90f)return false;
+    if(mode==1)return opening;
     const bool wide=shot==27||shot==31||shot==34||shot==38||shot==15;
     return (opening||ending||wide)&&progress>.12f&&progress<.88f;
 }
+// Entering cinematic must never show a full-size centered card first.
+struct CardPresence{
+    bool cinematic=false;float alpha=1.f;
+    bool updateMode(bool next){if(next==cinematic)return false;cinematic=next;alpha=0.f;return true;}
+    float update(bool show,float dt){
+        const float w=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)*(show?5.f:15.f));
+        alpha+=(float(show)-alpha)*w;return alpha;
+    }
+};
+inline float cardScale(float requested,float distance,float layout){
+    return std::clamp(requested*layout,0.f,std::max(0.f,distance)*.145f);
+}
 struct CardLayout{float x=0,y=0,size=1.f;};
 struct CardLayoutBlend{
-    CardLayout current{};
+    CardLayout current{};bool active=false;
     CardLayout update(CardLayout target,float dt,bool adaptive){
-        if(!adaptive){current={};return current;}
+        if(!adaptive){current={};active=false;return current;}
+        if(!active){active=true;current=target;return current;}
         const float w=1.f-std::exp(-std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f)*5.f);
         current.x+=(target.x-current.x)*w;
         current.y+=(target.y-current.y)*w;
@@ -135,6 +148,6 @@ inline CardLayout cardLayout(float vocal,int shot,float progress,bool adaptive){
     vocal=unit(vocal);progress=unit(progress);
     const bool card=shot==36||shot==37;
     const float drift=card?.045f*std::sin(progress*lyra_cine::pi):0.f;
-    return {.32f+drift*.25f,-.23f-.04f*vocal,.56f-.08f*vocal};
+    return {.30f+drift*.20f,-.19f-.025f*vocal,.56f-.08f*vocal};
 }
 }

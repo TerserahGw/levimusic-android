@@ -26,8 +26,8 @@ int main(){
     // One solid row becomes one run, without altering the 144x144 grid.
     std::vector<unsigned char> solid(192*192*4,255);
     const auto hi=coverLevel(solid,192,3);
-    assert(hi.grid==144&&hi.pixels.size()==20736&&hi.runs.size()==144);
-    for(const auto& r:hi.runs)assert(r.length==144&&r.argb==0xffffffff);
+    assert(hi.grid==144&&hi.pixels.size()==20736&&hi.runs.size()==1);
+    for(const auto& r:hi.runs)assert(r.length==144&&r.height==144&&r.argb==0xffffffff);
     std::vector<unsigned char> transparent(192*192*4,0);
     assert(coverLevel(transparent,192,3).runs.empty());
     assert(coverLevel(transparent,0,0).grid==0);
@@ -36,6 +36,21 @@ int main(){
     const auto low=coverLevel(transparent,192,0);
     assert((low.pixels[0]&0xffffff)==0xff0000&&(low.pixels[0]>>24)==128);
     assert(blendArgb(0,0xffff0000,.5f)==0x80ff0000);
+    // Reconstruct merged rectangles exactly, including transparency and LOD.
+    for(size_t i=0;i<solid.size();i+=4){solid[i]=uint8_t(i/4%251);solid[i+3]=uint8_t(i/4%256);}
+    const auto patterned=coverLevel(solid,192,3);
+    auto verify=[](const CoverLevel& l){
+        std::vector<uint32_t> reconstructed(l.pixels.size());
+        for(const auto& r:l.runs)for(int y=r.y;y<r.y+r.height;++y)for(int x=r.x;x<r.x+r.length;++x){
+            const size_t i=size_t(y)*l.grid+x;assert(i<reconstructed.size()&&reconstructed[i]==0);reconstructed[i]=r.argb;
+        }
+        for(size_t i=0;i<l.pixels.size();++i)assert(reconstructed[i]==((l.pixels[i]>>24)?l.pixels[i]:0));
+    };
+    verify(patterned);
+    BlendedCover bcache;const auto& middle=bcache.get(low,patterned,0,3,.5f);verify(middle);
+    assert(&bcache.get(low,patterned,0,3,.51f)==&middle);
+    assert(&bcache.get(low,patterned,0,3,1.f)==&patterned);
+    assert(lyra_expressive::timingWindow(400,0,100)==35.f&&lyra_expressive::timingWindow(100,0,500)==100.f);
     assert(blendArgb(0xffff0000,0xff0000ff,1.f)==0xff0000ff);
     CoverBlend blend;blend.update(0,.016f);assert(blend.mix==1.f);
     blend.update(3,.016f);assert(blend.previous==0&&blend.level==3&&blend.mix<1.f);

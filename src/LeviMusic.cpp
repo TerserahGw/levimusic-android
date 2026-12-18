@@ -7582,7 +7582,7 @@ private:
                             row=std::move(window.row);x+=window.x*fs;
                         }else x+=(contentWidth-hudWidth(row.text,fs))*.5f;
                         if(row.text.empty())return;
-                        const float fade=lm_world3d::smoothstep(float(visualElapsed-item->ms)/std::max(1.f,float(hudLyricTransition_.load())));
+                        const float fade=lm_world3d::smoothstep(float(visualElapsed-item->ms)/lyra_expressive::timingWindow(hudLyricTransition_.load(),item->ms,end));
                         float partEntry=1.f;
                         if(part>0&&timed&&shown&&old.size()<=row.offset)
                             partEntry=lm_world3d::smoothstep(float(visualElapsed-item->words[shown-1].startMs)/120.f);
@@ -7622,7 +7622,7 @@ private:
                                         const float px=x+hudWidth(row.text.substr(0,prev.begin),fs)-wordPad;
                                         const float pw=hudWidth(row.text.substr(prev.begin,prev.end-prev.begin),fs)+2.f*wordPad;
                                         const auto pill=lm_hud_layout::interpolatePill(px,pw,bx,right-bx,
-                                            lm_hud_layout::crossfade(float(visualElapsed-item->words[shown-1].startMs),float(std::max(1,hudHighlightMs_.load()))),contentLeft,contentLeft+contentWidth);
+                                            lm_hud_layout::crossfade(float(visualElapsed-item->words[shown-1].startMs),lyra_expressive::timingWindow(hudHighlightMs_.load(),item->words[shown-1].startMs,item->words[shown-1].endMs,.55f)),contentLeft,contentLeft+contentWidth);
                                         bx=pill.x;right=bx+pill.width;
                                     }
                                 }
@@ -7745,7 +7745,7 @@ private:
                         }
                         const std::string revealed=lm_timing::revealedText(item.line,item.words,visualElapsed);
                         const size_t shown=lm_timing::revealedCount(item.words,visualElapsed);
-                        const float wordBlend=shown&&karaokeStyle==1?lm_world3d::smoothstep(float(visualElapsed-item.words[shown-1].startMs)/std::max(1.f,float(hudHighlightMs_.load()))):1.f;
+                        const float wordBlend=shown&&karaokeStyle==1?lm_world3d::smoothstep(float(visualElapsed-item.words[shown-1].startMs)/lyra_expressive::timingWindow(hudHighlightMs_.load(),item.words[shown-1].startMs,item.words[shown-1].endMs,.55f)):1.f;
                         const std::string prior=shown?lm_timing::revealedText(item.line,item.words,item.words[shown-1].startMs-1):std::string{};
                         // Stable full-line layout: timed prefix is drawn on top
                         // of the same dimmed line, without re-centering each word.
@@ -7814,7 +7814,7 @@ private:
                            ?visualLyrics[static_cast<size_t>(active+1)].ms
                            :(visualTotal>item.ms?visualTotal:INT32_MAX);
                     if(item.endMs>item.ms)end=std::min(end,item.endMs);
-                    const float transition=std::max(1.f,float(hudLyricTransition_.load()));
+                    const float transition=lyra_expressive::timingWindow(hudLyricTransition_.load(),item.ms,end);
                     const float exitDuration=std::max(1.f,float(hudLyricExitMs_.load()));
                     if(!(hudFullKaraoke_&&hudKaraokeStyle_>=3)&&!hudContextLyrics_&&active>0 && visualElapsed-item.ms<exitDuration && visualElapsed>=item.ms)
                         drawLyric(active-1,1.f-lm_world3d::smoothstep((visualElapsed-item.ms)/exitDuration));

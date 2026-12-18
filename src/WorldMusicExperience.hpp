@@ -22,8 +22,35 @@ inline int resolutionTier(int global,int custom,int manual,int pressure){
 inline int resolutionGrid(int tier){return std::array<int,4>{48,72,96,144}[std::clamp(tier,0,3)];}
 // One cached run per group of identical horizontal pixels. Exact colors,
  // including partially transparent boundaries, are preserved.
-struct CoverRun{uint16_t x,y,length;uint32_t argb;};
+struct CoverRun{uint16_t x,y,length,height;uint32_t argb;};
 struct CoverLevel{int grid=0;std::vector<uint32_t> pixels;std::vector<CoverRun> runs;};
+// Exact vertical coalescing preserves every sample and alpha boundary, without
+// needing a larger native texture ABI or blending extra overlapping quads.
+inline void buildRuns(CoverLevel& out){
+    out.runs.clear();
+    const int grid=out.grid;
+    if(grid<=0||grid>144||out.pixels.size()!=size_t(grid)*grid)return;
+    std::array<int,144> previous{},current{};previous.fill(-1);
+    for(int y=0;y<grid;++y){
+        current.fill(-1);
+        for(int x=0;x<grid;){
+            const uint32_t color=out.pixels[size_t(y)*grid+x];int end=x+1;
+            while(end<grid&&out.pixels[size_t(y)*grid+end]==color)++end;
+            if(color>>24){
+                int i=previous[size_t(x)];
+                if(i>=0&&out.runs[size_t(i)].length==end-x&&out.runs[size_t(i)].argb==color){
+                    ++out.runs[size_t(i)].height;
+                }else{
+                    i=int(out.runs.size());
+                    out.runs.push_back({uint16_t(x),uint16_t(y),uint16_t(end-x),1,color});
+                }
+                current[size_t(x)]=i;
+            }
+            x=end;
+        }
+        previous=current;
+    }
+}
 inline CoverLevel coverLevel(std::span<const unsigned char> rgba,int dim,int tier){
     CoverLevel out;
     if(dim<=0||dim>512||rgba.size()!=size_t(dim)*dim*4)return out;
@@ -38,12 +65,7 @@ inline CoverLevel coverLevel(std::span<const unsigned char> rgba,int dim,int tie
             }
         out.pixels[size_t(y)*grid+x]=a?uint32_t(((a+n/2)/n<<24)|((r+a/2)/a<<16)|((g+a/2)/a<<8)|((b+a/2)/a)):0;
     }
-    for(int y=0;y<grid;++y)for(int x=0;x<grid;){
-        const uint32_t color=out.pixels[size_t(y)*grid+x];int end=x+1;
-        while(end<grid&&out.pixels[size_t(y)*grid+end]==color)++end;
-        if(color>>24)out.runs.push_back({uint16_t(x),uint16_t(y),uint16_t(end-x),color});
-        x=end;
-    }
+    buildRuns(out);
     return out;
 }
 inline uint32_t blendArgb(uint32_t a,uint32_t b,float t){
@@ -63,6 +85,25 @@ struct CoverBlend{
         if(level<0){level=previous=next;mix=1.f;}
         else if(level!=next){previous=level;level=next;mix=0.f;}
         mix=std::min(1.f,mix+std::clamp(dt,0.f,.2f)*5.f);
+    }
+};
+// The transition cache rebuilds only at discrete blend steps and reuses the
+// same merged quads across frames. Endpoints use the original cached levels.
+struct BlendedCover{
+    int from=-1,to=-1,step=-1;
+    CoverLevel level;
+    const CoverLevel& get(const CoverLevel& old,const CoverLevel& next,int source,int target,float mix){
+        const int frame=std::clamp(int(std::round(unit(mix)*8.f)),0,8);
+        if(frame==8||old.grid<=0||next.grid<=0)return next;
+        if(from==source&&to==target&&step==frame)return level;
+        from=source;to=target;step=frame;
+        const int grid=next.grid;level.grid=grid;level.pixels.resize(size_t(grid)*grid);
+        for(int y=0;y<grid;++y)for(int x=0;x<grid;++x){
+            const auto a=old.pixels[size_t(y*old.grid/grid)*old.grid+x*old.grid/grid];
+            const size_t i=size_t(y)*grid+x;
+            level.pixels[i]=blendArgb(a,next.pixels[i],float(frame)/8.f);
+        }
+        buildRuns(level);return level;
     }
 };
 inline constexpr size_t quadBudget=32768;
