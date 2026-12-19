@@ -54,7 +54,7 @@ public final class MusicPanel {
     }
     public static void stop() {
         synchronized(GATE) {
-            active=false;ready=false;final long token=++generation;
+            active=false;ready=false;studioWindow=false;final long token=++generation;
             MAIN.post(()->{synchronized(GATE){if(token==generation){dispose(false,0);try{nativeState(4);}catch(Throwable ignored){}}}});
         }
     }
@@ -129,15 +129,16 @@ public final class MusicPanel {
             } catch(Throwable t){Log.e(TAG,"Web UI unavailable; using classic UI",t);dispose(true,0);}
         }
     }
+    private static boolean studioWindow=false;
     private static void applyBackgroundBlur(Window win, boolean enabled) {
         if(Build.VERSION.SDK_INT<31)return;
         try {
-            if(enabled){
+            if(enabled&&!studioWindow){
                 WindowManager.LayoutParams p=win.getAttributes();
                 p.setBlurBehindRadius(36);win.setAttributes(p);
                 win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             }else win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            blurAvailable=enabled;
+            blurAvailable=enabled&&!studioWindow;
         }catch(Throwable ignored){blurAvailable=false;}
     }
     private static void installBackgroundBlur(WindowManager manager,Window win,long token){
@@ -160,7 +161,7 @@ public final class MusicPanel {
     }
     private static void dispose(boolean notify,int reason) {
         boolean wasActive=active;
-        active=false;ready=false;
+        active=false;ready=false;studioWindow=false;
         removeBackgroundBlur();
         Dialog d=dialog;WebView w=web;dialog=null;web=null;
         if(d!=null){d.setOnDismissListener(null);try{d.dismiss();}catch(Throwable ignored){}}
@@ -179,6 +180,17 @@ public final class MusicPanel {
         Bridge(long token){this.token=token;}
         private boolean current(){return active&&token==generation;}
         @JavascriptInterface public boolean backgroundBlurAvailable(){synchronized(GATE){return current()&&blurAvailable;}}
+        @JavascriptInterface public void studioWindow(boolean enabled){
+            MAIN.post(()->{synchronized(GATE){
+                if(!current()||dialog==null)return;
+                studioWindow=enabled;
+                Window win=dialog.getWindow();if(win==null)return;
+                win.setDimAmount(enabled?0f:.25f);
+                if(Build.VERSION.SDK_INT>=31&&blurManager!=null){
+                    applyBackgroundBlur(win,blurManager.isCrossWindowBlurEnabled());
+                }
+            }});
+        }
         @JavascriptInterface public boolean startInSearch(){synchronized(GATE){return current()&&search;}}
         @JavascriptInterface public void ready(){
             synchronized(GATE){if(current()&&!ready){ready=true;Log.i(TAG,"HTML mounted and ready");nativeState(1);}}

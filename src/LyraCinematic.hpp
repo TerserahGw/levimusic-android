@@ -17,6 +17,14 @@ const char* status();
 void configureOwner(std::string);
 bool set(std::string_view,int);
 void requestManual();
+bool studioRequest(bool);
+void studioCancel();
+void studioOrbit(bool);
+void studioRotate(int);
+void studioZoomLevel(int);
+void studioAspect(float);
+int studioStatus();
+bool cameraNeeded();
 void setVisualBudget(int,int);
 int get(std::string_view);
 void runtimeStart();
@@ -50,6 +58,14 @@ inline const char* status(){return "Unsupported build";}
 inline void configureOwner(std::string){}
 inline bool set(std::string_view,int){return false;}
 inline void requestManual(){}
+inline bool studioRequest(bool){return false;}
+inline void studioCancel(){}
+inline void studioOrbit(bool){}
+inline void studioRotate(int){}
+inline void studioZoomLevel(int){}
+inline void studioAspect(float){}
+inline int studioStatus(){return 0;}
+inline bool cameraNeeded(){return false;}
 inline void setVisualBudget(int,int){}
 inline int get(std::string_view){return 0;}
 inline void runtimeStart(){}

@@ -899,12 +899,12 @@ inline void tickHook(void* player){
         nativeTrace26703(6,"stable player pose accepted");
     }
     const float normalizedYaw=std::remainder(yaw,360.f);
-    if(exact26703&&lyra_camera::get("cineEnabled"))lyra_camera::observe(player,position.x,position.y,position.z,pitch,normalizedYaw,world);
+    if(exact26703&&lyra_camera::cameraNeeded())lyra_camera::observe(player,position.x,position.y,position.z,pitch,normalizedYaw,world);
     // The original profiles keep their prior monitor behavior.
     if(!exact26703){lastPlayerTick=nowMs();lastPlayerWorld=world;}
     const bool actorReady=world&&valid(reinterpret_cast<void*>(ecs));
     const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||ambientGround.load()||ambientLivingAdaptive.load());
-    const bool cinematicProbe=exact26703&&lyra_camera::get("cineEnabled")!=0;
+    const bool cinematicProbe=exact26703&&lyra_camera::cameraNeeded()!=0;
     // A tick-local sample controls query radius; never carry motion across actors/worlds.
     static thread_local uintptr_t terrainActor=0,terrainWorld=0;
     static thread_local Vec3 terrainPosition{};
@@ -2687,7 +2687,7 @@ inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
 inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool exact26703=native26703Active.load(std::memory_order_relaxed);
     if(exact26703)nativeTrace26703(12,"original render begin");
-    if(exact26703&&lyra_camera::get("cineEnabled")){lyra_perf::Scope timing(lyra_perf::Camera);lyra_camera::beforeRender(renderer);}
+    if(exact26703&&lyra_camera::cameraNeeded()){lyra_perf::Scope timing(lyra_perf::Camera);lyra_camera::beforeRender(renderer);}
     if(originalRender)originalRender(renderer,ctx,arg);
     if(!enabled.load(std::memory_order_relaxed)){
         // Scene owns the expanded CPU geometry; retire it on the render thread,

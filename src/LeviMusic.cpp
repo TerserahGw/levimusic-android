@@ -3420,6 +3420,7 @@ public:
         out+=",\"season\":"+std::to_string(lm_world3d::activeSeason())+",\"keyNavigation\":"+std::to_string(keyNavigation);
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         out+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()))+",\"cineCompatible\":"+boolean(lyra_camera::compatible())+",\"cineStatus\":"+jsonQuoted(lyra_camera::status());
+        out+=",\"studioStatus\":"+std::to_string(lyra_camera::studioStatus());
         for(const auto& row:quickSettings){
             if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::compatible())continue;
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
@@ -3551,6 +3552,11 @@ public:
             paint();return true;
         }
         if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
+        if(web&&action=="studioPreview")return (value=="true"||value=="false")&&lyra_camera::studioRequest(value=="true");
+        if(web&&action=="studioOrbit"){if(value!="true"&&value!="false")return false;lyra_camera::studioOrbit(value=="true");return true;}
+        if(web&&action=="studioRotate"){if(value!="-30"&&value!="30")return false;lyra_camera::studioRotate(value=="30"?30:-30);return true;}
+        if(web&&action=="studioZoom"){if(value!="-1"&&value!="0"&&value!="1")return false;lyra_camera::studioZoomLevel(value=="1"?1:value=="-1"?-1:0);return true;}
+        if(web&&action=="studioAspect"){try{size_t n=0;float f=std::stof(value,&n);if(n!=value.size()||!std::isfinite(f)||f<.4f||f>4.f)return false;lyra_camera::studioAspect(f);return true;}catch(...){return false;}}
         if(web&&action=="extensionRepository")return requestExtensionRepository(value);
         if(web&&action=="extensionInstall"){
             if(setting.size()!=1||setting[0]<'0'||setting[0]>='0'+lyra_extensions::slots||value.empty()||value.size()>300)return false;
@@ -4079,7 +4085,7 @@ private:
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
-            if(state!=1){mod.webLyricsJson_.reset();mod.webLyricsRevision_=0;}
+            if(state!=1){lyra_camera::studioCancel();mod.webLyricsJson_.reset();mod.webLyricsRevision_=0;}
             if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
@@ -4136,7 +4142,7 @@ private:
                     e->DeleteGlobalRef(webClass_);webClass_=nullptr;}
             }
         }
-        webVisible_=false;webAttempted_=false;webSearchWanted_=false;
+        lyra_camera::studioCancel();webVisible_=false;webAttempted_=false;webSearchWanted_=false;
         if(releaseClass)webStopping_=false;
         std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
     }

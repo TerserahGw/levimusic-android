@@ -1,3 +1,4 @@
+#include "CosmeticStudio.hpp"
 #include <pl/Mod.hpp>
 #include <pl/ModMenu.hpp>
 #include "CinematicScenes.hpp"
@@ -172,6 +173,10 @@ std::atomic<uint64_t> sessionGeneration{0};
 std::atomic<bool> overlayReady{false};
 std::atomic<uint64_t> drawnLyricVisibility{0},transportEpoch{0},cosmosObservation{0};
 constexpr std::string_view FadeModule="levimusic.cinematic.overlay";
+std::atomic<bool> studioWanted{false},studioOwned{false},studioSpin{true};
+std::atomic<uint64_t> studioExit{0},studioRequestAt{0},studioProofAt{0};
+std::atomic<int> studioState{0},studioTurn{0},studioZoom{0}; // state: 0 inactive, 1 acquiring, 2 live, 3 blocked, 4 fatal
+std::atomic<float> studioRatio{1.78f};
 std::atomic<bool> exactIdentity{false},ready{false},runtime{false},playingMusic{false},uiBlocked{false},requested{false};
 std::atomic<uint64_t> lastInput{0},acknowledgedInput{0};
 std::atomic<int> cineDelay{60};
@@ -248,6 +253,7 @@ uint64_t fadeMs(){return uint64_t(cineFadeMs.load());}
 bool fresh(uint64_t stamp,uint64_t now,uint64_t limit){return stamp&&now>=stamp&&now-stamp<=limit;}
 bool forceAllowed(){
     const auto now=millis();
+    if(studioOwned.load())return studioState.load()<3&&active.load()&&armed.load()&&!testFinished.load()&&forceThird.load()&&uiBlocked.load()&&(studioWanted.load()||fresh(studioExit.load(),now,lyra_studio::exitMs+160))&&fresh(playerHeartbeat.load(),now,750)&&fresh(renderHeartbeat.load(),now,250);
     return active.load()&&armed.load()&&!testFinished.load()&&forceThird.load()
         &&lastInput.load(std::memory_order_acquire)==acknowledgedInput.load(std::memory_order_acquire)
         &&(!cineMusicOnly.load()||musicAllowed(now))&&!uiBlocked.load()&&fresh(playerHeartbeat.load(),now,750)&&fresh(renderHeartbeat.load(),now,250);
@@ -310,6 +316,7 @@ struct InputTest {
     uint64_t pendingEpoch=0,matrixEpoch=0,matrixApplied=0,matrixRejected=0;
     Vec matrixShift{}, requestedShift{}, anchorPos{}, anchorForward{}, anchorUp{};
     bool anchorValid=false;
+    bool studio=false; lyra_studio::Blend studioBlend{};lyra_studio::Orbit studioOrbit{};
     PlayerPose player{};
     Vec orbitAnchor{},orbitDesired{};
     float orbitAngle=0,orbitBlend=0;
@@ -412,11 +419,13 @@ Input lookAt(Input native,Vec direction){
 }
 void clearAngles(){test.yaw=0;test.pitch=0;test.roll=0;test.shift=0;test.requestedShift={};test.pairOk=false;test.pendingOutput=0;}
 void stopTest(const char* why){
+    if(test.studio){studioState=4;studioProofAt=0;studioOwned=false;}
     drawnLyricVisibility=0;letterboxInk=false;forceThird=false;clearTrack();fadeAlpha=0;letterboxAmount=0;testFinished=true;test.stage=4;clearAngles();
     log("AFK fatal stop: %s A=%llu B=%llu matrix_applied=%llu matrix_rejected=%llu input_rejects=%llu; renderer position writes=0",why,(unsigned long long)test.appliedA,(unsigned long long)test.appliedB,(unsigned long long)test.matrixApplied,(unsigned long long)test.matrixRejected,(unsigned long long)test.rejected);
 }
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
+    if(test.studio){test.studio=false;studioOwned=false;studioProofAt=0;if(studioState.load()!=4)studioState=studioWanted.load()?3:0;fade=false;}
     drawnLyricVisibility=0;forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.skyOffset={};cosmosObservation=0;test.dolly=1.f;test.lyricFlyby=0.f;test.visualDirector={};test.adaptiveLook={};test.directorLook={};test.prebeat=0.f;test.corridorMotion={};test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleEvidence.reset();test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
@@ -533,6 +542,7 @@ void advanceTest(const Sample& s,uint64_t now){
     if(valid&&test.owner==s.rp&&trace.setup==test.lastSetup)return;
     test.lastSetup=trace.setup;
     if(!valid||(test.owner&&test.owner!=s.rp)){
+        if(studioOwned.load()){studioOwned=false;studioProofAt=0;studioState=studioWanted.load()?1:0;forceThird=false;}
         if(test.owner&&test.owner!=s.rp){test.recovery.reset();manualRequest=0;}
         if(test.stage==1||test.stage==3)++test.pauses;
         idleDiagnostic("native world/owner/frame guard",now);
@@ -547,6 +557,54 @@ void advanceTest(const Sample& s,uint64_t now){
         const bool restricted=lyra_cine_smart::cameraTerrainRestricted(terrain.terrain);
         if(restricted!=test.terrainRestricted||test.waterReported!=(terrain.waterKnown&&terrain.inWater))log("terrain gate=%d kind=%s water_known=%d water_report=%d",int(restricted),lyra_terrain::name(terrain.terrain.kind),int(terrain.waterKnown),int(terrain.inWater));
         test.terrainRestricted=restricted;test.waterReported=terrain.waterKnown&&terrain.inWater;test.terrainSamples=terrain.terrain;
+    }
+    // Studio owns a distinct session, sharing only the audited native transform hooks.
+    if(studioWanted.load()||test.studio){
+        clearAngles();
+        if(!uiBlocked.load()||test.terrainRestricted||studioState.load()>=3){
+            if(test.studio)leaveCinematic("studio guard",now,false);
+            if(studioWanted.load()&&studioState.load()!=4)studioState=3;
+            return;
+        }
+        if(!test.studio){
+            if(!studioWanted.load())return;
+            if(test.stage!=0||test.idleValid)leaveCinematic("studio takes camera ownership",now,false);
+            if(test.validFrames<120)++test.validFrames;
+            if(!test.warmup.update(now)||test.validFrames<30||!test.rawValid||!fresh(perspectiveAt.load(),now,2000))return;
+            const int mode=nativePerspective.load();
+            if(mode<0||mode>2||!perspectiveOwner.load())return;
+            test.studio=true;studioOwned=true;studioState=1;
+            test.activityPose=test.player;test.stage=1;test.start=now;test.phaseSince=now;
+            test.originalMode=mode;expectedNativeMode=mode;test.forcedStart=forcedCalls.load();
+            lastForcedAt=0;test.settledSince=0;
+            forceThird=true;fadeAlpha=0;letterboxAmount=0;
+            log("Studio preview acquired native perspective mode=%d",mode);return;
+        }
+        if(poseMoved(test.activityPose,test.player)||!forceThird.load()){
+            leaveCinematic("studio player or perspective changed",now,false);return;
+        }
+        if(!studioWanted.load()&&test.stage!=3){leaveCinematic("studio closed before ready",now,false);return;}
+        if(test.stage==1){
+            if(test.rawValid&&forcedCalls.load()!=test.forcedStart&&fresh(lastForcedAt.load(),now,2000)){
+                if(!test.settledSince||lyra_afk::cameraMotion(dist(test.settlePos,test.rawPos),dot(test.settleForward,test.rawForward),dot(test.settleUp,test.rawUp),lyra_afk::Phase::Settle)){
+                    test.settledSince=now;test.settlePos=test.rawPos;test.settleForward=test.rawForward;test.settleUp=test.rawUp;
+                }
+            }else test.settledSince=0;
+            if(test.settledSince&&now-test.settledSince>=300){
+                test.stage=3;test.anchorValid=false;test.studioBlend.reset(now);
+                const auto p=test.rawPos, a=test.player.pos;
+                test.studioOrbit.reset(std::atan2(p.x-a.x,p.z-a.z),now);
+                test.orbitBlend=0;
+            }else if(now-test.start>2500)leaveCinematic("studio perspective timeout",now,false);
+            return;
+        }
+        if(!fresh(lastForcedAt.load(),now,2000)){leaveCinematic("studio perspective stale",now,false);return;}
+        const bool wanted=studioWanted.load();
+        test.orbitBlend=test.studioBlend.update(now,wanted);
+        if(!wanted&&test.orbitBlend<=.0001f){leaveCinematic("studio transition finished",now,false);return;}
+        if(wanted)test.studioOrbit.nudge(studioTurn.exchange(0));
+        test.orbitAngle=test.studioOrbit.update(now,studioSpin.load()&&wanted,studioZoom.load());
+        return;
     }
     // Positive enclosure evidence: restore native camera rather than risk a shot through solid blocks.
     if(test.terrainRestricted&&test.stage!=4){idleDiagnostic("terrain restriction",now);if(test.stage==1||test.stage==3)leaveCinematic("terrain restriction (see terrain gate)",now,false);test.idleValid=false;test.idleEvidence.reset();return;}
@@ -760,6 +818,30 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     if(!translationStage()||!leafVerified)return b;
     auto& scratch=siteA?test.scratchA:test.scratchB;
     const Vec p{input[4],input[5],input[6]}, f0=forward(input), u0=up(input);
+    if(test.studio){
+        if(siteA){
+            const auto aPos=test.player.pos;
+            const auto shot=lyra_studio::frame(test.orbitAngle,studioRatio.load(),test.studioOrbit.radius);
+            const Vec focus{aPos.x,aPos.y+1.1f,aPos.z};
+            const Vec desired{focus.x+shot.dx,focus.y+shot.dy,focus.z+shot.dz};
+            if(dist(p,desired)>9.8f||(test.lastSafeCameraValid&&lyra_terrain::cameraObstructed(test.terrainSamples,test.lastSafeCamera.x,test.lastSafeCamera.y,test.lastSafeCamera.z,desired.x,desired.y,desired.z))||lyra_terrain::cameraObstructed(test.terrainSamples,focus.x,focus.y,focus.z,desired.x,desired.y,desired.z)){
+                leaveCinematic("studio camera path obstructed",now,false);return b;
+            }
+            test.lastSafeCamera=desired;test.lastSafeCameraValid=true;
+            scratch=blendQuat(input,lookAt(input,{shot.aimX,shot.aimY-0.8f,shot.aimZ}),test.orbitBlend);
+            if(!validQuat(scratch)){stopTest("studio invalid quaternion");return b;}
+            test.requestedShift={(desired.x-p.x)*test.orbitBlend,(desired.y-p.y)*test.orbitBlend,(desired.z-p.z)*test.orbitBlend};
+            test.orbitDesired={p.x+test.requestedShift.x,p.y+test.requestedShift.y,p.z+test.requestedShift.z};
+            test.pendingOutput=a;test.pendingEpoch=trace.setup;post=true;++test.appliedA;
+        }else{
+            if(test.matrixEpoch!=trace.setup){stopTest("studio transform epoch mismatch");return b;}
+            scratch=test.scratchA;++test.appliedB;
+            if(studioWanted.load()&&test.orbitBlend>=.95f){studioProofAt=now;int status=1;studioState.compare_exchange_strong(status,2);}
+            test.expectedAt=now;test.expectedSetup=trace.setup;test.expectedPos=p;
+            test.originalForward=f0;test.expectedForward=forward(scratch);test.expectedUp=up(scratch);
+        }
+        return reinterpret_cast<uintptr_t>(scratch.data());
+    }
     if(siteA){
         if(!test.anchorValid){
             test.anchorPos=p;test.anchorForward=f0;test.anchorUp=u0;
@@ -956,15 +1038,40 @@ bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detou
 
 std::mutex lifecycleMutex;
 std::thread fadeWorker;bool fadeRegistered=false;
-void syncArmed(){const bool on=runtime.load()&&ready.load()&&requested.load()&&active.load();if(armed.exchange(on)!=on){acknowledgedInput=lastInput.load();drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
+void syncArmed(){const bool on=runtime.load()&&ready.load()&&(requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load();if(armed.exchange(on)!=on){acknowledgedInput=lastInput.load();drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
 }
 namespace lyra_camera {
 void configureLog(std::string path){std::lock_guard lock(logMutex);reportPath=std::move(path);}
 void configureOwner(std::string id){std::lock_guard lock(lifecycleMutex);ownerModId=std::move(id);}
-void configureIdentity(bool exact){exactIdentity=exact;if(!exact){if(requested.exchange(false))clearCue();syncArmed();}}
+void configureIdentity(bool exact){exactIdentity=exact;if(!exact){studioCancel();if(requested.exchange(false))clearCue();syncArmed();}}
 bool compatible(){return exactIdentity.load();}
 const char* status(){return available()?"Ready":cameraStatus.load();}
 bool available(){return exactIdentity.load()&&ready.load()&&active.load();}
+bool cameraNeeded(){return requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160);}
+bool studioRequest(bool on){
+ if(on){
+  if(!available())return false;
+  if(testFinished.load()){studioState=4;return false;}
+  if(studioWanted.load()&&studioState.load()<3)return true;
+  studioExit=0;studioProofAt=0;studioRequestAt=millis();studioState=1;studioTurn=0;studioZoom=0;studioWanted=true;studioSpin=true;syncArmed();return true;
+ }
+ if(studioWanted.load()){studioExit=millis();studioWanted=false;}
+ return true;
+}
+void studioCancel(){studioWanted=false;studioExit=0;studioProofAt=0;studioTurn=0;studioState=0;if(studioOwned.exchange(false)){forceThird=false;++sessionGeneration;}syncArmed();}
+void studioOrbit(bool on){studioSpin=on;}
+void studioRotate(int degrees){if(studioWanted.load()){int old=studioTurn.load();while(!studioTurn.compare_exchange_weak(old,std::clamp(old+std::clamp(degrees,-45,45),-120,120))){} }}
+void studioZoomLevel(int level){studioZoom=std::clamp(level,-1,1);}
+void studioAspect(float aspect){if(std::isfinite(aspect))studioRatio=std::clamp(aspect,.55f,3.f);}
+int studioStatus(){
+ const auto now=millis();int status=studioState.load();
+ if(status==4)return 4;
+ if(!studioWanted.load())return 0;
+ if(testFinished.load())return 4;
+ if(status==1&&!fresh(studioRequestAt.load(),now,6500)){studioState.compare_exchange_strong(status,3);return studioState.load();}
+ if(status==2&&!fresh(studioProofAt.load(),now,500)){int live=2;if(studioState.compare_exchange_strong(live,1))studioRequestAt=now;return studioState.load();}
+ return status;
+}
 void requestManual(){if(available()&&requested.load()&&cineManual.load())manualRequest=millis();}
 bool set(std::string_view key,int value){
  if(key=="cineEnabled"){const bool on=exactIdentity.load()&&value!=0;const bool was=requested.exchange(on);if(!on){manualRequest=0;if(was)clearCue();}syncArmed();return true;}
@@ -1276,9 +1383,9 @@ void prepare(){
 }
 void observe(void* p,float x,float y,float z,float pitch,float yaw,uintptr_t world){acceptPose(p,x,y,z,pitch,yaw,world);}
 void beforeRender(void* renderer){render(renderer);}
-View view(){const auto now=millis();if(!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
+View view(){const auto now=millis();if(test.studio||!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
  const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true,test.frameCue,cineEnvironmentAware.load()&&cineDirector.load()&&cineStyle.load()==0?lyra_cosmos_director::readObservation(cosmosObservation.load(),now).mask:0U,test.sceneProgress};}
-void setPlayback(bool playing,bool blocked){const bool was=playingMusic.exchange(playing);uiBlocked=blocked;if(was&&!playing){drawnLyricVisibility=0;clearCue();++transportEpoch;}if(blocked){drawnLyricVisibility=0;clearTrack();}}
+void setPlayback(bool playing,bool blocked){const bool was=playingMusic.exchange(playing);uiBlocked=blocked;if(!blocked&&(studioWanted.load()||studioOwned.load()))studioCancel();if(!studioWanted.load()&&studioExit.load()&&!fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))studioCancel();if(was&&!playing){drawnLyricVisibility=0;clearCue();++transportEpoch;}if(blocked){drawnLyricVisibility=0;clearTrack();}}
 void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex);if(presentationLive(now)&&forceThird.load()&&!uiBlocked.load())trackDeadline=now+1500;}
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
 void finishTrackChange(){std::lock_guard lock(trackMutex);if(!trackStart.load()||trackReady.load())return;const auto now=millis();trackDeadline=now+1000;trackReady=now;++trackRevision;}
@@ -1294,7 +1401,7 @@ void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}
 void activity(){if(armed.load()){lastInput.fetch_add(1,std::memory_order_acq_rel);if(trackStart.load()||trackDeadline.load())clearTrack();}}
 bool hideHud(){return (cineHideHud.load()||cineBars.load()||trackTransitionVisible())&&presentationLive(millis());}
-void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;playingMusic=false;clearCue();clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
+void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;studioWanted=false;studioOwned=false;studioExit=0;studioProofAt=0;studioState=0;playingMusic=false;clearCue();clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
 bool unload(){shutdown();std::lock_guard lock(lifecycleMutex);bool ok=true;
  if(handTarget){if(pl::memory::unhook(handTarget,reinterpret_cast<void*>(&firstPersonHand)))handTarget=nullptr;else ok=false;}
  if(perspectiveTarget){if(pl::memory::unhook(perspectiveTarget,reinterpret_cast<void*>(&perspective)))perspectiveTarget=nullptr;else ok=false;}
