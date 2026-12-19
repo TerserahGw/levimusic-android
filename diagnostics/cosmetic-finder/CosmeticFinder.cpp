@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Aurelis Cosmetic Finder 0.1.0 Dev1. Read-only local pose diagnostics.
 #include <pl/Mod.hpp>
+#include <pl/ModMenu.hpp>
 #include <pl/memory/Hook.hpp>
 #include <android/log.h>
 #include <link.h>
@@ -76,26 +77,39 @@ using Lookup=Mat(*)(void*,const void*);
 Tick origTick=nullptr; Render origRender=nullptr; Begin begin=nullptr;Color color=nullptr;Vertex vertex=nullptr;Mesh mesh=nullptr;Flag glide=nullptr,ground=nullptr;
 Ctor ctor=nullptr;Del del=nullptr;uintptr_t group=0,lookup=0;
 void* tickTarget=nullptr;void* renderTarget=nullptr;
-std::atomic<bool> requested{false},ready{false};std::thread installer;bool tickHooked=false,renderHooked=false;
+std::atomic<bool> requested{false},ready{false},drawRequested{false},renderReady{false},stopWorker{false};
+std::thread installer;bool tickHooked=false,renderHooked=false;
+std::atomic<int64_t> stablePoseAt{0},armAfter{INT64_MAX};
 std::atomic<unsigned> callbacks{0};struct Callback{Callback(){callbacks++;}~Callback(){callbacks--;}};
 std::mutex poseMu;
 struct Pose{uintptr_t actor=0,world=0;V pos{},prev{};float yaw=0,pitch=0;bool gliding=false,onGround=false;bool moving=false;float motionYaw=0;int64_t stamp=0,prevStamp=0;unsigned ticks=0;};
 Pose pose;
 void tick(void* actor){
- Callback cb;if(origTick)origTick(actor);if(!ready||!requested)return;
+ Callback cb;
+ static std::atomic<bool> firstBefore{false},firstAfter{false};
+ if(!firstBefore.exchange(true))log("TICK callback entered; calling original");
+ if(origTick)origTick(actor);
+ if(!firstAfter.exchange(true))log("TICK original returned");
+ if(!ready||!requested)return;
  static thread_local ReadableMaps maps;
  auto t=nowMs();auto a=reinterpret_cast<uintptr_t>(actor);uintptr_t rot=0,state=0,world=0,ecs=0;
  V pos{};float pitch=0,yaw=0;
  if(!maps.ensure(t)||!plausible(a)||!maps.read(a+0x240,rot)||!plausible(rot)||!maps.read(rot,pitch)||!maps.read(rot+4,yaw)||!maps.read(a+0x230,state)||!plausible(state)||!maps.read(state,pos)||!maps.read(a+0x1f0,world)||!plausible(world)||!maps.contains(world,8)||!maps.read(a+0x10,ecs)||!plausible(ecs)||!maps.contains(ecs,8)||!finite(pos)||!std::isfinite(pitch)||!std::isfinite(yaw)||std::abs(pitch)>180.f||std::abs(yaw)>100000.f){
-  std::lock_guard lock(poseMu);pose={};return;
+  std::lock_guard lock(poseMu);pose={};stablePoseAt=0;return;
  }
  std::lock_guard lock(poseMu);
  bool same=pose.actor==a&&pose.world==world&&t>=pose.stamp&&t-pose.stamp<750&&lensq(pos-pose.pos)<100.f;
  Pose next;next.actor=a;next.world=world;next.pos=pos;next.yaw=std::remainder(yaw,360.f);next.pitch=pitch;next.stamp=t;next.ticks=same?std::min(100u,pose.ticks+1):1;
+ if(!same)stablePoseAt=t;
  next.prev=same?pose.pos:pos;next.prevStamp=same?pose.stamp:t;
  auto dx=pos-next.prev;next.moving=same&&(dx.x*dx.x+dx.z*dx.z)>.0009f;
  next.motionYaw=next.moving?std::atan2(-dx.x,dx.z)*57.29578f:next.yaw;
- if(next.ticks>=5){if(glide)next.gliding=glide(actor);if(ground)next.onGround=ground(actor);}
+ // R2 does not invoke native flight/ECS query functions. The earlier
+ // onGround call used Actor* instead of Actor+0x8; defer native flags.
+ if(next.ticks>=8 && t-stablePoseAt.load()>750){
+  static int64_t lastTickLog=0;
+  if(t-lastTickLog>=1000){lastTickLog=t;log("TICK pose accepted yaw=%.2f pitch=%.2f moving=%d motionYaw=%.2f flags=disabled",next.yaw,next.pitch,int(next.moving),next.motionYaw);}
+ }
  pose=next;
 }
 bool materialReady(std::string_view name,ReadableMaps& maps){
@@ -152,66 +166,111 @@ void drawCube(void* tess,V p,float r,RGB c){
  color(tess,c.r,c.g,c.b,1.f);for(auto& face:faces)for(int j:face)vertex(tess,v[j].x,v[j].y,v[j].z);
 }
 void render(void* renderer,void* ctx,void* arg){
- Callback cb;if(origRender)origRender(renderer,ctx,arg);if(!ready||!requested)return;
+ Callback cb;
+ static std::atomic<bool> firstBefore{false},firstAfter{false};
+ if(!firstBefore.exchange(true))log("RENDER callback entered; calling original");
+ if(origRender)origRender(renderer,ctx,arg);
+ if(!firstAfter.exchange(true))log("RENDER original returned");
+ if(!ready||!requested||!drawRequested||!renderReady)return;
  static thread_local ReadableMaps maps;
  static thread_local int64_t lastLog=0,lastMat=0;
  static thread_local bool announced=false;
  auto t=nowMs();Pose p;{std::unique_lock lock(poseMu,std::try_to_lock);if(!lock)return;p=pose;}
- if(p.ticks<5||t<p.stamp||t-p.stamp>300||!maps.ensure(t))return;
+ if(p.ticks<8||t<p.stamp||t-p.stamp>300||!stablePoseAt.load()||t-stablePoseAt.load()<750||!maps.ensure(t))return;
  uintptr_t rp=0,tess=0,col=0;V cam{};
  if(!maps.read(reinterpret_cast<uintptr_t>(renderer)+0x440,rp)||!plausible(rp)||!maps.read(rp+0x61c,cam)||!finite(cam)||lensq(cam-p.pos)>1024||!maps.read(reinterpret_cast<uintptr_t>(ctx)+0xb0,tess)||!plausible(tess)||!maps.contains(tess,8)||!maps.read(reinterpret_cast<uintptr_t>(ctx)+0x30,col)||!plausible(col)||!maps.contains(col,16,false,true))return;
  const float eyeDistance=std::sqrt(lensq(cam-(p.pos+V{0,1.6f,0})));
- if(t-lastLog>=1000){lastLog=t;log("pose yaw=%.2f pitch=%.2f moving=%d moveYaw=%.2f gliding=%d grounded=%d cameraDistance=%.2f cameraDelta=(%.2f,%.2f,%.2f)",p.yaw,p.pitch,int(p.moving),p.motionYaw,int(p.gliding),int(p.onGround),eyeDistance,cam.x-p.pos.x,cam.y-p.pos.y,cam.z-p.pos.z);}
+ if(t-lastLog>=1000){lastLog=t;log("pose yaw=%.2f pitch=%.2f moving=%d moveYaw=%.2f flightFlags=disabled cameraDistance=%.2f cameraDelta=(%.2f,%.2f,%.2f)",p.yaw,p.pitch,int(p.moving),p.motionYaw,eyeDistance,cam.x-p.pos.x,cam.y-p.pos.y,cam.z-p.pos.z);}
  // Avoid obscuring first-person vision. Near-camera/world transition frames skipped.
- if(eyeDistance<1.8f||p.gliding)return;
+ if(eyeDistance<1.8f)return;
  // Resolve only while actually drawing and do not retain material across world changes.
  static thread_local Mat mat;
  static thread_local uintptr_t lastWorld=0;
  if(lastWorld!=p.world){mat.reset();lastWorld=p.world;lastMat=0;announced=false;}
- if(!mat&&t-lastMat>=1000){lastMat=t;mat=getMat(maps,t);}
+ if(!mat&&t-lastMat>=1000){lastMat=t;log("MATERIAL lookup begin");mat=getMat(maps,t);log("MATERIAL lookup returned ready=%d",int(bool(mat)));}
  if(!mat)return;
  if(!announced){log("MARKERS rendering: estimated upright anchors, not bone matrices");announced=true;}
  std::array<float,4> saved{};auto* colors=reinterpret_cast<float*>(col);std::memcpy(saved.data(),colors,16);for(int i=0;i<4;i++)colors[i]=1.f;
+ static bool firstDraw=true;if(firstDraw)log("DRAW tessellator begin");
  auto all=markers(p);begin(reinterpret_cast<void*>(tess),nullptr,1,int(all.size()*24),0);
  for(auto& m:all)drawCube(reinterpret_cast<void*>(tess),m.p-cam,m.radius,m.rgb);
  alignas(8) char texture[0x58]{};mesh(ctx,reinterpret_cast<void*>(tess),&mat,texture);
  std::memcpy(colors,saved.data(),16);
+ if(firstDraw){log("DRAW mesh returned");firstDraw=false;}
 }
-bool install(Image im){
+bool installTick(Image im){
  using namespace lyra_26711;
  if(!im.exact){log("Unsupported Build ID; no hooks installed (requires 1.26.71.1)");return false;}
- for(auto b:bindings)if(!im.verify(b)){log("Required signature mismatch at %lx; stop, disable Lyra/other render mods",(unsigned long)b.rva);return false;}
- for(auto b:{renderCoordinates,tessContext,actorLayout,waterLayout,ctorThunk,lyra_26711::ctor,ctorLayout,keyDispatch,meshReturn,materialLookup,materialPointee,materialMap,materialUse,lyra_26711::del,delTarget,isGliding,onGround})if(!im.verify(b)){log("ABI mismatch at %lx",(unsigned long)b.rva);return false;}
+ if(!im.verify(bindings[0])||!im.verify(actorLayout)||!im.verify(waterLayout)){log("Tick or actor signature mismatch; disable Lyra/other render mods");return false;}
+ tickTarget=reinterpret_cast<void*>(im.base+bindings[0].rva);
+ log("INSTALL tick hook begin");
+ if(pl::memory::hook(tickTarget,reinterpret_cast<void*>(&tick),reinterpret_cast<void**>(&origTick))!=0){log("Tick hook failed");return false;}
+ tickHooked=true;ready=true;log("TICK installed (pose only, no native flags)");return true;
+}
+bool installRender(Image im){
+ using namespace lyra_26711;
+ if(!im.exact)return false;
+ for(size_t i=1;i<bindings.size();++i)if(!im.verify(bindings[i])){log("Render signature mismatch at %lx",(unsigned long)bindings[i].rva);return false;}
+ for(auto b:{renderCoordinates,tessContext,actorLayout,waterLayout,ctorThunk,lyra_26711::ctor,ctorLayout,keyDispatch,meshReturn,materialLookup,materialPointee,materialMap,materialUse,lyra_26711::del,delTarget})if(!im.verify(b)){log("Render ABI mismatch at %lx",(unsigned long)b.rva);return false;}
  group=im.base+lyra_26711::materialGroup;if(!im.contains(group,8,PF_R))return false;
+ auto entry=im.base+bindings[6].rva;uint32_t a=0,b=0;std::memcpy(&a,reinterpret_cast<void*>(entry),4);std::memcpy(&b,reinterpret_cast<void*>(entry+4),4);
+ if((a&0x9f00001f)!=0x90000000||(b&0xff8003ff)!=0x91000000)return false;
+ int64_t imm=((a>>5)&0x7ffff)*4+((a>>29)&3);if(imm&(1<<20))imm-=(1<<21);
+ auto resolved=uintptr_t(int64_t(entry&~uintptr_t(0xfff))+imm*4096)+(((b>>10)&0xfff)<<((b&0x400000)?12:0))+32;
+ if(resolved!=group)return false;
  lookup=im.base+materialLookup.rva;finder::ctor=reinterpret_cast<Ctor>(im.base+ctorThunk.rva);finder::del=reinterpret_cast<Del>(im.base+lyra_26711::del.rva);
  begin=reinterpret_cast<Begin>(im.base+bindings[2].rva);color=reinterpret_cast<Color>(im.base+bindings[3].rva);vertex=reinterpret_cast<Vertex>(im.base+bindings[4].rva);mesh=reinterpret_cast<Mesh>(im.base+bindings[5].rva);
- glide=reinterpret_cast<Flag>(im.base+isGliding.rva);ground=reinterpret_cast<Flag>(im.base+onGround.rva);
- tickTarget=reinterpret_cast<void*>(im.base+bindings[0].rva);renderTarget=reinterpret_cast<void*>(im.base+bindings[1].rva);
- if(pl::memory::hook(tickTarget,reinterpret_cast<void*>(&tick),reinterpret_cast<void**>(&origTick))!=0){log("Tick hook failed");return false;}tickHooked=true;
- if(pl::memory::hook(renderTarget,reinterpret_cast<void*>(&render),reinterpret_cast<void**>(&origRender))!=0){log("Render hook failed");return false;}renderHooked=true;
- ready=true;log("READY exact 1.26.71.1: tick + render + material + pose; body/head/bone XREFs NOT hooked");return true;
+ renderTarget=reinterpret_cast<void*>(im.base+bindings[1].rva);
+ log("INSTALL render hook begin");
+ if(pl::memory::hook(renderTarget,reinterpret_cast<void*>(&render),reinterpret_cast<void**>(&origRender))!=0){log("Render hook failed");return false;}
+ renderHooked=true;renderReady=true;log("RENDER installed");return true;
 }
-void start(){requested=true;installer=std::thread([]{
- for(int i=0;i<120&&requested;i++){auto im=findImage();if(im.ph){install(im);return;}std::this_thread::sleep_for(milliseconds(250));}
- if(requested)log("Timed out waiting for Minecraft library");
- });}
-void stop(){requested=false;ready=false;if(installer.joinable())installer.join();ready=false;log("Disabled; restart game before enabling another native render mod");}
-bool unhook(){
- stop();if(callbacks.load()!=0){log("Unload refused while callbacks active");return false;}
- if(renderHooked){pl::memory::unhook(renderTarget,reinterpret_cast<void*>(&render));renderHooked=false;}
- if(tickHooked){pl::memory::unhook(tickTarget,reinterpret_cast<void*>(&tick));tickHooked=false;}
- return callbacks.load()==0;
+void start(){
+ stopWorker=false;
+ installer=std::thread([]{
+  bool tickAttempted=tickHooked,renderAttempted=renderHooked;
+  while(!stopWorker){
+   if(requested&&!tickAttempted){auto im=findImage();if(im.ph){tickAttempted=true;installTick(im);}}
+   if(requested&&drawRequested&&ready&&!renderAttempted){
+    bool stable=false;
+    {std::unique_lock lock(poseMu,std::try_to_lock);auto t=nowMs();if(lock&&pose.ticks>=8&&t>=pose.stamp&&t-pose.stamp<300&&stablePoseAt.load()&&t-stablePoseAt.load()>=750)stable=true;}
+    if(stable){renderAttempted=true;installRender(findImage());}
+   }
+   std::this_thread::sleep_for(milliseconds(100));
+  }
+ });
 }
+void stop(){requested=false;drawRequested=false;stopWorker=true;if(installer.joinable())installer.join();ready=false;renderReady=false;log("Disabled; restart game before enabling another native render mod");}
+
 }
 class CosmeticFinder{
  ll::mod::NativeMod& self_;
+ static constexpr std::string_view MODULE="aurelis.cosmeticfinder";
 public:
  CosmeticFinder():self_(*ll::mod::NativeMod::current()){}
  static CosmeticFinder& instance(){static CosmeticFinder f;return f;}
- bool load(){try{auto dir=self_.getConfigDir();std::filesystem::create_directories(dir);finder::logPath=(dir/"CosmeticFinder.txt").string();if(auto*f=std::fopen(finder::logPath.c_str(),"w"))std::fclose(f);}catch(...){return false;}finder::log("Aurelis Cosmetic Finder 0.1.0 Dev1; estimated anchors; disable Lyra while testing");return true;}
- bool enable(){if(!finder::tickHooked&&!finder::renderHooked)finder::start();else{finder::requested=true;finder::ready=finder::tickHooked&&finder::renderHooked;}return true;}
- bool disable(){finder::stop();return true;}
- // Native callback code is retained until process exit, not hot-unloaded.
+ bool load(){try{auto dir=self_.getConfigDir();std::filesystem::create_directories(dir);finder::logPath=(dir/"CosmeticFinder.txt").string();if(auto*f=std::fopen(finder::logPath.c_str(),"w"))std::fclose(f);}catch(...){return false;}finder::log("Aurelis Cosmetic Finder 0.1.1 Dev1-R2; SAFE BOOT, both probes OFF");return true;}
+ bool enable(){
+  finder::requested=false;finder::drawRequested=false;finder::armAfter=INT64_MAX;
+  bool ok=pl::modmenu::ModuleBuilder(MODULE,"Cosmetic Finder Dev1-R2")
+   .modId(self_.getId()).defaultEnabled(true)
+   .description("Enter a world first. Enable Pose Probe, then enable 3D Markers separately.")
+   .config("pose","1. Pose Probe (enable in world)",pl::modmenu::ConfigType::Toggle,"false")
+   .config("markers","2. 3D Markers (enable after pose)",pl::modmenu::ConfigType::Toggle,"false")
+   .onConfigChanged([](std::string_view,std::string_view key,std::string_view value){
+    bool on=value=="true"||value=="1";
+    if(on&&finder::nowMs()<finder::armAfter.load()){finder::log("CONTROL ignored during 10-second safe boot; turn toggle OFF then ON in world");return;}
+    if(key=="pose"){finder::requested=on;if(!on)finder::drawRequested=false;finder::log("CONTROL pose=%d",int(on));}
+    if(key=="markers"){finder::drawRequested=on;finder::log("CONTROL markers=%d",int(on));}
+   }).registerModule();
+  // Ignore persisted callbacks from registration. Start with safe boot even if toggles were ON last launch.
+  finder::requested=false;finder::drawRequested=false;finder::armAfter=finder::nowMs()+10000;
+  if(!ok){finder::log("Mod menu registration failed; no hooks installed");return false;}
+  finder::log("SAFE BOOT: no hooks until Pose Probe explicitly enabled");
+  finder::ready=finder::tickHooked;finder::renderReady=finder::renderHooked;
+  finder::start();return true;
+ }
+ bool disable(){finder::stop();pl::modmenu::unregisterModule(MODULE);return true;}
  bool unload(){finder::stop();return !finder::tickHooked&&!finder::renderHooked;}
 };
 PL_REGISTER_MOD(CosmeticFinder, CosmeticFinder::instance())
