@@ -1,0 +1,64 @@
+name: Cosmetic Finder Dev1 Android build
+on:
+  push:
+    branches: ['research/cosmetic-finder-dev1']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/research/cosmetic-finder-dev1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v4
+      - name: Build standalone native diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ ! -d "$NDK" ]; then sdkmanager --install "ndk;28.2.13676358"; fi
+          cat > diagnostics/cosmetic-finder/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.22)
+          project(cosmetic_finder LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 20)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          include(FetchContent)
+          FetchContent_Declare(preloader_android GIT_REPOSITORY https://github.com/LiteLDev/preloader-android.git GIT_TAG cc08b40a31471d3e2dedb267f5f17b28da2b0604)
+          FetchContent_MakeAvailable(preloader_android)
+          add_library(cosmeticfinder SHARED CosmeticFinder.cpp)
+          target_include_directories(cosmeticfinder PRIVATE ${preloader_android_SOURCE_DIR}/include ../../src)
+          target_compile_options(cosmeticfinder PRIVATE -Wall -Wextra -fvisibility=hidden -ffunction-sections -fdata-sections)
+          target_link_options(cosmeticfinder PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--strip-debug)
+          target_link_libraries(cosmeticfinder PRIVATE preloader log dl)
+          EOF
+          cmake -S diagnostics/cosmetic-finder -B build-finder -GNinja -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-finder --target cosmeticfinder -j 2
+          readelf -h build-finder/libcosmeticfinder.so
+          readelf -d build-finder/libcosmeticfinder.so
+          mkdir -p dist
+          python3 - <<'PY'
+          import json,zipfile,pathlib
+          so=pathlib.Path('build-finder/libcosmeticfinder.so').read_bytes()
+          assert so[:6]==b'\x7fELF\x02\x01' and int.from_bytes(so[18:20],'little')==183
+          meta={'type':'preload-native','name':'Aurelis Cosmetic Finder','author':'Liliyana Rea de Aurelis','version':'0.1.0','entry':'libcosmeticfinder.so','minecraft_versions':['1.26.71.1'],'icon':'icon.jpg','description':'Dev1: estimated player attachment diagnostics. Disable Aurelis Lyra before testing.'}
+          for ext,name in [('levipack','Aurelis Cosmetic Finder'),('mcmod','Aurelis-Cosmetic-Finder')]:
+              meta['name']=name
+              path=pathlib.Path('dist')/f'Aurelis-Cosmetic-Finder-0.1.0-Dev1-arm64-v8a.{ext}'
+              with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:
+                  z.writestr('manifest.json',json.dumps(meta,indent=2))
+                  z.writestr('libcosmeticfinder.so',so)
+                  z.write('assets/icon.jpg','icon.jpg')
+                  z.write('LICENSE','LICENSE')
+                  z.write('THIRD_PARTY_LICENSES.md','THIRD_PARTY_LICENSES.md')
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None and z.read(meta['entry'])==so
+              print(path,path.stat().st_size)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cosmetic-finder-dev1-arm64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
