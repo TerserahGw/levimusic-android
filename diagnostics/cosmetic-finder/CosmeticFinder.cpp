@@ -245,7 +245,7 @@ void stop(){requested=false;drawRequested=false;stopWorker=true;if(installer.joi
 }
 class CosmeticFinder{
  ll::mod::NativeMod& self_;
- static constexpr std::string_view MODULE="aurelis.cosmeticfinder";
+ static constexpr const char* MODULE="aurelis.cosmeticfinder";
 public:
  CosmeticFinder():self_(*ll::mod::NativeMod::current()){}
  static CosmeticFinder& instance(){static CosmeticFinder f;return f;}
