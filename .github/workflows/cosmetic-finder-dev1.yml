@@ -1,13 +1,13 @@
-name: Cosmetic Finder Dev1-R2 Android build
+name: Cosmetic Finder Dev2 Android build
 on:
   push:
-    branches: ['research/cosmetic-finder-dev1-r2']
+    branches: ['research/cosmetic-finder-dev2']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref == 'refs/heads/research/cosmetic-finder-dev1-r2'
+    if: github.ref == 'refs/heads/research/cosmetic-finder-dev2'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -42,10 +42,10 @@ jobs:
           import json,zipfile,pathlib
           so=pathlib.Path('build-finder/libcosmeticfinder.so').read_bytes()
           assert so[:6]==b'\x7fELF\x02\x01' and int.from_bytes(so[18:20],'little')==183
-          meta={'type':'preload-native','name':'Aurelis Cosmetic Finder','author':'Liliyana Rea de Aurelis','version':'0.1.1','entry':'libcosmeticfinder.so','minecraft_versions':['1.26.71.1'],'icon':'icon.jpg','description':'Dev1-R2 safe boot: enable Pose Probe and 3D Markers in world. Disable Aurelis Lyra before testing.'}
+          meta={'type':'preload-native','name':'Aurelis Cosmetic Finder','author':'Liliyana Rea de Aurelis','version':'0.2.0','entry':'libcosmeticfinder.so','minecraft_versions':['1.26.71.1'],'icon':'icon.jpg','description':'Dev2 collision bounds and frame interpolation: enable Pose Probe and 3D Markers in world. Disable Aurelis Lyra before testing.'}
           for ext,name in [('levipack','Aurelis Cosmetic Finder'),('mcmod','Aurelis-Cosmetic-Finder')]:
               meta['name']=name
-              path=pathlib.Path('dist')/f'Aurelis-Cosmetic-Finder-0.1.1-Dev1-R2-arm64-v8a.{ext}'
+              path=pathlib.Path('dist')/f'Aurelis-Cosmetic-Finder-0.2.0-Dev2-arm64-v8a.{ext}'
               with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED) as z:
                   z.writestr('manifest.json',json.dumps(meta,indent=2))
                   z.writestr('libcosmeticfinder.so',so)
@@ -58,7 +58,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: cosmetic-finder-dev1-r2-arm64
+          name: cosmetic-finder-dev2-arm64
           path: dist/*
           if-no-files-found: error
           retention-days: 14
