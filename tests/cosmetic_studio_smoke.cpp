@@ -20,6 +20,8 @@ int main(){
  for(float aspect:{.55f,1.33f,1.78f,2.4f,3.f})for(float radius:{3.45f,4.1f,4.75f})for(float angle=0;angle<tau;angle+=.1f){
   auto f=frame(angle,aspect,radius);
   assert(std::abs(std::hypot(f.dx,f.dz)-radius)<.001f);
+  assert(std::abs(f.dy-cameraLift)<.001f&&focusHeight+f.dy<1.45f);
+  assert(std::abs(f.aimY+.04f)<.001f&&lookDrop<.35f);
   const float rx=std::cos(angle),rz=-std::sin(angle);
   const float offset=-((f.aimX+f.dx)*rx+(f.aimZ+f.dz)*rz);
   assert(offset>=.549f&&offset<=3.201f);

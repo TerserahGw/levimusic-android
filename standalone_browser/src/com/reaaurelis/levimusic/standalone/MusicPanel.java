@@ -137,7 +137,15 @@ public final class MusicPanel {
                 WindowManager.LayoutParams p=win.getAttributes();
                 p.setBlurBehindRadius(36);win.setAttributes(p);
                 win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            }else win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+            }else{
+                WindowManager.LayoutParams p=win.getAttributes();
+                p.setBlurBehindRadius(0);win.setAttributes(p);
+                // Clear both Android blur paths. Some HyperOS builds retain a
+                // background-blur layer after FLAG_BLUR_BEHIND is removed.
+                win.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                win.setBackgroundBlurRadius(0);
+                win.getDecorView().invalidate();
+            }
             blurAvailable=enabled&&!studioWindow;
         }catch(Throwable ignored){blurAvailable=false;}
     }
@@ -186,6 +194,10 @@ public final class MusicPanel {
                 studioWindow=enabled;
                 Window win=dialog.getWindow();if(win==null)return;
                 win.setDimAmount(enabled?0f:.25f);
+                if(enabled){
+                    win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                    if(Build.VERSION.SDK_INT>=31)win.setBackgroundBlurRadius(0);
+                }else win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                 if(Build.VERSION.SDK_INT>=31&&blurManager!=null){
                     applyBackgroundBlur(win,blurManager.isCrossWindowBlurEnabled());
                 }

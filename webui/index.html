@@ -134,16 +134,17 @@ function studioThumbnail(cat,index){
  s.style.color=color;s.innerHTML='<svg viewBox="0 0 80 56" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+forms[cat][index]+'</svg>';return s;
 }
 function studioPage(){
- var header=node('div','studio-heading');header.appendChild(node('h1','','Cosmetic Studio'));
+ var header=node('div','studio-heading'),title=node('div','studio-title');title.appendChild(node('h1','','Cosmetic Studio'));
  var statusCode=Number((state.settings||{}).studioStatus)||0,available=preview||!!(state.settings||{}).cineAvailable;
  var statusText=preview?'Preview layout':!available?'Camera unavailable on this build':statusCode===2?'Live character preview':statusCode===4?'Camera safety stop · reopen world':statusCode===3?'Camera blocked · move to an open area':statusCode===1?'Preparing character camera…':'Waiting for world camera…';
  root.classList.toggle('studio-acquiring',studioActive&&!preview&&available&&statusCode<=1);
- var label=node('p','studio-status',statusText);label.setAttribute('role','status');header.appendChild(label);main.appendChild(header);
+ var label=node('p','studio-status',statusText);label.setAttribute('role','status');title.appendChild(label);header.appendChild(title);
+ header.appendChild(node('span','studio-beta','BETA 1 · PREVIEW'));main.appendChild(header);
  var body=node('div','studio-body'),types=capsule(studioCatalog.map(function(c){return c.slice(0,3);}),studioCategory,function(x){studioCategory=x;studioSelected='';render(true);});types.classList.add('studio-types');body.appendChild(types);
  var cat=studioCatalog.find(function(c){return c[0]===studioCategory;})||studioCatalog[0],grid=node('div','studio-grid');
  cat[3].forEach(function(name,index){var b=button('',function(){studioSelected=name;render(true);},'studio-card'+(studioSelected===name?' selected':''));b.setAttribute('aria-pressed',String(studioSelected===name));append(b,[studioThumbnail(cat[0],index),node('strong','',name)]);grid.appendChild(b);});
- var list=node('div','studio-list');list.appendChild(node('h2','',cat[2]+' cosmetics'));list.appendChild(grid);body.appendChild(list);main.appendChild(body);
- var footer=node('div','studio-footer');footer.appendChild(node('span','muted',studioSelected?studioSelected+' · concept thumbnail':'Cosmetic models arrive in Beta2'));
+ var list=node('div','studio-list'),listHead=node('div','studio-list-head');listHead.appendChild(node('h2','',cat[2]+' cosmetics'));listHead.appendChild(node('span','studio-count',cat[3].length+' concepts'));list.appendChild(listHead);list.appendChild(grid);body.appendChild(list);main.appendChild(body);
+ var footer=node('div','studio-footer'),note=node('span','studio-selection',studioSelected||'Select a concept to preview');note.appendChild(node('small','',studioSelected?'Concept thumbnail · model arrives in Beta2':'Cosmetic models arrive in Beta2'));footer.appendChild(note);
  var orbit=iconLabel(studioSpinning?'pause':'play',studioSpinning?'Pause orbit':'Resume orbit',function(){studioSpinning=!studioSpinning;studioCommand('studioOrbit',studioSpinning);render(true);},'pill');orbit.disabled=!available||statusCode!==2;footer.appendChild(orbit);
  var controls=node('div','studio-camera-controls');[['↶','Rotate left',-30],['↷','Rotate right',30],['−','Zoom out',1],['+','Zoom in',-1]].forEach(function(c){var rotate=Math.abs(c[2])===30,b=button(c[0],function(){if(rotate)studioCommand('studioRotate',c[2]);else{studioZoom=Math.max(-1,Math.min(1,studioZoom+c[2]));studioCommand('studioZoom',studioZoom);render(true);}},'pill');b.title=c[1];b.setAttribute('aria-label',c[1]);b.disabled=!available||statusCode!==2||(!rotate&&studioZoom===c[2]);controls.appendChild(b);});footer.appendChild(controls);
  if((statusCode===3||statusCode===0)&&available)footer.appendChild(iconLabel('orbit','Retry camera',function(){studioCommand('studioPreview',true);},'pill'));
@@ -886,7 +887,9 @@ function glassInt(cfg,k,d,lo,hi){var v=cfg[k];return v==null||!Number.isInteger(
 function glassPolicy(cfg,q){var wanted=glassInt(cfg,'modernStyle',0,0,2),preset=glassInt(cfg,'globalVisualQuality',3,0,4),mode=glassInt(cfg,'uiQualityMode',0,0,3);
  var cap=preset===0?0:preset===1?1:preset===3?(mode?3-mode:2-qualityFloor()):2;
  var adaptive=cfg.performanceMode!==false&&glassInt(cfg,'modernAdaptive',1,0,1)===1;
- var effective=Math.max(0,Math.min(2,adaptive?2-q:2));
+ // Preserve the selected Light Glass identity. Runtime quality already lowers
+ // lens resolution; changing styles made the glow appear to stop at random.
+ var effective=2;
  return {wanted:wanted,active:Math.min(wanted,cap,effective),cap:cap,adaptive:adaptive};}
 function glassPreviewBackdrop(value){if(root&&root.dataset.glass==='light'){glassSignature='';root.style.setProperty('--glass-backdrop-opacity',1-glassClamp(value,0,100)/100);}}
 function syncGlass(){if(!root)return;if(typeof settingsDragging!=='undefined'&&settingsDragging)return;var cfg=state.settings||{},p=glassPolicy(cfg,quality),opacity=glassInt(cfg,'modernOpacity',78,45,100),blur=glassInt(cfg,'modernBlur',50,0,100),edge=glassInt(cfg,'modernEdge',45,0,100),refraction=glassInt(cfg,'modernRefraction',55,0,100),motion=glassInt(cfg,'modernMotion',0,0,3),transparency=glassInt(cfg,'modernBackgroundTransparency',100,0,100);
@@ -899,7 +902,7 @@ var glassReach=120;
 var glassSelector='.capsule,.mini,.sheet,.pill,.circle,.nav-button,.mini-main,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.switch,.field,.searchbar input';
 var glassVolumes='.capsule,.mini,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.switch,.field,.searchbar input';
 var glassExcluded='input,textarea,select,.safe-slider-rail,.seek,.lyric-line';
-function glassInteractive(){return root&&root.dataset.glass==='light'&&quality<2&&glassInt(state.settings||{},'modernInteraction',1,0,1)===1&&!document.hidden;}
+function glassInteractive(){return root&&root.dataset.glass==='light'&&glassInt(state.settings||{},'modernInteraction',1,0,1)===1&&!document.hidden;}
 function glassPoint(r,x,y){return {x:Math.max(0,Math.min(100,(x-r.left)*100/Math.max(1,r.width))),y:Math.max(0,Math.min(100,(y-r.top)*100/Math.max(1,r.height)))};}
 function glassDistance(r,x,y){return Math.hypot(Math.max(0,r.left-x,x-r.right),Math.max(0,r.top-y,y-r.bottom));}
 function glassArtwork(t){return !!(t&&t.matches('.picture')&&t.querySelector('img'));}
@@ -1042,31 +1045,22 @@ var lastQualityBase=-1;function syncQuality(){var m=qualityMode(),base=m?m-1:qua
 function qualityFrame(now){qualityId=0;if(stopped||document.hidden||!root||(state.settings&&state.settings.performanceMode===false)){qualityLast=qualityWindow=qualityFrames=qualitySlow=qualityHealthy=0;return;}if(!qualityWindow)qualityWindow=now;if(qualityLast){var dt=now-qualityLast;if(dt>0){qualityFrames++;if(dt>44)qualitySlow++;}}qualityLast=now;if(now-qualityWindow>=2200){var pressure=qualityFrames>12?qualitySlow/qualityFrames:1,next=quality;if(pressure>.33){next=Math.min(2,quality+1);qualityHealthy=0;}else if(pressure<.09){if(++qualityHealthy>=4){next=Math.max(lastQualityBase,quality-1);qualityHealthy=0;}}else qualityHealthy=0;if(next!==quality)setQuality(next);qualityFrames=qualitySlow=0;qualityWindow=now;}syncQuality();}var clockId=0;function clock(now){clockId=0;if(stopped||!player||!state.playing||document.hidden)return;if(baseAt&&!drag){state.elapsed=Math.min(state.duration||86400000,basePos+Math.min(1300,performance.now()-baseAt));if(now-lastFrame>=(quality===2?48:quality===1?32:16)){lastFrame=now;updateSeek();if(side==='lyrics')updateLyrics(false);}}clockId=requestAnimationFrame(clock);}function syncClock(){if(player&&state.playing&&!document.hidden&&!clockId)clockId=requestAnimationFrame(clock);else if((!player||!state.playing||document.hidden)&&clockId){cancelAnimationFrame(clockId);clockId=0;}}
 
 CSS+=`
-.lm-root.studio-open{background:transparent!important}
+.lm-root.studio-open{background:transparent!important;--studio-split:48%}
 .lm-root .ambient{width:100%;right:auto;transition:width .72s var(--ease),opacity .45s var(--ease),mask-size .72s var(--ease),-webkit-mask-size .72s var(--ease);mask-size:130% 100%;-webkit-mask-size:130% 100%;mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 79%,transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 79%,transparent 100%)}
-.lm-root.studio-open .ambient{width:66%;mask-size:100% 100%;-webkit-mask-size:100% 100%;opacity:.98!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.lm-root.studio-open .ambient{width:var(--studio-split);mask-size:100% 100%;-webkit-mask-size:100% 100%;opacity:.96!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 87%,transparent 100%);mask-image:linear-gradient(90deg,#000 0%,#000 87%,transparent 100%)}
 .lm-root.studio-open .ambient .orb{opacity:.09}
 .lm-root .main{transition:right .72s var(--ease),top .55s var(--ease)}
-.lm-root.studio-open .main{right:47%;top:18px;padding:10px 14px 18px;mask-image:none;-webkit-mask-image:none}
+.lm-root.studio-open .main{right:52%;top:14px;bottom:10px;padding:10px 14px 12px;mask-image:none;-webkit-mask-image:none;overflow:hidden}
 .lm-root.studio-open .app-layer:before,.lm-root.studio-open .app-layer:after{display:none}
-.lm-root.studio-open .studio-heading h1{font-size:clamp(17px,2.8vw,30px);margin:0 0 5px;letter-spacing:-.7px}
-.studio-status{font-size:11px;color:#b9c6d5;margin:0 0 12px}
-.studio-body{display:flex;align-items:flex-start;gap:10px}
-.studio-types.capsule{flex:0 0 51px;position:sticky;top:0;min-width:0}
-.studio-types .nav-button{min-height:41px;font-size:9px}
-.studio-list{min-width:0;flex:1}
-.studio-list h2{font-size:14px;margin:0 0 7px}
-.studio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.studio-card{display:flex;flex-direction:column;align-items:center;padding:7px 4px;border-radius:15px;background:#ffffff0c;border:1px solid #ffffff16;min-width:0;min-height:76px;text-align:center}
-.studio-card.selected{background:color-mix(in srgb,var(--lm-accent) 16%,transparent);border-color:var(--lm-accent)}
-.studio-card strong{font-size:10px;line-height:1.3;font-weight:550;overflow-wrap:anywhere}
-.studio-thumb{width:100%;height:48px}.studio-thumb svg{width:100%;height:100%;filter:drop-shadow(0 0 5px currentColor)}
-.studio-footer{margin:10px 0;display:flex;gap:6px;flex-wrap:wrap;align-items:center}.studio-footer .muted{font-size:10px;flex:1;min-width:100px}.studio-footer .pill{font-size:11px;min-height:32px;padding:6px 10px}
-.studio-camera-controls{display:flex;gap:4px}.studio-camera-controls .pill{min-width:32px;font-size:17px}.studio-camera-veil{position:absolute;inset:0 0 0 47%;opacity:0;pointer-events:none;background:linear-gradient(90deg,#10182700,#101827d9 60%);transition:opacity .42s var(--ease)}.studio-open.studio-acquiring .studio-camera-veil{opacity:1}
+.studio-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:10px}.studio-title{min-width:0}.lm-root.studio-open .studio-heading h1{font-size:clamp(18px,2.35vw,27px);margin:0 0 2px;letter-spacing:-.7px;line-height:1.05}.studio-status{font-size:10px;color:#b9c6d5;margin:0}.studio-beta{font-size:7px;font-weight:750;letter-spacing:.8px;color:var(--lm-accent);padding:5px 7px;border:1px solid #ffffff18;border-radius:10px;background:#ffffff09;white-space:nowrap}
+.studio-body{display:grid;grid-template-columns:50px minmax(0,1fr);align-items:stretch;gap:9px;min-height:0}.studio-types.capsule{width:50px;min-width:0;align-self:stretch;background:#111922a8;border:1px solid #ffffff12}.studio-types .highlight{border-radius:16px}.studio-types .nav-button{min-height:38px;font-size:8px;gap:2px;padding:4px 0}.studio-types .nav-button .lm-glyph{width:17px;height:17px}
+.studio-list{min-width:0}.studio-list-head{display:flex;align-items:center;justify-content:space-between;margin:0 2px 6px}.studio-list h2{font-size:13px;margin:0}.studio-count{font-size:8px;color:#9eabae}.studio-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.studio-card{position:relative;display:flex;flex-direction:column;align-items:center;padding:5px 4px 6px;border-radius:13px;background:#ffffff09;border:1px solid #ffffff13;min-width:0;min-height:69px;text-align:center;overflow:hidden}.studio-card:after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 1px #ffffff0b;pointer-events:none}.studio-card.selected{background:color-mix(in srgb,var(--lm-accent) 14%,#ffffff08);border-color:color-mix(in srgb,var(--lm-accent) 64%,transparent);box-shadow:0 0 18px color-mix(in srgb,var(--lm-accent) 11%,transparent)}.studio-card strong{font-size:9px;line-height:1.2;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}.studio-thumb{width:100%;height:42px}.studio-thumb svg{width:100%;height:100%;filter:drop-shadow(0 0 4px currentColor)}
+.studio-footer{margin:8px 0 0;display:grid;grid-template-columns:minmax(90px,1fr) auto auto;gap:6px;align-items:center}.studio-selection{display:flex;flex-direction:column;min-width:0;font-size:10px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.studio-selection small{font-size:7.5px;font-weight:400;color:#9daaad;overflow:hidden;text-overflow:ellipsis}.studio-footer .pill{font-size:10px;min-height:30px;padding:5px 9px}.studio-camera-controls{display:flex;gap:3px;padding:2px;border-radius:18px;background:#0e151db3;border:1px solid #ffffff0c}.studio-camera-controls .pill{min-width:29px;font-size:15px;padding:4px 7px;background:transparent}
+.studio-camera-veil{position:absolute;inset:0 0 0 var(--studio-split);opacity:0;pointer-events:none;background:#101827d6;transition:opacity .34s var(--ease)}.studio-open.studio-acquiring .studio-camera-veil{opacity:.72}
 .lm-root.studio-open .rail{z-index:10}.lm-root.studio-open .mini{width:min(30%,220px)}
 .lm-root.studio-open .status{display:none}
-@media(max-height:360px){.studio-types .nav-button{min-height:35px}.studio-heading h1{margin-bottom:2px}.studio-status{margin-bottom:5px}.studio-card{min-height:63px}.studio-thumb{height:35px}}
-@media(orientation:portrait){.lm-root.studio-open .main{right:42%;padding:8px}.studio-grid{grid-template-columns:1fr}.studio-body{gap:5px}.studio-types.capsule{flex-basis:36px}.studio-types .nav-button{font-size:7px}.lm-root.studio-open .mini{width:min(34%,180px)}.lm-root.studio-open .mini .track-meta{display:none}}
+@media(max-height:360px){.studio-heading{margin-bottom:6px}.studio-types .nav-button{min-height:31px}.studio-card{min-height:58px}.studio-thumb{height:31px}.studio-footer{margin-top:5px}.studio-selection small{display:none}}
+@media(orientation:portrait){.lm-root.studio-open{--studio-split:55%}.lm-root.studio-open .main{right:45%;padding:8px}.studio-grid{grid-template-columns:1fr}.studio-body{grid-template-columns:38px minmax(0,1fr);gap:5px}.studio-types.capsule{width:38px}.studio-types .nav-button{font-size:7px}.studio-footer{grid-template-columns:1fr auto}.studio-selection{grid-column:1/-1}.lm-root.studio-open .mini{width:min(34%,180px)}.lm-root.studio-open .mini .track-meta{display:none}}
 @media(max-height:300px) and (orientation:landscape){.rail .nav-button{min-height:30px}.rail .nav-button .lm-glyph{width:15px;height:15px}.rail{gap:3px}}
 `;
 
@@ -1146,7 +1140,7 @@ CSS+=`.glass-light-anchor{position:relative!important}.glass-touch-light{positio
 .glass-touch-light.glass-cover-light{overflow:hidden;background:radial-gradient(ellipse 75% 70% at var(--gx,50%) var(--gy,50%),#fff7,transparent 88%);box-shadow:inset 0 0 0 1px #fff4}.glass-touch-light.glass-cover-light:before,.glass-touch-light.glass-cover-light:after{display:none}.glass-touch-light.glass-cover-light.glass-pressed{background:radial-gradient(ellipse 75% 70% at var(--gx,50%) var(--gy,50%),#fff9,transparent 92%)}
 .glass-touch-light.glass-cut{transition:none!important}
 .lm-no-motion .glass-touch-light{transition:none!important}
-.quality-light .glass-touch-light{display:none!important}
+.quality-light .glass-touch-light{filter:none}.quality-light .glass-touch-light:before{box-shadow:none}.quality-light .glass-touch-light:after{padding:1px}
 @media(prefers-reduced-motion:reduce){.glass-touch-light{transition:none!important}}
 `;
 

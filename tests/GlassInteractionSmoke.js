@@ -30,7 +30,7 @@ assert(run("glassLayers.some(l=>l.classList.contains('glass-visible')&&l.parentE
 assert(run("glassLayers.every(l=>l.style.left===undefined&&l.style.top===undefined)"),'no viewport geometry');
 emit('pointerup',evt(92,40,'mouse'));flush();assert(run("(glassLayers.find(l=>l.classList.contains('glass-visible')&&!l.classList.contains('glass-secondary'))||glassLayers.find(l=>l.classList.contains('glass-visible'))||glassLayers[0]).classList.contains('glass-visible')"));
 emit('pointerleave',evt(92,40,'mouse'));assert(!run("(glassLayers.find(l=>l.classList.contains('glass-visible')&&!l.classList.contains('glass-secondary'))||glassLayers.find(l=>l.classList.contains('glass-visible'))||glassLayers[0]).classList.contains('glass-visible')"));
-ctx.quality=2;emit('pointerdown',evt());assert.equal(callbacks.size,0);
+ctx.quality=2;emit('pointerdown',evt());assert.equal(callbacks.size,1);flush();assert(run("glassLayers.some(l=>l.classList.contains('glass-visible'))"),'low runtime quality keeps the inexpensive Light Glass glow');
 ctx.quality=1;emit('pointermove',evt(113,30,'mouse',blank));flush();assert(run("(glassLayers.find(l=>l.classList.contains('glass-visible')&&!l.classList.contains('glass-secondary'))||glassLayers.find(l=>l.classList.contains('glass-visible'))||glassLayers[0]).classList.contains('glass-visible')"));
 ctx.state.settings.modernInteraction=0;emit('pointerdown',evt());assert.equal(callbacks.size,0);
 assert(!html.includes('glass-fused')&&!html.includes('glass-flow-body')&&!html.includes('glassClaim(')&&!html.includes('glassSuppressClick'));

@@ -5,10 +5,11 @@ const start=script.indexOf('function glassInt('),end=script.indexOf('function sy
 const ctx={qualityFloor:()=>0};vm.createContext(ctx);vm.runInContext(script.slice(start,end),ctx);
 const run=(globalVisualQuality,uiQualityMode,q,extra={})=>ctx.glassPolicy({modernStyle:2,globalVisualQuality,uiQualityMode,...extra},q);
 assert.equal(run(0,3,0).active,0);assert.equal(run(1,2,0).active,1);
-assert.equal(run(2,1,0).active,2);assert.equal(run(4,1,1).active,1);assert.equal(run(4,1,2).active,0);
+assert.equal(run(2,1,0).active,2);assert.equal(run(4,1,1).active,2);assert.equal(run(4,1,2).active,2);
 assert.equal(run(4,1,0).wanted,2);assert.equal(run(4,1,2,{modernAdaptive:0}).active,2);
 assert.equal(run(3,2,0).active,1);assert.equal(run(3,3,0).active,0);
 assert.equal(run(2,1,2,{performanceMode:false}).active,2);
+assert.equal(run(2,1,2,{performanceMode:true,modernAdaptive:1}).active,2,'adaptive pressure must not silently disable Light Glass glow');
 ctx.qualityFloor=()=>2;assert.equal(run(3,0,0).active,0);
 assert.equal(ctx.glassPolicy({},0).wanted,0);
 for(const name of ['ambient','frosted','light'])assert(html.includes('data-glass="'+name+'"'));

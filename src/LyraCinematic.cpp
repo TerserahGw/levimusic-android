@@ -822,13 +822,15 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
         if(siteA){
             const auto aPos=test.player.pos;
             const auto shot=lyra_studio::frame(test.orbitAngle,studioRatio.load(),test.studioOrbit.radius);
-            const Vec focus{aPos.x,aPos.y+1.1f,aPos.z};
+            // Lower portrait anchor: the camera orbits around the torso rather
+            // than above the head so the complete skin remains in frame.
+            const Vec focus{aPos.x,aPos.y+lyra_studio::focusHeight,aPos.z};
             const Vec desired{focus.x+shot.dx,focus.y+shot.dy,focus.z+shot.dz};
             if(dist(p,desired)>9.8f||(test.lastSafeCameraValid&&lyra_terrain::cameraObstructed(test.terrainSamples,test.lastSafeCamera.x,test.lastSafeCamera.y,test.lastSafeCamera.z,desired.x,desired.y,desired.z))||lyra_terrain::cameraObstructed(test.terrainSamples,focus.x,focus.y,focus.z,desired.x,desired.y,desired.z)){
                 leaveCinematic("studio camera path obstructed",now,false);return b;
             }
             test.lastSafeCamera=desired;test.lastSafeCameraValid=true;
-            scratch=blendQuat(input,lookAt(input,{shot.aimX,shot.aimY-0.8f,shot.aimZ}),test.orbitBlend);
+            scratch=blendQuat(input,lookAt(input,{shot.aimX,shot.aimY-lyra_studio::lookDrop,shot.aimZ}),test.orbitBlend);
             if(!validQuat(scratch)){stopTest("studio invalid quaternion");return b;}
             test.requestedShift={(desired.x-p.x)*test.orbitBlend,(desired.y-p.y)*test.orbitBlend,(desired.z-p.z)*test.orbitBlend};
             test.orbitDesired={p.x+test.requestedShift.x,p.y+test.requestedShift.y,p.z+test.requestedShift.z};
