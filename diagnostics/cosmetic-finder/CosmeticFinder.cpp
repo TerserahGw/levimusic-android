@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Aurelis Cosmetic Finder 0.1.0 Dev1. Read-only local pose diagnostics.
+// Aurelis Cosmetic Finder 0.2.0 Dev2. Read-only local attachment diagnostics.
 #include <pl/Mod.hpp>
 #include <pl/ModMenu.hpp>
 #include <pl/memory/Hook.hpp>
@@ -82,7 +82,31 @@ std::thread installer;bool tickHooked=false,renderHooked=false;
 std::atomic<int64_t> stablePoseAt{0},armAfter{INT64_MAX};
 std::atomic<unsigned> callbacks{0};struct Callback{Callback(){callbacks++;}~Callback(){callbacks--;}};
 std::mutex poseMu;
-struct Pose{uintptr_t actor=0,world=0;V pos{},prev{};float yaw=0,pitch=0;bool gliding=false,onGround=false;bool moving=false;float motionYaw=0;int64_t stamp=0,prevStamp=0;unsigned ticks=0;};
+struct Shape { V lo{},hi{}; float width=0,height=0; };
+bool validShape(const Shape& b,V p){
+ const V size=b.hi-b.lo, center=(b.lo+b.hi)*.5f;
+ return finite(b.lo)&&finite(b.hi)&&finite(p)&&
+  std::isfinite(b.width)&&std::isfinite(b.height)&&
+  size.x>.15f&&size.x<1.8f&&size.z>.15f&&size.z<1.8f&&size.y>.25f&&size.y<3.0f&&
+  b.width>.15f&&b.width<1.8f&&b.height>.25f&&b.height<3.0f&&
+  std::abs(size.x-b.width)<.25f&&std::abs(size.z-b.width)<.25f&&std::abs(size.y-b.height)<.35f&&
+  std::abs(center.x-p.x)<.75f&&std::abs(center.z-p.z)<.75f&&p.y>=b.lo.y-.4f&&p.y<=b.hi.y+.5f;
+}
+struct Pose{uintptr_t actor=0,world=0;V pos{},prev{},feet{},prevFeet{};float yaw=0,pitch=0,prevYaw=0,prevPitch=0,height=0,prevHeight=0,width=0;bool shapeValid=false,moving=false;float motionYaw=0;int64_t stamp=0,prevStamp=0;unsigned ticks=0;};
+float lerp(float a,float b,float u){return a+(b-a)*u;}
+V lerp(V a,V b,float u){return a+(b-a)*u;}
+float lerpAngle(float a,float b,float u){return std::remainder(a+std::remainder(b-a,360.f)*u,360.f);}
+Pose framePose(Pose p,int64_t t,bool interpolate){
+ // One tick interpolation, no extrapolation. Match typical render partial-tick semantics.
+ float u=1.f;
+ if(interpolate&&p.ticks>1&&p.stamp>p.prevStamp&&p.stamp-p.prevStamp<=150)
+  u=std::clamp(float(t-p.stamp)/float(p.stamp-p.prevStamp),0.f,1.f);
+ p.pos=lerp(p.prev,p.pos,u);p.feet=lerp(p.prevFeet,p.feet,u);
+ p.yaw=lerpAngle(p.prevYaw,p.yaw,u);p.pitch=lerp(p.prevPitch,p.pitch,u);
+ p.height=lerp(p.prevHeight,p.height,u);return p;
+}
+std::atomic<bool> interpolation{true},horizontalPreview{true};
+std::atomic<bool> shapeVerified{false};
 Pose pose;
 void tick(void* actor){
  Callback cb;
@@ -97,10 +121,17 @@ void tick(void* actor){
  if(!maps.ensure(t)||!plausible(a)||!maps.read(a+0x240,rot)||!plausible(rot)||!maps.read(rot,pitch)||!maps.read(rot+4,yaw)||!maps.read(a+0x230,state)||!plausible(state)||!maps.read(state,pos)||!maps.read(a+0x1f0,world)||!plausible(world)||!maps.contains(world,8)||!maps.read(a+0x10,ecs)||!plausible(ecs)||!maps.contains(ecs,8)||!finite(pos)||!std::isfinite(pitch)||!std::isfinite(yaw)||std::abs(pitch)>180.f||std::abs(yaw)>100000.f){
   std::lock_guard lock(poseMu);pose={};stablePoseAt=0;return;
  }
+ Shape shape{};uintptr_t shapePtr=0;
+ const bool shapeOk=shapeVerified&&maps.read(a+0x238,shapePtr)&&shapePtr>0x10000&&shapePtr%4==0&&maps.read(shapePtr,shape)&&validShape(shape,pos);
  std::lock_guard lock(poseMu);
  bool same=pose.actor==a&&pose.world==world&&t>=pose.stamp&&t-pose.stamp<750&&lensq(pos-pose.pos)<100.f;
  Pose next;next.actor=a;next.world=world;next.pos=pos;next.yaw=std::remainder(yaw,360.f);next.pitch=pitch;next.stamp=t;next.ticks=same?std::min(100u,pose.ticks+1):1;
  if(!same)stablePoseAt=t;
+ next.shapeValid=shapeOk;next.width=shapeOk?shape.width:0.f;next.height=shapeOk?shape.hi.y-shape.lo.y:0.f;
+ next.feet=shapeOk?V{(shape.lo.x+shape.hi.x)*.5f,shape.lo.y,(shape.lo.z+shape.hi.z)*.5f}:pos;
+ bool coherent=same&&pose.shapeValid&&shapeOk&&lensq(next.feet-pose.feet)<16.f;
+ next.prevFeet=coherent?pose.feet:next.feet;next.prevHeight=coherent?pose.height:next.height;
+ next.prevYaw=same?pose.yaw:next.yaw;next.prevPitch=same?pose.pitch:next.pitch;
  next.prev=same?pose.pos:pos;next.prevStamp=same?pose.stamp:t;
  auto dx=pos-next.prev;next.moving=same&&(dx.x*dx.x+dx.z*dx.z)>.0009f;
  next.motionYaw=next.moving?std::atan2(-dx.x,dx.z)*57.29578f:next.yaw;
@@ -108,7 +139,7 @@ void tick(void* actor){
  // onGround call used Actor* instead of Actor+0x8; defer native flags.
  if(next.ticks>=8 && t-stablePoseAt.load()>750){
   static int64_t lastTickLog=0;
-  if(t-lastTickLog>=1000){lastTickLog=t;log("TICK pose accepted yaw=%.2f pitch=%.2f moving=%d motionYaw=%.2f flags=disabled",next.yaw,next.pitch,int(next.moving),next.motionYaw);}
+  if(t-lastTickLog>=1000){lastTickLog=t;log("TICK yaw=%.2f pitch=%.2f moving=%d motionYaw=%.2f shape=%d height=%.3f width=%.3f originY=%.3f rawShape=(%.2f,%.2f,%.2f;%.2f,%.2f,%.2f;%.2f,%.2f)",next.yaw,next.pitch,int(next.moving),next.motionYaw,int(shapeOk),next.height,next.width,next.pos.y-next.feet.y,shape.lo.x-pos.x,shape.lo.y-pos.y,shape.lo.z-pos.z,shape.hi.x-pos.x,shape.hi.y-pos.y,shape.hi.z-pos.z,shape.width,shape.height);}
  }
  pose=next;
 }
@@ -145,20 +176,35 @@ Mat getMat(ReadableMaps& maps,int64_t t){
 struct RGB {float r,g,b;};
 struct Marker{V p;float radius;RGB rgb;};
 std::array<Marker,11> markers(Pose p){
- const float yaw=p.yaw*.01745329252f;V forward{-std::sin(yaw),0,std::cos(yaw)},right{-std::cos(yaw),0,-std::sin(yaw)};
- auto at=[&](float x,float y,float z){return p.pos+right*x+V{0,y,0}+forward*z;};
- // Explicit estimated upright landmarks. Not skeletal transforms.
- return {{{at(0,1.94f,0),.09f,{1,.86f,.10f}}, // crown
- {at(0,1.62f,.30f),.06f,{.15f,1,1}}, // face direction
- {at(0,1.15f,.27f),.08f,{.15f,1,.25f}}, // chest
- {at(0,1.30f,-.28f),.10f,{1,.16f,.75f}}, // back
- {at(-.44f,1.36f,0),.07f,{1,.24f,.20f}}, // left shoulder
- {at(.44f,1.36f,0),.07f,{.2f,.42f,1}}, // right shoulder
- {at(-.44f,.83f,0),.06f,{1,.42f,.15f}},
- {at(.44f,.83f,0),.06f,{.2f,.72f,1}},
- {at(-.16f,.10f,0),.07f,{1,.55f,.15f}},
- {at(.16f,.10f,0),.07f,{.25f,.6f,1}},
- {at(0,.05f,.40f),.06f,{1,1,1}}}}; // forward foot indicator
+ const float yaw=p.yaw*.01745329252f;
+ V forward{-std::sin(yaw),0,std::cos(yaw)},right{-std::cos(yaw),0,-std::sin(yaw)};
+ // Collision geometry is not the animated skeleton. For low shapes preview a horizontal
+ // attachment basis; head/torso/limb bones and exact body yaw remain unverified.
+ float horizontal=horizontalPreview?std::clamp((1.25f-p.height)/.55f,0.f,1.f):0.f;
+ float lean=std::clamp((1.78f-p.height)/.45f,0.f,1.f)*.24f*(1.f-horizontal);
+ float angle=horizontal*1.5707963f+lean;
+ V up=V{0,std::cos(angle),0}+forward*std::sin(angle);
+ V front=forward*std::cos(angle)-V{0,std::sin(angle),0};
+ V center=p.feet+V{0,p.height*.50f,0};
+ auto at=[&](float x,float y,float z){
+  const float bodyScale=lerp(std::clamp(p.height/1.8f,.45f,1.15f),1.f,horizontal);
+  return center+right*(x*std::clamp(p.width/.6f,.7f,1.25f))+up*((y-.9f)*bodyScale)+front*z;
+ };
+ const float pitch=std::clamp(p.pitch,-85.f,85.f)*.01745329252f;
+ V head=at(0,1.57f,0);
+ V headForward=forward*std::cos(pitch)-V{0,std::sin(pitch),0};
+ V headUp=V{0,std::cos(pitch),0}+forward*std::sin(pitch);
+ return {{{head+headUp*.34f,.07f,{1,.86f,.10f}},
+ {head+headForward*.29f,.05f,{.15f,1,1}},
+ {at(0,1.15f,.27f),.06f,{.15f,1,.25f}},
+ {at(0,1.30f,-.28f),.07f,{1,.16f,.75f}},
+ {at(-.34f,1.36f,0),.055f,{1,.24f,.20f}},
+ {at(.34f,1.36f,0),.055f,{.2f,.42f,1}},
+ {at(-.34f,.83f,0),.05f,{1,.42f,.15f}},
+ {at(.34f,.83f,0),.05f,{.2f,.72f,1}},
+ {at(-.16f,.10f,0),.055f,{1,.55f,.15f}},
+ {at(.16f,.10f,0),.055f,{.25f,.6f,1}},
+ {p.feet+V{0,.035f,0},.06f,{1,1,1}}}};
 }
 void drawCube(void* tess,V p,float r,RGB c){
  static constexpr int faces[6][4]={{0,1,3,2},{4,6,7,5},{0,4,5,1},{2,3,7,6},{0,2,6,4},{1,5,7,3}};
@@ -179,17 +225,19 @@ void render(void* renderer,void* ctx,void* arg){
  if(p.ticks<8||t<p.stamp||t-p.stamp>300||!stablePoseAt.load()||t-stablePoseAt.load()<750||!maps.ensure(t))return;
  uintptr_t rp=0,tess=0,col=0;V cam{};
  if(!maps.read(reinterpret_cast<uintptr_t>(renderer)+0x440,rp)||!plausible(rp)||!maps.read(rp+0x61c,cam)||!finite(cam)||lensq(cam-p.pos)>1024||!maps.read(reinterpret_cast<uintptr_t>(ctx)+0xb0,tess)||!plausible(tess)||!maps.contains(tess,8)||!maps.read(reinterpret_cast<uintptr_t>(ctx)+0x30,col)||!plausible(col)||!maps.contains(col,16,false,true))return;
- const float eyeDistance=std::sqrt(lensq(cam-(p.pos+V{0,1.6f,0})));
- if(t-lastLog>=1000){lastLog=t;log("pose yaw=%.2f pitch=%.2f moving=%d moveYaw=%.2f flightFlags=disabled cameraDistance=%.2f cameraDelta=(%.2f,%.2f,%.2f)",p.yaw,p.pitch,int(p.moving),p.motionYaw,eyeDistance,cam.x-p.pos.x,cam.y-p.pos.y,cam.z-p.pos.z);}
+ const auto raw=p;
+ p=framePose(p,t,interpolation);
+ const float eyeDistance=std::sqrt(lensq(cam-p.pos));
+ if(t-lastLog>=1000){lastLog=t;log("FRAME shape=%d height=%.3f yaw=%.2f pitch=%.2f mode=%s interp=%d tickAge=%lld tickSpan=%lld correction=%.3f cameraDistance=%.2f cameraDelta=(%.2f,%.2f,%.2f)",int(p.shapeValid),p.height,p.yaw,p.pitch,p.height<1.25f?"low":p.height<1.65f?"short":"upright",int(interpolation.load()),(long long)(t-raw.stamp),(long long)(raw.stamp-raw.prevStamp),std::sqrt(lensq(p.feet-raw.feet)),eyeDistance,cam.x-p.pos.x,cam.y-p.pos.y,cam.z-p.pos.z);}
  // Avoid obscuring first-person vision. Near-camera/world transition frames skipped.
- if(eyeDistance<1.8f)return;
+ if(eyeDistance<1.8f||!p.shapeValid)return;
  // Resolve only while actually drawing and do not retain material across world changes.
  static thread_local Mat mat;
  static thread_local uintptr_t lastWorld=0;
  if(lastWorld!=p.world){mat.reset();lastWorld=p.world;lastMat=0;announced=false;}
  if(!mat&&t-lastMat>=1000){lastMat=t;log("MATERIAL lookup begin");mat=getMat(maps,t);log("MATERIAL lookup returned ready=%d",int(bool(mat)));}
  if(!mat)return;
- if(!announced){log("MARKERS rendering: estimated upright anchors, not bone matrices");announced=true;}
+ if(!announced){log("MARKERS rendering: validated collision bounds; estimated pose only, no skeletal matrices");announced=true;}
  std::array<float,4> saved{};auto* colors=reinterpret_cast<float*>(col);std::memcpy(saved.data(),colors,16);for(int i=0;i<4;i++)colors[i]=1.f;
  static bool firstDraw=true;if(firstDraw)log("DRAW tessellator begin");
  auto all=markers(p);begin(reinterpret_cast<void*>(tess),nullptr,1,int(all.size()*24),0);
@@ -202,6 +250,9 @@ bool installTick(Image im){
  using namespace lyra_26711;
  if(!im.exact){log("Unsupported Build ID; no hooks installed (requires 1.26.71.1)");return false;}
  if(!im.verify(bindings[0])||!im.verify(actorLayout)||!im.verify(waterLayout)){log("Tick or actor signature mismatch; disable Lyra/other render mods");return false;}
+ // Existing water path independently loads Actor+0x238 and shape+0x1c.
+ shapeVerified=im.verify({0xf58f49c,"88 1A 41 F9 00 E4 00 2F 89 1E 41 F9 F3 03 00 AA 80 22 00 91 01 0D 40 2D 22 1D 40 BD 04 09 40 BD"});
+ log("SHAPE layout signature=%d; no native flag calls",int(shapeVerified.load()));
  tickTarget=reinterpret_cast<void*>(im.base+bindings[0].rva);
  log("INSTALL tick hook begin");
  if(pl::memory::hook(tickTarget,reinterpret_cast<void*>(&tick),reinterpret_cast<void**>(&origTick))!=0){log("Tick hook failed");return false;}
@@ -249,16 +300,20 @@ class CosmeticFinder{
 public:
  CosmeticFinder():self_(*ll::mod::NativeMod::current()){}
  static CosmeticFinder& instance(){static CosmeticFinder f;return f;}
- bool load(){try{auto dir=self_.getConfigDir();std::filesystem::create_directories(dir);finder::logPath=(dir/"CosmeticFinder.txt").string();if(auto*f=std::fopen(finder::logPath.c_str(),"w"))std::fclose(f);}catch(...){return false;}finder::log("Aurelis Cosmetic Finder 0.1.1 Dev1-R2; SAFE BOOT, both probes OFF");return true;}
+ bool load(){try{auto dir=self_.getConfigDir();std::filesystem::create_directories(dir);finder::logPath=(dir/"CosmeticFinder.txt").string();if(auto*f=std::fopen(finder::logPath.c_str(),"w"))std::fclose(f);}catch(...){return false;}finder::log("Aurelis Cosmetic Finder 0.2.0 Dev2; SAFE BOOT, both probes OFF");return true;}
  bool enable(){
   finder::requested=false;finder::drawRequested=false;finder::armAfter=INT64_MAX;
-  bool ok=pl::modmenu::ModuleBuilder(MODULE,"Cosmetic Finder Dev1-R2")
+  bool ok=pl::modmenu::ModuleBuilder(MODULE,"Cosmetic Finder Dev2")
    .modId(self_.getId()).defaultEnabled(true)
-   .description("Enter a world first. Enable Pose Probe, then enable 3D Markers separately.")
+   .description("Enter a world first. Enable Pose Probe, then 3D Markers. Compare frame interpolation ON/OFF.")
    .config("pose","1. Pose Probe (enable in world)",pl::modmenu::ConfigType::Toggle,"false")
    .config("markers","2. 3D Markers (enable after pose)",pl::modmenu::ConfigType::Toggle,"false")
+   .config("interpolation","3. Frame Interpolation",pl::modmenu::ConfigType::Toggle,"true")
+   .config("horizontal","4. Low Posture Preview",pl::modmenu::ConfigType::Toggle,"true")
    .onConfigChanged([](std::string_view,std::string_view key,std::string_view value){
     bool on=value=="true"||value=="1";
+    if(key=="interpolation"){finder::interpolation=on;finder::log("CONTROL interpolation=%d",int(on));return;}
+    if(key=="horizontal"){finder::horizontalPreview=on;finder::log("CONTROL horizontal=%d",int(on));return;}
     if(on&&finder::nowMs()<finder::armAfter.load()){finder::log("CONTROL ignored during 10-second safe boot; turn toggle OFF then ON in world");return;}
     if(key=="pose"){finder::requested=on;if(!on)finder::drawRequested=false;finder::log("CONTROL pose=%d",int(on));}
     if(key=="markers"){finder::drawRequested=on;finder::log("CONTROL markers=%d",int(on));}
