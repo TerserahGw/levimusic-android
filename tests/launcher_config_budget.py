@@ -174,7 +174,12 @@ assert 'lyra_camera::available()' in source and 'cineAvailable' in ui
 native=Path("src/LyraCinematic.cpp").read_text()
 assert 'cameraProfile(im.profile)' in native and 'lyra_26711::profile' in native
 assert 'exactIdentity.load()&&value!=0' in native
-assert 'ready.load()&&requested.load()&&active.load()' in native
+# Both AFK and Cosmetic Studio use the same verified native camera; neither
+# can arm on a non-exact identity, without a ready hook, or outside a world.
+assert 'runtime.load()&&exactIdentity.load()&&ready.load()&&(requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load()' in native
+assert 'if(!available())return false;' in native.split('bool studioRequest(bool on){',1)[1].split('void studioCancel()',1)[0]
+assert 'lyra_camera::cameraNeeded()' in renderer
+assert 'studioPreview' not in keys and 'studioOrbit' not in keys
 assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineDynamicBars","cineInstrumentDirector","cineVisualSync"}.issubset(cine)
 print("Cinematic settings: 71 internal controls, exact profile gate")
 

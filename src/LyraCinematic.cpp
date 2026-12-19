@@ -1038,7 +1038,7 @@ bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detou
 
 std::mutex lifecycleMutex;
 std::thread fadeWorker;bool fadeRegistered=false;
-void syncArmed(){const bool on=runtime.load()&&ready.load()&&(requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load();if(armed.exchange(on)!=on){acknowledgedInput=lastInput.load();drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
+void syncArmed(){const bool on=runtime.load()&&exactIdentity.load()&&ready.load()&&(requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load();if(armed.exchange(on)!=on){acknowledgedInput=lastInput.load();drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
 }
 namespace lyra_camera {
 void configureLog(std::string path){std::lock_guard lock(logMutex);reportPath=std::move(path);}
