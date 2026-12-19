@@ -1,21 +1,27 @@
-pluginManagement { repositories { gradlePluginPortal(); mavenCentral(); google() } }
+pluginManagement {
+    repositories {
+        google()
+        if (System.getenv('LYRA_CENTRAL_ENDPOINT') == 'google-mirror' ||
+                System.getenv('LYRA_KOTLIN_CENTRAL_MIRROR') == '1') {
+            maven { name = 'GoogleHostedCentral'; url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        } else {
+            mavenCentral()
+        }
+        gradlePluginPortal()
+    }
+}
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        // On a transient Central failure in CI, resolve only the two affected
-        // modules from Central's alternate official hostname, at the same versions.
-        if (System.getenv('LYRA_KOTLIN_CENTRAL_MIRROR') == '1') {
-            exclusiveContent {
-                forRepository {
-                    maven { name = 'KotlinCentralAlternate'; url = uri('https://repo1.maven.org/maven2/') }
-                }
-                filter {
-                    includeVersion('org.jetbrains.kotlin', 'kotlin-stdlib', '1.9.10')
-                    includeVersion('org.jetbrains.kotlin', 'kotlin-stdlib-common', '1.9.10')
-                }
-            }
+        // Select ONE Central endpoint for the entire dependency graph. Gradle
+        // may treat an HTTP 429 as fatal rather than trying the next repository.
+        // The Google-hosted mirror is Maven Central content, not a new dependency.
+        if (System.getenv('LYRA_CENTRAL_ENDPOINT') == 'google-mirror' ||
+                System.getenv('LYRA_KOTLIN_CENTRAL_MIRROR') == '1') {
+            maven { name = 'GoogleHostedCentral'; url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        } else {
+            mavenCentral()
         }
-        mavenCentral()
         google()
         maven { url 'https://jitpack.io' }
     }

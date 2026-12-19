@@ -365,17 +365,25 @@ jobs:
         run: |
           set -euo pipefail
           rm -f build/embedded-engine.jar
+          # Fresh beta branches can hit Central's CDN rate limit. Start with
+          # Google's documented Central mirror; retry only transport failures.
+          unset LYRA_KOTLIN_CENTRAL_MIRROR
+          export LYRA_CENTRAL_ENDPOINT=google-mirror
           for attempt in 1 2; do
-            if [[ "$attempt" == 1 ]]; then
-              unset LYRA_KOTLIN_CENTRAL_MIRROR
-            else
-              export LYRA_KOTLIN_CENTRAL_MIRROR=1
-            fi
-            if timeout --kill-after=15s 9m gradle -p embedded_engine testDebugUnitTest assembleRelease --no-daemon --console=plain 2>&1 | tee /tmp/lyra-gradle.log; then
+            echo "::notice::Gradle attempt ${attempt}, Central endpoint: ${LYRA_CENTRAL_ENDPOINT}"
+            if timeout --kill-after=15s 8m gradle -p embedded_engine testDebugUnitTest assembleRelease --no-daemon --console=plain 2>&1 | tee /tmp/lyra-gradle.log; then
               break
+            else
+              rc=$?
             fi
-            if [[ "$attempt" == 2 ]]; then exit 1; fi
-            echo "::warning::First Gradle attempt failed or timed out; retrying with alternate Maven endpoint."
+            if [[ "$attempt" == 2 ]]; then exit "$rc"; fi
+            if [[ "$rc" != 124 && "$rc" != 137 ]] && ! grep -Eiq 'status code (429|502|503|504)|Too Many Requests|Read timed out|Connect timed out|Connection reset|Could not resolve host|UnknownHostException|Temporary failure in name resolution' /tmp/lyra-gradle.log; then
+              echo "::error::Gradle failed for a non-transient reason; not retrying."
+              exit "$rc"
+            fi
+            echo "::warning::Transient Maven/Gradle failure; backing off before retrying Central."
+            sleep 15
+            export LYRA_CENTRAL_ENDPOINT=central
           done
           mapfile -t packages < <(find embedded_engine/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f)
           [[ "${#packages[@]}" == 1 ]]
