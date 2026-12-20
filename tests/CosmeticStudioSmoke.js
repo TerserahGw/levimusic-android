@@ -1,45 +1,38 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('webui/index.html','utf8');
-const source=html.slice(html.indexOf('var studioCategory='),html.indexOf('function navTo('));
-const commands=[],windows=[],classes=new Set(),timers=new Map();let id=0;
-const ctx={ICONS:{},page:'home',player:false,preview:false,connected:true,innerWidth:900,innerHeight:400,window:{addEventListener(){},NativePanel:{}},document:{hidden:false,addEventListener(){}},root:{classList:{toggle(k,v){if(v)classes.add(k);else classes.delete(k);}}},NativePanel:{command(a,b,c){commands.push([a,c]);return true},studioWindow(v){windows.push(v)}},motionEnabled:()=>true,setTimeout(fn){timers.set(++id,fn);return id},clearTimeout(k){timers.delete(k)}};
-ctx.window.NativePanel=ctx.NativePanel;
-vm.createContext(ctx);vm.runInContext(source,ctx);
-ctx.page='cosmetic';ctx.syncStudio();assert(classes.has('studio-open'));assert.deepStrictEqual(commands,[['studioAspect','2.250'],['studioPreview','true']]);assert.deepStrictEqual(windows,[true]);
-ctx.syncStudio();assert.equal(commands.length,2);
-ctx.player=true;ctx.syncStudio();assert(!classes.has('studio-open'));assert.deepStrictEqual(commands.at(-1),['studioPreview','false']);
-ctx.player=false;ctx.syncStudio();assert.equal(timers.size,0);assert(classes.has('studio-open'));
-ctx.document.hidden=true;ctx.syncStudio();assert(!classes.has('studio-open'));for(const fn of timers.values())fn();assert.equal(windows.at(-1),false);
-assert.equal(ctx.studioCatalog.flatMap(c=>c[3]).length,16);
-const mount=html.slice(html.indexOf('function mount()'),html.indexOf('CSS+=',html.indexOf('function mount()')));
-assert(mount.includes("['cosmetic','sparkle','Cosmetic']"));
-assert(!mount.slice(mount.indexOf('playerPane=')).includes("['cosmetic','sparkle','Cosmetic']"));
-assert(html.includes("page:page==='cosmetic'?'home':page"));
-console.log('Studio navigation, lifecycle, visibility, catalog and native command routing passed');
-ctx.node=(tag,cls,label)=>({tag,cls,label,style:{},children:[],setAttribute(){},appendChild(x){this.children.push(x)},classList:{add(){}}});
-const artwork=ctx.studioCatalog.flatMap(c=>c[3].map((_,index)=>ctx.studioThumbnail(c[0],index).innerHTML.replace(/#[a-f0-9]{6}/gi,'')));
-assert.equal(new Set(artwork).size,16,'every concept must have distinct geometry');
-ctx.append=(parent,children)=>children.forEach(x=>parent.appendChild(x));
-ctx.button=(label,fn,cls)=>Object.assign(ctx.node('button',cls,label),{click:fn});
-ctx.iconLabel=(icon,label,fn,cls)=>ctx.button(label,fn,cls);
-ctx.capsule=()=>ctx.node('nav','capsule');
-ctx.main=ctx.node('main');
-ctx.state={settings:{cineAvailable:true,studioStatus:1}};
-ctx.studioActive=true;ctx.preview=false;ctx.document.hidden=false;
-ctx.render=()=>{};
-ctx.studioPage();assert(classes.has('studio-acquiring'));
-ctx.state.settings.studioStatus=2;ctx.main.children=[];ctx.studioPage();assert(!classes.has('studio-acquiring'));
-const buttons=ctx.main.children.at(-1).children;const controls=buttons.find(x=>x.cls==='studio-camera-controls').children;
-controls[0].click();assert.deepStrictEqual(commands.at(-1),['studioRotate','-30']);
-controls[3].click();assert.deepStrictEqual(commands.at(-1),['studioZoom','-1']);
-ctx.state.settings.studioStatus=4;ctx.main.children=[];ctx.studioPage();
-assert(!classes.has('studio-acquiring'));
-assert(!ctx.main.children.at(-1).children.some(x=>x.label==='Retry camera'));
-console.log('Distinct concept art, camera controls, live veil and fatal-safe status passed');
-const panel=fs.readFileSync('standalone_browser/src/com/reaaurelis/levimusic/standalone/MusicPanel.java','utf8');
-assert(panel.includes('p.setBlurBehindRadius(0)'));
-assert(panel.includes('win.setBackgroundBlurRadius(0)'));
-assert(panel.includes('win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)'));
-assert(html.includes('--studio-split:48%')&&html.includes('width:var(--studio-split)'));
-assert(!html.includes('width:66%;mask-size:100%'));
-console.log('Studio clears Android blur and limits the UI background to the left panel');
+const native=fs.readFileSync('src/LeviMusic.cpp','utf8');
+const java=fs.readFileSync('standalone_browser/src/com/reaaurelis/levimusic/standalone/MusicPanel.java','utf8');
+
+for(const forbidden of ['studioPreview','studioOrbit','studioRotate','studioZoom','studioAspect','studioWindow','studio-camera-veil','studio-open']){
+  assert(!html.includes(forbidden),`obsolete split/orbit UI remains: ${forbidden}`);
+  assert(!native.includes(`action=="${forbidden}"`),`obsolete native route remains: ${forbidden}`);
+}
+assert(!java.includes('void studioWindow('),'obsolete Android split-window bridge remains');
+assert(html.includes("['cosmetic','sparkle','Cosmetic']"),'Cosmetic missing from main navigation');
+assert(html.includes("['home','search','library','cosmetic','settings']"),'Cosmetic page is not session-restorable');
+assert(html.includes('studio-layout')&&html.includes('studio-detail')&&html.includes('studio-readiness'),'polished catalog structure missing');
+assert(html.includes('Player attachment arrives in Beta2.'),'Beta1 scope is not stated honestly');
+
+const start=html.indexOf("var studioCategory=");
+const end=html.indexOf('function studioThumbnail',start);
+const classes=new Set();
+const ctx={
+  ICONS:{},page:'home',player:false,preview:false,connected:true,state:{buildVersion:''},updateToast:null,
+  window:{NativePanel:{}},NativePanel:{},root:{classList:{toggle(k,v){if(v)classes.add(k);else classes.delete(k);}}},
+  node(){return {appendChild(){},replaceChildren(){},classList:{add(){}}};},button(){return {};},icon(){return {};},
+  setTimeout(){return 1;},clearTimeout(){},console
+};
+vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
+assert.equal(ctx.studioCatalog.reduce((n,c)=>n+c[3].length,0),16);
+ctx.page='cosmetic';ctx.syncStudio();assert(classes.has('cosmetic-open'));
+ctx.player=true;ctx.syncStudio();assert(!classes.has('cosmetic-open'));
+for(const category of ctx.studioCatalog){
+  assert.equal(category[3].length,4);
+  for(const item of category[3])assert(item.length===3&&item.every(Boolean));
+}
+
+assert(java.includes('api.github.com/repos/TerserahGw/Aurelis-Lyra/releases'));
+assert(java.includes('setConnectTimeout(3000)')&&java.includes('setReadTimeout(4000)'));
+assert(java.includes('total>262144')&&java.includes('setInstanceFollowRedirects(false)'));
+assert(html.includes("setTimeout(function(){if(updateToast)updateToast.classList.remove('visible');},5000)"));
+console.log('Full-page Cosmetic catalog, removed camera ownership and bounded update notice passed');

@@ -2,8 +2,10 @@ package com.reaaurelis.levimusic.standalone;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,6 +23,14 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.util.function.Consumer;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Local-only WebView. No arbitrary navigation, network scripts, files or frames.
  * Native operations are registered by the mod and limited to its music commands.
@@ -36,6 +46,11 @@ public final class MusicPanel {
     private static WindowManager blurManager;
     private static Consumer<Boolean> blurListener;
     private static boolean blurAvailable;
+    private static final long UPDATE_TTL=TimeUnit.HOURS.toMillis(6);
+    private static final Pattern RELEASE_TAG=Pattern.compile("\\\"tag_name\\\"\\s*:\\s*\\\"(v?[0-9]+\\.[0-9]+\\.[0-9]+(?:[-._][A-Za-z0-9.-]{1,24})?)\\\"");
+    private static boolean updateBusy;
+    private static long updateCheckedAt;
+    private static String updateResult="";
     private static native Activity nativeActivity();
     private static native String nativeSnapshot();
     private static native boolean nativeCommand(String action,String setting,String value);
@@ -54,7 +69,7 @@ public final class MusicPanel {
     }
     public static void stop() {
         synchronized(GATE) {
-            active=false;ready=false;studioWindow=false;final long token=++generation;
+            active=false;ready=false;final long token=++generation;
             MAIN.post(()->{synchronized(GATE){if(token==generation){dispose(false,0);try{nativeState(4);}catch(Throwable ignored){}}}});
         }
     }
@@ -129,11 +144,10 @@ public final class MusicPanel {
             } catch(Throwable t){Log.e(TAG,"Web UI unavailable; using classic UI",t);dispose(true,0);}
         }
     }
-    private static boolean studioWindow=false;
     private static void applyBackgroundBlur(Window win, boolean enabled) {
         if(Build.VERSION.SDK_INT<31)return;
         try {
-            if(enabled&&!studioWindow){
+            if(enabled){
                 WindowManager.LayoutParams p=win.getAttributes();
                 p.setBlurBehindRadius(36);win.setAttributes(p);
                 win.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
@@ -146,7 +160,7 @@ public final class MusicPanel {
                 win.setBackgroundBlurRadius(0);
                 win.getDecorView().invalidate();
             }
-            blurAvailable=enabled&&!studioWindow;
+            blurAvailable=enabled;
         }catch(Throwable ignored){blurAvailable=false;}
     }
     private static void installBackgroundBlur(WindowManager manager,Window win,long token){
@@ -169,7 +183,7 @@ public final class MusicPanel {
     }
     private static void dispose(boolean notify,int reason) {
         boolean wasActive=active;
-        active=false;ready=false;studioWindow=false;
+        active=false;ready=false;
         removeBackgroundBlur();
         Dialog d=dialog;WebView w=web;dialog=null;web=null;
         if(d!=null){d.setOnDismissListener(null);try{d.dismiss();}catch(Throwable ignored){}}
@@ -188,27 +202,37 @@ public final class MusicPanel {
         Bridge(long token){this.token=token;}
         private boolean current(){return active&&token==generation;}
         @JavascriptInterface public boolean backgroundBlurAvailable(){synchronized(GATE){return current()&&blurAvailable;}}
-        @JavascriptInterface public void studioWindow(boolean enabled){
-            MAIN.post(()->{synchronized(GATE){
-                if(!current()||dialog==null)return;
-                studioWindow=enabled;
-                Window win=dialog.getWindow();if(win==null)return;
-                win.setDimAmount(enabled?0f:.25f);
-                if(enabled){
-                    win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-                    if(Build.VERSION.SDK_INT>=31)win.setBackgroundBlurRadius(0);
-                }else win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-                if(Build.VERSION.SDK_INT>=31&&blurManager!=null){
-                    applyBackgroundBlur(win,blurManager.isCrossWindowBlurEnabled());
-                }
-            }});
-        }
         @JavascriptInterface public boolean startInSearch(){synchronized(GATE){return current()&&search;}}
         @JavascriptInterface public void ready(){
             synchronized(GATE){if(current()&&!ready){ready=true;Log.i(TAG,"HTML mounted and ready");nativeState(1);}}
         }
         @JavascriptInterface public String snapshot(){
             synchronized(GATE){return current()?nativeSnapshot():"{}";}
+        }
+        @JavascriptInterface public void checkUpdate(String installed,String channel){
+            if(installed==null||channel==null||installed.length()>32||channel.length()>12)return;
+            final String current=installed.trim(),track=channel.trim().toLowerCase(Locale.ROOT);
+            if(!current.matches("[0-9]+\\.[0-9]+\\.[0-9]+(?:[ -](?:Beta|Dev)[0-9]*)?"))return;
+            final long now=System.currentTimeMillis();
+            synchronized(GATE){
+                if(!current()||updateBusy)return;
+                if(now-updateCheckedAt<UPDATE_TTL){deliverUpdate(token,updateResult);return;}
+                updateBusy=true;
+            }
+            Thread worker=new Thread(()->{
+                String result="";
+                try{result=queryUpdate(current,track);}catch(Throwable ignored){}
+                synchronized(GATE){updateResult=result;updateCheckedAt=System.currentTimeMillis();updateBusy=false;}
+                deliverUpdate(token,result);
+            },"Lyra-UpdateCheck");
+            worker.setDaemon(true);worker.start();
+        }
+        @JavascriptInterface public void openRelease(String tag){
+            if(tag==null||!tag.matches("v?[0-9]+\\.[0-9]+\\.[0-9]+(?:[-._][A-Za-z0-9.-]{1,24})?"))return;
+            MAIN.post(()->{synchronized(GATE){
+                if(!current()||dialog==null)return;
+                try{Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/TerserahGw/Aurelis-Lyra/releases/tag/"+tag));i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);dialog.getContext().startActivity(i);}catch(Throwable ignored){}
+            }});
         }
         @JavascriptInterface public boolean command(String action,String setting,String value){
             synchronized(GATE){
@@ -221,5 +245,45 @@ public final class MusicPanel {
             synchronized(GATE){if(!current())return;classic=useClassic;
                 MAIN.postDelayed(()->{synchronized(GATE){if(current())dispose(true,useClassic?3:2);}},useClassic?0:220);}
         }
+    }
+
+    private static void deliverUpdate(long token,String result){
+        if(result==null||result.isEmpty())return;
+        MAIN.post(()->{synchronized(GATE){
+            if(!active||generation!=token||web==null)return;
+            web.evaluateJavascript("window.LeviMusicUpdate&&window.LeviMusicUpdate.offer("+result+")",null);
+        }});
+    }
+    private static String queryUpdate(String installed,String channel)throws Exception{
+        boolean beta="beta".equals(channel)||installed.toLowerCase(Locale.ROOT).contains("beta")||installed.toLowerCase(Locale.ROOT).contains("dev");
+        URL url=new URL(beta?"https://api.github.com/repos/TerserahGw/Aurelis-Lyra/releases?per_page=10":"https://api.github.com/repos/TerserahGw/Aurelis-Lyra/releases/latest");
+        HttpURLConnection c=(HttpURLConnection)url.openConnection();
+        c.setConnectTimeout(3000);c.setReadTimeout(4000);c.setInstanceFollowRedirects(false);
+        c.setRequestProperty("Accept","application/vnd.github+json");c.setRequestProperty("User-Agent","Aurelis-Lyra-Update-Check");
+        try{
+            if(c.getResponseCode()!=200)return "";
+            int length=c.getContentLength();if(length>262144)return "";
+            ByteArrayOutputStream out=new ByteArrayOutputStream(Math.max(1024,Math.min(32768,length>0?length:8192)));
+            try(InputStream in=c.getInputStream()){
+                byte[] buffer=new byte[4096];int read,total=0;
+                while((read=in.read(buffer))!=-1){total+=read;if(total>262144)return "";out.write(buffer,0,read);}
+            }
+            Matcher m=RELEASE_TAG.matcher(out.toString("UTF-8"));if(!m.find())return "";
+            String tag=m.group(1),latest=tag.startsWith("v")?tag.substring(1):tag;
+            if(compareVersions(latest,installed)<=0)return "";
+            return "{version:'"+latest+"',tag:'"+tag+"'}";
+        }finally{c.disconnect();}
+    }
+    static int compareVersions(String left,String right){
+        int[] a=versionParts(left),b=versionParts(right);
+        for(int i=0;i<4;i++){int d=Integer.compare(a[i],b[i]);if(d!=0)return d;}
+        return 0;
+    }
+    private static int[] versionParts(String value){
+        String s=value==null?"":value.trim().replace('_','-').replace(' ','-');if(s.startsWith("v")||s.startsWith("V"))s=s.substring(1);
+        Matcher m=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-(?:Beta|beta)[.-]?(\\d*))?.*$").matcher(s);
+        if(!m.matches())return new int[]{0,0,0,0};
+        int stage=m.group(4)==null?1000000:(m.group(4).isEmpty()?0:Integer.parseInt(m.group(4)));
+        return new int[]{Integer.parseInt(m.group(1)),Integer.parseInt(m.group(2)),Integer.parseInt(m.group(3)),stage};
     }
 }

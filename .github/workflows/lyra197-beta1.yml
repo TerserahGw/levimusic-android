@@ -32,10 +32,10 @@ jobs:
             echo "channel=beta"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify Cosmetic Studio orbit and easing
-        run: g++ -std=c++20 -Wall -Wextra -Werror tests/cosmetic_studio_smoke.cpp -o /tmp/lyra-studio && /tmp/lyra-studio
-      - name: Verify Cosmetic Studio navigation and lifecycle
-        run: node tests/CosmeticStudioSmoke.js
+      - name: Verify full-page Cosmetic catalog and update checker boundaries
+        run: |
+          node tests/CosmeticStudioSmoke.js
+          python3 tests/update_checker_smoke.py
       - name: Verify Universal Keybind 2.0 schema and migration
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/universal_keybind_smoke.cpp -o /tmp/lyra-keybind && /tmp/lyra-keybind
       - name: Verify Modern key mapping and native registry parity
