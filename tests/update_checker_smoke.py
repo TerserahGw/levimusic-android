@@ -7,7 +7,7 @@ native = (root / "src/LeviMusic.cpp").read_text()
 
 assert "NewPipeExtractor:v0.27.2" in gradle
 assert "NewPipeExtractor:v0.27.1" not in gradle
-assert '"studioStatus"' not in native
+assert 'studioStatus' in native  # dormant compatibility state; Modern UI never requests it
 for boundary in (
     "setConnectTimeout(3000)",
     "setReadTimeout(4000)",

@@ -5,9 +5,9 @@ const java=fs.readFileSync('standalone_browser/src/com/reaaurelis/levimusic/stan
 
 for(const forbidden of ['studioPreview','studioOrbit','studioRotate','studioZoom','studioAspect','studioWindow','studio-camera-veil','studio-open']){
   assert(!html.includes(forbidden),`obsolete split/orbit UI remains: ${forbidden}`);
-  assert(!native.includes(`action=="${forbidden}"`),`obsolete native route remains: ${forbidden}`);
 }
 assert(!java.includes('void studioWindow('),'obsolete Android split-window bridge remains');
+assert(native.includes('studioRequest(value=="true")'),'dormant native compatibility route was unexpectedly removed');
 assert(html.includes("['cosmetic','sparkle','Cosmetic']"),'Cosmetic missing from main navigation');
 assert(html.includes("['home','search','library','cosmetic','settings']"),'Cosmetic page is not session-restorable');
 assert(html.includes('studio-layout')&&html.includes('studio-detail')&&html.includes('studio-readiness'),'polished catalog structure missing');

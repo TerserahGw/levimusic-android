@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 161492)
-Total output lines: 9337
-
 #include "ImmersiveTransition.hpp"
 // Aurelis Lyra for LeviLauncher Android: Embedded-only music and lyrics.
 #include <pl/Mod.hpp>
@@ -3423,6 +3420,7 @@ public:
         out+=",\"season\":"+std::to_string(lm_world3d::activeSeason())+",\"keyNavigation\":"+std::to_string(keyNavigation);
         out+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
         out+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()))+",\"cineCompatible\":"+boolean(lyra_camera::compatible())+",\"cineStatus\":"+jsonQuoted(lyra_camera::status());
+        out+=",\"studioStatus\":"+std::to_string(lyra_camera::studioStatus());
         for(const auto& row:quickSettings){
             if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::compatible())continue;
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
@@ -3463,7 +3461,3437 @@ public:
         if(shutdown_||query.empty()||query.size()>1500||jobs_.size()>=30)return false;
         if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
         else {
-            ++searchEpoch_;classicCollectionMenu_.clear();pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;colle…61492 tokens truncated…ck_guard paintLock(paintMu_);
+            ++searchEpoch_;classicCollectionMenu_.clear();pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();collectionSaveArtist_.clear();collectionSaveArt_.clear();collectionRefreshName_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
+            searchCache_.clear();if(rightTab_==0){results_.clear();page_=0;selected_=-1;}
+            resetClassicBulkLocked();hintQuery_.clear();hintJson_="[]";hintFirst_.clear();
+            std::erase_if(jobs_,[](const Job& j){return j.action==Action::Search||j.action==Action::Suggest;});
+        }
+        catalogBusy_=true;
+        jobs_.push_back({Action::Search,more?"@more:"+query:query,searchEpoch_});cv_.notify_one();return true;
+    }
+    // A save is bound to one catalog session. Switching searches cancels the
+    // pending import rather than saving a different collection.
+    bool queueCollectionRefreshLocked(const std::string& name){
+        std::string source,title,artist,art;
+        {std::lock_guard metaLock(collectionMetaMu_);auto i=collectionMeta_.find(name);if(i==collectionMeta_.end())return false;source=i->second.source;title=i->second.title;artist=i->second.artist;art=i->second.art;}
+        if(pendingCollectionSaveEpoch_==searchEpoch_||!queueSearchLocked(source))return false;
+        collectionRefreshName_=name;collectionSaveTitle_=title;collectionSaveArtist_=artist;collectionSaveArt_=art;pendingCollectionSaveEpoch_=searchEpoch_;
+        info_="Refreshing collection";return true;
+    }
+    bool hasCollectionMetadata(const std::string& name)const{
+        std::lock_guard lock(collectionMetaMu_);return collectionMeta_.contains(name);
+    }
+    bool queueCollectionSaveLocked(const std::string& id){
+        if(shutdown_||jobs_.size()>=30||pendingCollectionSaveEpoch_==searchEpoch_)return false;
+        if(!id.empty()){
+            if(!saveableCatalogEntity(id)||!savedCollectionName("@browse:"+id.substr(7)).empty())return false;
+            auto item=std::find_if(searchCache_.begin(),searchCache_.end(),[&](const Track& t){return t.id==id;});
+            if(item==searchCache_.end())return false;
+            const auto title=item->title,artist=item->artist,art=item->art;
+            if(!queueSearchLocked("@browse:"+id.substr(7)))return false;
+            collectionSaveTitle_=title;collectionSaveArtist_=artist;collectionSaveArt_=art;pendingCollectionSaveEpoch_=searchEpoch_;
+        }else{
+            if(!saveableCatalogQuery(catalogQuery_)||catalogBusy_||!catalogError_.empty()||!savedCollectionName(catalogQuery_).empty())return false;
+            collectionSaveTitle_=catalogTitle_;pendingCollectionSaveEpoch_=searchEpoch_;
+            if(catalogMore_){
+                if(!queueSearchLocked(catalogQuery_,true)){pendingCollectionSaveEpoch_=-1;return false;}
+                ++collectionSavePages_;
+            }else{jobs_.push_back({Action::SaveCollection,{},searchEpoch_});cv_.notify_one();}
+        }
+        info_="Loading collection for Library";return true;
+    }
+    std::string classicQuery(std::string q)const{
+        int category=classicSearchCategory_.load();
+        if(category>0&&!q.empty()&&!q.starts_with("@")&&!q.starts_with("https://")&&!q.starts_with("http://")&&!q.starts_with("spotify:"))
+            return "@cat:"+std::string(DiscoveryCategories[category])+":"+q;
+        return q;
+    }
+    bool extensionCommand(std::string_view action,std::string_view setting,const std::string& value){
+        if(setting.size()!=1||setting[0]<'0'||setting[0]>='0'+lyra_extensions::slots)return false;
+        const std::string slot(setting),urlKey="extensionUrl"+slot,enableKey="extensionEnabled"+slot,streamKey="extensionStreamEnabled"+slot;
+        if(action=="extensionSet"){
+            if(value.size()>300||!value.starts_with("https://")||value.size()<=8||value.find_first_of(" @?#\\\r\t")!=std::string::npos)return false;
+            persistSetting(enableKey,"false");persistSetting(streamKey,"false");persistSetting(urlKey,value);
+            {std::lock_guard lock(mu_);extensionHealth_.erase(value);}
+        }else if(action=="extensionEnable"){
+            if((value!="true"&&value!="false")||remembered(urlKey.c_str(),"").empty())return false;
+            if(value=="true"&&remembered(enableKey.c_str(),"false")!="true"){
+                int enabled=0;for(int i=0;i<lyra_extensions::slots;++i)if(remembered(("extensionEnabled"+std::to_string(i)).c_str(),"false")=="true")++enabled;
+                if(enabled>=lyra_extensions::activeLimit)return false;
+            }
+            persistSetting(enableKey,value);if(value=="false")persistSetting(streamKey,"false");
+        }else if(action=="extensionProbe"){
+            return requestExtensionProbe(remembered(urlKey.c_str(),""));
+        }else if(action=="extensionPriority"){
+            if(value.size()!=1||value[0]<'1'||value[0]>'0'+lyra_extensions::slots)return false;
+            persistSetting("extensionPriority"+slot,value);
+        }else if(action=="extensionStream"){
+            if((value!="true"&&value!="false")||remembered(enableKey.c_str(),"false")!="true"||remembered(urlKey.c_str(),"").empty())return false;
+            persistSetting(streamKey,value);
+        }else if(action=="extensionRemove"){persistSetting(enableKey,"false");persistSetting(streamKey,"false");persistSetting(urlKey,"");}
+        else return false;
+        return true;
+    }
+    bool finishClassicExtension(const std::string& value){
+        int slot=-1;{std::lock_guard lock(mu_);slot=classicExtensionEdit_;classicExtensionEdit_=-1;if(slot>=0)query_.clear();}
+        if(slot<0)return false;
+        if(slot==lyra_extensions::slots){const bool ok=requestExtensionRepository(value);std::lock_guard lock(mu_);info_=ok?"Loading extension repository":"Repository URL invalid or busy";return true;}
+        const bool ok=extensionCommand("extensionSet",std::to_string(slot),value);
+        {std::lock_guard lock(mu_);info_=ok?"Catalog source saved disabled; enable explicitly":"Invalid HTTPS catalog URL";}
+        return true;
+    }
+    bool oreCommand(std::string_view action,std::string value={},std::string_view setting={},bool web=false){
+        if(!enabled_||value.size()>(action=="batchManage"?size_t(1000000):size_t(2048))||(value.find('\n')!=std::string::npos&&action!="batchManage"&&action!="queueEdit")||value.find('\0')!=std::string::npos)return false;
+        if(action=="hostReady")return value=="true";
+        if(action=="visibility"){
+            if(value!="true"&&value!="false")return false;
+            {std::lock_guard lock(mu_);
+                open_=value=="true";
+                if(!open_){settingsOpen_=false;typing_=false;classicExtensionEdit_=-1;}
+                panelToggled_=std::chrono::steady_clock::now();}
+            paint();return true;
+        }
+        if(!web&&lm_oreui::selectedRenderer()!=lm_oreui::Renderer::Native)return false;
+        if(web&&action=="studioPreview")return (value=="true"||value=="false")&&lyra_camera::studioRequest(value=="true");
+        if(web&&action=="studioOrbit"){if(value!="true"&&value!="false")return false;lyra_camera::studioOrbit(value=="true");return true;}
+        if(web&&action=="studioRotate"){if(value!="-30"&&value!="30")return false;lyra_camera::studioRotate(value=="30"?30:-30);return true;}
+        if(web&&action=="studioZoom"){if(value!="-1"&&value!="0"&&value!="1")return false;lyra_camera::studioZoomLevel(value=="1"?1:value=="-1"?-1:0);return true;}
+        if(web&&action=="studioAspect"){try{size_t n=0;float f=std::stof(value,&n);if(n!=value.size()||!std::isfinite(f)||f<.4f||f>4.f)return false;lyra_camera::studioAspect(f);return true;}catch(...){return false;}}
+        if(web&&action=="extensionRepository")return requestExtensionRepository(value);
+        if(web&&action=="extensionInstall"){
+            if(setting.size()!=1||setting[0]<'0'||setting[0]>='0'+lyra_extensions::slots||value.empty()||value.size()>300)return false;
+            {std::lock_guard lock(extensionRepoMu_);
+                if(extensionRepoBusy_||std::none_of(extensionRepoEntries_.begin(),extensionRepoEntries_.end(),[&](const Track& t){return t.id==value;}))return false;
+            }
+            return extensionCommand("extensionSet",setting,value);
+        }
+        if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"||action=="extensionStream"||action=="extensionPriority"||action=="extensionProbe"))return extensionCommand(action,setting,value);
+        if(web&&action=="resetOrdinarySettings")return setting=="confirm"&&resetOrdinarySettings(value);
+        if(web&&action=="resetCameraPage"){
+            if(value!="confirm"||setting.size()!=2||setting[0]!='2'||setting[1]<'0'||setting[1]>'6')return false;
+            return resetCameraPage(20+setting[1]-'0');
+        }
+        if(web&&action=="resetModernAppearance"){
+            if(value!="confirm")return false;
+            std::lock_guard lock(settingsFileMu_);
+            for(const auto& option:lyra_glass::options)savedSettings_.erase(option.key);
+            writeSettingsLocked();return true;
+        }
+        if(web&&action=="keybindReplace"){int i=lyra_keys::index(setting),v=lyra_keys::parse(value);return i>=0&&v>=0&&assignKey(i,v,true);}
+        if(web&&action=="keybindReset"){if(value!="confirm")return false;resetKeys(setting=="clear");return true;}
+        if(web&&action=="keybindInvoke"){int code=lyra_keys::parse(value);if(code<=0)return false;int idx=-1;{std::lock_guard lock(mu_);for(size_t i=0;i<keybinds_.size();++i)if(keybinds_[i]==code){idx=int(i);break;}}return invokeKey(idx);}
+        if(action=="setting"){
+            if(web){
+                if(const auto* option=lyra_glass::find(setting)){
+                    const int n=lyra_glass::parse(*option,value,-1);
+                    if(n<0)return false;
+                    persistSetting(setting,std::to_string(n));return true;
+                }
+                if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
+                if((setting=="floatingLyrics"||setting=="lyricBelow"||setting=="embeddedBrowser")&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
+                if(setting=="romanizeLanguage"&&(value=="auto"||value=="ja"||value=="ko"||value=="zh")){setConfig(setting,value);return true;}
+                if(setting=="chruServer"&&value.size()<350&&(value.starts_with("https://")||value.starts_with("http://127.0.0.1:")||value.starts_with("http://localhost:"))){setConfig(setting,value);return true;}
+                const int key=lyra_keys::index(setting);
+                if(key>=0){const int v=lyra_keys::parse(value);if(v<0)return false;return assignKey(key,v,false);}
+                if(setting=="panelTop"||setting=="worldTextScript"){try{size_t n=0;int v=std::stoi(value,&n);int lo=setting=="panelTop"?12:0,hi=setting=="panelTop"?32:1;if(n==value.size()&&v>=lo&&v<=hi){setConfig(setting,value);return true;}}catch(...){}return false;}
+            }
+            if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
+            for(const auto& row:quickSettings)if(setting==row.key){
+                if(setting.starts_with("cine")&&!lyra_camera::compatible())return false;
+                if(setting=="cineEnabled"&&value=="true"&&!lyra_camera::available())return false;
+                if(row.toggle){if(value!="true"&&value!="false")return false;}
+                else {try{size_t n=0;int v=std::stoi(value,&n);if(n!=value.size()||v<row.low||v>row.high)return false;}catch(...){return false;}}
+                setConfig(setting,value);return true;
+            }
+            return false;
+        }
+        std::lock_guard lock(mu_);
+        if(shutdown_||jobs_.size()>=30)return false;
+        auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
+        auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
+        if(action=="pair")return false;
+        if(web&&action=="playlistDelete"&&value!="Offline"&&!libraryReadOnly(value)&&std::find(playlistNames_.begin(),playlistNames_.end(),value)!=playlistNames_.end())return enqueue(Action::PlaylistDelete,value);
+        if(web&&action=="playlistRename"&&setting!="Offline"&&!libraryReadOnly(std::string(setting))&&!libraryReadOnly(value)&&!value.empty()&&setting.find('\n')==setting.npos&&std::find(playlistNames_.begin(),playlistNames_.end(),setting)!=playlistNames_.end())return enqueue(Action::PlaylistRename,std::string(setting)+"\n"+value);
+        if(action=="offlineCancel")return enqueue(Action::OfflineCancel);
+        if(action=="downloadPause"||action=="downloadResume")return enqueue(Action::DownloadControl,action=="downloadPause"?"pause":"resume");
+        if(action=="queueEdit"){
+            if(setting!="next"&&setting!="up"&&setting!="down"&&setting!="move"&&setting!="clear"&&setting!="save")return false;
+            if(value.size()>400||(value.find('\n')!=std::string::npos&&setting!="move"))return false;
+            return enqueue(Action::QueueEdit,std::string(setting)+"\n"+value);
+        }
+        if(action=="batchManage"){
+            auto split=value.find('\n');if(split==std::string::npos)return false;
+            auto op=value.substr(0,split);if(op!="download"&&op!="remove"&&op!="favorite"&&op!="add")return false;
+            if((op=="remove"||op=="add")&&(activePlaylist_.empty()||libraryReadOnly(activePlaylist_)||activePlaylist_=="Offline"))return false;
+            jobs_.push_back({Action::BatchManage,std::move(value),-1,activePlaylist_});cv_.notify_one();return true;
+        }
+        if(action=="offlineSave"&&catalogEntity(value))return false;
+        if(action=="offlineSave"&&(member(searchCache_)!=searchCache_.end()||member(results_)!=results_.end()||member(queueTracks_)!=queueTracks_.end()))return enqueue(Action::OfflineSave,value);
+        if(action=="toggle")return enqueue(Action::PlayPause);
+        if(action=="next")return enqueue(Action::Next);
+        if(action=="previous")return enqueue(Action::Previous);
+        if(action=="stop")return enqueue(Action::Stop);
+        if(action=="repeat")return enqueue(Action::RepeatCycle);
+        if(action=="shuffle")return enqueue(Action::ShuffleToggle);
+        if(action=="seek"||action=="volume"){
+            int n;size_t end=0;
+            try{n=std::stoi(value,&end);}catch(...){return false;}
+            if(end!=value.size()||n<0||n>(action=="seek"?total_:100))return false;
+            if(action=="volume"){volume_=n;return enqueue(Action::SetVolume);}
+            if(jobs_.size()>=30)return false;
+            elapsed_=n;
+            lm_world3d::notifySeek();
+            bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
+            jobs_.push_back({Action::Seek,{},n});cv_.notify_one();return true;
+        }
+        if(action=="searchMore")return rightTab_==0&&queueSearchLocked(catalogQuery_,true);
+        if(action=="search"){libraryMode_=0;rightTab_=0;return queueSearchLocked(value);}
+        if(action=="suggest"){
+            if(value.size()>180)return false;
+            std::erase_if(jobs_,[](const Job& j){return j.action==Action::Suggest;});
+            return enqueue(Action::Suggest,value);
+        }
+        if(action=="radio"){
+            if(!value.empty()&&(catalogEntity(value)||(member(searchCache_)==searchCache_.end()&&member(queueTracks_)==queueTracks_.end()&&member(results_)==results_.end())))return false;
+            return enqueue(Action::Radio,value);
+        }
+        if(action=="saveCollection")return queueCollectionSaveLocked(value);
+        if(action=="removeCollection"){
+            const auto source=value.empty()?catalogQuery_:saveableCatalogEntity(value)?"@browse:"+value.substr(7):std::string{};
+            auto name=savedCollectionName(source);if(name.empty())return false;
+            return enqueue(Action::PlaylistDelete,name);
+        }
+        if(action=="refreshCollection")return queueCollectionRefreshLocked(value);
+        if(action=="playCollection"){
+            if(!catalogQuery_.starts_with("@browse:")||catalogBusy_||(value!="all"&&value!="shuffle"))return false;
+            return enqueue(Action::PlayCollection,value);
+        }
+        if(action=="play"){
+            auto i=member(searchCache_);if(i==searchCache_.end())return false;
+            if(catalogEntity(i->id)){libraryMode_=0;rightTab_=0;return queueSearchLocked("@browse:"+i->id.substr(7));}
+            auto index=std::distance(searchCache_.cbegin(),std::vector<Track>::const_iterator(i));
+            results_=searchCache_;libraryMode_=0;rightTab_=0;selected_=int(index);
+            return enqueue(Action::Select,value);
+        }
+        if(action=="queueRefresh")return enqueue(Action::QueueRefresh);
+        if(action=="queuePlay"||action=="queueRemove"){
+            if(member(queueTracks_)==queueTracks_.end())return false;
+            return enqueue(action=="queuePlay"?Action::QueuePlay:Action::QueueRemove,value);
+        }
+        if(action=="queueAdd"){
+            if(catalogEntity(value)||member(searchCache_)==searchCache_.end())return false;
+            return enqueue(Action::QueueAdd,value);
+        }
+        if(action=="playlistList")return enqueue(Action::PlaylistList);
+        if(action=="librarySearch"&&!value.empty())return enqueue(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+value);
+        if(action=="librarySort"){
+            if(libraryMode_!=2||activePlaylist_.empty()||value.size()!=1||value[0]<'0'||value[0]>'3')return false;
+            librarySortMode_=value[0]-'0';return enqueue(Action::PlaylistOpen,activePlaylist_);
+        }
+        if(action=="playlistCreate"&&!value.empty())return enqueue(Action::PlaylistCreate,value);
+        if(action=="playlistOpen"){
+            if(std::find(playlistNames_.begin(),playlistNames_.end(),value)==playlistNames_.end())return false;
+            return enqueue(Action::PlaylistOpen,value);
+        }
+        if(action=="playlistPlay"||action=="playlistRemove"){
+            if(libraryMode_!=2||activePlaylist_.empty()||(action=="playlistRemove"&&libraryReadOnly(activePlaylist_)))return false;
+            auto i=member(results_);if(i==results_.end())return false;
+            return enqueue(action=="playlistPlay"?Action::PlaylistPlay:Action::PlaylistRemove,value);
+        }
+        if(action=="playlistAdd"){
+            if(catalogEntity(value)||activePlaylist_.empty()||libraryReadOnly(activePlaylist_)||member(searchCache_)==searchCache_.end())return false;
+            return enqueue(Action::PlaylistAdd,value);
+        }
+        return false;
+    }
+    // Called only by the future verified, game-thread-owned native host.
+    // Input must be released before ownership is transferred.
+    bool oreClaimView(bool routeOwned,bool bindingsReady,bool inputOwned){
+        if(!enabled_)return false;
+        std::lock_guard lock(mu_);
+        if(!menuPointers_.empty()||!hudGesturePointers_.empty()||
+           !lyricPointers_.empty()||!pressedKeys_.empty()||typing_)return false;
+        if(!lm_oreui::confirmVisible(routeOwned,bindingsReady,inputOwned))return false;
+        if(!open_){open_=true;panelToggled_=std::chrono::steady_clock::now();}
+        return true;
+    }
+    bool oreOpenState(){std::lock_guard lock(mu_);return enabled_&&open_;}
+    void oreReleaseView(bool closedByUser){
+        lm_oreui::resetSession();
+        std::lock_guard lock(mu_);
+        if(closedByUser){open_=false;settingsOpen_=false;typing_=false;
+            panelToggled_=std::chrono::steady_clock::now();}
+    }
+    bool load(){
+        vm_=self_.getJavaVM();
+        try{
+            auto settingsFile=self_.getConfigDir()/"settings.conf";
+            std::ifstream settings(settingsFile);
+            if(!settings){settings.clear();settings.open(self_.getConfigDir()/"settings.conf.bak");}
+            std::string row;
+            while(std::getline(settings,row)){
+                auto eq=row.find('=');
+                if(eq!=std::string::npos&&eq<40&&row.size()<512)
+                    savedSettings_[row.substr(0,eq)]=row.substr(eq+1);
+            }
+            if(savedSettings_.empty()){
+                std::ifstream backup(self_.getConfigDir()/"settings.conf.bak");
+                while(std::getline(backup,row)){
+                    auto eq=row.find('=');
+                    if(eq!=std::string::npos&&eq<40&&row.size()<512)
+                        savedSettings_[row.substr(0,eq)]=row.substr(eq+1);
+                }
+            }
+            const bool fresh=savedSettings_.empty();
+            savedSettings_.erase("native26703Stage"); // retired diagnostic selector
+            lm_defaults::seedFresh(savedSettings_);
+            lyra_keys::migrate(savedSettings_);
+            lm_lyrics_scale::migrate(savedSettings_,fresh);
+            savedSettings_.try_emplace("ambientEnvironment","true");
+            savedSettings_.try_emplace("ambientMusicalTrails","false");
+            savedSettings_.try_emplace("ambientTrailCount","3");
+            savedSettings_.try_emplace("ambientTrailRadius","8");
+            savedSettings_.try_emplace("ambientTrailLength","100");
+            savedSettings_.try_emplace("ambientTrailSize","100");
+            savedSettings_.try_emplace("ambientTrailSpeed","100");
+            savedSettings_.try_emplace("ambientTrailIntensity","80");
+            savedSettings_.try_emplace("ambientAtmosphereDirector","true");
+            savedSettings_.try_emplace("ambientAtmosphereStrength","70");
+            savedSettings_.try_emplace("ambientBeatWaves","true");
+            savedSettings_.try_emplace("ambientAuroraMode","0");
+            savedSettings_.try_emplace("ambientRealAuroraIntensity","100");
+            savedSettings_.try_emplace("ambientRealAuroraThickness","100");
+            savedSettings_.try_emplace("ambientRealAuroraLength","100");
+            savedSettings_.try_emplace("ambientRealAuroraWidth","100");
+            savedSettings_.try_emplace("ambientRealAuroraSpeed","65");
+            savedSettings_.try_emplace("ambientRealAuroraWave","100");
+            savedSettings_.try_emplace("ambientRealAuroraRays","100");
+            savedSettings_.try_emplace("ambientRealAuroraLayers","3");
+            savedSettings_.try_emplace("ambientRealAuroraGlow","100");
+            savedSettings_.try_emplace("ambientRealAuroraOpacity","75");
+            savedSettings_.try_emplace("ambientRealAuroraColor","1");
+            savedSettings_.try_emplace("ambientRealAuroraMusic","100");
+            savedSettings_.try_emplace("ambientRealAuroraVolume","true");
+            savedSettings_.try_emplace("ambientEnvironmentStable","true");
+            savedSettings_.try_emplace("ambientDeepSpaceMode","0");
+            savedSettings_.try_emplace("ambientMeteorMode","0");
+            savedSettings_.try_emplace("ambientAstronomyMode","0");
+            savedSettings_.try_emplace("ambientAstronomyTime","0");
+            savedSettings_.try_emplace("ambientAstronomyLatitude","0");
+            savedSettings_.try_emplace("ambientAstronomyLongitude","0");
+            savedSettings_.try_emplace("ambientAstronomyMilkyWay","true");
+            savedSettings_.try_emplace("ambientAstronomyNames","false");
+            savedSettings_.try_emplace("ambientAstronomyLines","true");
+            savedSettings_.try_emplace("ambientAstronomyLineThickness","100");
+            savedSettings_.try_emplace("ambientAstronomyLineOpacity","62");
+            savedSettings_.try_emplace("ambientAstronomyBrightness","100");
+            savedSettings_.try_emplace("ambientRealAuroraSeed","0");
+            savedSettings_.try_emplace("ambientRealAuroraDistance","384");
+            savedSettings_.try_emplace("ambientRealAuroraAltitude","150");
+            savedSettings_.try_emplace("ambientRealAuroraHeight","70");
+            savedSettings_.try_emplace("ambientRealAuroraDensity","75");
+            lm_defaults::seedCamera(savedSettings_);
+            uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
+                if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
+            }
+            char soc[PROP_VALUE_MAX]{};
+            __system_property_get("ro.soc.model",soc);
+            deviceTier_=lyra_device::classify(ramMiB,std::thread::hardware_concurrency(),soc);
+            if(fresh){savedSettings_.try_emplace("engineProfile",std::to_string(lyra_device::engineDefault(deviceTier_)));}
+            lyra_quality::initialize(savedSettings_,fresh,int(deviceTier_));
+            extensionRepoUrl_=remembered("extensionRepoUrl","");
+            lm_defaults::migrateHud(savedSettings_);
+            if(savedSettings_.find("hudLyricPosition")==savedSettings_.end())
+                savedSettings_["hudLyricPosition"]=
+                    savedSettings_["lyricBelow"]=="true"||savedSettings_["lyricBelow"]=="1"?"2":"0";
+            // Beta7 exposed four Android typefaces. Beta8 replaces that
+            // experiment with two intentional styles and defaults old values
+            // outside the new range to Minecraft Style.
+            if(savedSettings_.find("worldFont")==savedSettings_.end()||
+               savedSettings_["worldFont"]!="1")savedSettings_["worldFont"]="0";
+#if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
+            // These experiments are intentionally Standard-only. Ignore stale
+            // values left by an older Standalone installation.
+            savedSettings_.erase("lyricBeats");
+            // Preserve the user’s immersive sound setting across Beta upgrades.
+            if(savedSettings_["chruServer"].empty()||
+               savedSettings_["chruServer"]=="http://127.0.0.1:8080")
+                savedSettings_["chruServer"]="https://aurelis-symphony.go.altare.global";
+#elif defined(LEVI_STANDALONE)
+            savedSettings_.erase("useBridge");
+            if(savedSettings_["chruServer"].empty()||
+               savedSettings_["chruServer"]=="http://127.0.0.1:8080")
+                savedSettings_["chruServer"]="https://aurelis-symphony.go.altare.global";
+#endif
+            // Preserve the old token file for rollback, but never read it.
+            for(const char* key:{"useBridge","bridgeKey","embeddedEngine"}) savedSettings_.erase(key);
+            auto dir=self_.getConfigDir();
+            bool loaded=readLocalPlaylists(dir/"playlists.dat");
+            if(!loaded){loaded=readLocalPlaylists(dir/"playlists.dat.bak");libraryReadFromBackup_=loaded;}
+            libraryStorageBlocked_=!loaded&&(std::filesystem::exists(dir/"playlists.dat")||std::filesystem::exists(dir/"playlists.dat.bak"));
+            // Never replace a corrupt existing library with a migration.
+            if(loaded||(!std::filesystem::exists(dir/"playlists.dat")&&!std::filesystem::exists(dir/"playlists.dat.bak"))){
+                EnvScope migration(vm_);if(migration)importLegacyPlaylistBackup(migration.env);
+            }
+            std::filesystem::create_directories(self_.getConfigDir()/"music");
+            {std::ifstream counts(self_.getConfigDir()/"play-counts.dat");std::string id;int count;while(localPlayCounts_.size()<5000&&counts>>std::quoted(id)>>count)if(id.size()<351&&count>0)localPlayCounts_[id]=std::min(count,1000000);}
+            {std::ifstream data(self_.getConfigDir()/"listening-v1.dat");long long day=0,ms=0;data>>listeningTotal_;listeningTotal_=std::max(0LL,listeningTotal_);while(listeningDays_.size()<32&&data>>day>>ms)if(day>0&&ms>=0&&ms<=86400000LL)listeningDays_[day]=ms;}
+            lm_world3d::configureNative26703(self_.getConfigDir().string());
+            auto image=lm_world3d::findImage();
+            lyra_camera::configureIdentity(image.selected&&(image.selected->name=="1.26.70.3"||image.selected->name=="1.26.71.1"));
+            lyra_camera::configureLog((self_.getConfigDir()/"CameraDebug.txt").string());
+            {std::ifstream preview(self_.getConfigDir()/"season-preview.txt");std::string mode;preview>>mode;lm_world3d::seasonalPreview=mode=="christmas"?1:mode=="newyear"?2:0;}
+            lyra_camera::configureOwner(self_.getId());
+            const bool modernGame=image.selected&&(image.selected->name=="1.26.66.1"||image.selected->name=="1.26.70.3"||image.selected->name=="1.26.71.1");
+            autoModernDefault_=lyra_device::modernDefault(deviceTier_,modernGame);
+            savedSettings_.try_emplace("menuRenderer",autoModernDefault_?"1":"0");
+        }catch(...){}
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " embedded-only loaded, vm=%p",(void*)vm_);
+        return vm_!=nullptr;
+    }
+    bool enable(){
+        {
+            std::lock_guard lock(mu_);
+            shutdown_=false;open_=false;settingsOpen_=false;typing_=false;classicExtensionEdit_=-1;menuPointers_.clear();
+            hudGesturePointers_.clear();
+        }
+        restoringSettings_=true;
+        lm_world3d::lyricScaleReady=false;
+        // The pinned preloader rejects modules with more than 128 configs.
+        // Beta2 advanced settings live in quickSettings / in-game UI and are
+        // restored from savedSettings_, not registered again with the loader.
+        bool ok=pl::modmenu::ModuleBuilder(MODULE,"Aurelis Lyra")
+            .modId(self_.getId()).defaultEnabled(true).hideInHudEditor(false)
+            .description("Native music HUD with a self-contained Embedded Engine.")
+            .config("volume","Volume",pl::modmenu::ConfigType::SliderInt,remembered("volume","75"),"0","100")
+            .config("lyricBelow","Show lyric bubble below HUD",pl::modmenu::ConfigType::Toggle,remembered("lyricBelow","false"))
+            .config("floatingLyrics","Legacy 2D lyric scatter",pl::modmenu::ConfigType::Toggle,remembered("floatingLyrics","false"))
+            .config("worldLyrics3D","3D Floating Lyrics (client-only)",pl::modmenu::ConfigType::Toggle,remembered("worldLyrics3D","true"))
+            .config("worldFont","3D Font (0 Minecraft Style / 1 Smooth)",pl::modmenu::ConfigType::SliderInt,remembered("worldFont","0"),"0","1")
+            .config("lyricPalette","3D Colors (0 Auto / 1 Pearl / 2 Pastel / 3 Rainbow / 4 Neon / 5 Aurora / 6 Sunset / 7 Ocean / 8 Sakura / 9 Gold)",pl::modmenu::ConfigType::SliderInt,remembered("lyricPalette","0"),"0","9")
+            .config("lyricDistance","First Person Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricDistance","22"),"12","60")
+            .config("lyricHeight","First Person Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricHeight","0"),"0","30")
+            .config("lyricVerticalRange","First Person Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricVerticalRange","2"),"0","15")
+            .config("lyricScatterFov","First Person Scatter FOV (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("lyricScatterFov","60"),"0","140")
+            .config("otherDistance","Other Cameras Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherDistance","18"),"18","80")
+            .config("otherHeight","Other Cameras Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherHeight","0"),"0","40")
+            .config("otherVerticalRange","Other Cameras Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherVerticalRange","4"),"0","15")
+            .config("otherArcSpread","Other Cameras Line Arc (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("otherArcSpread","360"),"60","360")
+            .config("lyricIntro","3D Song introduction",pl::modmenu::ConfigType::Toggle,remembered("lyricIntro","false"))
+            .config("lyricIntroArtist","3D Show artist",pl::modmenu::ConfigType::Toggle,remembered("lyricIntroArtist","true"))
+            .config("lyricIntroStyle","3D Introduction style",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntroStyle","0"),"0","2")
+            .config("lyricIntroSeconds","3D Intro duration (seconds)",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntroSeconds","3"),"1","5")
+            .config("lyricIntroPlacement","3D Intro placement",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntroPlacement","0"),"0","1")
+            .config("lyricInstrumentStyle","3D Instrumental style",pl::modmenu::ConfigType::SliderInt,remembered("lyricInstrumentStyle","0"),"0","8")
+            .config("lyricEnding","3D Song ending",pl::modmenu::ConfigType::Toggle,remembered("lyricEnding","false"))
+            .config("lyricEndingStyle","3D Ending style",pl::modmenu::ConfigType::SliderInt,remembered("lyricEndingStyle","0"),"0","3")
+            .config("lyricTransitionMs","3D Transition duration (ms)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTransitionMs","620"),"250","1200")
+            .config("lyricPresetSlot","3D Custom preset slot",pl::modmenu::ConfigType::SliderInt,remembered("lyricPresetSlot","1"),"1","3")
+            .config("lyricIntensityPreset","3D Intensity preset",pl::modmenu::ConfigType::SliderInt,remembered("lyricIntensityPreset","5"),"0","5")
+            .config("lyricTypography","3D Typography",pl::modmenu::ConfigType::SliderInt,remembered("lyricTypography","0"),"0","3")
+            .config("lyricOutlineStrength","3D Shadow / outline intensity",pl::modmenu::ConfigType::SliderInt,remembered("lyricOutlineStrength","70"),"0","100")
+            .config("lyricAroundPlayer","Third person: surrounding world layout",pl::modmenu::ConfigType::Toggle,remembered("lyricAroundPlayer","true"))
+            .config("lyricFocusMode","3D Focus Mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusMode","0"),"0","4")
+            .config("lyricFocusStrength","3D Focus Strength",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusStrength","65"),"0","100")
+            .config("lyricEnvironment","Environmental Lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyricEnvironment","false"))
+            .config("lyricTrackingMode","3D Tracking mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingMode","0"),"0","4")
+            .config("lyricSpacing","3D Adaptive spacing (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricSpacing","65"),"0","100")
+            .config("lyricTrackingSmoothness","3D Tracking smoothness (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingSmoothness","75"),"0","100")
+            .config("lyricAntiOverlap","3D Intelligent anti-overlap",pl::modmenu::ConfigType::Toggle,remembered("lyricAntiOverlap","true"))
+            .config("lyricSmartDepth","3D Smart depth",pl::modmenu::ConfigType::Toggle,remembered("lyricSmartDepth","true"))
+            .config("lyricFxColorMode","3D Color mode (0-6)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorMode","0"),"0","6")
+            .config("lyricFxDirection","3D Gradient direction (0-2)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxDirection","0"),"0","2")
+            .config("lyricFxSpeed","3D Color transition speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxSpeed","100"),"50","200")
+            .config("lyricFxColorA","3D Custom color A (0-8)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorA","1"),"0","8")
+            .config("lyricFxColorB","3D Custom color B (0-8)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxColorB","3"),"0","8")
+            .config("lyricFxSmoothColor","3D Smooth album color change",pl::modmenu::ConfigType::Toggle,remembered("lyricFxSmoothColor","true"))
+            .config("lyricFxGlow","3D Simulated glow",pl::modmenu::ConfigType::Toggle,remembered("lyricFxGlow","false"))
+            .config("lyricFxSplit","3D RGB split",pl::modmenu::ConfigType::Toggle,remembered("lyricFxSplit","false"))
+            .config("lyricFxParticles","3D Sparkle particles",pl::modmenu::ConfigType::Toggle,remembered("lyricFxParticles","false"))
+            .config("lyricFxTrail","3D Motion trail",pl::modmenu::ConfigType::Toggle,remembered("lyricFxTrail","false"))
+            .config("lyricFxIntensity","3D Effects intensity (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxIntensity","60"),"0","100")
+            .config("lyricFxQuality","3D Effect quality (0-3)",pl::modmenu::ConfigType::SliderInt,remembered("lyricFxQuality","1"),"0","3")
+            .config("lyricAnimationStyle","3D Animation (0 Classic / 1 Edit / 2 Karaoke / 3 Cinematic / 4 Typewriter / 5 Wave / 6 Impact / 7 Elastic / 8 Drift)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationStyle","0"),"0","8")
+            .config("lyricAnimationSpeed","3D Animation Speed (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricAnimationSpeed","100"),"50","200")
+            .config("lyricMotionStrength","3D Motion Strength (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricMotionStrength","60"),"0","100")
+            .config("lyricIdleMotion","3D Idle Motion (new styles)",pl::modmenu::ConfigType::Toggle,remembered("lyricIdleMotion","true"))
+            .config("lyricExitAnimation","3D Exit Animation",pl::modmenu::ConfigType::Toggle,remembered("lyricExitAnimation","true"))
+            .config("lyricSmoothTransition","3D Smooth Transition",pl::modmenu::ConfigType::Toggle,remembered("lyricSmoothTransition","true"))
+            .config("lyricTrailFollow","3D Lyrics Follow Player and Rise",pl::modmenu::ConfigType::Toggle,remembered("lyricTrailFollow","true"))
+            .config("lyricBeats","3D Audio Reactive (Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("lyricBeats","false"))
+            .config("audioProfile","3D Reactive profile",pl::modmenu::ConfigType::SliderInt,remembered("audioProfile","1"),"0","3")
+            .config("audioBassSensitivity","3D Bass sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioBassSensitivity","75"),"0","100")
+            .config("audioMidSensitivity","3D Mid sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioMidSensitivity","50"),"0","100")
+            .config("audioTrebleSensitivity","3D Treble sensitivity (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioTrebleSensitivity","65"),"0","100")
+            .config("audioBeatStrength","3D Beat strength (%)",pl::modmenu::ConfigType::SliderInt,remembered("audioBeatStrength","70"),"0","100")
+            .config("audioPulse","3D Bass pulse",pl::modmenu::ConfigType::Toggle,remembered("audioPulse","true"))
+            .config("audioBounce","3D Beat bounce",pl::modmenu::ConfigType::Toggle,remembered("audioBounce","true"))
+            .config("audioGlow","3D Reactive glow",pl::modmenu::ConfigType::Toggle,remembered("audioGlow","true"))
+            .config("audioSplit","3D Reactive RGB split",pl::modmenu::ConfigType::Toggle,remembered("audioSplit","false"))
+            .config("audioParticles","3D Reactive particles",pl::modmenu::ConfigType::Toggle,remembered("audioParticles","true"))
+            .config("audioTrail","3D Reactive trail",pl::modmenu::ConfigType::Toggle,remembered("audioTrail","false"))
+            .config("audioWave","3D Reactive wave / instrumental",pl::modmenu::ConfigType::Toggle,remembered("audioWave","true"))
+            .config("romanizeLyrics","Romanize lyrics (Latin pronunciation)",pl::modmenu::ConfigType::Toggle,remembered("romanizeLyrics","true"))
+#if defined(LEVI_STANDALONE)
+            .config("embeddedBrowser","Experimental embedded WebView (visible video)",pl::modmenu::ConfigType::Toggle,remembered("embeddedBrowser","false"))
+#endif
+#if defined(LEVI_STANDALONE)
+            .config("chruServer","Aurelis Symphony API URL (hosted default)",
+                    pl::modmenu::ConfigType::Text,remembered("chruServer","https://aurelis-symphony.go.altare.global"))
+            .config("romanizeLanguage","Romanization language (auto / ja / ko / zh)",
+                    pl::modmenu::ConfigType::Text,remembered("romanizeLanguage","auto"))
+#else
+            .config("apiKey","Audius API Key (optional)",pl::modmenu::ConfigType::Text,remembered("apiKey",""))
+#endif
+            .config("hud","Show compact HUD",pl::modmenu::ConfigType::Toggle,remembered("hud","true"))
+            .config("lyrics","Enable lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyrics","true"))
+            .config("hudLyrics","Show 2D lyrics near compact HUD",pl::modmenu::ConfigType::Toggle,remembered("hudLyrics","true"))
+            .config("hudLyricPosition","HUD Lyrics Position (0 Up Left / 1 Up Right / 2 Down Left / 3 Down Right)",pl::modmenu::ConfigType::SliderInt,remembered("hudLyricPosition","0"),"0","3")
+            .config("hudSize","HUD Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("hudSize","84"),"55","125")
+            .config("hudX","HUD Horizontal Position (0-100%)",pl::modmenu::ConfigType::SliderInt,remembered("hudX","3"),"0","100")
+            .config("hudY","HUD Vertical Position (0-100%)",pl::modmenu::ConfigType::SliderInt,remembered("hudY","93"),"0","100")
+            .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","5")
+            .config("panelTop","Menu Distance from Top (%)",pl::modmenu::ConfigType::SliderInt,remembered("panelTop","15"),"12","32")
+            .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
+            .config("normalization","Loudness normalization (Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
+            .config("ambientReactive","Reactive ambient (Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("ambientReactive","false"))
+            .config("engineWarmup","Embedded engine warm-up",pl::modmenu::ConfigType::Toggle,remembered("engineWarmup","true"))
+            .config("asyncPreparation","Async audio preparation",pl::modmenu::ConfigType::Toggle,remembered("asyncPreparation","true"))
+            .config("smartPrefetch","Smart prefetch",pl::modmenu::ConfigType::Toggle,remembered("smartPrefetch","true"))
+            .config("embeddedMedia3","Experimental embedded Media3",pl::modmenu::ConfigType::Toggle,remembered("embeddedMedia3","true"))
+            .config("aurelisFallback","Aurelis API fallback",pl::modmenu::ConfigType::Toggle,remembered("aurelisFallback","true"))
+            .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
+            .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
+            .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
+            .config("compactUi","Compact UI [WIP]",pl::modmenu::ConfigType::Toggle,remembered("compactUi","true"))
+            .config("crossfade","Crossfade [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("crossfade","false"))
+            .config("audioQuality","Audio quality: 0 Auto / 1 Low / 2 Normal / 3 High",pl::modmenu::ConfigType::SliderInt,remembered("audioQuality","0"),"0","3")
+            .config("eqPreset","Equalizer preset: Flat / Bass / Vocal / Rock / Pop",pl::modmenu::ConfigType::SliderInt,remembered("eqPreset","0"),"0","4")
+            .config("eqBand0","EQ 31 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand0","0"),"-12","12")
+            .config("eqBand1","EQ 62 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand1","0"),"-12","12")
+            .config("eqBand2","EQ 125 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand2","0"),"-12","12")
+            .config("eqBand3","EQ 250 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand3","0"),"-12","12")
+            .config("eqBand4","EQ 500 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand4","0"),"-12","12")
+            .config("eqBand5","EQ 1000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand5","0"),"-12","12")
+            .config("eqBand6","EQ 2000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand6","0"),"-12","12")
+            .config("eqBand7","EQ 4000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand7","0"),"-12","12")
+            .config("eqBand8","EQ 8000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand8","0"),"-12","12")
+            .config("eqBand9","EQ 16000 Hz (dB)",pl::modmenu::ConfigType::SliderInt,remembered("eqBand9","0"),"-12","12")
+            .config("crossfadeSeconds","Crossfade duration (seconds)",pl::modmenu::ConfigType::SliderInt,remembered("crossfadeSeconds","5"),"1","10")
+            .config("immersiveSound","Immersive Sound [Embedded Media3]",pl::modmenu::ConfigType::Toggle,remembered("immersiveSound","false"))
+            .config("immersiveMode","Immersive Environment (0 Auto / 1 Cave / 2 Underwater)",pl::modmenu::ConfigType::SliderInt,remembered("immersiveMode","0"),"0","2")
+            .onConfigChanged([](std::string_view,std::string_view k,std::string_view v){
+                instance().setConfig(k,v);
+            }).registerModule();
+        if(!ok){restoringSettings_=false;__android_log_print(ANDROID_LOG_ERROR,TAG,"LeviMusic module registration failed (110 launcher configs)");return false;}
+        __android_log_print(ANDROID_LOG_INFO,TAG,"LeviMusic v" LEVI_BUILD_VERSION " module registered; restoring settings");
+        {auto image=lm_world3d::findImage();lyra_camera::configureIdentity(image.selected&&(image.selected->name=="1.26.70.3"||image.selected->name=="1.26.71.1"));}
+        lyra_camera::runtimeStart();
+        for(const auto& [key,value]:savedSettings_)setConfig(key,value);
+        lm_world3d::lyricScaleReady=true;
+        lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
+        lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        restoringSettings_=false;
+        static std::once_flag registered;
+        std::call_once(registered,[](){
+            pl::input::registerTouchCallback([](const pl::input::TouchEvent& e){
+                try{return instance().touch(e);}
+                catch(const std::bad_alloc&){
+                    __android_log_print(ANDROID_LOG_ERROR,TAG,
+                        "Rejected touch action after allocation failure");
+                    return true;
+                }catch(const std::exception& error){
+                    __android_log_print(ANDROID_LOG_ERROR,TAG,
+                        "Rejected touch action: %s",error.what());
+                    return true;
+                }catch(...){
+                    __android_log_print(ANDROID_LOG_ERROR,TAG,
+                        "Rejected touch action after unknown native exception");
+                    return true;
+                }
+            });
+            pl::input::registerTextInputCallback([](const pl::input::TextInputEvent& e){return instance().input(e);});
+            pl::input::registerKeyCallback([](const pl::input::KeyEvent& e){return instance().key(e);});
+            pl::input::registerMouseCallback([](const pl::input::MouseEvent& e){
+                if(e.isDown)lyra_camera::activity();
+                return false; // Never consume gameplay clicks.
+            });
+        });
+        levimusic_icons::registerAll();
+        enabled_=true;
+        lm_oreui::report();
+        // WebView beta: do not install the experimental Gameface route probe.
+        lyricWorker_=std::thread([this](){processLyrics();});
+        worker_=std::thread([this](){process();});
+        paint();
+        drawWorker_=std::thread([this](){processDraw();});
+        return true;
+    }
+    bool disable(){
+        enabled_=false;
+        {EnvScope cancelScope(vm_);if(cancelScope)lm_embedded::cancelActive(cancelScope.env);}
+        lm_oreui::probe::stop();
+        lm_oreui::resetSession();
+        lm_immersive::request(false);
+        {std::lock_guard lock(mu_);shutdown_=true;typing_=false;jobs_.clear();
+            menuPointers_.clear();hudGesturePointers_.clear();pressedKeys_.clear();
+            bindingAction_=-1;++lyricSerial_;}
+        cv_.notify_all();lyricCv_.notify_all();
+        if(drawWorker_.joinable())drawWorker_.join();
+        stopWebPanel(true);
+        if(worker_.joinable())worker_.join();
+        if(lyricWorker_.joinable())lyricWorker_.join();
+        lm_world3d::shutdown();
+        {std::lock_guard paintLock(paintMu_);
+            rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_.clear();lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();
+            pl::modmenu::submitDrawCommands(MODULE,std::span<const pl::modmenu::DrawCommand>{});
+            pl::modmenu::submitHudEditorElements(MODULE,
+                std::span<const pl::modmenu::HudEditorElement>{});}
+        pl::modmenu::unregisterModule(MODULE);
+        return true;
+    }
+    bool unload(){lm_oreui::probe::unload();if(!lyra_camera::unload())return false;lm_world3d::unload();return true;}
+private:
+    static jobject JNICALL webActivity(JNIEnv* e,jclass) {
+        try {
+            auto activity=lm_web_activity::resolve(e);
+            if(!activity)__android_log_print(ANDROID_LOG_WARN,"LeviMusicWebUI","Preloader Activity unavailable; trying Java fallback");
+            return activity;
+        } catch(...) {return nullptr;}
+    }
+    static jstring JNICALL webSnapshot(JNIEnv* e,jclass) {
+        try {return toJava(e,instance().oreSnapshot(true));}
+        catch(...) {return toJava(e,"{}");}
+    }
+    static jboolean JNICALL webCommand(JNIEnv* e,jclass,jstring action,jstring setting,jstring value) {
+        try {
+            auto& mod=instance();
+            if(!mod.enabled_||!mod.webVisible_)return JNI_FALSE;
+            WebCommand cmd{fromJava(e,action),fromJava(e,setting),fromJava(e,value)};
+            if(cmd.action.size()>32||cmd.setting.size()>40||cmd.value.size()>(cmd.action=="batchManage"?size_t(1000000):size_t(2048)))return JNI_FALSE;
+            std::lock_guard lock(mod.mu_);
+            if(mod.shutdown_)return JNI_FALSE;
+            if(cmd.action=="uiSession"){if(cmd.value.size()>2048)return JNI_FALSE;mod.webSession_=std::move(cmd.value);return JNI_TRUE;}
+            if(mod.webCommands_.size()>=24)return JNI_FALSE;
+            mod.webCommands_.push_back(std::move(cmd));return JNI_TRUE;
+        }catch(...){return JNI_FALSE;}
+    }
+    static void JNICALL webState(JNIEnv*,jclass,jint state) {
+        try{
+            auto& mod=instance();
+            std::lock_guard lock(mod.mu_);
+            if(state==4){mod.webStopping_=false;return;}
+            mod.webVisible_=state==1&&mod.enabled_&&mod.open_&&mod.modernMenu_;
+            __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
+            if(state==1)mod.typing_=false;
+            if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
+            if(state!=1){lyra_camera::studioCancel();mod.webLyricsJson_.reset();mod.webLyricsRevision_=0;}
+            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
+            if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
+                mod.panelToggled_=std::chrono::steady_clock::now();}
+        }catch(...){}
+    }
+    bool ensureWebClass(JNIEnv* e) {
+        if(webClass_)return true;
+        if(e->PushLocalFrame(32)<0)return false;
+        bool ok=false;
+        do {
+            // Embedded DEX remains resident for the lifetime of the mod.
+            auto buffer=e->NewDirectByteBuffer(const_cast<unsigned char*>(lm_webui::dex),sizeof(lm_webui::dex));
+            if(!buffer||clearException(e,"embedded DEX buffer"))break;
+            auto cl=e->FindClass("java/lang/ClassLoader");
+            if(!cl||clearException(e,"ClassLoader"))break;
+            auto system=e->GetStaticMethodID(cl,"getSystemClassLoader","()Ljava/lang/ClassLoader;");
+            auto load=e->GetMethodID(cl,"loadClass","(Ljava/lang/String;)Ljava/lang/Class;");
+            if(!system||!load||clearException(e,"ClassLoader methods"))break;
+            auto parent=e->CallStaticObjectMethod(cl,system);
+            if(!parent||clearException(e,"system loader"))break;
+            auto dc=e->FindClass("dalvik/system/InMemoryDexClassLoader");
+            if(!dc||clearException(e,"InMemoryDexClassLoader"))break;
+            auto ctor=e->GetMethodID(dc,"<init>","(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V");
+            if(!ctor||clearException(e,"DEX loader constructor"))break;
+            auto loader=e->NewObject(dc,ctor,buffer,parent);
+            if(!loader||clearException(e,"DEX loader"))break;
+            auto name=toJava(e,"com.reaaurelis.levimusic.standalone.MusicPanel");
+            auto panel=static_cast<jclass>(e->CallObjectMethod(loader,load,name));
+            if(!panel||clearException(e,"MusicPanel load"))break;
+            JNINativeMethod methods[]={
+                {const_cast<char*>("nativeActivity"),const_cast<char*>("()Landroid/app/Activity;"),reinterpret_cast<void*>(webActivity)},
+                {const_cast<char*>("nativeSnapshot"),const_cast<char*>("()Ljava/lang/String;"),reinterpret_cast<void*>(webSnapshot)},
+                {const_cast<char*>("nativeCommand"),const_cast<char*>("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"),reinterpret_cast<void*>(webCommand)},
+                {const_cast<char*>("nativeState"),const_cast<char*>("(I)V"),reinterpret_cast<void*>(webState)}
+            };
+            if(e->RegisterNatives(panel,methods,4)!=JNI_OK||clearException(e,"MusicPanel native registration"))break;
+            webClass_=static_cast<jclass>(e->NewGlobalRef(panel));
+            ok=webClass_!=nullptr;
+            if(!ok)e->UnregisterNatives(panel);
+        }while(false);
+        clearException(e,"MusicPanel setup");
+        e->PopLocalFrame(nullptr);
+        __android_log_print(ok?ANDROID_LOG_INFO:ANDROID_LOG_ERROR,"LeviMusicWebUI","Embedded DEX %s",ok?"registered":"failed");
+        return ok;
+    }
+    void stopWebPanel(bool releaseClass=false) {
+        if(webClass_){
+            EnvScope scope(vm_);
+            if(auto e=scope.env){
+                auto stop=e->GetStaticMethodID(webClass_,"stop","()V");
+                if(stop){webStopping_=!releaseClass;e->CallStaticVoidMethod(webClass_,stop);}
+                if(clearException(e,"MusicPanel.stop"))webStopping_=false;
+                if(releaseClass){e->UnregisterNatives(webClass_);clearException(e,"MusicPanel unregister");
+                    e->DeleteGlobalRef(webClass_);webClass_=nullptr;}
+            }
+        }
+        lyra_camera::studioCancel();webVisible_=false;webAttempted_=false;webSearchWanted_=false;
+        if(releaseClass)webStopping_=false;
+        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
+    }
+    void tickWebPanel() {
+        bool opened,search,canOpen;
+        std::deque<WebCommand> pending;
+        {std::lock_guard lock(mu_);
+            opened=open_;search=typing_||webSearchWanted_;
+            canOpen=menuPointers_.empty()&&hudGesturePointers_.empty()&&lyricPointers_.empty();
+            pending.swap(webCommands_);
+        }
+        // Commit accepted settings even when the panel closes before the draw tick.
+        for(auto& cmd:pending){
+            if(cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
+            try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
+            catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
+        }
+        if(webStopping_)return;
+        if(!opened||!modernMenu_){if(webAttempted_)stopWebPanel();return;}
+        if(!modernMenu_){if(webAttempted_)stopWebPanel();return;}
+        if(webAttempted_||!canOpen)return;
+        webAttempted_=true;
+        EnvScope scope(vm_);
+        auto e=scope.env;
+        __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Opening WebView (search=%d)",int(search));
+        if(!e||!ensureWebClass(e)){
+            std::lock_guard lock(mu_);info_="Modern UI initialization failed; switched to Classic";modernMenu_=false;typing_=false;return;
+        }
+        auto open=e->GetStaticMethodID(webClass_,"open","(Z)Z");
+        bool posted=open&&e->CallStaticBooleanMethod(webClass_,open,search?JNI_TRUE:JNI_FALSE);
+        if(clearException(e,"MusicPanel.open")||!posted){
+            __android_log_print(ANDROID_LOG_ERROR,"LeviMusicWebUI","Main-thread open request failed");
+            std::lock_guard lock(mu_);info_="Modern UI open failed; switched to Classic";modernMenu_=false;typing_=false;
+        }
+    }
+    bool spectrumNeeded()const{
+        return (ambientReactive_&&webVisible_)||
+          (lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||
+          (hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3)||
+          (lm_world3d::holoEnabled.load()&&lm_world3d::holoReactive.load())||
+          (lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0)||
+          (lyra_camera::get("cineEnabled")&&lyra_camera::get("cineAudioAware"));
+    }
+    void processDraw(){
+        auto next=std::chrono::steady_clock::now(),pressureAt=next;
+        lyra_pressure::Filter pressure;
+        // API 30+ thermal manager; dynamic lookup preserves Android 9 compatibility.
+        void* thermalLib=dlopen("libandroid.so",RTLD_NOW|RTLD_LOCAL);
+        using Acquire=void*(*)();using Status=int(*)(void*);using Release=void(*)(void*);
+        auto acquire=thermalLib?reinterpret_cast<Acquire>(dlsym(thermalLib,"AThermal_acquireManager")):nullptr;
+        auto status=thermalLib?reinterpret_cast<Status>(dlsym(thermalLib,"AThermal_getCurrentThermalStatus")):nullptr;
+        auto release=thermalLib?reinterpret_cast<Release>(dlsym(thermalLib,"AThermal_releaseManager")):nullptr;
+        void* thermal=acquire&&status&&release?acquire():nullptr;
+        while(enabled_){
+            const auto now=std::chrono::steady_clock::now();
+            if(!adaptivePerformance_){lm_world3d::runtimePressure=pressure.update(0,false);pressureAt=now;}
+            else if(now>=pressureAt){
+                uint64_t total=0,available=0;bool found=false;
+                try{std::ifstream mem("/proc/meminfo");std::string line;
+                    while(std::getline(mem,line)){
+                        if(!line.starts_with("MemTotal:")&&!line.starts_with("MemAvailable:"))continue;
+                        std::istringstream row(line);std::string key;uint64_t kb=0;
+                        if(row>>key>>kb){if(key=="MemTotal:")total=kb/1024;else{available=kb/1024;found=true;}}
+                        if(total&&found)break;
+                    }
+                }catch(...){}
+                lm_world3d::runtimePressure=pressure.update(lyra_pressure::requested(thermal?status(thermal):-1,available,found?total:0),true);
+                pressureAt=now+std::chrono::seconds(5);
+            }
+            try{tickWebPanel();}catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel unavailable; classic retained");}
+            paint();
+            bool idle=false;{std::lock_guard lock(mu_);idle=!open_&&!settingsOpen_&&!typing_&&!playing_&&!embeddedLoading_.load();}
+            // Avoid a 60 Hz UI worker when idle, while active lyrics and
+            // cinematic transitions continue to use their regular cadence.
+            const int interval=idle?100:!animation_?250:(adaptivePerformance_&&lm_world3d::effectivePressure()>=2?50:adaptivePerformance_&&webVisible_?33:16);
+            next+=std::chrono::milliseconds(interval);
+            if(next<std::chrono::steady_clock::now())next=std::chrono::steady_clock::now();
+            std::this_thread::sleep_until(next);
+        }
+        lm_world3d::runtimePressure=0;
+        if(thermal)release(thermal);if(thermalLib)dlclose(thermalLib);
+    }
+    std::string remembered(const char* key,const char* fallback)const{
+        std::lock_guard lock(settingsFileMu_);
+        auto it=savedSettings_.find(key);
+        return it==savedSettings_.end()||it->second.empty()?fallback:it->second;
+    }
+    void persistSetting(std::string_view k,std::string_view v){
+        if(restoringSettings_||k=="bridgeKey"||k.size()>40||v.size()>350||v.find('\n')!=v.npos)return;
+        std::lock_guard lock(settingsFileMu_);
+        const auto it=savedSettings_.find(std::string(k));
+        if(!settingsWritePending_&&it!=savedSettings_.end()&&it->second==v)return;
+        savedSettings_[std::string(k)]=std::string(v);
+        settingsWritePending_=true;
+        if(!deferSettingWrites_)writeSettingsLocked();
+    }
+    void writeSettingsLocked(){
+        settingsWritePending_=true;
+        try{
+            std::filesystem::create_directories(self_.getConfigDir());
+            auto path=self_.getConfigDir()/"settings.conf";
+            auto backup=self_.getConfigDir()/"settings.conf.bak";
+            auto tmp=self_.getConfigDir()/"settings.conf.tmp";
+            std::ofstream file(tmp,std::ios::trunc);
+            for(const auto& [key,value]:savedSettings_)file<<key<<'='<<value<<'\n';
+            file.flush();if(!file)return;
+            file.close();if(!file)return;
+            if(std::filesystem::exists(path))std::filesystem::copy_file(path,backup,std::filesystem::copy_options::overwrite_existing);
+            // POSIX rename atomically replaces the old settings file.
+            std::filesystem::rename(tmp,path);
+            settingsWritePending_=false;
+        }catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Could not persist settings; previous file retained");}
+    }
+    bool readLocalPlaylists(const std::filesystem::path& path){
+        try{
+            if(!std::filesystem::is_regular_file(path)||
+               std::filesystem::file_size(path)>64'000'000)return false;
+            std::ifstream file(path,std::ios::binary);
+            std::map<std::string,CollectionMeta> metadata;
+            std::map<std::string,std::vector<Track>> loaded;
+            if(!lm_library::read(file,loaded,metadata))return false;
+            {std::lock_guard lock(collectionMetaMu_);collectionMeta_=std::move(metadata);}
+            localPlaylists_=std::move(loaded);return true;
+        }catch(...){return false;}
+    }
+    bool libraryReadFromBackup_=false,libraryStorageBlocked_=false;
+    bool saveLocalPlaylists(){
+        if(libraryStorageBlocked_)return false;
+        try{
+            auto dir=self_.getConfigDir();std::filesystem::create_directories(dir);
+            auto path=dir/"playlists.dat",tmp=dir/"playlists.dat.tmp";
+            auto backup=dir/"playlists.dat.bak";
+            std::ofstream file(tmp,std::ios::binary|std::ios::trunc);
+            {std::lock_guard metadataLock(collectionMetaMu_);if(!lm_library::write(file,localPlaylists_,collectionMeta_))return false;}
+            file.flush();if(!file)return false;
+            file.close();if(!file||std::filesystem::file_size(tmp)>64'000'000)return false;
+            if(std::filesystem::exists(path)&&!libraryReadFromBackup_){
+                // Keep a one-time downgrade copy of the last pre-LMPL3 library.
+                std::ifstream old(path,std::ios::binary);std::string header;
+                if(lm_library::readField(old,header,5)&&(header=="LMPL1"||header=="LMPL2")){
+                    auto legacy=dir/"playlists.pre-lmpl3.dat";
+                    if(!std::filesystem::exists(legacy))std::filesystem::copy_file(path,legacy);
+                }
+                std::filesystem::copy_file(path,backup,std::filesystem::copy_options::overwrite_existing);
+            }
+            std::filesystem::rename(tmp,path);
+            libraryReadFromBackup_=false;
+            return true;
+        }catch(...){return false;}
+    }
+    // Explicit offline migration: copy a legacy export into the existing config folder.
+    // Read-only input; merge by name and track ID, keep original data and reject malformed exports.
+    void importLegacyPlaylistBackup(JNIEnv* env){
+        auto dir=self_.getConfigDir(), input=dir/"LeviMusic-playlists-backup.json";
+        if(!std::filesystem::is_regular_file(input))return;
+        auto bytes=std::filesystem::file_size(input);
+        if(bytes==0||bytes>16'000'000)return;
+        std::ifstream file(input,std::ios::binary);
+        std::string json(static_cast<size_t>(bytes),'\0');
+        if(!file.read(json.data(),static_cast<std::streamsize>(bytes)))return;
+        if(env->PushLocalFrame(32)<0){clearException(env,"Lyra migration frame");return;}
+        struct Frame{JNIEnv* e;~Frame(){clearException(e,"Lyra migration");e->PopLocalFrame(nullptr);}} frame{env};
+        auto root=makeJson(env,json);
+        if(!root||optString(env,root,"format")!="levimusic-playlists-1")return;
+        auto list=optArray(env,root,"playlists");
+        if(!list)return;
+        auto cls=env->FindClass("org/json/JSONArray");
+        if(!cls||clearException(env,"migration array class"))return;
+        auto length=env->GetMethodID(cls,"length","()I");
+        auto get=env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;");
+        if(!length||!get||clearException(env,"migration methods"))return;
+        int count=env->CallIntMethod(list,length);
+        if(clearException(env,"migration count")||count<0||count>500)return;
+        auto merged=localPlaylists_;size_t added=0,skipped=0;
+        for(int i=0;i<count;++i){
+            auto item=env->CallObjectMethod(list,get,i);
+            if(clearException(env,"migration playlist")||!item)return;
+            std::string name=optString(env,item,"name");auto tracks=optArray(env,item,"tracks");
+            if(name.empty()||!lyra_migration::validText(name,120)||!tracks)return;
+            int n=env->CallIntMethod(tracks,length);
+            if(clearException(env,"migration tracks")||n<0||n>5000)return;
+            // Generated collections are not valid editable destinations. Preserve history under a separate name.
+            if(name=="Offline"||libraryReadOnly(name)||name.starts_with("@"))name="Imported - "+name;
+            if(!lyra_migration::validText(name,120))return;
+            std::vector<Track> incoming;incoming.reserve(static_cast<size_t>(n));
+            for(int j=0;j<n;++j){
+                auto song=env->CallObjectMethod(tracks,get,j);
+                if(clearException(env,"migration song")||!song)return;
+                Track t;t.id=optString(env,song,"id");t.title=optString(env,song,"title");
+                t.artist=optString(env,song,"artist");t.art=optString(env,song,"art");
+                env->DeleteLocalRef(song);
+                if(!lyra_migration::supportedId(t.id)){++skipped;continue;} // retain unsupported source IDs in original export
+                if(t.title.empty()||t.title.size()>400||t.artist.size()>350||t.art.size()>1000)return;
+                if(t.art.rfind("https://",0)!=0)t.art.clear();
+                t.addedAt=libraryAddedNow();incoming.push_back(std::move(t));
+            }
+            env->DeleteLocalRef(tracks);env->DeleteLocalRef(item);
+            if(!lyra_migration::merge(merged,name,incoming,added))return;
+        }
+        if(merged.size()!=localPlaylists_.size()||added){
+            auto previous=std::move(localPlaylists_);localPlaylists_=std::move(merged);
+            if(!saveLocalPlaylists()){localPlaylists_=std::move(previous);return;}
+        }
+        __android_log_print(ANDROID_LOG_INFO,TAG,"Legacy playlist import: %zu new tracks, %zu unsupported source IDs retained in backup",added,skipped);
+        // Archive the original only after successful validation and persistence.
+        // This prevents deleting a track from causing it to reappear on the next launch.
+        std::error_code ec;auto archive=dir/"LeviMusic-playlists-backup.imported.json";
+        for(int i=1;std::filesystem::exists(archive,ec)&&!ec&&i<=100;++i)
+            archive=dir/("LeviMusic-playlists-backup.imported-"+std::to_string(i)+".json");
+        if(!ec&&!std::filesystem::exists(archive,ec)&&!ec)std::filesystem::rename(input,archive,ec);
+        if(ec||std::filesystem::exists(input))__android_log_print(ANDROID_LOG_WARN,TAG,"Migration backup not archived; move the input file after checking the imported library");
+    }
+    std::vector<Lyric> sharedEmbeddedLyrics(JNIEnv* env,const LyricRequest& req){
+        if(env->PushLocalFrame(16)<0){clearException(env,"lyric local frame");return {};}
+        jclass cls=nullptr;
+        {std::lock_guard lock(lm_embedded::activeLock);if(lm_embedded::activeClass)cls=static_cast<jclass>(env->NewLocalRef(lm_embedded::activeClass));}
+        std::vector<Lyric> lines;
+        if(cls&&!clearException(env,"shared lyric class")){
+            auto fn=env->GetStaticMethodID(cls,"lyrics","(Ljava/lang/String;)Ljava/lang/String;");
+            if(fn&&!clearException(env,"shared lyric method")){
+                std::string query="{\"id\":"+jsonQuoted(req.track.id)+",\"title\":"+jsonQuoted(req.track.title)+
+                    ",\"artist\":"+jsonQuoted(req.track.artist)+",\"duration\":"+std::to_string(req.duration)+",\"language\":"+jsonQuoted(req.language)+",\"source\":"+std::to_string(req.preferred)+"}";
+                auto j=toJava(env,query);
+                auto value=j?static_cast<jstring>(env->CallStaticObjectMethod(cls,fn,j)):nullptr;
+                if(!clearException(env,"shared embedded lyrics")&&value){
+                    auto body=fromJava(env,value);auto root=makeJson(env,body);
+                    if(root){
+                        lines=parseLrc(optString(env,root,"syncedLyrics"));
+                        auto reading=parseLrc(optString(env,root,"romanizedLyrics"));
+                        size_t i=0,k=0;while(i<lines.size()&&k<reading.size()){
+                            if(std::abs(lines[i].ms-reading[k].ms)<=15){lines[i].romanized=reading[k].line;++i;++k;}
+                            else if(lines[i].ms<reading[k].ms)++i;else ++k;
+                        }
+                        auto source=optString(env,root,"source");
+                        __android_log_print(ANDROID_LOG_INFO,"LeviMusicLyrics","Embedded source: %s, %zu lines",source.c_str(),lines.size());
+                    }
+                }
+            }
+        }
+        clearException(env,"shared lyric cleanup");env->PopLocalFrame(nullptr);return lines;
+    }
+    void processLyrics(){
+        EnvScope scope(vm_);
+        if(!scope)return;
+        while(true){
+            LyricRequest req;
+            {
+                std::unique_lock lock(mu_);
+                lyricCv_.wait(lock,[this]{return shutdown_||lyricPending_||lyricPrefetchPending_;});
+                if(shutdown_)return;
+                if(lyricPending_){req=lyricRequest_;lyricPending_=false;}else{req=lyricPrefetchRequest_;lyricPrefetchPending_=false;}
+            }
+            std::vector<Lyric> found;
+            if(req.rebuild)found=std::move(req.original);
+            else {
+#if defined(LEVI_STANDALONE)
+                if(req.standalone&&embeddedEnabled_)found=sharedEmbeddedLyrics(scope.env,req);
+                if(req.standalone&&req.preferred==0&&found.empty()&&aurelisFallback_)found=aurelisLyrics(scope.env,req.server,req.track,req.duration);
+#endif
+                const auto wordCount=[](const std::vector<Lyric>& lyrics){
+                    size_t count=0;for(const auto& line:lyrics)count+=line.words.size();return count;
+                };
+                // A line-timed Aurelis result must not hide an available QRC,
+                // TTML, enhanced-LRC, or local word-timed result.
+                if((req.preferred==0&&(found.empty()||(!req.standalone&&wordCount(found)==0)))||(!req.standalone&&req.preferred!=0)){
+                    auto alternative=searchLyrics(scope.env,req.track,req.duration,req.key,req.preferred);
+                    if(req.preferred!=0||found.empty()||wordCount(alternative)>wordCount(found))
+                        found=std::move(alternative);
+                }
+            }
+            auto shown=found;
+            const bool requestedRomanization=romanizeLyrics_.load();
+            if(requestedRomanization){
+#if defined(LEVI_STANDALONE)
+                if(req.standalone&&aurelisFallback_&&std::none_of(shown.begin(),shown.end(),[](const Lyric& l){return !l.romanized.empty();}))aurelisRomanize(scope.env,req.server,shown,req.language);
+#endif
+                romanizeLyrics(scope.env,shown);
+            }
+            {
+                std::lock_guard lock(mu_);
+                if(shutdown_)return;
+                if(req.serial==0){if(!found.empty()){prefetchedLyricId_=req.track.id;prefetchedTitle_=req.track.title;prefetchedArtist_=req.track.artist;prefetchedStandalone_=req.standalone;prefetchedRomanized_=requestedRomanization;prefetchedLyrics_=std::move(found);prefetchedDisplay_=std::move(shown);prefetchedLyricAt_=std::chrono::steady_clock::now();}continue;}
+                if(req.serial!=lyricSerial_)continue;
+                // A verified current-track lookup can upgrade a provisional line result;
+                // do not downgrade an already visible word-timed result on failure.
+                const auto coverage=[](const std::vector<Lyric>& lines){size_t n=0,rich=0;for(const auto& line:lines){n+=line.words.size();rich+=!line.words.empty();}return std::pair<size_t,size_t>{rich*1000/std::max<size_t>(1,lines.size()),n};};
+                if(req.preferred==0&&!req.rebuild&&!lyricsDisplayBase_.empty()&&(found.empty()||coverage(found)<coverage(lyricsSource_)))continue;
+                lyricsSource_=std::move(found);lyricsDisplayBase_=std::move(shown);applyLyricOffsetLocked();
+                lyric_.clear();
+                for(const auto& item:lyrics_){
+                    if(item.ms>elapsed_)break;
+                    lyric_=item.line;
+                }
+                lyricChanged_=std::chrono::steady_clock::now();
+            }
+        }
+    }
+    std::filesystem::path offsetPathLocked()const{
+        uint64_t hash=14695981039346656037ULL;for(unsigned char c:lyricTrackKey_){hash^=c;hash*=1099511628211ULL;}
+        return self_.getConfigDir()/"lyric-offsets"/std::to_string(hash);
+    }
+    void selectLyricTrackLocked(const Track& track){
+        lyricTrackKey_=track.id.empty()?track.title+"|"+track.artist:track.id;
+        songLyricOffset_=0;lyricPreferred_=0;lyricsDisplayBase_.clear();lyricsSource_.clear();
+        try{std::ifstream f(offsetPathLocked());int v=0;if(f>>v)songLyricOffset_=std::clamp(v,-3000,3000);auto path=offsetPathLocked();path+=".source";std::ifstream source(path);if(source>>v)lyricPreferred_=std::clamp(v,0,8);}catch(...){}
+    }
+    void applyLyricOffsetLocked(){
+        ++lyricPaintRevision_;lyrics_=lyricsDisplayBase_;const int offset=songLyricOffset_.load();
+        auto shift=[&](int t){return int(std::clamp<int64_t>(int64_t(t)+offset,0,INT32_MAX));};
+        for(auto& line:lyrics_){line.ms=shift(line.ms);if(line.endMs>0)line.endMs=shift(line.endMs);
+            for(auto& w:line.words){w.startMs=shift(w.startMs);w.endMs=shift(w.endMs);}}
+        lyric_.clear();for(const auto& item:lyrics_){if(item.ms>elapsed_)break;lyric_=item.line;}
+        lyricChanged_=std::chrono::steady_clock::now();
+    }
+    void prefetchNextLyrics(const Track& track,const std::string& key,bool standalone){
+        if(!lyricSmartPrefetch_||track.id.empty()||track.title.empty()||localTrack(track))return;
+        {std::lock_guard lock(mu_);const auto now=std::chrono::steady_clock::now();if(lyricPrefetchPending_||(lyricPrefetchRequest_.track.id==track.id&&now-prefetchRequestedAt_<std::chrono::seconds(45))||(prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==romanizeLyrics_.load()&&now-prefetchedLyricAt_<std::chrono::minutes(5)))return;
+            prefetchRequestedAt_=now;
+            lyricPrefetchRequest_={track,0,key,0};lyricPrefetchRequest_.standalone=standalone;
+#if defined(LEVI_STANDALONE)
+            lyricPrefetchRequest_.server=chruBase_;lyricPrefetchRequest_.language=romanizationLanguage_;
+#endif
+            lyricPrefetchPending_=true;}
+        lyricCv_.notify_one();
+    }
+    void queueLyrics(const Track& track,int duration,const std::string& key,bool standalone=false){
+        lm_world3d::setPaletteSeed(track.title+"|"+track.artist+"|"+track.id);
+        {
+            std::lock_guard lock(mu_);
+            playerLyricOffset_=0;selectLyricTrackLocked(track);
+            lyricRequest_={track,duration,key,++lyricSerial_};
+            lyricRequest_.standalone=standalone;
+#if defined(LEVI_STANDALONE)
+            lyricRequest_.server=chruBase_;
+            lyricRequest_.language=romanizationLanguage_;
+#endif
+            lyricRequest_.preferred=lyricPreferred_;lastLyricTrack_=lyricRequest_;
+            if(lyricSmartPrefetch_&&lyricPreferred_==0&&prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==romanizeLyrics_.load()&&duration>0&&!prefetchedLyrics_.empty()&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)){
+                const int tail=prefetchedLyrics_.back().ms;if(tail>duration*.5f&&tail<=duration+1000){lyricsSource_=prefetchedLyrics_;lyricsDisplayBase_=prefetchedDisplay_;applyLyricOffsetLocked();}
+            }
+            lyricPrefetchPending_=false;lyricPrefetchRequest_={};
+            lyricPending_=true;
+        }
+        lyricCv_.notify_one();
+    }
+    static bool canResetSettingsPage(int page){
+        if(cameraSettingsPage(page))return lyra_camera::compatible();
+        static const auto supported=[](){
+            std::array<bool,20> pages{};
+            for(const auto& row:quickSettings)
+                if(row.page>=0&&row.page<int(pages.size())&&!lm_defaults::ordinaryResetValue(row.key).empty())pages[size_t(row.page)]=true;
+            return pages;
+        }();
+        return page>=0&&page<int(supported.size())&&supported[size_t(page)];
+    }
+    bool resetOrdinarySettings(std::string_view selection,int page=-1){
+        // Native whitelist; never accept reset values from the WebView.
+        std::vector<const SettingRow*> selected;
+        if(page>=0){
+            for(const auto& row:quickSettings)
+                if(row.page==page&&!lm_defaults::ordinaryResetValue(row.key).empty())selected.push_back(&row);
+        }else{
+            if(selection.empty()||selection.size()>2048)return false;
+            while(!selection.empty()){
+                const auto comma=selection.find(',');
+                const auto key=selection.substr(0,comma);
+                if(!lm_defaults::ordinaryResetValue(key).empty()){
+                    const auto it=std::find_if(quickSettings.begin(),quickSettings.end(),[&](const SettingRow& row){return key==row.key;});
+                    if(it!=quickSettings.end()&&std::find(selected.begin(),selected.end(),&*it)==selected.end())selected.push_back(&*it);
+                }
+                if(comma==selection.npos)break;
+                selection.remove_prefix(comma+1);
+            }
+        }
+        if(selected.empty()||selected.size()>64||deferSettingWrites_)return false;
+        bool ok=true;
+        deferSettingWrites_=true;
+        try{
+            for(const auto* row:selected){
+                const auto v=lm_defaults::ordinaryResetValue(row->key);
+                const int n=row->toggle?int(v=="true"):std::stoi(std::string(v));
+                if(n<row->low||n>row->high){ok=false;continue;}
+                if(quickValue(*row)!=n)setConfig(row->key,v);
+            }
+        }catch(...){ok=false;}
+        deferSettingWrites_=false;
+        {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
+        return ok;
+    }
+    bool resetCameraPage(int page){
+        if(!cameraSettingsPage(page)||!lyra_camera::compatible())return false;
+        // Camera defaults never arm or manually trigger the experimental camera.
+        // Apply runtime values first, then commit the section in one atomic file replacement.
+        std::vector<std::pair<std::string,std::string>> updates;
+        for(const auto& row:quickSettings){
+            if(row.page!=page)continue;
+            const std::string_view key=row.key;
+            for(const auto& def:lm_defaults::cameraProfile)if(key==def[0]){
+                const int n=row.toggle?int(std::string_view(def[1])=="true"):std::stoi(def[1]);
+                if(n<row.low||n>row.high)return false;
+                if(lyra_camera::get(key)!=n&&!lyra_camera::set(key,n))return false;
+                const int actual=lyra_camera::get(key);
+                updates.emplace_back(row.key,row.toggle?(actual?"true":"false"):std::to_string(actual));
+                break;
+            }
+        }
+        if(updates.empty())return false;
+        std::lock_guard lock(settingsFileMu_);
+        bool changed=settingsWritePending_;
+        for(const auto& [key,value]:updates){
+            const auto it=savedSettings_.find(key);
+            if(it==savedSettings_.end()||it->second!=value){savedSettings_[key]=value;changed=true;}
+        }
+        if(changed)writeSettingsLocked();
+        return true;
+    }
+    void setConfig(std::string_view k,std::string_view v){
+        if(lyra_glass::find(k))return; // Modern-only; read directly from persisted snapshot.
+        if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
+        if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra " LEVI_BUILD_VERSION "\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::effectivePressure()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
+        if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches
+        if(k=="lyricPlacementStyle"){
+            const int n=lm_lyrics_scale::placement(lm_lyrics_scale::parse(std::string(v),1));
+            setConfig("lyricLayoutMode",std::to_string(n));return;
+        }
+        if(k=="lyricScaleMode"){const int n=lm_lyrics_scale::parse(std::string(v),0);const int value=std::clamp(n,0,1);lm_world3d::lyricScaleMode=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleAll"){const int n=lm_lyrics_scale::parse(std::string(v),135);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleAll=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleFirst"){const int n=lm_lyrics_scale::parse(std::string(v),135);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleFirst=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleBack"){const int n=lm_lyrics_scale::parse(std::string(v),150);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleBack=value;persistSetting(k,std::to_string(value));return;}
+        if(k=="lyricScaleFront"){const int n=lm_lyrics_scale::parse(std::string(v),150);const int value=lm_lyrics_scale::bounded(n);lm_world3d::lyricScaleFront=value;persistSetting(k,std::to_string(value));return;}
+        const int qualityIndex=lyra_quality::index(k);
+        if(k=="globalVisualQuality"||qualityIndex>=0){
+            if(restoringSettings_){
+                if(k=="globalVisualQuality"){globalVisualQuality_=lyra_quality::digit(v,4,3);return;}
+            }else{
+                const int value=lyra_quality::digit(v,qualityIndex<0?4:lyra_quality::limits[size_t(qualityIndex)],-1);
+                if(value<0)return;
+                {std::lock_guard lock(settingsFileMu_);
+                    if(qualityIndex<0)lyra_quality::select(savedSettings_,value);else lyra_quality::edit(savedSettings_,qualityIndex,value);
+                    const auto values=lyra_quality::read(savedSettings_);
+                    uiQualityMode_=values[0];lm_world3d::lyricQualityProfile=values[1];lm_world3d::lyricFxQuality=values[2];
+                    globalVisualQuality_=lyra_quality::mode(savedSettings_);writeSettingsLocked();
+                }
+                paint();return;
+            }
+        }
+        if(k=="ambientComposition"){
+            if(restoringSettings_)return;
+            const int id=v=="10"?10:lyra_quality::digit(v,9,-1);if(id<0)return;
+            {std::lock_guard lock(settingsFileMu_);
+                const auto current=lm_world3d::ambientComposition();const int previous=lyra_sky::compositionId(current);
+                if(id==previous)return;
+                lyra_sky::Composition next{};
+                if(id==0){const auto it=savedSettings_.find("ambient_custom_composition");if(it==savedSettings_.end()||!lyra_sky::decodeComposition(it->second,next))return;}
+                else {if(!previous||!savedSettings_.contains("ambient_custom_composition"))savedSettings_["ambient_custom_composition"]=lyra_sky::encodeComposition(current);next=lyra_sky::compositions[size_t(id-1)];}
+                lm_world3d::applyAmbientComposition(next);
+                for(size_t i=0;i<next.size();++i)savedSettings_[std::string(lyra_sky::compositionKeys[i])]=std::to_string(next[i]);
+                writeSettingsLocked();
+            }
+            paint();return;
+        }
+        if(k=="hudPresetSave"||k=="hudPresetApply"||k=="hudPresetDelete"){
+            if(restoringSettings_||(v!="true"&&v!="1"))return;
+            const std::string slot="hud_custom_"+std::to_string(hudPresetSlot_.load());
+            auto eligible=[](const SettingRow& r){std::string_view key=r.key;return (r.page==15||key=="hudSize"||key=="hudX"||key=="hudY"||key=="hudTheme"||key.starts_with("hudShow")||key=="hudPanelOpacity")&&!key.starts_with("hudPreset")&&key!="hudCapsuleMusic";};
+            if(k=="hudPresetDelete"){persistSetting(slot,"");return;}
+            if(k=="hudPresetSave"){std::string values="1";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));persistSetting(slot,values);return;}
+            const std::string values=remembered(slot.c_str(),"");if(!values.starts_with("1,"))return;
+            std::vector<std::pair<std::string,int>> parsed;size_t at=2;
+            try{for(const auto& row:quickSettings)if(eligible(row)){if(at>=values.size()&&std::string_view(row.key).starts_with("hudCapsule"))continue;const auto end=values.find(',',at);const auto token=values.substr(at,end==std::string::npos?end:end-at);size_t consumed=0;int x=std::stoi(token,&consumed);if(std::string_view(row.key)=="hudKaraokeStyle"&&x==4)x=3; if(consumed!=token.size()||x<row.low||x>row.high)return;parsed.emplace_back(row.key,x);at=end==std::string::npos?values.size():end+1;}if(at!=values.size())return;}catch(...){return;}
+            for(const auto& [key,x]:parsed)setConfig(key,std::to_string(x));return;
+        }
+        // Both historical Capsule IDs (3 and 4) now select the original highlight capsule.
+        if(k=="hudKaraokeStyle"){try{const int style=lm_defaults::capsuleStyle(std::stoi(std::string(v)));hudKaraokeStyle_=style;persistSetting(k,std::to_string(style));}catch(...){}return;}
+        if(k=="hudPresetSlot"){try{int x=std::clamp(std::stoi(std::string(v)),1,3);hudPresetSlot_=x;persistSetting(k,std::to_string(x));}catch(...){}return;}
+        // LeviLauncher HUD Editor reports dragged coordinates as decimal
+        // surface pixels, while the regular sliders store 0..100 percent.
+        if((k=="hudX"||k=="hudY")&&v.find('.')!=std::string_view::npos){
+            try{
+                const auto surface=pl::modmenu::getHudSurfaceSize();
+                UI current=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
+                const float available=k=="hudX"?surface.width-current.mini.w:
+                    surface.height-current.mini.h;
+                const int percent=available>1.f?std::clamp(int(std::lround(
+                    std::stof(std::string(v))*100.f/available)),0,100):0;
+                persistSetting(k,std::to_string(percent));
+                if(k=="hudX")hudX_=percent;else hudY_=percent;
+                paint();return;
+            }catch(...){return;}
+        }
+        if(k=="menuRenderer"){
+            if(v!="0"&&v!="1")return;
+            const bool modern=v=="1";
+            persistSetting(k,v);
+            if(modernMenu_.exchange(modern)!=modern){
+                {std::lock_guard lock(mu_);open_=false;settingsOpen_=false;typing_=false;webSearchWanted_=false;
+                    panelToggled_=std::chrono::steady_clock::now()-std::chrono::seconds(1);}
+                pl::input::hideKeyboard();
+                if(enabled_)paint();
+            }
+            return;
+        }
+        if(k=="lyricSource"){
+            try{int source=std::clamp(std::stoi(std::string(v)),0,8);std::lock_guard lock(mu_);
+                if(lyricTrackKey_.empty()||lastLyricTrack_.track.title.empty())return;
+                lyricPreferred_=source;auto path=offsetPathLocked();path+=".source";std::filesystem::create_directories(path.parent_path());std::ofstream out(path,std::ios::trunc);out<<source;
+                lyricRequest_=lastLyricTrack_;lyricRequest_.preferred=source;lyricRequest_.serial=++lyricSerial_;lyricPending_=true;lyricCv_.notify_one();
+            }catch(...){}return;
+        }
+        if(k=="audioQuality"){try{int q=std::clamp(std::stoi(std::string(v)),0,3);audioQuality_=q;persistSetting(k,std::to_string(q));}catch(...){}return;}
+        if(k=="eqPreset"){try{int p=std::clamp(std::stoi(std::string(v)),0,4);eqPreset_=p;persistSetting(k,std::to_string(p));
+            if(!restoringSettings_){static constexpr int presets[5][10]={{0,0,0,0,0,0,0,0,0,0},{5,4,3,1,0,-1,-1,0,1,1},{-2,-1,0,2,4,4,3,1,0,-1},{3,2,0,-2,-1,1,3,4,3,2},{4,3,1,0,-1,0,1,2,3,3}};
+                for(int i=0;i<10;++i){eqBands_[i]=presets[p][i];persistSetting("eqBand"+std::to_string(i),std::to_string(presets[p][i]));}}
+            }catch(...){}return;}
+        if(k.starts_with("eqBand")){try{int i=std::stoi(std::string(k.substr(6))),db=std::clamp(std::stoi(std::string(v)),-12,12);if(i>=0&&i<10){eqBands_[i]=db;persistSetting(k,std::to_string(db));}}catch(...){}return;}
+        if(k=="lyricsOffset"){
+            try{int offset=std::clamp(std::stoi(std::string(v)),-3000,3000);
+                std::lock_guard lock(mu_);if(lyricTrackKey_.empty())return;songLyricOffset_=offset;
+                auto path=offsetPathLocked();std::filesystem::create_directories(path.parent_path());
+                std::ofstream f(path,std::ios::trunc);f<<offset;applyLyricOffsetLocked();
+            }catch(...){}return;
+        }
+        if(k=="lyricPresetName"){
+            if(!restoringSettings_&&v.size()<=48&&v.find_first_of("\r\n=")==v.npos)persistSetting("custom3d_name"+std::to_string(lyricPresetSlot_.load()),v);
+            return;
+        }
+        if(k=="lyricPresetSlot"){
+            try{lyricPresetSlot_=std::clamp(std::stoi(std::string(v)),1,3);persistSetting(k,std::to_string(lyricPresetSlot_.load()));}catch(...){}return;
+        }
+        if(k=="lyricPresetSave"||k=="lyricPresetApply"||k=="lyricPresetDelete"){
+            if(restoringSettings_||(v!="true"&&v!="1"))return;
+            const auto slot=std::string("custom3d_")+std::to_string(lyricPresetSlot_.load());
+            // A fixed ordered whitelist: no engine, token, HUD or playback settings.
+            auto eligible=[](const SettingRow& row){const std::string_view key=row.key;
+                return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14||row.page==16)
+                    &&key!="lyricPlacementStyle"&&!key.starts_with("lyricScale")&&key!="lyricFlightVerticalDamping"&&key!="lyricFlightTurnDamping"&&key!="lyricFlightDepthDamping"&&key!="lyricElytraBoost"&&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2")&&!key.starts_with("lyricV3")&&!key.starts_with("lyricV4")&&!key.starts_with("lyricV5");};
+            if(k=="lyricPresetDelete"){persistSetting(slot,"");persistSetting(slot+"_v2","");persistSetting(slot+"_scale","");paint();return;}
+            if(k=="lyricPresetSave"){
+                std::string values="2";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
+                persistSetting(slot,values);
+                std::string scalePreset="1";for(const auto* key:lm_lyrics_scale::keys)for(const auto& row:quickSettings)if(std::string_view(row.key)==key)scalePreset+=","+std::to_string(quickValue(row));
+                persistSetting(slot+"_scale",scalePreset);
+                std::string extended="1";for(const auto& row:quickSettings)if(std::string_view(row.key).starts_with("lyricV2")&&std::string_view(row.key)!="lyricV2Preset")extended+=","+std::to_string(quickValue(row));
+                persistSetting(slot+"_v2",extended);paint();return;
+            }
+            std::string values=remembered(slot.c_str(),"");const bool oldPreset=values.starts_with("1,");if(!oldPreset&&!values.starts_with("2,"))return;
+            std::vector<std::pair<std::string,int>> parsed;
+            size_t pos=2;
+            for(const auto& row:quickSettings)if(eligible(row)){
+                if(oldPreset&&(std::string_view(row.key)=="lyricTypography"||std::string_view(row.key)=="lyricOutlineStrength"))continue;
+                size_t end=values.find(',',pos);
+                try{const auto token=values.substr(pos,end==std::string::npos?end:end-pos);size_t used=0;int n=std::stoi(token,&used);
+                    if(used!=token.size()||n<row.low||n>row.high)return;parsed.emplace_back(row.key,n);
+                }catch(...){return;}
+                pos=end==std::string::npos?values.size():end+1;
+            }
+            if(pos!=values.size())return;
+            const auto extended=remembered((slot+"_v2").c_str(),"");
+            if(extended.starts_with("1,")){
+                size_t extPos=2;std::vector<std::pair<std::string,int>> extra;bool valid=true;
+                for(const auto& row:quickSettings)if(std::string_view(row.key).starts_with("lyricV2")&&std::string_view(row.key)!="lyricV2Preset"){
+                    const auto end=extended.find(',',extPos);
+                    try{auto token=extended.substr(extPos,end==std::string::npos?end:end-extPos);size_t used=0;int n=std::stoi(token,&used);
+                        if(used!=token.size()||n<row.low||n>row.high){valid=false;break;}extra.emplace_back(row.key,n);}
+                    catch(...){valid=false;break;}
+                    extPos=end==std::string::npos?extended.size():end+1;
+                }
+                if(valid&&extPos==extended.size())parsed.insert(parsed.end(),extra.begin(),extra.end());
+            }
+            for(const auto& [key,n]:parsed)setConfig(key,std::to_string(n));
+            const auto scalePreset=remembered((slot+"_scale").c_str(),"");
+            std::array<int,5> sizes{};bool valid=scalePreset.starts_with("1,");size_t at=2;
+            if(valid)for(size_t i=0;i<sizes.size();++i){const auto end=scalePreset.find(',',at);sizes[i]=lm_lyrics_scale::parse(scalePreset.substr(at,end==std::string::npos?end:end-at),-1);if(sizes[i]<(i?25:0)||sizes[i]>(i?400:1)){valid=false;break;}at=end==std::string::npos?scalePreset.size():end+1;}
+            if(!valid||at!=scalePreset.size()){const int first=lm_lyrics_scale::legacy(lm_world3d::lyricGlobalScale.load(),lm_world3d::lyricFontPercent.load());const int third=lm_lyrics_scale::legacy(lm_world3d::lyricGlobalScale.load(),lm_world3d::otherFontPercent.load());sizes={first==third?0:1,first,first,third,third};}
+            for(size_t i=0;i<sizes.size();++i)setConfig(lm_lyrics_scale::keys[i],std::to_string(sizes[i]));
+            paint();return;
+        }
+        if(k=="lyricPreview"){
+            lm_world3d::lyricPreviewUntil=(v=="true"||v=="1")?lm_world3d::nowMs()+8000:0;
+            return;
+        }
+        if(k=="lyricV2Preset"){
+            int preset=0;try{preset=std::clamp(std::stoi(std::string(v)),0,6);}catch(...){return;}
+            lm_world3d::lyricV2Preset=preset;persistSetting(k,std::to_string(preset));
+            if(restoringSettings_||!preset)return;
+            // Keep existing style and preset IDs untouched. Only new fields change.
+            static constexpr int values[6][10]={{1,4,2,75,45,55,1,1,0,45},{0,1,1,40,55,60,0,0,1,20},{1,4,3,85,70,85,1,1,1,60},{5,1,1,55,40,50,0,0,1,15},{0,0,0,30,0,30,0,0,0,0},{2,2,1,70,60,50,0,0,1,35}};
+            static constexpr const char* keys[10]={"lyricV2Entrance","lyricV2Idle","lyricV2Exit","lyricV2EntranceStrength","lyricV2IdleStrength","lyricV2ExitStrength","lyricV2Echo","lyricV2Glitch","lyricV2Glow","lyricV2Pulse"};
+            setConfig("lyricV2Motion","true");
+            for(int i=0;i<10;++i)setConfig(keys[i],std::to_string(values[preset-1][i]));
+            setConfig("lyricV2Chars",preset==4?"2":"3");setConfig("lyricV2WordSize",preset==5?"0":"45");
+            setConfig("lyricV2Rotation",preset==5?"0":"30");setConfig("lyricV2Shake",preset==1||preset==3?"30":"0");
+            setConfig("lyricV2Next",preset==2||preset==5?"true":"false");
+            // Apply complete, reproducible looks instead of inheriting the previous preset.
+            static constexpr int looks[6][12]={
+                {6,3,75,1,2,3,1,1,0,350,1100,420}, // Kinetic Edit
+                {3,4,45,1,1,3,0,0,1,650,2800,900}, // Dreamscape
+                {2,3,90,2,2,6,1,1,1,280,1000,620}, // Neon Impact
+                {1,2,40,1,1,7,1,0,0,450,2300,800}, // Japanese Aesthetic
+                {7,1,0,3,0,0,0,0,0,500,2200,500}, // Minimal Cinema
+                {3,2,55,0,3,4,1,0,1,480,1400,650}  // Rhythm Flow
+            };
+            static constexpr const char* lookKeys[12]={"lyricLayoutMode","lyricFxColorMode","lyricFxIntensity","lyricTypography","lyricFxColorA","lyricFxColorB","lyricV2Persistent","lyricV2Phrase","lyricFxTrail","lyricV2EntranceMs","lyricV2IdleMs","lyricV2ExitMs"};
+            for(int i=0;i<12;++i)setConfig(lookKeys[i],std::to_string(looks[preset-1][i]));
+            setConfig("lyricFxGlow",preset==2||preset==3||preset==4?"true":"false");
+            setConfig("lyricFxSplit",preset==3?"true":"false");
+            setConfig("lyricFxParticles",preset==3?"true":"false");
+            setConfig("lyricV2Words",preset==1||preset==6?"2":"1");
+            setConfig("lyricV2Lifetime",preset==2?"900":"0");
+            setConfig("lyricV2HoldMs","0");setConfig("lyricV2Director","false");
+            setConfig("lyricV2PreviousOpacity","100");
+            lm_world3d::lyricV2Preset=preset;persistSetting(k,std::to_string(preset));
+            return;
+        }
+        if(k=="lyricIntensityPreset"){
+            int preset=5;try{preset=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){return;}
+            lm_world3d::lyricIntensityPreset=preset;persistSetting(k,std::to_string(preset));
+            if(restoringSettings_||preset==5)return;
+            struct Intensity {int style,speed,motion,fx,color;bool glow,split,particles,trail;};
+            static constexpr Intensity presets[5]={
+                {3,80,25,25,2,true,false,false,false},
+                {0,100,60,50,2,false,false,false,false},
+                {1,140,100,85,3,false,true,true,false},
+                {5,75,40,60,4,true,false,false,true},
+                {4,100,10,0,1,false,false,false,false}
+            };
+            const auto& x=presets[preset];
+            setConfig("lyricAnimationStyle",std::to_string(x.style));
+            setConfig("lyricAnimationSpeed",std::to_string(x.speed));
+            setConfig("lyricMotionStrength",std::to_string(x.motion));
+            setConfig("lyricFxIntensity",std::to_string(x.fx));
+            setConfig("lyricFxColorMode",std::to_string(x.color));
+            setConfig("lyricFxGlow",x.glow?"true":"false");
+            setConfig("lyricFxSplit",x.split?"true":"false");
+            setConfig("lyricFxParticles",x.particles?"true":"false");
+            setConfig("lyricFxTrail",x.trail?"true":"false");
+            lm_world3d::lyricIntensityPreset=preset;persistSetting(k,std::to_string(preset));
+            return;
+        }
+        if(k=="lyricsPreset"){
+            int preset=5;try{preset=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){return;}
+            lyricsPreset_=preset;persistSetting(k,std::to_string(preset));
+            if(restoringSettings_||preset==5)return;
+            static constexpr int values[5][8]={{22,2,115,0,18,4,140,2},{28,8,125,1,28,8,145,2},{26,4,115,1,36,4,135,1},{20,0,85,0,20,0,95,0},{32,10,135,2,42,12,160,2}};
+            static constexpr const char* keys[8]={"lyricDistance","lyricVerticalRange","lyricFontSize","firstPlacement","otherDistance","otherVerticalRange","otherFontSize","otherPlacement"};
+            for(int i=0;i<8;++i)setConfig(keys[i],std::to_string(values[preset][i]));
+            setConfig("lyricTrailFollow",preset==3?"false":"true");lyricsPreset_=preset;persistSetting(k,std::to_string(preset));return;
+        }
+        if(k=="cinematicAfk"||k=="cinematicDelay")return; // ignore obsolete saved settings
+        if(k.starts_with("cine")){
+            const SettingRow* spec=nullptr;for(const auto& row:quickSettings)if(k==row.key){spec=&row;break;}if(!spec)return;
+            int n=0;try{n=spec->toggle?int(v=="true"||v=="1"):std::clamp(std::stoi(std::string(v)),spec->low,spec->high);}catch(...){return;}
+            if(k=="cineEnabled"&&n&&!restoringSettings_&&!lyra_camera::available())return;
+            lyra_camera::set(k,n);if(!restoringSettings_&&n&&(k=="cineManual"||k=="cineEnabled"))lyra_camera::requestManual();persistSetting(k,spec->toggle?(lyra_camera::get(k)?"true":"false"):std::to_string(lyra_camera::get(k)));return;
+        }
+        if(!restoringSettings_&&(k=="lyricAnimationStyle"||k=="lyricAnimationSpeed"||k=="lyricMotionStrength"||
+            k=="lyricFxIntensity"||k=="lyricFxColorMode"||k=="lyricFxGlow"||k=="lyricFxSplit"||k=="lyricFxParticles"||k=="lyricFxTrail")){
+            lm_world3d::lyricIntensityPreset=5;persistSetting("lyricIntensityPreset","5");
+        }
+        persistSetting(k,v);
+        if(k=="romanizeLyrics"){
+            romanizeLyrics_=v=="true"||v=="1";
+            lyricsRebuild_=true;
+            cv_.notify_all();
+        } else if(k=="worldLyrics3D") {
+            worldLyrics3D_=v=="true"||v=="1";
+            lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        } else if(k=="normalization") {
+            normalization_=v=="true"||v=="1";
+        } else if(k=="ambientReactive") {
+            ambientReactive_=v=="true"||v=="1";if(!ambientReactive_)ambientLevel_=0.f;
+        } else if(k=="engineWarmup") {
+            engineWarmup_=v=="true"||v=="1";
+        } else if(k=="asyncPreparation") {
+            asyncPreparation_=v=="true"||v=="1";
+        } else if(k=="smartPrefetch") {
+            smartPrefetch_=v=="true"||v=="1";
+        } else if(k=="embeddedMedia3") {
+            embeddedMedia3_=v=="true"||v=="1";
+        } else if(k=="embeddedEngine") {
+            (void)v; embeddedEnabled_=true;
+        } else if(k=="aurelisFallback") {
+            aurelisFallback_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="engineProfile") {
+            try{engineProfile_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="discoveryMode") {
+            try{discoveryMode_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+            catalogMore_=false;
+        } else if(k=="uiQualityMode") {
+            try{uiQualityMode_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="performanceMode") {
+            adaptivePerformance_=v=="true"||v=="1";
+            lm_world3d::globalAdaptivePerformance=adaptivePerformance_.load();
+        } else if(k=="crossfade") {
+            crossfade_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="crossfadeSeconds") {
+            try{crossfadeSeconds_=std::clamp(std::stoi(std::string(v)),1,10);}catch(...){}cv_.notify_all();
+        } else if(k=="immersiveSound") {
+#if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
+            immersiveSound_=false;
+            lm_immersive::request(false);
+#else
+            immersiveSound_=v=="true"||v=="1";
+            lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
+            lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+#endif
+        } else if(k=="immersiveMode") {
+            try{immersiveMode_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){immersiveMode_=0;}
+        } else if(k=="compactUi") {
+            compactUi_=v=="true"||v=="1";
+        } else if(k=="worldTextScript") {
+            try{worldTextScript_=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="worldFont") {
+            try{worldFont_=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="lyricAnimationStyle") {
+            try{lm_world3d::lyricAnimationStyle=std::clamp(std::stoi(std::string(v)),0,lm_lyrics_animation::maxStyle);}catch(...){}
+        } else if(k=="lyricAnimationSpeed") {
+            try{lm_world3d::lyricAnimationSpeed=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="lyricMotionStrength") {
+            try{lm_world3d::lyricMotionStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricIdleMotion") {
+            lm_world3d::lyricIdleMotion=v=="true"||v=="1";
+        } else if(k=="lyricExitAnimation") {
+            lm_world3d::lyricExitAnimation=v=="true"||v=="1";
+        } else if(k=="lyricSmoothTransition") {
+            lm_world3d::lyricSmoothTransition=v=="true"||v=="1";
+        } else if(k=="lyricIntro") {
+            lm_world3d::lyricIntro=v=="true"||v=="1";
+        } else if(k=="lyricIntroArtist") {
+            lm_world3d::lyricIntroArtist=v=="true"||v=="1";
+        } else if(k=="lyricIntroStyle") {
+            try{lm_world3d::lyricIntroStyle=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="lyricIntroSeconds") {
+            try{lm_world3d::lyricIntroSeconds=std::clamp(std::stoi(std::string(v)),1,5);}catch(...){}
+        } else if(k=="lyricIntroPlacement") {
+            try{lm_world3d::lyricIntroPlacement=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="lyricInstrumentStyle") {
+            try{lm_world3d::lyricInstrumentStyle=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
+        } else if(k=="lyricEnding") {
+            lm_world3d::lyricEnding=v=="true"||v=="1";
+        } else if(k=="lyricEndingStyle") {
+            try{lm_world3d::lyricEndingStyle=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="lyricTransitionMs") {
+            try{lm_world3d::lyricTransitionMs=std::clamp(std::stoi(std::string(v)),250,1200);}catch(...){}
+        } else if(k=="lyricTypography") {
+            try{lm_world3d::lyricTypography=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="lyricOutlineStrength") {
+            try{lm_world3d::lyricOutlineStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Words") {
+            try{lm_world3d::lyricV2Words=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="lyricV2Chars") {
+            try{lm_world3d::lyricV2Chars=std::clamp(std::stoi(std::string(v)),1,6);}catch(...){}
+        } else if(k=="lyricV2Phrase") {
+            lm_world3d::lyricV2Phrase=v=="true"||v=="1";
+        } else if(k=="lyricV2Next") {
+            lm_world3d::lyricV2Next=v=="true"||v=="1";
+        } else if(k=="lyricV2PreviewOpacity") {
+            try{lm_world3d::lyricV2PreviewOpacity=std::clamp(std::stoi(std::string(v)),10,60);}catch(...){}
+        } else if(k=="lyricV2PreviewDistance") {
+            try{lm_world3d::lyricV2PreviewDistance=std::clamp(std::stoi(std::string(v)),12,40);}catch(...){}
+        } else if(k=="lyricV2PreviousOpacity") {
+            try{lm_world3d::lyricV2PreviousOpacity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Lifetime") {
+            try{lm_world3d::lyricV2Lifetime=std::clamp(std::stoi(std::string(v)),0,1800);}catch(...){}
+        } else if(k=="lyricV2Persistent") {
+            lm_world3d::lyricV2Persistent=v=="true"||v=="1";
+        } else if(k=="lyricV5Cone") {
+            lm_world3d::lyricV5Cone=v=="true"||v=="1";
+        } else if(k=="lyricV5Vertical") {
+            lm_world3d::lyricV5Vertical=v=="true"||v=="1";
+        } else if(k=="lyricV5Glide") {
+            try{lm_world3d::lyricV5Glide=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="lyricV5Dynamic") {
+            lm_world3d::lyricV5Dynamic=v=="true"||v=="1";
+        } else if(k=="lyricV5Time") {
+            try{lm_world3d::lyricV5Time=std::clamp(std::stoi(std::string(v)),3,12);}catch(...){}
+        } else if(k=="lyricV5Max") {
+            try{lm_world3d::lyricV5Max=std::clamp(std::stoi(std::string(v)),12,64);}catch(...){}
+        } else if(k=="lyricV5Angle") {
+            try{lm_world3d::lyricV5Angle=std::clamp(std::stoi(std::string(v)),10,36);}catch(...){}
+        } else if(k=="lyricV5Depth") {
+            try{lm_world3d::lyricV5Depth=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV5VerticalSpread") {
+            try{lm_world3d::lyricV5VerticalSpread=std::clamp(std::stoi(std::string(v)),60,130);}catch(...){}
+        } else if(k=="lyricV5Spacing") {
+            try{lm_world3d::lyricV5Spacing=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV5Cinematic") {
+            try{lm_world3d::lyricV5Cinematic=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV5Height") {
+            try{lm_world3d::lyricV5Height=std::clamp(std::stoi(std::string(v)),-15,15);}catch(...){}
+        } else if(k=="lyricV5Guardian") {
+            lm_world3d::lyricV5Guardian=v=="true"||v=="1";
+        } else if(k=="lyricV5Scale") {
+            lm_world3d::lyricV5Scale=v=="true"||v=="1";
+        } else if(k=="lyricV5Debug") {
+            lm_world3d::lyricV5Debug=v=="true"||v=="1";
+        } else if(k=="lyricV4Style") {
+            try{lm_world3d::lyricV4Style=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="lyricV4Forward") {
+            lm_world3d::lyricV4Forward=v=="true"||v=="1";
+        } else if(k=="lyricV4TravelTime") {
+            try{lm_world3d::lyricV4TravelTime=std::clamp(std::stoi(std::string(v)),1,8);}catch(...){}
+        } else if(k=="lyricV4Distance") {
+            try{lm_world3d::lyricV4Distance=std::clamp(std::stoi(std::string(v)),6,24);}catch(...){}
+        } else if(k=="lyricV4Near") {
+            try{lm_world3d::lyricV4Near=std::clamp(std::stoi(std::string(v)),15,50);}catch(...){}
+        } else if(k=="lyricV4Spread") {
+            try{lm_world3d::lyricV4Spread=std::clamp(std::stoi(std::string(v)),100,300);}catch(...){}
+        } else if(k=="lyricV4Stability") {
+            try{lm_world3d::lyricV4Stability=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV3Enabled") {
+            lm_world3d::lyricV3Enabled=v=="true"||v=="1";
+        } else if(k=="lyricV3Mode") {
+            try{lm_world3d::lyricV3Mode=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="lyricV3Sensitivity") {
+            try{lm_world3d::lyricV3Sensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV3Lag") {
+            try{lm_world3d::lyricV3Lag=std::clamp(std::stoi(std::string(v)),1,10);}catch(...){}
+        } else if(k=="lyricV3Prediction") {
+            lm_world3d::lyricV3Prediction=v=="true"||v=="1";
+        } else if(k=="lyricV3Lead") {
+            try{lm_world3d::lyricV3Lead=std::clamp(std::stoi(std::string(v)),0,75);}catch(...){}
+        } else if(k=="lyricV3Readability") {
+            lm_world3d::lyricV3Readability=v=="true"||v=="1";
+        } else if(k=="lyricV3Budget") {
+            lm_world3d::lyricV3Budget=v=="true"||v=="1";
+        } else if(k=="lyricV3Compact") {
+            try{lm_world3d::lyricV3Compact=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Radius") {
+            try{lm_world3d::lyricV2Radius=std::clamp(std::stoi(std::string(v)),8,40);}catch(...){}
+        } else if(k=="lyricV2Motion") {
+            lm_world3d::lyricV2Motion=v=="true"||v=="1";
+        } else if(k=="lyricV2Entrance") {
+            try{lm_world3d::lyricV2Entrance=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+        } else if(k=="lyricV2Idle") {
+            try{lm_world3d::lyricV2Idle=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricV2Exit") {
+            try{lm_world3d::lyricV2Exit=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricV2EntranceMs") {
+            try{lm_world3d::lyricV2EntranceMs=std::clamp(std::stoi(std::string(v)),100,1600);}catch(...){}
+        } else if(k=="lyricV2IdleMs") {
+            try{lm_world3d::lyricV2IdleMs=std::clamp(std::stoi(std::string(v)),250,5000);}catch(...){}
+        } else if(k=="lyricV2ExitMs") {
+            try{lm_world3d::lyricV2ExitMs=std::clamp(std::stoi(std::string(v)),150,1800);}catch(...){}
+        } else if(k=="lyricV2EntranceStrength") {
+            try{lm_world3d::lyricV2EntranceStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2IdleStrength") {
+            try{lm_world3d::lyricV2IdleStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2ExitStrength") {
+            try{lm_world3d::lyricV2ExitStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2HoldMs") {
+            try{lm_world3d::lyricV2HoldMs=std::clamp(std::stoi(std::string(v)),0,1200);}catch(...){}
+        } else if(k=="lyricV2WordSize") {
+            try{lm_world3d::lyricV2WordSize=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Rotation") {
+            try{lm_world3d::lyricV2Rotation=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Shake") {
+            try{lm_world3d::lyricV2Shake=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Pulse") {
+            try{lm_world3d::lyricV2Pulse=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricV2Echo") {
+            lm_world3d::lyricV2Echo=v=="true"||v=="1";
+        } else if(k=="lyricV2Glitch") {
+            lm_world3d::lyricV2Glitch=v=="true"||v=="1";
+        } else if(k=="lyricV2Glow") {
+            lm_world3d::lyricV2Glow=v=="true"||v=="1";
+        } else if(k=="lyricV2Director") {
+            lm_world3d::lyricV2Director=v=="true"||v=="1";
+        } else if(k=="lyricAroundPlayer") {
+            lm_world3d::lyricAroundPlayer=v=="true"||v=="1";
+        } else if(k=="lyricFocusMode") {
+            try{lm_world3d::lyricFocusMode=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricFocusStrength") {
+            try{lm_world3d::lyricFocusStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientEnvironment") {
+            const bool on=v=="true"||v=="1";if(lm_world3d::ambientEnvironment.exchange(on)!=on){lm_world3d::ambientPlaying=false;++lm_world3d::ambientEpoch;}
+            if(on)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        } else if(k=="ambientStyle") {
+            try{lm_world3d::ambientStyle=std::clamp(std::stoi(std::string(v)),0,10);}catch(...){}
+        } else if(k=="ambientIntensity") {
+            try{lm_world3d::ambientIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricExpressiveStyle") {
+            try{lm_world3d::lyricExpressiveStyle=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+        } else if(k=="lyricExpressiveStrength") {
+            try{lm_world3d::lyricExpressiveStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricExpressiveReactive") {
+            lm_world3d::lyricExpressiveReactive=v=="true"||v=="1";
+        } else if(k=="lyricExpressiveWords") {
+            lm_world3d::lyricExpressiveWords=v=="true"||v=="1";
+        } else if(k=="holoResolution") {
+            try{lm_world3d::holoResolution=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="holoCinematicMode") {
+            try{lm_world3d::holoCinematicMode=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="holoEnabled") {
+            lm_world3d::holoEnabled=v=="true"||v=="1";
+        } else if(k=="holoStyle") {
+            try{lm_world3d::holoStyle=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="holoAlways") {
+            lm_world3d::holoAlways=v=="true"||v=="1";
+        } else if(k=="holoIntro") {
+            lm_world3d::holoIntro=v=="true"||v=="1";
+        } else if(k=="holoStay") {
+            lm_world3d::holoStay=v=="true"||v=="1";
+        } else if(k=="holoFacing") {
+            lm_world3d::holoFacing=v=="true"||v=="1";
+        } else if(k=="holoSize") {
+            try{lm_world3d::holoSize=std::clamp(std::stoi(std::string(v)),50,150);}catch(...){}
+        } else if(k=="holoDistance") {
+            try{lm_world3d::holoDistance=std::clamp(std::stoi(std::string(v)),25,80);}catch(...){}
+        } else if(k=="holoHeight") {
+            try{lm_world3d::holoHeight=std::clamp(std::stoi(std::string(v)),-10,30);}catch(...){}
+        } else if(k=="holoOpacity") {
+            try{lm_world3d::holoOpacity=std::clamp(std::stoi(std::string(v)),20,100);}catch(...){}
+        } else if(k=="holoGlow") {
+            try{lm_world3d::holoGlow=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="holoDuration") {
+            try{lm_world3d::holoDuration=std::clamp(std::stoi(std::string(v)),1,20);}catch(...){}
+        } else if(k=="holoReactive") {
+            lm_world3d::holoReactive=v=="true"||v=="1";
+        } else if(k=="ambientGroundMix") {
+            try{lm_world3d::ambientGroundMix=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientGround") {
+            lm_world3d::ambientGround=v=="true"||v=="1";
+        } else if(k=="ambientGroundStyle") {
+            try{lm_world3d::ambientGroundStyle=std::clamp(std::stoi(std::string(v)),0,19);}catch(...){}
+        } else if(k=="ambientGroundLayers") {
+            try{lm_world3d::ambientGroundLayers=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="ambientGroundGlow") {
+            try{lm_world3d::ambientGroundGlow=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientGroundFadeDistance") {
+            try{lm_world3d::ambientGroundFadeDistance=std::clamp(std::stoi(std::string(v)),100,400);}catch(...){}
+        } else if(k=="ambientGroundPlacement") {
+            try{lm_world3d::ambientGroundPlacement=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientAdaptiveGround") {
+            lm_world3d::ambientAdaptiveGround=v=="true"||v=="1";
+        } else if(k=="ambientGroundOffset") {
+            try{lm_world3d::ambientGroundOffset=std::clamp(std::stoi(std::string(v)),-40,20);}catch(...){}
+        } else if(k=="ambientColorSeconds") {
+            try{lm_world3d::ambientColorSeconds=std::clamp(std::stoi(std::string(v)),1,10);}catch(...){}
+        } else if(k=="ambientGroundHeight") {
+            try{lm_world3d::ambientGroundHeight=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientGroundThickness") {
+            try{lm_world3d::ambientGroundThickness=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientGroundRotation") {
+            try{lm_world3d::ambientGroundRotation=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientGroundBeat") {
+            try{lm_world3d::ambientGroundBeat=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientAuroraStabilizer") {
+            lm_world3d::ambientAuroraStabilizer=v=="true"||v=="1";
+        } else if(k=="ambientAuroraContinuity") {
+            lm_world3d::ambientAuroraContinuity=v=="true"||v=="1";
+        } else if(k=="ambientMotionStabilizer") {
+            lm_world3d::ambientMotionStabilizer=v=="true"||v=="1";
+        } else if(k=="ambientLyricsProtection") {
+            lm_world3d::ambientLyricsProtection=v=="true"||v=="1";
+        } else if(k=="ambientGroundHideWater") {
+            lm_world3d::ambientGroundHideWater=v=="true"||v=="1";
+        } else if(k=="ambientGroundHideGlide") {
+            lm_world3d::ambientGroundHideGlide=v=="true"||v=="1";
+        } else if(k=="ambientGroundHideFlight") {
+            lm_world3d::ambientGroundHideFlight=v=="true"||v=="1";
+        } else if(k=="ambientSmoothQuality") {
+            lm_world3d::ambientSmoothQuality=v=="true"||v=="1";
+        } else if(k=="ambientFlightAura") {
+            lm_world3d::ambientFlightAura=v=="true"||v=="1";
+        } else if(k=="ambientMusicalTrails") {
+            lm_world3d::ambientMusicalTrails=v=="true"||v=="1";
+        } else if(k=="ambientTrailCount") {
+            try{lm_world3d::ambientTrailCount=std::clamp(std::stoi(std::string(v)),1,6);}catch(...){}
+        } else if(k=="ambientTrailRadius") {
+            try{lm_world3d::ambientTrailRadius=std::clamp(std::stoi(std::string(v)),2,24);}catch(...){}
+        } else if(k=="ambientTrailLength") {
+            try{lm_world3d::ambientTrailLength=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientTrailSize") {
+            try{lm_world3d::ambientTrailSize=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientTrailSpeed") {
+            try{lm_world3d::ambientTrailSpeed=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientTrailIntensity") {
+            try{lm_world3d::ambientTrailIntensity=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientTrails") {
+            lm_world3d::ambientTrails=v=="true"||v=="1";
+        } else if(k=="ambientDensity") {
+            try{lm_world3d::ambientDensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientRadius") {
+            try{lm_world3d::ambientRadius=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
+        } else if(k=="ambientAuroraMode") {
+            try{lm_world3d::ambientAuroraMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientRealAuroraIntensity") {
+            try{lm_world3d::ambientRealAuroraIntensity=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraThickness") {
+            try{lm_world3d::ambientRealAuroraThickness=std::clamp(std::stoi(std::string(v)),10,300);}catch(...){}
+        } else if(k=="ambientRealAuroraLength") {
+            try{lm_world3d::ambientRealAuroraLength=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="ambientRealAuroraWidth") {
+            try{lm_world3d::ambientRealAuroraWidth=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
+        } else if(k=="ambientRealAuroraSpeed") {
+            try{lm_world3d::ambientRealAuroraSpeed=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraWave") {
+            try{lm_world3d::ambientRealAuroraWave=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraRays") {
+            try{lm_world3d::ambientRealAuroraRays=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientRealAuroraLayers") {
+            try{lm_world3d::ambientRealAuroraLayers=std::clamp(std::stoi(std::string(v)),1,3);}catch(...){}
+        } else if(k=="ambientRealAuroraGlow") {
+            try{lm_world3d::ambientRealAuroraGlow=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraOpacity") {
+            try{lm_world3d::ambientRealAuroraOpacity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientRealAuroraColor") {
+            try{lm_world3d::ambientRealAuroraColor=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="ambientRealAuroraMusic") {
+            try{lm_world3d::ambientRealAuroraMusic=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientRealAuroraVolume") {
+            lm_world3d::ambientRealAuroraVolume=int(v=="true"||v=="1");
+        } else if(k=="ambientEnvironmentStable") {
+            lm_world3d::ambientEnvironmentStable=int(v=="true"||v=="1");
+        } else if(k=="ambientDeepSpaceMode") {
+            try{lm_world3d::ambientDeepSpaceMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientMeteorMode") {
+            try{lm_world3d::ambientMeteorMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientAstronomyMode") {
+            try{lm_world3d::ambientAstronomyMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientAstronomyTime") {
+            try{lm_world3d::ambientAstronomyTime=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="ambientAstronomyLatitude") {
+            try{lm_world3d::ambientAstronomyLatitude=std::clamp(std::stoi(std::string(v)),-90,90);}catch(...){}
+        } else if(k=="ambientAstronomyLongitude") {
+            try{lm_world3d::ambientAstronomyLongitude=std::clamp(std::stoi(std::string(v)),-180,180);}catch(...){}
+        } else if(k=="ambientAstronomyMilkyWay") {
+            lm_world3d::ambientAstronomyMilkyWay=int(v=="true"||v=="1");
+        } else if(k=="ambientAstronomyNames") {
+            lm_world3d::ambientAstronomyNames=int(v=="true"||v=="1");
+        } else if(k=="ambientAstronomyLines") {
+            lm_world3d::ambientAstronomyLines=int(v=="true"||v=="1");
+        } else if(k=="ambientAstronomyLineThickness") {
+            try{lm_world3d::ambientAstronomyLineThickness=std::clamp(std::stoi(std::string(v)),25,300);}catch(...){}
+        } else if(k=="ambientAstronomyLineOpacity") {
+            try{lm_world3d::ambientAstronomyLineOpacity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientAstronomyBrightness") {
+            try{lm_world3d::ambientAstronomyBrightness=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientRealAuroraSeed") {
+            try{lm_world3d::ambientRealAuroraSeed=std::clamp(std::stoi(std::string(v)),0,9999);}catch(...){}
+        } else if(k=="ambientRealAuroraDistance") {
+            try{lm_world3d::ambientRealAuroraDistance=std::clamp(std::stoi(std::string(v)),128,768);}catch(...){}
+        } else if(k=="ambientRealAuroraAltitude") {
+            try{lm_world3d::ambientRealAuroraAltitude=std::clamp(std::stoi(std::string(v)),40,400);}catch(...){}
+        } else if(k=="ambientRealAuroraHeight") {
+            try{lm_world3d::ambientRealAuroraHeight=std::clamp(std::stoi(std::string(v)),20,200);}catch(...){}
+        } else if(k=="ambientRealAuroraDensity") {
+            try{lm_world3d::ambientRealAuroraDensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientAuroraRadius") {
+            try{lm_world3d::ambientAuroraRadius=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientSpread") {
+            try{lm_world3d::ambientSpread=std::clamp(std::stoi(std::string(v)),25,100);}catch(...){}
+        } else if(k=="ambientSize") {
+            try{lm_world3d::ambientSize=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="ambientGroundRadius") {
+            try{lm_world3d::ambientGroundRadius=std::clamp(std::stoi(std::string(v)),10,60);}catch(...){}
+        } else if(k=="resonanceEnabled") {
+            lyra_music_signal::resonanceEnabled=v=="true"||v=="1";
+        } else if(k=="resonanceMode") {
+            try{lyra_music_signal::resonanceMode=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="resonanceSensitivity") {
+            try{lyra_music_signal::resonanceSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="resonanceIntensity") {
+            try{lyra_music_signal::resonanceIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="resonanceSmoothing") {
+            try{lyra_music_signal::resonanceSmoothing=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="resonanceBalance") {
+            lyra_music_signal::resonanceBalance=v=="true"||v=="1";
+        } else if(k=="ambientReactivity") {
+            lm_world3d::ambientReactivity=v=="true"||v=="1";
+        } else if(k=="ambientMusicMode") {
+            try{lm_world3d::ambientMusicMode=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="ambientAtmosphereDirector") {
+            lm_world3d::ambientAtmosphereDirector=v=="true"||v=="1";
+        } else if(k=="ambientAtmosphereStrength") {
+            try{lm_world3d::ambientAtmosphereStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientBeatWaves") {
+            lm_world3d::ambientBeatWaves=v=="true"||v=="1";
+        } else if(k=="ambientMusicStrength") {
+            try{lm_world3d::ambientMusicStrength=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientMusicSensitivity") {
+            try{lm_world3d::ambientMusicSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicSmoothing") {
+            try{lm_world3d::ambientMusicSmoothing=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicAurora") {
+            try{lm_world3d::ambientMusicEffect[0]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicNebula") {
+            try{lm_world3d::ambientMusicEffect[1]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicMeteor") {
+            try{lm_world3d::ambientMusicEffect[2]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicConstellation") {
+            try{lm_world3d::ambientMusicEffect[3]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicHalo") {
+            try{lm_world3d::ambientMusicEffect[4]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicStream") {
+            try{lm_world3d::ambientMusicEffect[5]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientMusicGround") {
+            try{lm_world3d::ambientMusicEffect[6]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientGlow") {
+            lm_world3d::ambientGlow=v=="true"||v=="1";
+        } else if(k=="ambientStars") {
+            lm_world3d::ambientStars=v=="true"||v=="1";
+        } else if(k=="ambientPetals") {
+            lm_world3d::ambientPetals=v=="true"||v=="1";
+        } else if(k=="ambientFireflies") {
+            lm_world3d::ambientFireflies=v=="true"||v=="1";
+        } else if(k=="ambientAurora") {
+            lm_world3d::ambientAurora=v=="true"||v=="1";
+        } else if(k=="ambientDust") {
+            lm_world3d::ambientDust=v=="true"||v=="1";
+        } else if(k=="ambientAuroraColor") {
+            try{lm_world3d::ambientEffectColor[0]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientNebulaColor") {
+            try{lm_world3d::ambientEffectColor[1]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientMeteorColor") {
+            try{lm_world3d::ambientEffectColor[2]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientConstellationColor") {
+            try{lm_world3d::ambientEffectColor[3]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientHaloColor") {
+            try{lm_world3d::ambientEffectColor[4]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientStreamColor") {
+            try{lm_world3d::ambientEffectColor[5]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientGroundColor") {
+            try{lm_world3d::ambientEffectColor[6]=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
+        } else if(k=="ambientColorMode") {
+            try{lm_world3d::ambientColorMode=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="ambientVibrancy") {
+            try{lm_world3d::ambientVibrancy=std::clamp(std::stoi(std::string(v)),50,150);}catch(...){}
+        } else if(k=="ambientSaturation") {
+            try{lm_world3d::ambientSaturation=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
+        } else if(k=="ambientBrightness") {
+            try{lm_world3d::ambientBrightness=std::clamp(std::stoi(std::string(v)),40,150);}catch(...){}
+        } else if(k=="ambientAuroraHeight") {
+            try{lm_world3d::ambientAuroraHeight=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientAuroraSpeed") {
+            try{lm_world3d::ambientAuroraSpeed=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientAuroraBrightness") {
+            try{lm_world3d::ambientAuroraBrightness=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
+        } else if(k=="ambientAuroraLayers") {
+            try{lm_world3d::ambientAuroraLayers=std::clamp(std::stoi(std::string(v)),1,3);}catch(...){}
+        } else if(k=="ambientNebula") {
+            lm_world3d::ambientNebula=v=="true"||v=="1";
+        } else if(k=="ambientMeteor") {
+            lm_world3d::ambientMeteor=v=="true"||v=="1";
+        } else if(k=="ambientConstellation") {
+            lm_world3d::ambientConstellation=v=="true"||v=="1";
+        } else if(k=="ambientHaloMode") {
+            try{lm_world3d::ambientHaloMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientHaloLayers") {
+            try{lm_world3d::ambientHaloLayers=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="ambientHaloWidth") {
+            try{lm_world3d::ambientHaloWidth=std::clamp(std::stoi(std::string(v)),25,250);}catch(...){}
+        } else if(k=="ambientStreamMode") {
+            try{lm_world3d::ambientStreamMode=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="ambientStreamLayers") {
+            try{lm_world3d::ambientStreamLayers=std::clamp(std::stoi(std::string(v)),1,4);}catch(...){}
+        } else if(k=="ambientStreamWidth") {
+            try{lm_world3d::ambientStreamWidth=std::clamp(std::stoi(std::string(v)),25,250);}catch(...){}
+        } else if(k=="ambientHalo") {
+            lm_world3d::ambientHalo=v=="true"||v=="1";
+        } else if(k=="ambientStream") {
+            lm_world3d::ambientStream=v=="true"||v=="1";
+        } else if(k=="ambientSkyAltitude") {
+            lm_world3d::ambientSkyAltitude=v=="true"||v=="1";
+        } else if(k=="ambientSkyEnvironment") {
+            lm_world3d::ambientSkyEnvironment=v=="true"||v=="1";
+        } else if(k=="ambientLivingWind") {
+            try{lm_world3d::ambientLivingWind=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="ambientLivingAdaptive") {
+            lm_world3d::ambientLivingAdaptive=v=="true"||v=="1";
+        } else if(k=="ambientFireflyIntensity") {
+            try{lm_world3d::ambientFireflyIntensity=std::clamp(std::stoi(std::string(v)),0,150);}catch(...){}
+        } else if(k=="ambientPetalIntensity") {
+            try{lm_world3d::ambientPetalIntensity=std::clamp(std::stoi(std::string(v)),0,150);}catch(...){}
+        } else if(k=="ambientStardustIntensity") {
+            try{lm_world3d::ambientStardustIntensity=std::clamp(std::stoi(std::string(v)),0,150);}catch(...){}
+        } else if(k=="ambientSpiritIntensity") {
+            try{lm_world3d::ambientSpiritIntensity=std::clamp(std::stoi(std::string(v)),0,150);}catch(...){}
+        } else if(k=="ambientSpiritLights") {
+            lm_world3d::ambientSpiritLights=v=="true"||v=="1";
+        } else if(k=="ambientParticleSpeed") {
+            try{lm_world3d::ambientParticleSpeed=std::clamp(std::stoi(std::string(v)),25,200);}catch(...){}
+        } else if(k=="ambientParticleLifetime") {
+            try{lm_world3d::ambientParticleLifetime=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="ambientNebulaSpeed") {
+            try{lm_world3d::ambientEffectSpeed[0]=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientNebulaDensity") {
+            try{lm_world3d::ambientEffectDensity[0]=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientNebulaMix") {
+            try{lm_world3d::ambientEffectMix[0]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientMeteorSpeed") {
+            try{lm_world3d::ambientEffectSpeed[1]=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientMeteorDensity") {
+            try{lm_world3d::ambientEffectDensity[1]=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientMeteorMix") {
+            try{lm_world3d::ambientEffectMix[1]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientConstellationSpeed") {
+            try{lm_world3d::ambientEffectSpeed[2]=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientConstellationDensity") {
+            try{lm_world3d::ambientEffectDensity[2]=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientConstellationMix") {
+            try{lm_world3d::ambientEffectMix[2]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientHaloSpeed") {
+            try{lm_world3d::ambientEffectSpeed[3]=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientHaloDensity") {
+            try{lm_world3d::ambientEffectDensity[3]=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientHaloMix") {
+            try{lm_world3d::ambientEffectMix[3]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientStreamSpeed") {
+            try{lm_world3d::ambientEffectSpeed[4]=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="ambientStreamDensity") {
+            try{lm_world3d::ambientEffectDensity[4]=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientStreamMix") {
+            try{lm_world3d::ambientEffectMix[4]=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){} 
+        } else if(k=="ambientCelestialIntensity") {
+            try{lm_world3d::ambientCelestialIntensity=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="ambientAuroraAltitude") {
+            try{lm_world3d::ambientAuroraAltitude=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientNebulaDepth") {
+            try{lm_world3d::ambientNebulaDepth=std::clamp(std::stoi(std::string(v)),50,300);}catch(...){}
+        } else if(k=="ambientNebulaHeight") {
+            try{lm_world3d::ambientNebulaHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientNebulaRadius") {
+            try{lm_world3d::ambientNebulaRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientNebulaSize") {
+            try{lm_world3d::ambientNebulaSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientMeteorHeight") {
+            try{lm_world3d::ambientMeteorHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientMeteorRadius") {
+            try{lm_world3d::ambientMeteorRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientMeteorSize") {
+            try{lm_world3d::ambientMeteorSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientConstellationHeight") {
+            try{lm_world3d::ambientConstellationHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientConstellationRadius") {
+            try{lm_world3d::ambientConstellationRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientConstellationSize") {
+            try{lm_world3d::ambientConstellationSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientHaloHeight") {
+            try{lm_world3d::ambientHaloHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientHaloRadius") {
+            try{lm_world3d::ambientHaloRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientHaloSize") {
+            try{lm_world3d::ambientHaloSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="ambientStreamHeight") {
+            try{lm_world3d::ambientStreamHeight=std::clamp(std::stoi(std::string(v)),-20,160);}catch(...){}
+        } else if(k=="ambientStreamRadius") {
+            try{lm_world3d::ambientStreamRadius=std::clamp(std::stoi(std::string(v)),8,220);}catch(...){}
+        } else if(k=="ambientStreamSize") {
+            try{lm_world3d::ambientStreamSize=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
+        } else if(k=="lyricEnvironment") {
+            lm_world3d::lyricEnvironment=v=="true"||v=="1";
+            lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
+        } else if(k=="lyricLayoutMode") {
+            try{lm_world3d::lyricLayoutMode=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
+        } else if(k=="lyricTrackingMode") {
+            try{lm_world3d::lyricTrackingMode=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricSpacing") {
+            try{lm_world3d::lyricSpacing=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricTrackingSmoothness") {
+            try{lm_world3d::lyricTrackingSmoothness=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricAntiOverlap") {
+            lm_world3d::lyricAntiOverlap=v=="true"||v=="1";
+        } else if(k=="lyricSmartDepth") {
+            lm_world3d::lyricSmartDepth=v=="true"||v=="1";
+        } else if(k=="lyricFxColorMode") {
+            try{lm_world3d::lyricFxColorMode=std::clamp(std::stoi(std::string(v)),0,6);}catch(...){}
+        } else if(k=="lyricFxDirection") {
+            try{lm_world3d::lyricFxDirection=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="lyricFxSpeed") {
+            try{lm_world3d::lyricFxSpeed=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="lyricFxColorA") {
+            try{lm_world3d::lyricFxColorA=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
+        } else if(k=="lyricFxColorB") {
+            try{lm_world3d::lyricFxColorB=std::clamp(std::stoi(std::string(v)),0,8);}catch(...){}
+        } else if(k=="lyricFxSmoothColor") {
+            lm_world3d::lyricFxSmoothColor=v=="true"||v=="1";
+        } else if(k=="lyricFxGlow") {
+            lm_world3d::lyricFxGlow=v=="true"||v=="1";
+        } else if(k=="lyricFxSplit") {
+            lm_world3d::lyricFxSplit=v=="true"||v=="1";
+        } else if(k=="lyricFxParticles") {
+            lm_world3d::lyricFxParticles=v=="true"||v=="1";
+        } else if(k=="lyricFxTrail") {
+            lm_world3d::lyricFxTrail=v=="true"||v=="1";
+        } else if(k=="lyricFxIntensity") {
+            try{lm_world3d::lyricFxIntensity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFxQuality") {
+            try{lm_world3d::lyricFxQuality=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="lyricPalette") {
+            try{lm_world3d::lyricPalette=std::clamp(std::stoi(std::string(v)),0,9);}catch(...){}
+        } else if(k=="lyricDistance") {
+            try{lm_world3d::lyricDistanceTenths=std::clamp(std::stoi(std::string(v)),12,60);}catch(...){}
+        } else if(k=="lyricHeight") {
+            try{lm_world3d::lyricHeightTenths=std::clamp(std::stoi(std::string(v)),0,30);}catch(...){}
+        } else if(k=="lyricVerticalRange") {
+            try{lm_world3d::lyricVerticalRangeTenths=std::clamp(std::stoi(std::string(v)),0,15);}catch(...){}
+        } else if(k=="lyricGlobalScale") {
+            try{lm_world3d::lyricGlobalScale=std::clamp(std::stoi(std::string(v)),50,200);}catch(...){}
+        } else if(k=="lyricFontSize") {
+            try{lm_world3d::lyricFontPercent=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
+        } else if(k=="lyricTrailFollow") {
+            lm_world3d::lyricTrailFollow=v=="true"||v=="1";
+        } else if(k=="audioProfile") {
+            try{lm_world3d::audioProfile=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="audioBassSensitivity") {
+            try{lm_world3d::audioBassSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioMidSensitivity") {
+            try{lm_world3d::audioMidSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioTrebleSensitivity") {
+            try{lm_world3d::audioTrebleSensitivity=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioBeatStrength") {
+            try{lm_world3d::audioBeatStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="audioPulse") {
+            lm_world3d::audioPulse=v=="true"||v=="1";
+        } else if(k=="audioBounce") {
+            lm_world3d::audioBounce=v=="true"||v=="1";
+        } else if(k=="audioGlow") {
+            lm_world3d::audioGlow=v=="true"||v=="1";
+        } else if(k=="audioSplit") {
+            lm_world3d::audioSplit=v=="true"||v=="1";
+        } else if(k=="audioParticles") {
+            lm_world3d::audioParticles=v=="true"||v=="1";
+        } else if(k=="audioTrail") {
+            lm_world3d::audioTrail=v=="true"||v=="1";
+        } else if(k=="audioWave") {
+            lm_world3d::audioWave=v=="true"||v=="1";
+        } else if(k=="lyricBeats") {
+#if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
+            lm_world3d::experimentalBeats=false;
+#else
+            lm_world3d::experimentalBeats=v=="true"||v=="1";
+            cv_.notify_all();
+#endif
+        } else if(k=="lyricScatterFov") {
+            try{lm_world3d::lyricScatterFov=std::clamp(std::stoi(std::string(v)),0,140);}catch(...){}
+        } else if(k=="firstPlacement") {
+            try{lm_world3d::firstPlacement=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="otherDistance") {
+            try{lm_world3d::otherDistanceTenths=std::clamp(std::stoi(std::string(v)),18,80);}catch(...){}
+        } else if(k=="otherHeight") {
+            try{lm_world3d::otherHeightTenths=std::clamp(std::stoi(std::string(v)),0,40);}catch(...){}
+        } else if(k=="otherVerticalRange") {
+            try{lm_world3d::otherVerticalRangeTenths=std::clamp(std::stoi(std::string(v)),0,15);}catch(...){}
+        } else if(k=="otherFontSize") {
+            try{lm_world3d::otherFontPercent=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
+        } else if(k=="otherArcSpread") {
+            try{lm_world3d::otherArcSpread=std::clamp(std::stoi(std::string(v)),60,360);}catch(...){}
+        } else if(k=="otherPlacement") {
+            try{lm_world3d::otherPlacement=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="embeddedBrowser") {
+            browserEnabled_=v=="true"||v=="1";
+        } else if(k=="floatingLyrics") {
+            floatingLyrics_=v=="true"||v=="1";
+        } else if(k=="useBridge") {
+            (void)v; // legacy configuration cannot enable Bridge
+        } else if(k=="lyricBelow") {
+            lyricsBelow_=v=="true"||v=="1";
+            if(remembered("hudLyricPosition","").empty())hudLyricPosition_=lyricsBelow_?2:0;
+        } else if(k=="hudLyrics") {
+            hudLyrics_=v=="true"||v=="1";
+        } else if(k=="hudLyricFree") {
+            hudLyricFree_=v=="true"||v=="1";
+        } else if(k=="hudLyricX") {
+            try{hudLyricX_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudLyricY") {
+            try{hudLyricY_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudLyricSize") {
+            try{hudLyricSize_=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
+        } else if(k=="hudLyricOpacity") {
+            try{hudLyricOpacity_=std::clamp(std::stoi(std::string(v)),10,100);}catch(...){}
+        } else if(k=="hudLyricAlign") {
+            try{hudLyricAlign_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="hudLyricColor") {
+            try{hudLyricColor_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="hudLyricBackdrop") {
+            try{hudLyricBackdrop_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudLyricOutline") {
+            try{hudLyricOutline_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudShowCover") {
+            hudShowCover_=v=="true"||v=="1";
+        } else if(k=="hudShowArtist") {
+            hudShowArtist_=v=="true"||v=="1";
+        } else if(k=="hudShowProgress") {
+            hudShowProgress_=v=="true"||v=="1";
+        } else if(k=="lyricFlightStabilizer") {
+            try{lm_world3d::lyricFlightStabilizer=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudLyricRomanized") {
+            hudLyricRomanized_=v=="true"||v=="1";
+        } else if(k=="hudLyricReadingSize") {
+            try{hudLyricReadingSize_=std::clamp(std::stoi(std::string(v)),40,100);}catch(...){}
+        } else if(k=="hudLyricTransition") {
+            try{hudLyricTransition_=std::clamp(std::stoi(std::string(v)),0,1000);}catch(...){}
+        } else if(k=="hudLyricSlide") {
+            try{hudLyricSlide_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudLyricMaxChars") {
+            try{hudLyricMaxChars_=std::clamp(std::stoi(std::string(v)),20,100);}catch(...){}
+        } else if(k=="hudLyricCorner") {
+            try{hudLyricCorner_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudShowEqualizer") {
+            hudShowEqualizer_=v=="true"||v=="1";
+        } else if(k=="hudPanelOpacity") {
+            try{hudPanelOpacity_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFlightPreset") {
+            try{lm_world3d::lyricFlightPreset=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="hudLyricReadingGap") {
+            try{hudLyricReadingGap_=std::clamp(std::stoi(std::string(v)),60,200);}catch(...){}
+        } else if(k=="hudLyricMotion") {
+            try{hudLyricMotion_=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricFlightVerticalDamping") {
+            try{lm_world3d::lyricFlightVerticalDamping=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFlightTurnDamping") {
+            try{lm_world3d::lyricFlightTurnDamping=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricFlightDepthDamping") {
+            try{lm_world3d::lyricFlightDepthDamping=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricElytraBoost") {
+            try{lm_world3d::lyricElytraBoost=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudCapsuleWordHeight") {
+            try{hudCapsuleWordHeight_=std::clamp(std::stoi(std::string(v)),80,150);}catch(...){}
+        } else if(k=="hudCapsuleWordOpacity") {
+            try{hudCapsuleWordOpacity_=std::clamp(std::stoi(std::string(v)),30,100);}catch(...){}
+        } else if(k=="hudCapsuleWordColor") {
+            try{hudCapsuleWordColor_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="lyricFlightAnimStrength") {
+            try{lm_world3d::lyricFlightAnimStrength=std::clamp(std::stoi(std::string(v)),30,100);}catch(...){}
+        } else if(k=="lyricFlightFxStrength") {
+            try{lm_world3d::lyricFlightFxStrength=std::clamp(std::stoi(std::string(v)),20,100);}catch(...){}
+        } else if(k=="lyricContinuityMs") {
+            try{lm_world3d::lyricContinuityMs=std::clamp(std::stoi(std::string(v)),100,800);}catch(...){}
+        } else if(k=="lyricDirectorMode") {
+            try{lm_world3d::lyricDirectorMode=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="hudCapsuleWeight") {
+            try{hudCapsuleWeight_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="lyricSpatialVariation") {
+            try{lm_world3d::lyricSpatialVariation=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricSpatialWordScale") {
+            try{lm_world3d::lyricSpatialWordScale=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricSpatialRotation") {
+            try{lm_world3d::lyricSpatialRotation=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricSpatialDepth") {
+            try{lm_world3d::lyricSpatialDepth=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricSpatialSpread") {
+            try{lm_world3d::lyricSpatialSpread=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricSmartLifetime") {
+            lm_world3d::lyricSmartLifetime=v=="true"||v=="1";
+        } else if(k=="lyricSmartPrefetch") {
+            lyricSmartPrefetch_=v=="true"||v=="1";
+        } else if(k=="lyricUniversalStabilizer") {
+            lm_world3d::lyricUniversalStabilizer=v=="true"||v=="1";
+        } else if(k=="lyricAdaptiveDamping") {
+            lm_world3d::lyricAdaptiveDamping=v=="true"||v=="1";
+        } else if(k=="lyricVocalExpression") {
+            lm_world3d::lyricVocalExpression=v=="true"||v=="1";
+        } else if(k=="lyricExpressionStrength") {
+            try{lm_world3d::lyricExpressionStrength=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricReactiveGlow") {
+            try{lm_world3d::lyricReactiveGlow=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricReactiveStardust") {
+            try{lm_world3d::lyricReactiveStardust=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricReactiveTrail") {
+            try{lm_world3d::lyricReactiveTrail=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricAdaptiveQuality") {
+            lm_world3d::lyricAdaptiveQuality=v=="true"||v=="1";
+        } else if(k=="lyricQualityProfile") {
+            try{lm_world3d::lyricQualityProfile=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
+        } else if(k=="lyricFrequencyWave") {
+            try{lm_world3d::lyricFrequencyWave=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricThirdStabilization") {
+            try{lm_world3d::lyricThirdStabilization=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="lyricScreenFraming") {
+            try{lm_world3d::lyricScreenFraming=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudCapsuleLength") {
+            try{hudCapsuleLength_=std::clamp(std::stoi(std::string(v)),30,150);}catch(...){}
+        } else if(k=="hudCapsuleHeight") {
+            try{hudCapsuleHeight_=std::clamp(std::stoi(std::string(v)),80,150);}catch(...){}
+        } else if(k=="hudCapsuleOverflow") {
+            try{hudCapsuleOverflow_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
+        } else if(k=="hudCapsuleMusic") {
+            try{hudCapsuleMusic_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudCapsuleIntensity") {
+            try{hudCapsuleIntensity_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudLyricWidth") {
+            try{hudLyricWidth_=std::clamp(std::stoi(std::string(v)),30,100);}catch(...){}
+        } else if(k=="hudLyricPadding") {
+            try{hudLyricPadding_=std::clamp(std::stoi(std::string(v)),0,200);}catch(...){}
+        } else if(k=="hudLyricWrap") {
+            try{hudLyricWrap_=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+        } else if(k=="hudLyricExitMs") {
+            try{hudLyricExitMs_=std::clamp(std::stoi(std::string(v)),0,1500);}catch(...){}
+        } else if(k=="hudLyricEmphasis") {
+            try{hudLyricEmphasis_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudFullKaraoke") {
+            hudFullKaraoke_=v=="true"||v=="1";
+        } else if(k=="hudInactiveOpacity") {
+            try{hudInactiveOpacity_=std::clamp(std::stoi(std::string(v)),10,90);}catch(...){}
+        } else if(k=="hudHighlightMs") {
+            try{hudHighlightMs_=std::clamp(std::stoi(std::string(v)),0,500);}catch(...){}
+        } else if(k=="settingsAdvancedMode") {
+            settingsAdvancedMode_=v=="true"||v=="1";
+        } else if(k=="hudContextLyrics") {
+            hudContextLyrics_=v=="true"||v=="1";
+        } else if(k=="hudLyricPosition") {
+            try{hudLyricPosition_=std::clamp(std::stoi(std::string(v)),0,3);}catch(...){}
+        } else if(k=="hudSize") {
+            try{hudSize_=std::clamp(std::stoi(std::string(v)),55,125);}catch(...){}
+        } else if(k=="hudX") {
+            try{hudX_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudY") {
+            try{hudY_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+        } else if(k=="hudTheme") {
+            try{hudTheme_=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+        } else if(k=="panelTop") {
+            try{panelTop_=std::clamp(std::stoi(std::string(v)),12,32);}catch(...){}
+        } else if(k=="animation") {
+            animation_ = v=="1"||v=="true";
+        } else if(lyra_keys::index(k)>=0) {
+            const int v2=lyra_keys::parse(v);if(v2>=0){std::lock_guard lock(mu_);keybinds_[size_t(lyra_keys::index(k))]=v2;}
+        } else {
+            std::lock_guard lock(mu_);
+#if defined(LEVI_STANDALONE)
+            if(k=="romanizeLanguage"){
+                if(v=="auto"||v=="ja"||v=="ko"||v=="zh")
+                    romanizationLanguage_=std::string(v);
+                lyricsRebuild_=true;
+            }else if(k=="chruServer"){
+                std::string requested(v);
+                if(requested.size()<350 &&
+                   (requested.rfind("https://",0)==0 ||
+                    requested.rfind("http://127.0.0.1:",0)==0 ||
+                    requested=="http://127.0.0.1" ||
+                    requested.rfind("http://localhost:",0)==0 ||
+                    requested=="http://localhost")) {
+                    chruBase_=std::move(requested);
+                }
+            } else
+#endif
+            if(k=="bridgeKey"){ (void)v; }
+            else if(k=="apiKey")apiKey_=std::string(v).substr(0,200);
+            else if(k=="hud")hud_=v=="1"||v=="true";
+            else if(k=="lyrics")lyricsOn_=v=="1"||v=="true";
+            else if(k=="volume"){
+                try{volume_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
+                jobs_.push_back({Action::SetVolume,{}});cv_.notify_one();
+            }
+        }
+        paint();
+    }
+    bool assignKey(int i,int code,bool replace){
+        if(i<0||i>=int(keybinds_.size())||!lyra_keys::valid(code))return false;
+        int other=-1;{std::lock_guard lock(mu_);other=lyra_keys::conflict(keybinds_,i,code);if(other>=0&&!replace)return false;if(other>=0)keybinds_[size_t(other)]=0;keybinds_[size_t(i)]=code;}
+        {std::lock_guard lock(settingsFileMu_);if(other>=0)savedSettings_[lyra_keys::actions[size_t(other)].key]="0";savedSettings_[lyra_keys::actions[size_t(i)].key]=std::to_string(code);writeSettingsLocked();}
+        paint();return true;
+    }
+    void resetKeys(bool clear){
+        const auto next=clear?lyra_keys::Bindings{}:lyra_keys::defaults();
+        {std::lock_guard lock(mu_);keybinds_=next;bindingAction_=-1;bindingPending_=0;}
+        {std::lock_guard lock(settingsFileMu_);for(size_t i=0;i<next.size();++i)savedSettings_[lyra_keys::actions[i].key]=std::to_string(next[i]);writeSettingsLocked();}
+        paint();
+    }
+    void addJob(Action action,std::string arg={}){
+        std::lock_guard lock(mu_);
+        if(shutdown_||jobs_.size()>=30)return;
+        if(action==Action::Search){queueSearchLocked(classicQuery(std::move(arg)));return;}
+        if(action==Action::SaveCollection){queueCollectionSaveLocked(arg);return;}
+        if(catalogEntity(arg)){if(action==Action::Select)queueSearchLocked("@browse:"+arg.substr(7));return;}
+        jobs_.push_back({action,std::move(arg)});cv_.notify_one();
+    }
+    void seekTo(int positionMs){
+        std::lock_guard lock(mu_);
+        if(shutdown_||total_<=0||jobs_.size()>=30)return;
+        const int target=std::clamp(positionMs,0,total_);
+        elapsed_=target;
+        lm_world3d::notifySeek();
+        bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
+        if(jobs_.size()<30){jobs_.push_back({Action::Seek,{},target});cv_.notify_one();}
+    }
+    void update(std::string title,std::string artist,std::string message){
+        {
+            std::lock_guard lock(mu_);
+            title_=std::move(title);artist_=std::move(artist);info_=std::move(message);
+        }
+        paint();
+    }
+    void loadTrackCovers(JNIEnv* env,std::vector<Track>& songs){
+        size_t loaded=0,attempted=0;const size_t budget=modernMenu_&&webVisible_?0:8;
+        for(auto& song:songs){
+            if(song.art.rfind("https://",0)!=0||song.art.size()>2048)continue;
+            if(auto it=coverImages_.find(song.art);it!=coverImages_.end()){
+                song.imageId=it->second;continue;
+            }
+            // Reuse all available artwork even after the per-call download budget is exhausted.
+            if(coverCount_>=120||loaded>=budget||attempted>=budget)continue;
+            ++attempted;
+            const std::string id="levimusic.row."+std::to_string(coverCount_+1);
+            if(registerCover(env,song.art,id)){
+                ++coverCount_;coverImages_[song.art]=id;song.imageId=id;++loaded;
+            }
+        }
+    }
+    bool visibleSettingRow(const SettingRow& row)const{
+        const std::string_view extKey=row.key;
+        if(extKey.starts_with("cine"))return lyra_camera::compatible();
+        if(extKey.starts_with("extensionRepoPick"))return extKey.back()-'0'<extensionRepoCount_.load();
+        if(extKey.starts_with("extension"))return true;
+        if(!showSettingRow(row))return false;
+        const std::string_view k=row.key;
+        if(k.starts_with("holo")&&k!="holoEnabled"&&!lm_world3d::holoEnabled.load())return false;
+        if(k=="holoResolution"&&globalVisualQuality_.load()!=3)return false;
+        if(k.starts_with("lyricExpressive")&&k!="lyricExpressiveStyle"&&!lm_world3d::lyricExpressiveStyle.load())return false;
+        if(row.page==17||row.page==18||row.page==19){if(k.starts_with("ambient")&&k!="ambientEnvironment"&&k!="ambientStyle"&&k!="ambientComposition"&&!lm_world3d::ambientEnvironment.load())return false;
+            if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust"||k=="ambientSpiritLights")&&lm_world3d::ambientStyle.load()!=8)return false;
+            if(k.starts_with("ambientTrail")&&k!="ambientTrails"&&!lm_world3d::ambientMusicalTrails.load())return false;
+            if(k.starts_with("ambientAstronomy")&&k!="ambientAstronomyMode"&&lm_world3d::ambientAstronomyMode.load()==1)return false;
+            if(k.starts_with("ambientRealAurora")&&lm_world3d::ambientAuroraMode.load()==1)return false;
+            if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraSpeed"||k=="ambientAuroraBrightness"||k=="ambientAuroraLayers"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity"||k=="ambientAuroraColor"||k=="ambientMusicAurora")&&lm_world3d::ambientAuroraMode.load()==0)return false;
+            if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;
+            if((k=="ambientGroundLayers"||k=="ambientGroundGlow"||k=="ambientGroundPlacement"||k=="ambientGroundFadeDistance")&&lm_world3d::ambientGroundStyle.load()<16)return false;
+            if(k=="ambientGroundFadeDistance"&&!lm_world3d::ambientGroundPlacement.load())return false;}
+        if(row.page==16){const int track=lm_world3d::lyricTrackingMode.load();if(track==3)return false;if(track!=2&&(k=="lyricV4Style"||k=="lyricV5Cone"||k=="lyricV5Angle"||k=="lyricV5Depth"||k=="lyricV5VerticalSpread"||k=="lyricV5Spacing"||k=="lyricV5Cinematic"||k=="lyricV5Guardian"||k=="lyricV5Scale"||k=="lyricV5Height"||k=="lyricV5Dynamic"||k=="lyricV5Time"||k=="lyricV5Max"||k=="lyricV4Distance"||k=="lyricV4TravelTime"))return false;}
+        if((k=="hudInactiveOpacity"||k=="hudHighlightMs"||k=="hudKaraokeStyle")&&!hudFullKaraoke_)return false;
+        if(k=="hudHighlightMs"&&hudKaraokeStyle_!=1&&hudKaraokeStyle_<3)return false;
+        if(k.starts_with("hudCapsule")&&!(hudFullKaraoke_&&hudKaraokeStyle_>=3))return false;
+        if(k.starts_with("hudCapsuleWord")&&hudKaraokeStyle_!=3)return false;
+        if(hudFullKaraoke_&&hudKaraokeStyle_>=3&&
+           (k=="hudLyricWidth"||k=="hudLyricWrap"||k=="hudContextLyrics"||k=="hudLyricAlign"||
+            k=="hudLyricMotion"||k=="hudLyricSlide"||k=="hudLyricExitMs"||k=="hudLyricEmphasis"||
+            k=="hudLyricMaxChars"||k=="hudLyricBackdrop"||k=="hudLyricCorner"||k=="hudLyricReadingGap"))return false;
+        if((k=="hudLyricX"||k=="hudLyricY"||k=="hudLyricAlign")&&!hudLyricFree_)return false;
+        if(k=="hudLyricPosition"&&hudLyricFree_)return false;
+        if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
+        if(settingsAdvancedMode_)return true;
+        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
+    }
+    int quickValue(const SettingRow& row){
+        const std::string_view extensionKey=row.key;
+        if(extensionKey.starts_with("extensionToggle"))return remembered(("extensionEnabled"+std::string(1,extensionKey.back())).c_str(),"false")=="true";
+        if(extensionKey.starts_with("extensionStream"))return remembered(("extensionStreamEnabled"+std::string(1,extensionKey.back())).c_str(),"false")=="true";
+        if(extensionKey.starts_with("extensionPriority"))return extensionPriority(extensionKey.back()-'0');
+        if(extensionKey.starts_with("extension"))return 0;
+        const std::string_view k=row.key;
+        if(k=="hud"){std::lock_guard lock(mu_);return hud_;}
+        if(k=="worldLyrics3D")return worldLyrics3D_;
+        if(k=="lyricExpressiveStyle")return lm_world3d::lyricExpressiveStyle.load();
+        if(k=="lyricExpressiveStrength")return lm_world3d::lyricExpressiveStrength.load();
+        if(k=="lyricExpressiveReactive")return lm_world3d::lyricExpressiveReactive.load();
+        if(k=="lyricExpressiveWords")return lm_world3d::lyricExpressiveWords.load();
+        if(k=="holoResolution")return lm_world3d::holoResolution.load();
+        if(k=="holoCinematicMode")return lm_world3d::holoCinematicMode.load();
+        if(k=="holoEnabled")return lm_world3d::holoEnabled.load();
+        if(k=="holoStyle")return lm_world3d::holoStyle.load();
+        if(k=="holoAlways")return lm_world3d::holoAlways.load();
+        if(k=="holoIntro")return lm_world3d::holoIntro.load();
+        if(k=="holoStay")return lm_world3d::holoStay.load();
+        if(k=="holoFacing")return lm_world3d::holoFacing.load();
+        if(k=="holoSize")return lm_world3d::holoSize.load();
+        if(k=="holoDistance")return lm_world3d::holoDistance.load();
+        if(k=="holoHeight")return lm_world3d::holoHeight.load();
+        if(k=="holoOpacity")return lm_world3d::holoOpacity.load();
+        if(k=="holoGlow")return lm_world3d::holoGlow.load();
+        if(k=="holoDuration")return lm_world3d::holoDuration.load();
+        if(k=="holoReactive")return lm_world3d::holoReactive.load();
+
+        if(k=="lyricTrailFollow")return lm_world3d::lyricTrailFollow;
+        if(k=="audioProfile")return lm_world3d::audioProfile;
+        if(k=="audioBassSensitivity")return lm_world3d::audioBassSensitivity;
+        if(k=="audioMidSensitivity")return lm_world3d::audioMidSensitivity;
+        if(k=="audioTrebleSensitivity")return lm_world3d::audioTrebleSensitivity;
+        if(k=="audioBeatStrength")return lm_world3d::audioBeatStrength;
+        if(k=="audioPulse")return lm_world3d::audioPulse;
+        if(k=="audioBounce")return lm_world3d::audioBounce;
+        if(k=="audioGlow")return lm_world3d::audioGlow;
+        if(k=="audioSplit")return lm_world3d::audioSplit;
+        if(k=="audioParticles")return lm_world3d::audioParticles;
+        if(k=="audioTrail")return lm_world3d::audioTrail;
+        if(k=="audioWave")return lm_world3d::audioWave;
+        if(k=="lyricBeats")return lm_world3d::experimentalBeats;
+        if(k=="menuRenderer")return modernMenu_?1:0;
+        if(k=="normalization")return normalization_;
+        if(k=="ambientReactive")return ambientReactive_;
+        if(k=="lyricsPreset")return lyricsPreset_;
+        if(k=="lyricsOffset")return songLyricOffset_;
+        if(k=="lyricSource")return lyricPreferred_;
+        if(k=="audioQuality")return audioQuality_;
+        if(k=="eqPreset")return eqPreset_;
+        if(k.starts_with("eqBand")){try{int n=std::stoi(std::string(k.substr(6)));if(n>=0&&n<10)return eqBands_[n];}catch(...){}return 0;}
+        if(k=="engineWarmup")return engineWarmup_;
+        if(k=="asyncPreparation")return asyncPreparation_;
+        if(k=="smartPrefetch")return smartPrefetch_;
+        if(k=="embeddedMedia3")return embeddedMedia3_;
+        if(k=="embeddedEngine")return embeddedEnabled_;
+        if(k=="aurelisFallback")return aurelisFallback_;
+        if(k=="engineProfile")return engineProfile_;
+        if(k=="discoveryMode")return discoveryMode_;
+        if(k=="performanceMode")return adaptivePerformance_;
+        if(k=="performanceDiagnostics")return lyra_perf::enabled.load();
+        if(k=="performanceReport")return 0;
+        if(k=="globalVisualQuality")return globalVisualQuality_;
+        if(k=="uiQualityMode")return uiQualityMode_;
+        if(k=="crossfade")return crossfade_;
+        if(k=="crossfadeSeconds")return crossfadeSeconds_;
+        if(k=="immersiveSound")return immersiveSound_;
+        if(k=="immersiveMode")return immersiveMode_;
+        if(k=="compactUi")return compactUi_;
+        if(k=="romanizeLyrics")return romanizeLyrics_;
+        if(k=="animation")return animation_;
+        if(k=="hudLyrics")return hudLyrics_;
+        if(k=="hudLyricFree")return hudLyricFree_;
+        if(k=="hudLyricX")return hudLyricX_;
+        if(k=="hudLyricY")return hudLyricY_;
+        if(k=="hudLyricSize")return hudLyricSize_;
+        if(k=="hudLyricOpacity")return hudLyricOpacity_;
+        if(k=="hudLyricAlign")return hudLyricAlign_;
+        if(k=="hudLyricColor")return hudLyricColor_;
+        if(k=="hudLyricBackdrop")return hudLyricBackdrop_;
+        if(k=="hudLyricOutline")return hudLyricOutline_;
+        if(k=="hudShowCover")return hudShowCover_;
+        if(k=="hudShowArtist")return hudShowArtist_;
+        if(k=="hudShowProgress")return hudShowProgress_;
+        if(k=="lyricFlightStabilizer")return lm_world3d::lyricFlightStabilizer.load();
+        if(k=="hudLyricRomanized")return hudLyricRomanized_;
+        if(k=="hudLyricReadingSize")return hudLyricReadingSize_;
+        if(k=="hudLyricTransition")return hudLyricTransition_;
+        if(k=="hudLyricSlide")return hudLyricSlide_;
+        if(k=="hudLyricMaxChars")return hudLyricMaxChars_;
+        if(k=="hudLyricCorner")return hudLyricCorner_;
+        if(k=="hudShowEqualizer")return hudShowEqualizer_;
+        if(k=="hudPanelOpacity")return hudPanelOpacity_;
+        if(k=="lyricFlightPreset")return lm_world3d::lyricFlightPreset.load();
+        if(k=="hudLyricReadingGap")return hudLyricReadingGap_;
+        if(k=="hudLyricMotion")return hudLyricMotion_;
+        if(k=="lyricFlightVerticalDamping")return lm_world3d::lyricFlightVerticalDamping.load();
+        if(k=="lyricFlightTurnDamping")return lm_world3d::lyricFlightTurnDamping.load();
+        if(k=="lyricFlightDepthDamping")return lm_world3d::lyricFlightDepthDamping.load();
+        if(k=="lyricElytraBoost")return lm_world3d::lyricElytraBoost.load();
+        if(k=="hudCapsuleWordHeight")return hudCapsuleWordHeight_;
+        if(k=="hudCapsuleWordOpacity")return hudCapsuleWordOpacity_;
+        if(k=="hudCapsuleWordColor")return hudCapsuleWordColor_;
+        if(k=="lyricFlightAnimStrength")return lm_world3d::lyricFlightAnimStrength;
+        if(k=="lyricFlightFxStrength")return lm_world3d::lyricFlightFxStrength;
+        if(k=="lyricContinuityMs")return lm_world3d::lyricContinuityMs;
+        if(k=="lyricDirectorMode")return lm_world3d::lyricDirectorMode;
+        if(k=="hudCapsuleWeight")return hudCapsuleWeight_;
+        if(k=="lyricSpatialVariation")return lm_world3d::lyricSpatialVariation;
+        if(k=="lyricSpatialWordScale")return lm_world3d::lyricSpatialWordScale;
+        if(k=="lyricSpatialRotation")return lm_world3d::lyricSpatialRotation;
+        if(k=="lyricSpatialDepth")return lm_world3d::lyricSpatialDepth;
+        if(k=="lyricSpatialSpread")return lm_world3d::lyricSpatialSpread;
+        if(k=="lyricSmartLifetime")return lm_world3d::lyricSmartLifetime;
+        if(k=="lyricSmartPrefetch")return lyricSmartPrefetch_;
+        if(k=="lyricUniversalStabilizer")return lm_world3d::lyricUniversalStabilizer;
+        if(k=="lyricAdaptiveDamping")return lm_world3d::lyricAdaptiveDamping;
+        if(k=="lyricVocalExpression")return lm_world3d::lyricVocalExpression;
+        if(k=="lyricExpressionStrength")return lm_world3d::lyricExpressionStrength;
+        if(k=="lyricReactiveGlow")return lm_world3d::lyricReactiveGlow;
+        if(k=="lyricReactiveStardust")return lm_world3d::lyricReactiveStardust;
+        if(k=="lyricReactiveTrail")return lm_world3d::lyricReactiveTrail;
+        if(k=="lyricAdaptiveQuality")return lm_world3d::lyricAdaptiveQuality;
+        if(k=="lyricQualityProfile")return lm_world3d::lyricQualityProfile;
+        if(k=="lyricFrequencyWave")return lm_world3d::lyricFrequencyWave;
+        if(k=="lyricThirdStabilization")return lm_world3d::lyricThirdStabilization;
+        if(k=="lyricScreenFraming")return lm_world3d::lyricScreenFraming;
+        if(k=="hudCapsuleLength")return hudCapsuleLength_;
+        if(k=="hudCapsuleHeight")return hudCapsuleHeight_;
+        if(k=="hudCapsuleOverflow")return hudCapsuleOverflow_;
+        if(k=="hudCapsuleIntensity")return hudCapsuleIntensity_;
+        if(k=="hudCapsuleMusic")return hudCapsuleMusic_;
+        if(k=="hudLyricWidth")return hudLyricWidth_;
+        if(k=="hudLyricPadding")return hudLyricPadding_;
+        if(k=="hudLyricWrap")return hudLyricWrap_;
+        if(k=="hudLyricExitMs")return hudLyricExitMs_;
+        if(k=="hudLyricEmphasis")return hudLyricEmphasis_;
+        if(k=="hudFullKaraoke")return hudFullKaraoke_;
+        if(k=="hudInactiveOpacity")return hudInactiveOpacity_;
+        if(k=="hudHighlightMs")return hudHighlightMs_;
+        if(k=="hudKaraokeStyle")return hudKaraokeStyle_;
+        if(k=="settingsAdvancedMode")return settingsAdvancedMode_;
+        if(k=="hudContextLyrics")return hudContextLyrics_;
+        if(k=="hudPresetSlot")return hudPresetSlot_;
+        if(k=="hudPresetSave"||k=="hudPresetApply"||k=="hudPresetDelete")return 0;
+        if(k=="hudLyricPosition")return hudLyricPosition_;
+        if(k=="lyricDistance")return lm_world3d::lyricDistanceTenths;
+        if(k=="lyricHeight")return lm_world3d::lyricHeightTenths;
+        if(k=="lyricVerticalRange")return lm_world3d::lyricVerticalRangeTenths;
+        if(k=="lyricPlacementStyle")return lm_lyrics_scale::placement(lm_world3d::lyricLayoutMode.load());
+        if(k=="lyricScaleMode")return lm_world3d::lyricScaleMode;
+        if(k=="lyricScaleAll")return lm_world3d::lyricScaleAll;
+        if(k=="lyricScaleFirst")return lm_world3d::lyricScaleFirst;
+        if(k=="lyricScaleBack")return lm_world3d::lyricScaleBack;
+        if(k=="lyricScaleFront")return lm_world3d::lyricScaleFront;
+        if(k=="lyricGlobalScale")return lm_world3d::lyricGlobalScale;
+        if(k=="lyricFontSize")return lm_world3d::lyricFontPercent;
+        if(k=="lyricScatterFov")return lm_world3d::lyricScatterFov;
+        if(k=="firstPlacement")return lm_world3d::firstPlacement;
+        if(k=="otherDistance")return lm_world3d::otherDistanceTenths;
+        if(k=="otherHeight")return lm_world3d::otherHeightTenths;
+        if(k=="otherVerticalRange")return lm_world3d::otherVerticalRangeTenths;
+        if(k=="otherFontSize")return lm_world3d::otherFontPercent;
+        if(k=="otherArcSpread")return lm_world3d::otherArcSpread;
+        if(k=="otherPlacement")return lm_world3d::otherPlacement;
+        if(k=="worldFont")return worldFont_;
+        if(k=="lyricAnimationStyle")return lm_world3d::lyricAnimationStyle;
+        if(k=="lyricAnimationSpeed")return lm_world3d::lyricAnimationSpeed;
+        if(k=="lyricMotionStrength")return lm_world3d::lyricMotionStrength;
+        if(k=="lyricIdleMotion")return lm_world3d::lyricIdleMotion;
+        if(k=="lyricExitAnimation")return lm_world3d::lyricExitAnimation;
+        if(k=="lyricSmoothTransition")return lm_world3d::lyricSmoothTransition;
+        if(k=="lyricPresetSlot")return lyricPresetSlot_;
+        if(k=="lyricPresetSave"||k=="lyricPresetApply"||k=="lyricPresetDelete")return 0;
+        if(k=="lyricIntensityPreset")return lm_world3d::lyricIntensityPreset;
+        if(k=="lyricIntro")return lm_world3d::lyricIntro;
+        if(k=="lyricIntroArtist")return lm_world3d::lyricIntroArtist;
+        if(k=="lyricIntroStyle")return lm_world3d::lyricIntroStyle;
+        if(k=="lyricIntroSeconds")return lm_world3d::lyricIntroSeconds;
+        if(k=="lyricIntroPlacement")return lm_world3d::lyricIntroPlacement;
+        if(k=="lyricInstrumentStyle")return lm_world3d::lyricInstrumentStyle;
+        if(k=="lyricEnding")return lm_world3d::lyricEnding;
+        if(k=="lyricEndingStyle")return lm_world3d::lyricEndingStyle;
+        if(k=="lyricTransitionMs")return lm_world3d::lyricTransitionMs;
+        if(k=="lyricPreview")return lm_world3d::lyricPreviewUntil.load()>lm_world3d::nowMs();
+        if(k=="lyricTypography")return lm_world3d::lyricTypography;
+        if(k=="lyricOutlineStrength")return lm_world3d::lyricOutlineStrength;
+        if(k=="lyricV2Words")return lm_world3d::lyricV2Words;
+        if(k=="lyricV2Chars")return lm_world3d::lyricV2Chars;
+        if(k=="lyricV2Phrase")return lm_world3d::lyricV2Phrase;
+        if(k=="lyricV2Next")return lm_world3d::lyricV2Next;
+        if(k=="lyricV2PreviewOpacity")return lm_world3d::lyricV2PreviewOpacity;
+        if(k=="lyricV2PreviewDistance")return lm_world3d::lyricV2PreviewDistance;
+        if(k=="lyricV2PreviousOpacity")return lm_world3d::lyricV2PreviousOpacity;
+        if(k=="lyricV2Lifetime")return lm_world3d::lyricV2Lifetime;
+        if(k=="lyricV2Persistent")return lm_world3d::lyricV2Persistent;
+        if(k=="lyricV5Cone")return lm_world3d::lyricV5Cone;
+        if(k=="lyricV5Vertical")return lm_world3d::lyricV5Vertical;
+        if(k=="lyricV5Glide")return lm_world3d::lyricV5Glide;
+        if(k=="lyricV5Dynamic")return lm_world3d::lyricV5Dynamic;
+        if(k=="lyricV5Time")return lm_world3d::lyricV5Time;
+        if(k=="lyricV5Max")return lm_world3d::lyricV5Max;
+        if(k=="lyricV5Angle")return lm_world3d::lyricV5Angle;
+        if(k=="lyricV5Depth")return lm_world3d::lyricV5Depth;
+        if(k=="lyricV5Height")return lm_world3d::lyricV5Height;
+        if(k=="lyricV5VerticalSpread")return lm_world3d::lyricV5VerticalSpread;
+        if(k=="lyricV5Spacing")return lm_world3d::lyricV5Spacing;
+        if(k=="lyricV5Cinematic")return lm_world3d::lyricV5Cinematic;
+        if(k=="lyricV5Guardian")return lm_world3d::lyricV5Guardian;
+        if(k=="lyricV5Scale")return lm_world3d::lyricV5Scale;
+        if(k=="lyricV5Debug")return lm_world3d::lyricV5Debug;
+        if(k=="lyricV4Style")return lm_world3d::lyricV4Style;
+        if(k=="lyricV4Forward")return lm_world3d::lyricV4Forward;
+        if(k=="lyricV4TravelTime")return lm_world3d::lyricV4TravelTime;
+        if(k=="lyricV4Distance")return lm_world3d::lyricV4Distance;
+        if(k=="lyricV4Near")return lm_world3d::lyricV4Near;
+        if(k=="lyricV4Spread")return lm_world3d::lyricV4Spread;
+        if(k=="lyricV4Stability")return lm_world3d::lyricV4Stability;
+        if(k=="lyricV3Enabled")return lm_world3d::lyricV3Enabled;
+        if(k=="lyricV3Mode")return lm_world3d::lyricV3Mode;
+        if(k=="lyricV3Sensitivity")return lm_world3d::lyricV3Sensitivity;
+        if(k=="lyricV3Lag")return lm_world3d::lyricV3Lag;
+        if(k=="lyricV3Prediction")return lm_world3d::lyricV3Prediction;
+        if(k=="lyricV3Lead")return lm_world3d::lyricV3Lead;
+        if(k=="lyricV3Readability")return lm_world3d::lyricV3Readability;
+        if(k=="lyricV3Budget")return lm_world3d::lyricV3Budget;
+        if(k=="lyricV3Compact")return lm_world3d::lyricV3Compact;
+        if(k=="lyricV2Radius")return lm_world3d::lyricV2Radius;
+        if(k=="lyricV2Motion")return lm_world3d::lyricV2Motion;
+        if(k=="lyricV2Entrance")return lm_world3d::lyricV2Entrance;
+        if(k=="lyricV2Idle")return lm_world3d::lyricV2Idle;
+        if(k=="lyricV2Exit")return lm_world3d::lyricV2Exit;
+        if(k=="lyricV2EntranceMs")return lm_world3d::lyricV2EntranceMs;
+        if(k=="lyricV2IdleMs")return lm_world3d::lyricV2IdleMs;
+        if(k=="lyricV2ExitMs")return lm_world3d::lyricV2ExitMs;
+        if(k=="lyricV2EntranceStrength")return lm_world3d::lyricV2EntranceStrength;
+        if(k=="lyricV2IdleStrength")return lm_world3d::lyricV2IdleStrength;
+        if(k=="lyricV2ExitStrength")return lm_world3d::lyricV2ExitStrength;
+        if(k=="lyricV2HoldMs")return lm_world3d::lyricV2HoldMs;
+        if(k=="lyricV2WordSize")return lm_world3d::lyricV2WordSize;
+        if(k=="lyricV2Rotation")return lm_world3d::lyricV2Rotation;
+        if(k=="lyricV2Shake")return lm_world3d::lyricV2Shake;
+        if(k=="lyricV2Pulse")return lm_world3d::lyricV2Pulse;
+        if(k=="lyricV2Echo")return lm_world3d::lyricV2Echo;
+        if(k=="lyricV2Glitch")return lm_world3d::lyricV2Glitch;
+        if(k=="lyricV2Glow")return lm_world3d::lyricV2Glow;
+        if(k=="lyricV2Director")return lm_world3d::lyricV2Director;
+        if(k=="lyricV2Preset")return lm_world3d::lyricV2Preset;
+        if(k=="lyricAroundPlayer")return lm_world3d::lyricAroundPlayer;
+        if(k=="lyricFocusMode")return lm_world3d::lyricFocusMode;
+        if(k=="lyricFocusStrength")return lm_world3d::lyricFocusStrength;
+        if(k.starts_with("cine"))return lyra_camera::get(k);
+        if(k=="ambientEnvironment")return lm_world3d::ambientEnvironment;
+        if(k=="ambientStyle")return lm_world3d::ambientStyle;
+        if(k=="ambientIntensity")return lm_world3d::ambientIntensity;
+        if(k=="ambientGround")return lm_world3d::ambientGround;
+        if(k=="ambientGroundLayers")return lm_world3d::ambientGroundLayers;
+        if(k=="ambientGroundGlow")return lm_world3d::ambientGroundGlow;
+        if(k=="ambientGroundFadeDistance")return lm_world3d::ambientGroundFadeDistance;
+        if(k=="ambientGroundPlacement")return lm_world3d::ambientGroundPlacement;
+        if(k=="ambientGroundStyle")return lm_world3d::ambientGroundStyle;
+        if(k=="ambientComposition")return lyra_sky::compositionId(lm_world3d::ambientComposition());
+        if(k=="ambientGroundMix")return lm_world3d::ambientGroundMix;
+        if(k=="ambientAdaptiveGround")return lm_world3d::ambientAdaptiveGround;
+        if(k=="ambientGroundOffset")return lm_world3d::ambientGroundOffset;
+        if(k=="ambientColorSeconds")return lm_world3d::ambientColorSeconds;
+        if(k=="ambientGroundHeight")return lm_world3d::ambientGroundHeight;
+        if(k=="ambientGroundThickness")return lm_world3d::ambientGroundThickness;
+        if(k=="ambientGroundRotation")return lm_world3d::ambientGroundRotation;
+        if(k=="ambientGroundBeat")return lm_world3d::ambientGroundBeat;
+        if(k=="ambientAuroraStabilizer")return lm_world3d::ambientAuroraStabilizer;
+        if(k=="ambientAuroraContinuity")return lm_world3d::ambientAuroraContinuity;
+        if(k=="ambientMotionStabilizer")return lm_world3d::ambientMotionStabilizer;
+        if(k=="ambientLyricsProtection")return lm_world3d::ambientLyricsProtection;
+        if(k=="ambientGroundHideWater")return lm_world3d::ambientGroundHideWater;
+        if(k=="ambientGroundHideGlide")return lm_world3d::ambientGroundHideGlide;
+        if(k=="ambientGroundHideFlight")return lm_world3d::ambientGroundHideFlight;
+        if(k=="ambientSmoothQuality")return lm_world3d::ambientSmoothQuality;
+        if(k=="ambientFlightAura")return lm_world3d::ambientFlightAura;
+        if(k=="ambientMusicalTrails")return lm_world3d::ambientMusicalTrails.load();
+        if(k=="ambientTrailCount")return lm_world3d::ambientTrailCount.load();
+        if(k=="ambientTrailRadius")return lm_world3d::ambientTrailRadius.load();
+        if(k=="ambientTrailLength")return lm_world3d::ambientTrailLength.load();
+        if(k=="ambientTrailSize")return lm_world3d::ambientTrailSize.load();
+        if(k=="ambientTrailSpeed")return lm_world3d::ambientTrailSpeed.load();
+        if(k=="ambientTrailIntensity")return lm_world3d::ambientTrailIntensity.load();
+        if(k=="ambientTrails")return lm_world3d::ambientTrails;
+        if(k=="ambientDensity")return lm_world3d::ambientDensity;
+        if(k=="ambientRadius")return lm_world3d::ambientRadius;
+        if(k=="ambientAuroraMode")return lm_world3d::ambientAuroraMode;
+        if(k=="ambientRealAuroraIntensity")return lm_world3d::ambientRealAuroraIntensity;
+        if(k=="ambientRealAuroraThickness")return lm_world3d::ambientRealAuroraThickness;
+        if(k=="ambientRealAuroraLength")return lm_world3d::ambientRealAuroraLength;
+        if(k=="ambientRealAuroraWidth")return lm_world3d::ambientRealAuroraWidth;
+        if(k=="ambientRealAuroraSpeed")return lm_world3d::ambientRealAuroraSpeed;
+        if(k=="ambientRealAuroraWave")return lm_world3d::ambientRealAuroraWave;
+        if(k=="ambientRealAuroraRays")return lm_world3d::ambientRealAuroraRays;
+        if(k=="ambientRealAuroraLayers")return lm_world3d::ambientRealAuroraLayers;
+        if(k=="ambientRealAuroraGlow")return lm_world3d::ambientRealAuroraGlow;
+        if(k=="ambientRealAuroraOpacity")return lm_world3d::ambientRealAuroraOpacity;
+        if(k=="ambientRealAuroraColor")return lm_world3d::ambientRealAuroraColor;
+        if(k=="ambientRealAuroraMusic")return lm_world3d::ambientRealAuroraMusic;
+        if(k=="ambientRealAuroraVolume")return lm_world3d::ambientRealAuroraVolume;
+        if(k=="ambientEnvironmentStable")return lm_world3d::ambientEnvironmentStable;
+        if(k=="ambientDeepSpaceMode")return lm_world3d::ambientDeepSpaceMode;
+        if(k=="ambientMeteorMode")return lm_world3d::ambientMeteorMode;
+        if(k=="ambientAstronomyMode")return lm_world3d::ambientAstronomyMode;
+        if(k=="ambientAstronomyTime")return lm_world3d::ambientAstronomyTime;
+        if(k=="ambientAstronomyLatitude")return lm_world3d::ambientAstronomyLatitude;
+        if(k=="ambientAstronomyLongitude")return lm_world3d::ambientAstronomyLongitude;
+        if(k=="ambientAstronomyMilkyWay")return lm_world3d::ambientAstronomyMilkyWay;
+        if(k=="ambientAstronomyNames")return lm_world3d::ambientAstronomyNames;
+        if(k=="ambientAstronomyLines")return lm_world3d::ambientAstronomyLines;
+        if(k=="ambientAstronomyLineThickness")return lm_world3d::ambientAstronomyLineThickness;
+        if(k=="ambientAstronomyLineOpacity")return lm_world3d::ambientAstronomyLineOpacity;
+        if(k=="ambientAstronomyBrightness")return lm_world3d::ambientAstronomyBrightness;
+        if(k=="ambientRealAuroraSeed")return lm_world3d::ambientRealAuroraSeed;
+        if(k=="ambientRealAuroraDistance")return lm_world3d::ambientRealAuroraDistance;
+        if(k=="ambientRealAuroraAltitude")return lm_world3d::ambientRealAuroraAltitude;
+        if(k=="ambientRealAuroraHeight")return lm_world3d::ambientRealAuroraHeight;
+        if(k=="ambientRealAuroraDensity")return lm_world3d::ambientRealAuroraDensity;
+        if(k=="ambientAuroraRadius")return lm_world3d::ambientAuroraRadius;
+        if(k=="ambientSpread")return lm_world3d::ambientSpread;
+        if(k=="ambientSize")return lm_world3d::ambientSize;
+        if(k=="ambientGroundRadius")return lm_world3d::ambientGroundRadius;
+        if(k=="resonanceEnabled")return lyra_music_signal::resonanceEnabled.load();
+        if(k=="resonanceMode")return lyra_music_signal::resonanceMode.load();
+        if(k=="resonanceSensitivity")return lyra_music_signal::resonanceSensitivity.load();
+        if(k=="resonanceIntensity")return lyra_music_signal::resonanceIntensity.load();
+        if(k=="resonanceSmoothing")return lyra_music_signal::resonanceSmoothing.load();
+        if(k=="resonanceBalance")return lyra_music_signal::resonanceBalance.load();
+        if(k=="ambientReactivity")return lm_world3d::ambientReactivity;
+        if(k=="ambientMusicMode")return lm_world3d::ambientMusicMode.load();
+        if(k=="ambientAtmosphereDirector")return lm_world3d::ambientAtmosphereDirector.load();
+        if(k=="ambientAtmosphereStrength")return lm_world3d::ambientAtmosphereStrength.load();
+        if(k=="ambientBeatWaves")return lm_world3d::ambientBeatWaves.load();
+        if(k=="ambientMusicStrength")return lm_world3d::ambientMusicStrength.load();
+        if(k=="ambientMusicSensitivity")return lm_world3d::ambientMusicSensitivity.load();
+        if(k=="ambientMusicSmoothing")return lm_world3d::ambientMusicSmoothing.load();
+        if(k=="ambientMusicAurora")return lm_world3d::ambientMusicEffect[0].load();
+        if(k=="ambientMusicNebula")return lm_world3d::ambientMusicEffect[1].load();
+        if(k=="ambientMusicMeteor")return lm_world3d::ambientMusicEffect[2].load();
+        if(k=="ambientMusicConstellation")return lm_world3d::ambientMusicEffect[3].load();
+        if(k=="ambientMusicHalo")return lm_world3d::ambientMusicEffect[4].load();
+        if(k=="ambientMusicStream")return lm_world3d::ambientMusicEffect[5].load();
+        if(k=="ambientMusicGround")return lm_world3d::ambientMusicEffect[6].load();
+        if(k=="ambientGlow")return lm_world3d::ambientGlow;
+        if(k=="ambientStars")return lm_world3d::ambientStars;
+        if(k=="ambientPetals")return lm_world3d::ambientPetals;
+        if(k=="ambientFireflies")return lm_world3d::ambientFireflies;
+        if(k=="ambientAurora")return lm_world3d::ambientAurora;
+        if(k=="ambientDust")return lm_world3d::ambientDust;
+        if(k=="ambientAuroraColor")return lm_world3d::ambientEffectColor[0].load();
+        if(k=="ambientNebulaColor")return lm_world3d::ambientEffectColor[1].load();
+        if(k=="ambientMeteorColor")return lm_world3d::ambientEffectColor[2].load();
+        if(k=="ambientConstellationColor")return lm_world3d::ambientEffectColor[3].load();
+        if(k=="ambientHaloColor")return lm_world3d::ambientEffectColor[4].load();
+        if(k=="ambientStreamColor")return lm_world3d::ambientEffectColor[5].load();
+        if(k=="ambientGroundColor")return lm_world3d::ambientEffectColor[6].load();
+        if(k=="ambientColorMode")return lm_world3d::ambientColorMode;
+        if(k=="ambientVibrancy")return lm_world3d::ambientVibrancy;
+        if(k=="ambientSaturation")return lm_world3d::ambientSaturation;
+        if(k=="ambientBrightness")return lm_world3d::ambientBrightness;
+        if(k=="ambientAuroraHeight")return lm_world3d::ambientAuroraHeight;
+        if(k=="ambientAuroraSpeed")return lm_world3d::ambientAuroraSpeed;
+        if(k=="ambientAuroraBrightness")return lm_world3d::ambientAuroraBrightness;
+        if(k=="ambientAuroraLayers")return lm_world3d::ambientAuroraLayers;
+        if(k=="ambientNebula")return lm_world3d::ambientNebula;
+        if(k=="ambientMeteor")return lm_world3d::ambientMeteor;
+        if(k=="ambientConstellation")return lm_world3d::ambientConstellation;
+        if(k=="ambientHaloMode")return lm_world3d::ambientHaloMode.load();
+        if(k=="ambientHaloLayers")return lm_world3d::ambientHaloLayers.load();
+        if(k=="ambientHaloWidth")return lm_world3d::ambientHaloWidth.load();
+        if(k=="ambientStreamMode")return lm_world3d::ambientStreamMode.load();
+        if(k=="ambientStreamLayers")return lm_world3d::ambientStreamLayers.load();
+        if(k=="ambientStreamWidth")return lm_world3d::ambientStreamWidth.load();
+        if(k=="ambientHalo")return lm_world3d::ambientHalo;
+        if(k=="ambientStream")return lm_world3d::ambientStream;
+        if(k=="ambientSkyAltitude")return lm_world3d::ambientSkyAltitude;
+        if(k=="ambientSkyEnvironment")return lm_world3d::ambientSkyEnvironment;
+        if(k=="ambientLivingWind")return lm_world3d::ambientLivingWind.load();
+        if(k=="ambientLivingAdaptive")return lm_world3d::ambientLivingAdaptive.load();
+        if(k=="ambientFireflyIntensity")return lm_world3d::ambientFireflyIntensity.load();
+        if(k=="ambientPetalIntensity")return lm_world3d::ambientPetalIntensity.load();
+        if(k=="ambientStardustIntensity")return lm_world3d::ambientStardustIntensity.load();
+        if(k=="ambientSpiritIntensity")return lm_world3d::ambientSpiritIntensity.load();
+        if(k=="ambientSpiritLights")return lm_world3d::ambientSpiritLights.load();
+        if(k=="ambientParticleSpeed")return lm_world3d::ambientParticleSpeed;
+        if(k=="ambientParticleLifetime")return lm_world3d::ambientParticleLifetime;
+        if(k=="ambientNebulaMix")return lm_world3d::ambientEffectMix[0];
+        if(k=="ambientNebulaSpeed")return lm_world3d::ambientEffectSpeed[0];
+        if(k=="ambientNebulaDensity")return lm_world3d::ambientEffectDensity[0];
+        if(k=="ambientMeteorMix")return lm_world3d::ambientEffectMix[1];
+        if(k=="ambientMeteorSpeed")return lm_world3d::ambientEffectSpeed[1];
+        if(k=="ambientMeteorDensity")return lm_world3d::ambientEffectDensity[1];
+        if(k=="ambientConstellationMix")return lm_world3d::ambientEffectMix[2];
+        if(k=="ambientConstellationSpeed")return lm_world3d::ambientEffectSpeed[2];
+        if(k=="ambientConstellationDensity")return lm_world3d::ambientEffectDensity[2];
+        if(k=="ambientHaloMix")return lm_world3d::ambientEffectMix[3];
+        if(k=="ambientHaloSpeed")return lm_world3d::ambientEffectSpeed[3];
+        if(k=="ambientHaloDensity")return lm_world3d::ambientEffectDensity[3];
+        if(k=="ambientStreamMix")return lm_world3d::ambientEffectMix[4];
+        if(k=="ambientStreamSpeed")return lm_world3d::ambientEffectSpeed[4];
+        if(k=="ambientStreamDensity")return lm_world3d::ambientEffectDensity[4];
+        if(k=="ambientCelestialIntensity")return lm_world3d::ambientCelestialIntensity;
+        if(k=="ambientAuroraAltitude")return lm_world3d::ambientAuroraAltitude;
+        if(k=="ambientNebulaDepth")return lm_world3d::ambientNebulaDepth;
+        if(k=="ambientNebulaHeight")return lm_world3d::ambientNebulaHeight;
+        if(k=="ambientNebulaRadius")return lm_world3d::ambientNebulaRadius;
+        if(k=="ambientNebulaSize")return lm_world3d::ambientNebulaSize;
+        if(k=="ambientMeteorHeight")return lm_world3d::ambientMeteorHeight;
+        if(k=="ambientMeteorRadius")return lm_world3d::ambientMeteorRadius;
+        if(k=="ambientMeteorSize")return lm_world3d::ambientMeteorSize;
+        if(k=="ambientConstellationHeight")return lm_world3d::ambientConstellationHeight;
+        if(k=="ambientConstellationRadius")return lm_world3d::ambientConstellationRadius;
+        if(k=="ambientConstellationSize")return lm_world3d::ambientConstellationSize;
+        if(k=="ambientHaloHeight")return lm_world3d::ambientHaloHeight;
+        if(k=="ambientHaloRadius")return lm_world3d::ambientHaloRadius;
+        if(k=="ambientHaloSize")return lm_world3d::ambientHaloSize;
+        if(k=="ambientStreamHeight")return lm_world3d::ambientStreamHeight;
+        if(k=="ambientStreamRadius")return lm_world3d::ambientStreamRadius;
+        if(k=="ambientStreamSize")return lm_world3d::ambientStreamSize;
+        if(k=="lyricEnvironment")return lm_world3d::lyricEnvironment;
+        if(k=="lyricLayoutMode")return lm_world3d::lyricLayoutMode;
+        if(k=="lyricTrackingMode")return lm_world3d::lyricTrackingMode;
+        if(k=="lyricSpacing")return lm_world3d::lyricSpacing;
+        if(k=="lyricTrackingSmoothness")return lm_world3d::lyricTrackingSmoothness;
+        if(k=="lyricAntiOverlap")return lm_world3d::lyricAntiOverlap;
+        if(k=="lyricSmartDepth")return lm_world3d::lyricSmartDepth;
+        if(k=="lyricFxColorMode")return lm_world3d::lyricFxColorMode;
+        if(k=="lyricFxDirection")return lm_world3d::lyricFxDirection;
+        if(k=="lyricFxSpeed")return lm_world3d::lyricFxSpeed;
+        if(k=="lyricFxColorA")return lm_world3d::lyricFxColorA;
+        if(k=="lyricFxColorB")return lm_world3d::lyricFxColorB;
+        if(k=="lyricFxSmoothColor")return lm_world3d::lyricFxSmoothColor;
+        if(k=="lyricFxGlow")return lm_world3d::lyricFxGlow;
+        if(k=="lyricFxSplit")return lm_world3d::lyricFxSplit;
+        if(k=="lyricFxParticles")return lm_world3d::lyricFxParticles;
+        if(k=="lyricFxTrail")return lm_world3d::lyricFxTrail;
+        if(k=="lyricFxIntensity")return lm_world3d::lyricFxIntensity;
+        if(k=="lyricFxQuality")return lm_world3d::lyricFxQuality;
+        if(k=="lyricPalette")return lm_world3d::lyricPalette;
+        if(k=="worldTextScript")return worldTextScript_;
+        if(k=="hudSize")return hudSize_;
+        if(k=="hudX")return hudX_;
+        if(k=="hudY")return hudY_;
+        if(k=="hudTheme")return hudTheme_;
+        return row.low;
+    }
+    bool touch(const pl::input::TouchEvent& e){
+        const bool cinematicTap=enabled_&&(e.action==0||e.action==5)&&lyra_camera::hideHud();
+        if(enabled_&&(e.action==0||e.action==5))lyra_camera::activity();
+        if(cinematicTap)return false; // do not activate a hidden music HUD
+        if(!enabled_||webVisible_||webStopping_)return false;
+        // The primary music panel is always the proven preloader renderer.
+        // Gameface/OreUI probing remains diagnostic and can never steal HUD taps.
+        constexpr bool native=false;
+        UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
+        reserveHudLyricSpace(l,hudLyrics_&&!hudLyricFree_,hudLyricPosition_);
+        if(!l.ok())return false;
+        bool opened,hud,settingsOpen,lyricsEnabled;int settingsPage;
+        {std::lock_guard lock(mu_);opened=open_;hud=hud_;
+            settingsOpen=settingsOpen_;settingsPage=settingsPage_;lyricsEnabled=lyricsOn_;}
+        if(modernMenu_&&opened)return false;
+        // Native Ore UI owns all full-panel input, but the original HUD stays
+        // as its launcher. A short HUD tap changes the shared open state; the
+        // next Gameface publish morphs the new panel open. No legacy panel is
+        // allowed to capture touches while the native panel is visible.
+        if(native){
+            if(opened)return false;
+            if(e.action==0||e.action==5){
+                if(hud&&l.mini.contains(e.x,e.y)){
+                    std::lock_guard lock(mu_);hudGesturePointers_.insert(e.pointerId);
+                    pointerStartX_[e.pointerId]=e.x;pointerStartY_[e.pointerId]=e.y;
+                    pointerDragged_.erase(e.pointerId);
+                }
+                return false;
+            }
+            bool tracked=false;
+            {std::lock_guard lock(mu_);tracked=hudGesturePointers_.contains(e.pointerId);}
+            if(!tracked)return false;
+            if(e.action==2){
+                std::lock_guard lock(mu_);
+                const float sx=pointerStartX_.contains(e.pointerId)?pointerStartX_[e.pointerId]:e.x;
+                const float sy=pointerStartY_.contains(e.pointerId)?pointerStartY_[e.pointerId]:e.y;
+                if(std::hypot(e.x-sx,e.y-sy)>7.f*l.s)pointerDragged_.insert(e.pointerId);
+                return false;
+            }
+            if(e.action==3){
+                std::lock_guard lock(mu_);hudGesturePointers_.erase(e.pointerId);
+                pointerStartX_.erase(e.pointerId);pointerStartY_.erase(e.pointerId);
+                pointerDragged_.erase(e.pointerId);return false;
+            }
+            if(e.action==1||e.action==6){
+                bool moved=false;
+                {std::lock_guard lock(mu_);hudGesturePointers_.erase(e.pointerId);
+                    moved=pointerDragged_.erase(e.pointerId)>0;
+                    pointerStartX_.erase(e.pointerId);pointerStartY_.erase(e.pointerId);
+                    if(!moved&&hud&&l.mini.contains(e.x,e.y)){
+                        open_=true;settingsOpen_=false;typing_=false;
+                        panelToggled_=std::chrono::steady_clock::now();
+                    }}
+                if(!moved&&hud&&l.mini.contains(e.x,e.y)){
+                    __android_log_print(ANDROID_LOG_INFO,"LeviMusicOreUI","Legacy HUD requested native music menu");
+                    lm_oreui::probe::requestOpen();
+                    paint();return true;
+                }
+                return false;
+            }
+            return false;
+        }
+        const Rect hiddenLyricTarget=hudLyricFree_?Rect{std::clamp(l.w*hudLyricX_.load()*.01f-110*l.s,0.f,std::max(0.f,l.w-220*l.s)),std::clamp(l.h*hudLyricY_.load()*.01f-24*l.s,0.f,std::max(0.f,l.h-48*l.s)),220*l.s,48*l.s}:hudLyricTouchArea(l,hudLyricPosition_);
+        const bool hiddenHudTarget=!hud&&lyricsEnabled&&hudLyrics_;
+        // Android actions: DOWN=0, UP=1, MOVE=2, CANCEL=3,
+        // POINTER_DOWN=5 and POINTER_UP=6. Only pointers that started on our
+        // UI are consumed. A joystick pointer that predates opening the menu
+        // must still reach Minecraft on UP/CANCEL so movement cannot stick.
+        if(e.action==0||e.action==5){
+            // A closed compact HUD is a gesture target, not an eagerly
+            // captured button. Passing DOWN/MOVE through lets LeviLauncher's
+            // Customize Controls overlay own a drag; a short release still
+            // opens the music menu during normal play.
+            if(!opened&&hud&&l.mini.contains(e.x,e.y)){
+                std::lock_guard lock(mu_);hudGesturePointers_.insert(e.pointerId);
+                pointerStartX_[e.pointerId]=e.x;pointerStartY_[e.pointerId]=e.y;
+                pointerDragged_.erase(e.pointerId);return false;
+            }
+            const bool capture=opened||
+                (hiddenHudTarget&&hiddenLyricTarget.contains(e.x,e.y));
+            if(capture){std::lock_guard lock(mu_);menuPointers_.insert(e.pointerId);
+                pointerStartY_[e.pointerId]=e.y;
+                const bool playerLyrics=false; // Lyrics scrolling now belongs to its dedicated tab.
+                if(playerLyrics)lyricPointers_.insert(e.pointerId);
+                pointerStartPage_[e.pointerId]=settingsOpen_?settingsScroll_:
+                    playerLyrics?playerLyricOffset_:page_;
+                pointerDragged_.erase(e.pointerId);}
+            return capture;
+        }
+        bool hudGesture=false;
+        {std::lock_guard lock(mu_);hudGesture=hudGesturePointers_.contains(e.pointerId);}
+        if(hudGesture){
+            if(e.action==2){
+                std::lock_guard lock(mu_);
+                const float sx=pointerStartX_.contains(e.pointerId)?pointerStartX_[e.pointerId]:e.x;
+                const float sy=pointerStartY_.contains(e.pointerId)?pointerStartY_[e.pointerId]:e.y;
+                if(std::hypot(e.x-sx,e.y-sy)>7.f*l.s)pointerDragged_.insert(e.pointerId);
+                return false;
+            }
+            if(e.action==3){
+                std::lock_guard lock(mu_);hudGesturePointers_.erase(e.pointerId);
+                pointerStartX_.erase(e.pointerId);pointerStartY_.erase(e.pointerId);
+                pointerDragged_.erase(e.pointerId);return false;
+            }
+            if(e.action==1||e.action==6){
+                bool moved=false;
+                {std::lock_guard lock(mu_);hudGesturePointers_.erase(e.pointerId);
+                    moved=pointerDragged_.erase(e.pointerId)>0;
+                    pointerStartX_.erase(e.pointerId);pointerStartY_.erase(e.pointerId);}
+                if(moved)return false;
+                if(hud&&l.mini.contains(e.x,e.y)){
+                    {std::lock_guard lock(mu_);open_=true;
+                        panelToggled_=std::chrono::steady_clock::now();}
+                    paint();return true;
+                }
+                return false;
+            }
+            return false;
+        }
+        bool captured=false;
+        {std::lock_guard lock(mu_);captured=menuPointers_.contains(e.pointerId);}
+        if(!captured)return false;
+        if(e.action==2){
+            bool changed=false;
+            bool lyricDrag=false;
+            {std::lock_guard lock(mu_);lyricDrag=lyricPointers_.contains(e.pointerId);}
+            if(opened&&lyricDrag){
+                std::lock_guard lock(mu_);
+                const float start=pointerStartY_.contains(e.pointerId)?pointerStartY_[e.pointerId]:e.y;
+                const int origin=pointerStartPage_.contains(e.pointerId)?pointerStartPage_[e.pointerId]:0;
+                const float delta=start-e.y;
+                if(std::abs(delta)>8*l.m)pointerDragged_.insert(e.pointerId);
+                int active=-1;
+                for(size_t i=0;i<lyrics_.size();++i){
+                    if(lyrics_[i].ms>elapsed_)break;
+                    active=int(i);
+                }
+                const int low=active<0?0:-active;
+                const int high=active<0?std::max(0,int(lyrics_.size())-1):
+                    std::max(0,int(lyrics_.size())-1-active);
+                const int next=std::clamp(origin+int(std::round(delta/std::max(18.f,30*l.m))),low,high);
+                changed=next!=playerLyricOffset_;playerLyricOffset_=next;
+            }else if(opened){
+                std::lock_guard lock(mu_);
+                const float start=pointerStartY_.contains(e.pointerId)?pointerStartY_[e.pointerId]:e.y;
+                const int origin=pointerStartPage_.contains(e.pointerId)?pointerStartPage_[e.pointerId]:page_;
+                const float delta=start-e.y;
+                if(std::abs(delta)>8*l.s)pointerDragged_.insert(e.pointerId);
+                size_t count=0;
+                if(settingsOpen_){
+                    if(settingsPage_==5)count=keybinds_.size()+2;
+                    else count=static_cast<size_t>(std::count_if(
+                        quickSettings.begin(),quickSettings.end(),[&](const SettingRow& row){
+                            return row.page==settingsPage_&&visibleSettingRow(row);
+                        }));
+                }else count=rightTab_==0?results_.size():rightTab_==1?queueTracks_.size():
+                    rightTab_==2?lyrics_.size():
+                    (libraryMode_==1?classicLibraryLocked().size():results_.size());
+                const int visible=settingsOpen_?7:int(l.rows.size());
+                const int next=lm_hud_layout::listPage(origin+int(std::round(delta/std::max(18.f,34*l.s))),count,size_t(visible));
+                if(settingsOpen_){changed=next!=settingsScroll_;settingsScroll_=next;classicSettingScroll_[size_t(settingsPage_)]=next;}
+                else {changed=next!=page_;page_=next;
+                    if(changed&&rightTab_==2)lyricsAutoScroll_=false;
+                    // Do not replay row-entry animations on every scroll step.
+                    if(rightTab_==0&&catalogMore_&&!catalogBusy_&&!catalogQuery_.empty()&&page_+visible+3>=int(count)&&jobs_.size()<30){queueSearchLocked(catalogQuery_,true);}}
+            }
+            if(changed)paint();return true;
+        }
+        if(e.action==3){std::lock_guard lock(mu_);menuPointers_.erase(e.pointerId);
+            lyricPointers_.erase(e.pointerId);
+            pointerStartY_.erase(e.pointerId);pointerStartPage_.erase(e.pointerId);
+            pointerDragged_.erase(e.pointerId);return true;}
+        if(e.action!=1&&e.action!=6)return true;
+        bool dragged=false,lyricPointer=false;
+        {std::lock_guard lock(mu_);menuPointers_.erase(e.pointerId);
+            lyricPointer=lyricPointers_.erase(e.pointerId)>0;
+            dragged=pointerDragged_.erase(e.pointerId)>0;
+            pointerStartY_.erase(e.pointerId);pointerStartPage_.erase(e.pointerId);}
+        if(dragged)return true;
+        if(lyricPointer){{std::lock_guard lock(mu_);playerLyricOffset_=0;}paint();return true;}
+        if(!opened){
+            if(hud&&l.mini.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);open_=true;panelToggled_=std::chrono::steady_clock::now();}
+                paint();return true;
+            }
+            if(hiddenHudTarget&&hiddenLyricTarget.contains(e.x,e.y)){
+                const auto now=std::chrono::steady_clock::now();
+                const float gap=std::chrono::duration<float>(now-lastHiddenHudTap_).count();
+                lastHiddenHudTap_=now;
+                // The invisible target needs a deliberate double tap so a
+                // single combat/mining touch near the lyrics never opens UI.
+                if(gap>=.08f&&gap<=.48f){
+                    {std::lock_guard lock(mu_);open_=true;panelToggled_=now;}
+                    lastHiddenHudTap_={};paint();
+                }
+                return true;
+            }
+            return false;
+        }
+        if(settingsOpen){
+            if(l.close.contains(e.x,e.y)||!l.outer.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);settingsOpen_=false;cameraResetPage_=-1;bindingAction_=-1;classicExtensionEdit_=-1;typing_=false;}
+                pl::input::hideKeyboard();
+            }else if(canResetSettingsPage(settingsPage)&&settingsResetCamera(l).contains(e.x,e.y)){
+                bool confirmed=false;const auto now=std::chrono::steady_clock::now();
+                {std::lock_guard lock(mu_);confirmed=cameraResetPage_==settingsPage&&now<cameraResetUntil_;
+                    cameraResetPage_=confirmed?-1:settingsPage;cameraResetUntil_=now+std::chrono::seconds(4);}
+                if(confirmed){if(cameraSettingsPage(settingsPage))resetCameraPage(settingsPage);else resetOrdinarySettings({},settingsPage); }
+            }else if(settingsAdvanced(l).contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);settingsOpen_=false;open_=false;
+                    panelToggled_=std::chrono::steady_clock::now();}
+                pl::modmenu::requestOpenMenu();
+            }else{
+                bool category=false;
+                for(int row=0;row<settingsVisibleRows(settingsPage);++row)if(settingsCategoryRow(l,row,settingsPage).contains(e.x,e.y)){
+                    const int page=settingsSidebarPage(settingsPage,row);if(page<0)continue;
+                    {std::lock_guard lock(mu_);classicSettingScroll_[size_t(settingsPage_)]=settingsScroll_;settingsPage_=page;cameraResetPage_=-1;settingsScroll_=classicSettingScroll_[size_t(page)];
+                    classicExtensionEdit_=-1;typing_=false;bindingAction_=-1;bindingPending_=0;contentChanged_=std::chrono::steady_clock::now();}
+                    pl::input::hideKeyboard();
+                    category=true;break;
+                }
+                if(!category){
+                    if(settingsPage==5){
+                        for(int visible=0;visible<7;++visible){
+                            if(!settingsContentRow(l,visible).contains(e.x,e.y))continue;
+                            const int bind=settingsScroll_+visible;
+                            const Rect row=settingsContentRow(l,visible);
+                            if(bind==int(keybinds_.size())||bind==int(keybinds_.size()+1)){
+                                bool confirmed=false;const auto now=std::chrono::steady_clock::now();{std::lock_guard lock(mu_);confirmed=bindingAction_==bind&&now<cameraResetUntil_;bindingAction_=confirmed?-1:bind;cameraResetUntil_=now+std::chrono::seconds(4);}if(confirmed)resetKeys(bind==int(keybinds_.size()));}
+                            else if(bind>=0&&bind<int(keybinds_.size())){
+                                if(e.x>row.x+row.w-35*l.s){assignKey(bind,0,false);}
+                                else if(e.x>row.x+row.w-70*l.s){assignKey(bind,lyra_keys::actions[size_t(bind)].initial,false);}
+                                else {std::lock_guard lock(mu_);bindingAction_=bind;bindingPending_=0;}
+                            }
+                            break;
+                        }
+                    }else{
+                        const int wanted=settingsScroll_;
+                        int categoryIndex=0;
+                        for(const auto& row:quickSettings){
+                            if(row.page!=settingsPage||!visibleSettingRow(row))continue;
+                            if(categoryIndex<wanted){++categoryIndex;continue;}
+                            const int visible=categoryIndex-wanted;
+                            if(visible>=7)break;
+                            const Rect area=settingsContentRow(l,visible);
+                            ++categoryIndex;
+                            if(!area.contains(e.x,e.y))continue;
+                            const std::string_view key=row.key;
+                            if(key.starts_with("extensionRepo")){
+                                if(key=="extensionRepoEdit"){
+                                    std::string url;{std::lock_guard lock(extensionRepoMu_);url=extensionRepoUrl_;}
+                                    {std::lock_guard lock(mu_);classicExtensionEdit_=lyra_extensions::slots;query_=url;typing_=true;info_="Enter HTTPS repository URL";}
+                                    pl::input::showKeyboard();
+                                }else if(key=="extensionRepoTarget")extensionRepoTarget_=(extensionRepoTarget_.load()+1)%lyra_extensions::slots;
+                                else if(key.starts_with("extensionRepoPick")){
+                                    bool ok=installRepositoryEntry(size_t(key.back()-'0'),extensionRepoTarget_.load());
+                                    std::lock_guard lock(mu_);info_=ok?"Extension installed disabled; enable explicitly":"Install failed";
+                                }
+                                break;
+                            }
+                            if(key.starts_with("extension")){
+                                const std::string slot(1,key.back());
+                                if(key.starts_with("extensionEdit")){
+                                    const auto url=remembered(("extensionUrl"+slot).c_str(),"");
+                                    {std::lock_guard lock(mu_);classicExtensionEdit_=slot[0]-'0';query_=url;typing_=true;info_="Enter HTTPS URL; press Enter to save disabled";}
+                                    pl::input::showKeyboard();
+                                }else if(key.starts_with("extensionToggle")){
+                                    const bool on=quickValue(row)!=0;
+                                    if(!extensionCommand("extensionEnable",slot,on?"false":"true")){std::lock_guard lock(mu_);info_="Set URL first or disable another source (max 3 active)";}
+                                }else if(key.starts_with("extensionStream")){
+                                    const bool on=quickValue(row)!=0;
+                                    const bool ok=extensionCommand("extensionStream",slot,on?"false":"true");
+                                    std::lock_guard lock(mu_);info_=ok?(on?"External audio disabled":"External audio allowed for this source"):"Enable catalog source first";
+                                }else if(key.starts_with("extensionProbe")){
+                                    if(!extensionCommand("extensionProbe",slot,"")){std::lock_guard lock(mu_);info_="Set source URL or wait for current check";}
+                                }else if(key.starts_with("extensionPriority"))extensionCommand("extensionPriority",slot,std::to_string(quickValue(row)%lyra_extensions::slots+1));
+                                else if(key.starts_with("extensionDelete"))extensionCommand("extensionRemove",slot,"");
+                                break;
+                            }
+                            const int old=quickValue(row);int value=old;
+                            if(std::string_view(row.key)=="menuRenderer")value=1-old;
+                            else if(row.toggle)value=1-old;
+                            else if(e.x>area.x+area.w-36*l.s)value=old+1;
+                            else if(e.x>area.x+area.w-76*l.s)value=old-1;
+                            else if(e.x>area.x+area.w*.52f)
+                                value=row.low+int(std::round((row.high-row.low)*
+                                    std::clamp((e.x-(area.x+area.w*.52f))/
+                                               (area.w*.48f-80*l.s),0.f,1.f)));
+                            value=std::clamp(value,row.low,row.high);
+                            if(value!=old)setConfig(row.key,std::to_string(value));
+                            break;
+                        }
+                    }
+                }
+            }
+            paint();return true;
+        }
+        if(l.close.contains(e.x,e.y)||!l.outer.contains(e.x,e.y)){
+            {std::lock_guard lock(mu_);open_=false;typing_=false;panelToggled_=std::chrono::steady_clock::now();}
+            pl::input::hideKeyboard();
+        }else if(l.settings.contains(e.x,e.y)){
+            {std::lock_guard lock(mu_);settingsOpen_=true;cameraResetPage_=-1;
+                typing_=false;contentChanged_=std::chrono::steady_clock::now();}
+            pl::input::hideKeyboard();
+        }else if(l.pair.contains(e.x,e.y)){addJob(Action::Radio);
+        }else if(l.tabSearch.contains(e.x,e.y)){
+            {std::lock_guard lock(mu_);
+                rightTab_=0;libraryMode_=0;results_=searchCache_;page_=0;selected_=-1;typing_=false;
+                contentChanged_=std::chrono::steady_clock::now();
+            }
+            pl::input::hideKeyboard();
+        }else if(l.tabQueue.contains(e.x,e.y)){
+            {std::lock_guard lock(mu_);
+                rightTab_=1;libraryMode_=3;page_=0;selected_=-1;typing_=false;
+                contentChanged_=std::chrono::steady_clock::now();
+            }
+            pl::input::hideKeyboard();
+            if(useBridge_)addJob(Action::QueueRefresh);
+        }else if(l.tabLyrics.contains(e.x,e.y)){
+            {std::lock_guard lock(mu_);
+                rightTab_=2;page_=0;selected_=-1;typing_=false;
+                lyricsAutoScroll_=true;
+                contentChanged_=std::chrono::steady_clock::now();
+                int active=0;
+                active=int(std::upper_bound(lyrics_.begin(),lyrics_.end(),elapsed_,[](int t,const Lyric& l){return t<l.ms;})-lyrics_.begin())-1;
+                page_=lm_hud_layout::followPage(active,lyrics_.size(),l.rows.size());
+            }
+            pl::input::hideKeyboard();
+        }else if(l.tabPlaylist.contains(e.x,e.y)){
+            {std::lock_guard lock(mu_);
+                rightTab_=3;libraryMode_=1;page_=0;selected_=-1;typing_=false;localFolder_.clear();query_.clear();librarySearchTyping_=false;resetClassicBulkLocked();
+                contentChanged_=std::chrono::steady_clock::now();
+            }
+            pl::input::hideKeyboard();
+            addJob(Action::PlaylistList);
+        }else if(l.prev.contains(e.x,e.y))addJob(Action::Previous);
+        else if(l.play.contains(e.x,e.y))addJob(Action::PlayPause);
+        else if(l.next.contains(e.x,e.y))addJob(Action::Next);
+        else if(l.repeat.contains(e.x,e.y))addJob(Action::RepeatCycle);
+        else if(l.shuffle.contains(e.x,e.y))addJob(Action::ShuffleToggle);
+        else if(l.seek.contains(e.x,e.y)){
+            int duration;
+            {std::lock_guard lock(mu_);duration=total_;}
+            if(duration>0){
+                float ratio=std::clamp((e.x-l.seek.x)/l.seek.w,0.f,1.f);
+                seekTo(static_cast<int>(duration*ratio));
+            }
+        }else{
+            int tab,mode;bool lyricsAuto,bulk=false;
+            {std::lock_guard lock(mu_);tab=rightTab_;mode=libraryMode_;lyricsAuto=lyricsAutoScroll_;
+                if(classicBulkScope_!=bulkScopeLocked())resetClassicBulkLocked();bulk=classicBulk_;}
+            bool bulkZone=tab==0||(tab==3&&mode==2);
+            bool bulkHandled=false;
+            if(bulkZone){
+                std::lock_guard lock(mu_);
+                bool removable=tab==3&&!libraryReadOnly(activePlaylist_)&&activePlaylist_!="Offline";
+                int count=bulk?(removable?5:4):1;
+                for(int i=0;i<count;++i)if(classicBulkButton(l,i,count).contains(e.x,e.y)){
+                    bulkHandled=true;
+                    if(!bulk){classicBulk_=true;classicBulkScope_=bulkScopeLocked();classicBulkIds_.clear();}
+                    else if(i==0){if(classicBulkIds_.size()==results_.size())classicBulkIds_.clear();else{classicBulkIds_.clear();for(const auto& t:results_)if(!t.id.empty()&&!catalogEntity(t.id))classicBulkIds_.insert(t.id);}}
+                    else if(i==count-1)resetClassicBulkLocked();
+                    else if(!classicBulkIds_.empty()&&jobs_.size()<30){
+                        const std::string op=i==1?"download":i==2?"favorite":"remove";std::string input=op;
+                        for(const auto& t:results_)if(classicBulkIds_.contains(t.id)){input+='\n';input+=t.id;}
+                        if(input.size()>op.size()){jobs_.push_back({Action::BatchManage,std::move(input),-1,activePlaylist_});cv_.notify_one();}
+                        resetClassicBulkLocked();
+                    }
+                    break;
+                }
+            }
+            if(bulkHandled){}
+            else if(tab==1&&e.y>l.right.y+48*l.s&&e.y<l.right.y+73*l.s&&e.x>l.right.x+l.right.w-95*l.s){addJob(Action::QueueEdit,"clear\n");}
+            else if(tab==0&&Rect{l.right.x+10*l.s,l.right.y+74*l.s,95*l.s,25*l.s}.contains(e.x,e.y)){
+                classicSearchCategory_=(classicSearchCategory_.load()+1)%5;
+                std::string q;{std::lock_guard lock(mu_);q=query_;if(q.empty()&&catalogQuery_.starts_with("@cat:")){auto colon=catalogQuery_.find(':',5);if(colon!=std::string::npos)q=catalogQuery_.substr(colon+1);}else if(q.empty()&&!catalogQuery_.starts_with("@"))q=catalogQuery_;}
+                if(!q.empty())addJob(Action::Search,q);
+            }else if(tab==0&&Rect{l.right.x+109*l.s,l.right.y+74*l.s,l.right.w-119*l.s,25*l.s}.contains(e.x,e.y)){
+                std::string q,action;{std::lock_guard lock(mu_);if(catalogQuery_.starts_with("@browse:"))action=e.x>l.right.x+l.right.w*.75f?"shuffle":"all";else if(hintQuery_==query_)q=hintFirst_;if(!q.empty()){query_=q;typing_=false;}}
+                if(!action.empty())addJob(Action::PlayCollection,action);else if(!q.empty()){pl::input::hideKeyboard();addJob(Action::Search,q);}
+            }else if(tab==0 && l.searchBox.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);if(!typing_)query_.clear();typing_=true;resetClassicBulkLocked();}
+                pl::input::showKeyboard();
+            }else if(tab==0 && l.searchGo.contains(e.x,e.y)){
+                std::string q;
+                {std::lock_guard lock(mu_);q=query_;typing_=false;page_=0;}
+                pl::input::hideKeyboard();
+                addJob(Action::Search,q);
+            }else if(tab==3 && l.searchBox.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);if(!librarySearchTyping_)query_.clear();librarySearchTyping_=true;typing_=true;renameTarget_.clear();resetClassicBulkLocked();}
+                pl::input::showKeyboard();
+            }else if(tab==3 && l.searchGo.contains(e.x,e.y)){
+                std::string q;{std::lock_guard lock(mu_);if(librarySearchTyping_)q=query_;typing_=false;}
+                pl::input::hideKeyboard();if(!q.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+q);
+            }else if(tab==3 && mode==2 && l.savedCreate.contains(e.x,e.y)){
+                std::string name;{std::lock_guard lock(mu_);name=activePlaylist_;librarySortMode_=(librarySortMode_.load()+1)%4;page_=0;selected_=-1;}
+                if(!name.empty())addJob(Action::PlaylistOpen,name);
+            }else if(tab==3 && mode==2 && l.savedInput.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);libraryMode_=1;page_=0;selected_=-1;typing_=false;query_.clear();librarySearchTyping_=false;resetClassicBulkLocked();}
+                pl::input::hideKeyboard();
+            }else if(tab==3 && mode==1 && l.savedInput.contains(e.x,e.y)){
+                {std::lock_guard lock(mu_);if(!localFolder_.empty()&&localFolder_!="@playlists")return true;query_.clear();typing_=true;librarySearchTyping_=false;}
+                pl::input::showKeyboard();
+            }else if(tab==3 && mode==1 && l.savedCreate.contains(e.x,e.y)){
+                std::string name;
+                {std::lock_guard lock(mu_);if((!localFolder_.empty()&&localFolder_!="@playlists"&&renameTarget_.empty())||librarySearchTyping_)return true;name=query_;typing_=false;}
+                pl::input::hideKeyboard();
+                std::string old;
+                {std::lock_guard lock(mu_);old=renameTarget_;renameTarget_.clear();}
+                addJob(old.empty()?Action::PlaylistCreate:Action::PlaylistRename,
+                    old.empty()?name:old+"\n"+name);
+            }else if(tab==2 && !lyricsAuto && l.lyricsFollow.contains(e.x,e.y)){
+                std::lock_guard lock(mu_);
+                lyricsAutoScroll_=true;
+                int active=0;
+                active=int(std::upper_bound(lyrics_.begin(),lyrics_.end(),elapsed_,[](int t,const Lyric& l){return t<l.ms;})-lyrics_.begin())-1;
+                page_=compactUi_?std::max(0,active-2):std::max(0,active-2);
+                contentChanged_=std::chrono::steady_clock::now();
+            }else{
+                int selected=-1;
+                std::string id,name;
+                bool plus=false,minus=false,playlistAdd=false,playlistRemove=false,offlineSave=false,queueUp=false,queueDown=false,saveCollection=false,collectionMenuHandled=false;std::string removeCollectionName;
+                int lyricTarget=-1;
+                bool renamePlaylist=false,deletePlaylist=false,refreshPlaylist=false;
+                {
+                    std::lock_guard lock(mu_);
+                    auto visible=classicLibraryLocked();
+                    for(size_t i=0;i<l.rows.size();i++){
+                        int index=page_+static_cast<int>(i);
+                        const bool inRange=tab==0?index<static_cast<int>(results_.size()):
+                            tab==1?index<static_cast<int>(queueTracks_.size()):
+                            tab==2?index<static_cast<int>(lyrics_.size()):
+                            mode==1?index<static_cast<int>(visible.size()):
+                                    index<static_cast<int>(results_.size());
+                        if(!inRange || !l.rows[i].contains(e.x,e.y))continue;
+                        if(tab!=2)selected_=index;
+                        selected=index;
+                        plus=tab==0 && e.x>l.rows[i].x+l.rows[i].w-42*l.s;
+                        playlistAdd=tab==0 && !plus &&
+                            e.x>l.rows[i].x+l.rows[i].w-83*l.s;
+                        const bool saveOffline=tab==0 && !plus && !playlistAdd &&
+                            e.x>l.rows[i].x+l.rows[i].w-124*l.s;
+                        minus=tab==1 && index>0 && e.x>l.rows[i].x+l.rows[i].w-42*l.s;
+                        queueDown=tab==1&&index>0&&!minus&&e.x>l.rows[i].x+l.rows[i].w-83*l.s;
+                        queueUp=tab==1&&index>0&&!minus&&!queueDown&&e.x>l.rows[i].x+l.rows[i].w-124*l.s;
+                        playlistRemove=tab==3 && mode==2 && !libraryReadOnly(activePlaylist_) &&
+                            e.x>l.rows[i].x+l.rows[i].w-42*l.s;
+                        if(tab==0){id=results_[static_cast<size_t>(index)].id;
+                            if(saveOffline)offlineSave=true;if(catalogEntity(id)){
+                                if(plus&&saveableCatalogEntity(id)){
+                                    collectionMenuHandled=true;
+                                    if(classicCollectionMenu_==id){removeCollectionName=savedCollectionName("@browse:"+id.substr(7));saveCollection=removeCollectionName.empty();classicCollectionMenu_.clear();}
+                                    else classicCollectionMenu_=id;
+                                }else classicCollectionMenu_.clear();
+                                plus=false;playlistAdd=false;offlineSave=false;
+                            }else classicCollectionMenu_.clear();}
+                        else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
+                        else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
+                        else if(mode==1)name=visible[static_cast<size_t>(index)];
+                        if(tab==3&&mode==1&&name!="Offline"&&!libraryReadOnly(name)&&!name.starts_with(LocalFolderPrefix)&&name!="@back"){
+                            deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
+                            renamePlaylist=!deletePlaylist&&e.x>l.rows[i].x+l.rows[i].w-70*l.s;
+                            refreshPlaylist=!deletePlaylist&&!renamePlaylist&&e.x>l.rows[i].x+l.rows[i].w-105*l.s&&hasCollectionMetadata(name);
+                        }
+                        else if(mode==2)id=results_[static_cast<size_t>(index)].id;
+                        break;
+                    }
+                }
+                if(selected>=0){
+                    if(bulkZone&&bulk&&!id.empty()&&!catalogEntity(id)){std::lock_guard lock(mu_);if(classicBulk_&&classicBulkScope_==bulkScopeLocked()){if(classicBulkIds_.contains(id))classicBulkIds_.erase(id);else classicBulkIds_.insert(id);}}
+                    else if(tab==0&&collectionMenuHandled){if(saveCollection)addJob(Action::SaveCollection,id);else if(!removeCollectionName.empty())addJob(Action::PlaylistDelete,removeCollectionName);}
+                    else if(tab==0)addJob(plus?Action::QueueAdd:
+                                      playlistAdd?Action::PlaylistAdd:
+                                      offlineSave?Action::OfflineSave:Action::Select,id);
+                    else if(tab==1){if(queueUp||queueDown)addJob(Action::QueueEdit,std::string(queueUp?"up\n":"down\n")+id);else addJob(minus?Action::QueueRemove:Action::QueuePlay,id);}
+                    else if(lyricTarget>=0){
+                        if(lyricTarget<=24*60*60*1000){
+                            {std::lock_guard lock(mu_);lyricsAutoScroll_=true;}
+                            seekTo(lyricTarget);
+                        }
+                    }
+                    else if(mode==1){
+                        if(name=="@back"||name.starts_with(LocalFolderPrefix)){
+                            std::lock_guard lock(mu_);
+                            if(name=="@back"){
+                                auto cut=localFolder_.rfind('/');
+                                localFolder_=localFolder_=="Local Storage"?"@device":cut==std::string::npos?"":localFolder_.substr(0,cut);
+                                while(!localFolder_.empty()&&localFolder_.back()==' ')localFolder_.pop_back();
+                            }else localFolder_=name.substr(LocalFolderPrefix.size());
+                            page_=0;selected_=-1;query_.clear();typing_=false;librarySearchTyping_=false;
+                        }else if(refreshPlaylist){
+                            std::lock_guard lock(mu_);queueCollectionRefreshLocked(name);
+                        }else if(renamePlaylist){
+                            {std::lock_guard lock(mu_);renameTarget_=name;query_=name;typing_=true;librarySearchTyping_=false;}
+                            pl::input::showKeyboard();
+                        }else if(deletePlaylist){
+                            bool confirmed=false;
+                            {std::lock_guard lock(mu_);
+                                confirmed=pendingDelete_==name;pendingDelete_=confirmed?"":name;}
+                            if(confirmed)addJob(Action::PlaylistDelete,name);
+                            else update("Tap X again to delete",name,"Playlist removal requires confirmation");
+                        }else addJob(Action::PlaylistOpen,name);
+                    }
+                    else if(mode==2)addJob(playlistRemove?Action::PlaylistRemove:Action::PlaylistPlay,id);
+                }
+            }
+        }
+        paint();
+        return true;
+    }
+    bool input(const pl::input::TextInputEvent& e){
+        if(!enabled_)return false;
+        bool editing=false,submit=false;std::string query;
+        {
+            std::lock_guard lock(mu_);
+            editing=open_&&typing_;
+            if(editing){
+                for(char ch:e.text){
+                    if(ch=='\n'||ch=='\r'){submit=true;break;}
+                    if(query_.size()<2048)query_+=ch;
+                }
+                if(submit)typing_=false;
+                query=query_;
+            }
+        }
+        if(editing){if(submit){
+            pl::input::hideKeyboard();
+            if(finishClassicExtension(query)){paint();return true;}
+            int mode;bool librarySearch;std::string old;
+            {std::lock_guard lock(mu_);mode=libraryMode_;librarySearch=rightTab_==3&&librarySearchTyping_;old=renameTarget_;renameTarget_.clear();}
+            if(librarySearch){if(!query.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+query);}
+            else addJob(mode==1?(old.empty()?Action::PlaylistCreate:Action::PlaylistRename):Action::Search,
+                old.empty()?query:old+"\n"+query);
+        }paint();}
+        return editing;
+    }
+    bool key(const pl::input::KeyEvent& e){
+        constexpr bool native=false;
+        if(!enabled_)return false;
+        if(e.isKeyDown)lyra_camera::activity();
+        int bind=-1,code=e.keyCode;
+        {
+            std::lock_guard lock(mu_);
+            bind=bindingAction_;if(bind>=int(keybinds_.size()))bind=-1;
+            const int m=lyra_keys::modifier(e.keyCode);
+            if(m){
+                if(e.isKeyDown){if(heldModifiers_.empty())loneModifier_=e.keyCode;heldModifiers_.insert(e.keyCode);return bind>=0;}
+                heldModifiers_.erase(e.keyCode);const bool lone=loneModifier_==e.keyCode;loneModifier_=0;
+                if(!lone)return bind>=0;
+                // A lone modifier is dispatched on key-up rather than consuming chord prefixes.
+            }else{
+                if(!e.isKeyDown){const bool was=pressedKeys_.erase(e.keyCode)>0;return was||bind>=0;}
+                loneModifier_=0;for(int held:heldModifiers_)code|=lyra_keys::modifier(held);
+            }
+        }
+        if(bind>=0){
+            bool replace=false,cancel=false,conflict=false;
+            {std::lock_guard lock(mu_);if(e.isKeyDown&&!pressedKeys_.insert(e.keyCode).second)return true;if(e.keyCode==111){bindingAction_=-1;bindingPending_=0;cancel=true;}else{conflict=lyra_keys::conflict(keybinds_,bind,code)>=0;replace=bindingPending_==code;if(!replace)bindingPending_=code;else{bindingAction_=-1;bindingPending_=0;}}}
+            if(!cancel&&replace)assignKey(bind,code,conflict);else paint();
+            return true;
+        }
+        if(webVisible_)return false; // WebView dispatches its own focused keyboard events.
+        bool editing=false,submit=false;std::string query;
+        {
+            std::lock_guard lock(mu_);
+            editing=!native&&open_&&typing_;
+            if(editing&&e.isKeyDown){
+                if(e.keyCode==67&&!query_.empty()){
+                    query_.pop_back();
+                    while(!query_.empty() && (static_cast<unsigned char>(query_.back())&0xC0u)==0x80u)query_.pop_back();
+                }else if(e.keyCode==66){submit=true;typing_=false;}
+                query=query_;
+            }
+        }
+        if(editing&&e.isKeyDown){if(submit){
+            pl::input::hideKeyboard();
+            if(finishClassicExtension(query)){paint();return true;}
+            int mode;bool librarySearch;std::string old;
+            {std::lock_guard lock(mu_);mode=libraryMode_;librarySearch=rightTab_==3&&librarySearchTyping_;old=renameTarget_;renameTarget_.clear();}
+            if(librarySearch){if(!query.empty())addJob(Action::PlaylistOpen,std::string(LibrarySearchPrefix)+query);}
+            else addJob(mode==1?(old.empty()?Action::PlaylistCreate:Action::PlaylistRename):Action::Search,
+                old.empty()?query:old+"\n"+query);
+        }paint();}
+        if(editing)return true;
+        int action=-1;
+        {std::lock_guard lock(mu_);
+            for(size_t i=0;i<keybinds_.size();++i)if(code>0&&keybinds_[i]==code){action=int(i);break;}}
+        if(action>=0&&e.isKeyDown){std::lock_guard lock(mu_);if(!pressedKeys_.insert(e.keyCode).second)return true;}
+        return invokeKey(action);
+    }
+    bool invokeKey(int action){
+        constexpr bool native=false;
+        if(action==0){
+            bool opened;
+            {std::lock_guard lock(mu_);open_=!open_;opened=open_;settingsOpen_=false;
+                rightTab_=0;libraryMode_=0;page_=0;typing_=opened&&!modernMenu_;webSearchWanted_=opened&&modernMenu_;
+                if(opened)query_.clear();panelToggled_=std::chrono::steady_clock::now();}
+            if(opened&&native)lm_oreui::probe::requestOpen();
+            if(opened&&!modernMenu_)pl::input::showKeyboard();else pl::input::hideKeyboard();
+            paint();return true;
+        }
+        if(action==1){
+            {std::lock_guard lock(mu_);open_=true;settingsOpen_=false;rightTab_=0;
+                libraryMode_=0;page_=0;typing_=!modernMenu_;webSearchWanted_.store(modernMenu_.load());query_.clear();
+                panelToggled_=std::chrono::steady_clock::now();}
+            if(!modernMenu_)pl::input::showKeyboard();
+            paint();return true;
+        }
+        if(action==2){addJob(Action::Next);return true;}
+        if(action==3){addJob(Action::Previous);return true;}
+        if(action==4){addJob(Action::PlayPause);return true;}
+        if(action==5){addJob(Action::Stop);return true;}
+        if(action==6){addJob(Action::RepeatCycle);return true;}
+        if(action==7){addJob(Action::ShuffleToggle);return true;}
+        if(action==8||action==9){
+            {std::lock_guard lock(mu_);volume_=std::clamp(volume_+(action==8?5:-5),0,100);}
+            addJob(Action::SetVolume);paint();return true;
+        }
+        if(action==10){setConfig("lyrics",lyricsOn_?"false":"true");return true;}
+        if(action==11){setConfig("hud",hud_?"false":"true");return true;}
+        if(action==12){int v;{std::lock_guard lock(mu_);if(volume_>0){mutedVolume_=volume_;v=0;}else v=mutedVolume_;}setConfig("volume",std::to_string(v));return true;}
+        if(action==13||action==14){int v;{std::lock_guard lock(mu_);v=elapsed_+(action==13?10000:-10000);}seekTo(v);return true;}
+        if(action>=15&&action<=17){ {std::lock_guard lock(mu_);if(modernMenu_)webKeyNavigation_=action;open_=true;typing_=false;settingsOpen_=action==15;rightTab_=action==16?1:action==17?3:0;libraryMode_=action==17?1:0;page_=0;webSearchWanted_=false;}pl::input::hideKeyboard();paint();return true;}
+        if(action==19){{std::lock_guard lock(mu_);open_=false;typing_=false;settingsOpen_=false;webSearchWanted_=false;}pl::input::hideKeyboard();paint();return true;}
+        const char* setting=nullptr;
+        switch(action){
+          case 18:setting="hudTheme";break;
+          case 20:setting="worldLyrics3D";break;case 21:setting="hudLyrics";break;case 22:setting="romanizeLyrics";break;case 23:setting="lyricFxGlow";break;case 24:setting="lyricExpressiveWords";break;case 25:setting="lyricFxTrail";break;case 26:setting="lyricAnimationStyle";break;
+          case 27:setting="ambientEnvironment";break;case 28:setting="ambientGround";break;case 29:setting="holoEnabled";break;case 30:setting="ambientAurora";break;case 31:setting="ambientNebula";break;case 32:setting="ambientMeteor";break;case 33:setting="ambientHalo";break;case 34:setting="ambientStream";break;case 35:setting="ambientSpiritLights";break;case 36:setting="resonanceEnabled";break;
+          case 37:setting="cineEnabled";break;case 38:setting="cineManual";break;case 39:setting="cineBars";break;case 40:setting="cineLyrics";break;case 41:setting="cineRoll";break;case 42:setting="cineAudioAware";break;case 43:setting="cineTrackTransition";break;
+          case 44:setting="immersiveSound";break;case 45:setting="crossfade";break;case 46:setting="normalization";break;case 47:setting="eqPreset";break;
+        }
+        if(!setting)return false;
+        if(std::string_view(setting).starts_with("cine")&&!lyra_camera::compatible())return false;
+        for(const auto& row:quickSettings)if(std::string_view(row.key)==setting){int old=quickValue(row);setConfig(setting,row.toggle?(old?"false":"true"):std::to_string(old>=row.high?row.low:old+1));return true;}
+        return false;
+    }
+    // Measure proportional glyph advances at a fixed reference size. Cache
+    // per string; no bitmap/image registration or JNI call per render frame.
+    float hudWidth(const std::string& value,float size){
+        if(value.empty())return 0.f;
+        auto it=hudTextMetrics_.find(value);if(it!=hudTextMetrics_.end())return it->second*size;
+        float em=lm_hud_layout::fallbackWidth(value);
+        EnvScope scope(vm_);auto* env=scope.env;
+        if(env&&env->PushLocalFrame(12)==0){
+            jclass pc=env->FindClass("android/graphics/Paint");
+            if(pc){auto ctor=env->GetMethodID(pc,"<init>","(I)V");auto sz=env->GetMethodID(pc,"setTextSize","(F)V");auto measure=env->GetMethodID(pc,"measureText","(Ljava/lang/String;)F");
+                if(ctor&&sz&&measure&&!env->ExceptionCheck()){auto paint=env->NewObject(pc,ctor,3);auto str=toJava(env,value);
+                    if(paint&&str&&!env->ExceptionCheck()){env->CallVoidMethod(paint,sz,48.f);const float w=env->CallFloatMethod(paint,measure,str);if(!env->ExceptionCheck()&&std::isfinite(w)&&w>0.f)em=w/48.f;}}
+            }
+            if(env->ExceptionCheck())env->ExceptionClear();
+            env->PopLocalFrame(nullptr);
+        }
+        if(hudTextMetrics_.size()>=768)hudTextMetrics_.erase(hudTextMetrics_.begin(),std::next(hudTextMetrics_.begin(),128));
+        hudTextMetrics_.emplace(value,em);return em*size;
+    }
+    float hudPlaybackAlpha_=0.f;
+    int64_t hudPlaybackStamp_=0;
+    struct FadeCue {std::vector<Lyric> lines;std::string title,artist,track;int elapsed=0,total=0;};
+    FadeCue fadeCue_;
+    std::string palettePendingKey_;int64_t palettePendingSince_=0;
+    void paint(){
+        lyra_perf::Scope timing(lyra_perf::Hud);
+        std::lock_guard paintLock(paintMu_);
         if(!enabled_)return;
         UI l=measure(hudSize_,hudX_,hudY_,panelTop_,compactUi_);
         reserveHudLyricSpace(l,hudLyrics_&&!hudLyricFree_,hudLyricPosition_);
