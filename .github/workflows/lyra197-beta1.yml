@@ -1,4 +1,4 @@
-# Beta1 Rework: full-page Cosmetic catalog, current search stack and safe update notice.
+# Beta1 Rework: full-page Cosmetic catalog, current search stack and safe update notice; native source verified.
 name: Aurelis Lyra 1.9.7 Beta1 dual package
 on:
   push:
