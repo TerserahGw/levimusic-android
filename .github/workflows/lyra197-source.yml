@@ -1,0 +1,27 @@
+name: Aurelis Lyra Beta1 source archive
+on:
+  push:
+    branches: ['work/1.9.7-beta1']
+    paths: ['.github/workflows/lyra197-source.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pack source
+        run: |
+          rm -rf /tmp/aurelis-src
+          mkdir -p /tmp/aurelis-src
+          git archive --format=zip --output=/tmp/Aurelis-Lyra-1.9.7-Beta1-src.zip HEAD
+      - name: Upload source
+        uses: actions/upload-artifact@v4
+        with:
+          name: Aurelis-Lyra-1.9.7-Beta1-src
+          path: /tmp/Aurelis-Lyra-1.9.7-Beta1-src.zip
+          if-no-files-found: error
+          retention-days: 30
