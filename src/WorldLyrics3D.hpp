@@ -40,6 +40,7 @@
 #include "LyricsScreenLayout.hpp"
 #include "ImmersiveEnvironment.hpp"
 #include "LyraRuntimePressure.hpp"
+#include "CosmeticRuntime.hpp"
 #include <pl/memory/Hook.hpp>
 #include <pl/memory/Signature.hpp>
 #include <android/log.h>
@@ -207,6 +208,21 @@ inline std::array<std::atomic<int>,7> ambientMusicEffect{{100,100,100,100,100,10
 inline std::atomic<int> candidate26703Matches{-1};
 inline std::atomic<float> audioEnergy{0.f};
 inline std::atomic<bool> ambientStars{true},ambientPetals{true},ambientFireflies{true},ambientAurora{true},ambientDust{true},ambientReactivity{false},ambientGlow{true};
+struct CosmeticState{
+ std::atomic<bool> enabled{false},equipped{false},reactive{true},particles{false};
+ std::atomic<int> scale{100},opacity{100},glow{55},motion{45},offset{0};
+};
+inline std::array<CosmeticState,4> cosmetics{};
+inline int cosmeticIndex(std::string_view id){for(size_t i=0;i<lyra_cosmetic::catalog.size();++i)if(lyra_cosmetic::catalog[i].id==id)return int(i);return -1;}
+inline bool cosmeticActive(){for(auto& c:cosmetics)if(c.enabled.load()&&c.equipped.load()&&c.opacity.load()>0)return true;return false;}
+inline bool setCosmetic(std::string_view key,std::string_view value){
+ std::string_view id,field;if(!lyra_cosmetic::splitKey(key,id,field)||!lyra_cosmetic::validValue(field,value))return false;
+ const int i=cosmeticIndex(id);if(i<0)return false;auto& c=cosmetics[size_t(i)];
+ const bool flag=value=="true"||value=="1";int n=0;if(field!="enabled"&&field!="equipped"&&field!="reactive"&&field!="particles")try{n=std::stoi(std::string(value));}catch(...){return false;}
+ if(field=="enabled")c.enabled=flag;else if(field=="equipped")c.equipped=flag;else if(field=="reactive")c.reactive=flag;else if(field=="particles")c.particles=flag;
+ else if(field=="scale")c.scale=n;else if(field=="opacity")c.opacity=n;else if(field=="glow")c.glow=n;else if(field=="motion")c.motion=n;else if(field=="offset")c.offset=n;else return false;
+ return true;
+}
 inline lyra_sky::Composition ambientComposition(){
  return {ambientStyle.load(),ambientIntensity.load(),ambientDensity.load(),int(ambientGround.load()),ambientGroundMix.load(),ambientAuroraBrightness.load(),
  int(ambientNebula.load()),int(ambientMeteor.load()),int(ambientConstellation.load()),int(ambientHalo.load()),int(ambientStream.load()),
@@ -2542,6 +2558,61 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
 }
 
 
+// Lightweight player-attached cosmetic pass. It uses the already verified
+// colored-quad renderer and never takes camera ownership.
+inline void renderCosmetics(void* renderer,void* ctx,const Pose& view,int64_t now){
+ if(!cosmeticActive()||!installed.load(std::memory_order_acquire)||!profile||!valid(renderer)||!valid(ctx))return;
+ if(!view.world||!view.time||now-view.time>1500)return;
+ auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* holder=read<float*>(ctx,0x30);
+ if(!valid(rp)||!valid(tess)||!valid(holder))return;
+ const Vec3 cam=read<Vec3>(rp,profile->camera);if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
+ resolveMaterial(now);if(!material)return;
+ static thread_local lyra_cosmetic::Anchor anchor;static thread_local uintptr_t world=0,actor=0;static thread_local int64_t last=0;static thread_local float clock=0;
+ const float dt=world==view.world&&actor==view.player&&last&&now>=last?std::clamp(float(now-last)*.001f,0.f,.1f):0.f;
+ if(!dt){anchor={};clock=0;}world=view.world;actor=view.player;last=now;clock+=dt;
+ anchor.update({view.position.x,view.position.y,view.position.z},view.yaw,dt,18.f);
+ const Vec3 base{anchor.value.x,anchor.value.y,anchor.value.z};
+ const float sy=std::sin(anchor.yaw),cy=std::cos(anchor.yaw);const Vec3 forward{sy,0,cy},right{cy,0,-sy},up{0,1,0};
+ bool native=false;const auto basis=checkedCameraBasis(rp,cameraBasis(view,cam),native);(void)native;
+ const auto signal=lyra_music_signal::shared.read();const float energy=signal.fresh(uint64_t(now))?std::clamp(signal.energy+.55f*signal.onset,0.f,1.4f):0.f;
+ struct Quad{Vec3 a,b,c,d;lm_lyrics_fx::Color rgb;float alpha;};std::array<Quad,176> quads{};size_t count=0;
+ auto emit=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,float alpha){
+  if(count+1>=quads.size()||alpha<=.008f)return;
+  const float opacity=std::clamp(alpha,0.f,1.f);
+  quads[count++]={a-cam,b-cam,c-cam,d-cam,rgb,opacity};
+  quads[count++]={d-cam,c-cam,b-cam,a-cam,rgb,opacity};
+ };
+ auto ring=[&](Vec3 center,float radius,float width,float alpha,lm_lyrics_fx::Color color,int segments){
+  for(int i=0;i<segments&&count<quads.size();++i){const float a=6.2831853f*i/segments,z=6.2831853f*(i+1)/segments;auto p=[&](float t,float r){return center+right*(std::cos(t)*r)+forward*(std::sin(t)*r);};emit(p(a,radius-width),p(z,radius-width),p(z,radius+width),p(a,radius+width),color,alpha);}
+ };
+ auto billboard=[&](Vec3 p,float size,lm_lyrics_fx::Color color,float alpha){const Vec3 r=basis.right*size,u=basis.up*size;emit(p-r-u,p+r-u,p+r+u,p-r+u,color,alpha);};
+ const float posture=view.gliding||view.inWater?.72f:1.72f;
+ for(size_t i=0;i<cosmetics.size();++i){
+  auto& c=cosmetics[i];if(!c.enabled.load()||!c.equipped.load())continue;
+  const float scale=c.scale.load()*.01f,opacity=c.opacity.load()*.01f,react=c.reactive.load()?energy:0.f;
+  const float pulse=1.f+react*.10f,glow=.55f+.45f*c.glow.load()*.01f;
+  const float offset=c.offset.load()*.006f,motion=c.motion.load()*.01f;
+  if(i==0){
+   const Vec3 center=base+up*(posture+.18f+offset);ring(center,.30f*scale*pulse,.025f*scale,opacity*glow,{.72f,.75f,1.f},20);
+   for(int k=0;k<6;++k){const float a=6.2831853f*k/6.f;const Vec3 p=center+right*(std::cos(a)*.27f*scale)+forward*(std::sin(a)*.27f*scale),tip=p+up*(.16f*scale);emit(p-right*.025f,p+right*.025f,tip+right*.012f,tip-right*.012f,{.92f,.82f,1.f},opacity*.75f);}
+  }else if(i==1){
+   const Vec3 center=base+up*(posture*.62f+offset)-forward*(.18f*scale);const float flap=std::sin(clock*(1.3f+motion*1.7f))*.12f*motion;
+   for(int side=-1;side<=1;side+=2){const Vec3 s=right*float(side),root=center+s*.08f,inner=root+s*(.32f*scale),outer=root+s*((.86f+flap)*scale),low=center+s*(.54f*scale)-up*(.65f*scale),high=center+s*(.62f*scale)+up*(.55f*scale);emit(root,inner,high,outer,{.50f,.82f,1.f},opacity*.55f*glow);emit(root,outer,low,center-up*(.18f*scale),{.68f,.55f,1.f},opacity*.45f*glow);}
+  }else if(i==2){
+   const Vec3 center=base+up*(.055f+offset);ring(center,(.58f+.05f*react)*scale,.025f*scale,opacity*glow,{.35f,.88f,1.f},24);ring(center,(.39f+.08f*react)*scale,.015f*scale,opacity*.62f,{.75f,.55f,1.f},20);
+  }else{
+   const float orbit=.65f+motion*.35f;const float a=clock*orbit+.8f;const Vec3 p=base+right*((.72f+.12f*react)*scale)+up*(posture*.70f+offset+.09f*std::sin(a*1.7f))+forward*(.22f*std::cos(a));
+   billboard(p,.20f*scale*pulse,{.95f,.82f,.52f},opacity*.48f*glow);billboard(p+right*.06f,.11f*scale,{1.f,.95f,.78f},opacity*.82f);
+   if(c.particles.load())for(int k=0;k<6;++k){const float q=a+6.2831853f*k/6.f;billboard(p+right*(std::cos(q)*.28f)+up*(std::sin(q)*.18f),.025f*scale,{.75f,.82f,1.f},opacity*.45f);}
+  }
+ }
+ if(!count)return;
+ ColorGuard guard(holder);
+ tessBegin(tess,nullptr,1,int(count*4),0);
+ for(size_t i=0;i<count;++i){const auto& q=quads[i];tessColor(tess,q.rgb[0],q.rgb[1],q.rgb[2],q.alpha);for(const auto& v:std::array<Vec3,4>{q.a,q.b,q.c,q.d})tessVertex(tess,v.x,v.y,v.z);}
+ alignas(8) char texture[0x58]{};renderMesh(ctx,tess,&material,texture);
+}
+
 // Independent native colored-quad card; no undocumented texture binding.
 inline void renderHolo(void* renderer,void* ctx,const Pose& view,int64_t now){
     if(!installed.load()||!profile||!valid(renderer)||!valid(ctx))return;
@@ -2693,7 +2764,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Scene owns the expanded CPU geometry; retire it on the render thread,
         // not from the UI/worker that toggled the feature.
         if(!scene.panels.empty()||!scene.previous.empty()||!scene.words.empty())scene=Scene{};
-        if(!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load())return;
+        if(!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load()&&!cosmeticActive())return;
     }
     if(exact26703){
         nativeTrace26703(13,"original render returned");
@@ -2701,9 +2772,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto guardNow=nowMs();
         if(!installed.load(std::memory_order_acquire)||!lastPlayerWorld.load()||
            !tick||guardNow<tick||guardNow-tick>1000)return;
-        if(!enabled.load()&&!ambientEnvironment.load()&&!holoEnabled.load())return;
+        if(!enabled.load()&&!ambientEnvironment.load()&&!holoEnabled.load()&&!cosmeticActive())return;
         // Do not resolve materials just because a loading/world frame ran.
-        if(!material&&!cuePlaying.load()&&!ambientPlaying.load()&&!holoEnabled.load())return;
+        if(!material&&!cuePlaying.load()&&!ambientPlaying.load()&&!holoEnabled.load()&&!cosmeticActive())return;
         if(!valid(renderer)||!valid(ctx)||!nativeRenderContext26703(renderer,ctx))return;
     }
     // Both render passes consume one coherent pose. For the exact native
@@ -2722,10 +2793,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(exact26703){if(!currentPose26703(view,now))return;nativeTrace26703(14,"render context accepted");}
     static thread_local lyra_pressure::RenderFilter frameFilter;
     static thread_local int64_t lastPressureFrame=0;static thread_local uintptr_t pressureWorld=0;
-    const bool visualActive=globalAdaptivePerformance.load()&&(cuePlaying.load()||ambientPlaying.load()||holoEnabled.load());
+    const bool visualActive=globalAdaptivePerformance.load()&&(cuePlaying.load()||ambientPlaying.load()||holoEnabled.load()||cosmeticActive());
     if(!visualActive||pressureWorld!=view.world){frameFilter={};lastPressureFrame=0;pressureWorld=view.world;renderPressure=0;renderPressureStamp=0;}
     if(visualActive&&(!lastPressureFrame||now-lastPressureFrame>=5)){const float interval=lastPressureFrame?float(now-lastPressureFrame):0.f;lastPressureFrame=now;renderPressure=frameFilter.update(interval,true);renderPressureStamp=now;}
     if(ambientEnvironment.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
+    renderCosmetics(renderer,ctx,view,now);
     renderHolo(renderer,ctx,view,now);
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;

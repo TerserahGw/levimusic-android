@@ -19,6 +19,7 @@
 #include "ModernAppearance.hpp"
 #include "UniversalKeybind.hpp"
 #include "LyraRuntimePressure.hpp"
+#include "CosmeticRuntime.hpp"
 #include <dlfcn.h>
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
@@ -3437,6 +3438,19 @@ public:
             out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language)+",\"chruServer\":"+jsonQuoted(server);
             for(size_t i=0;i<webKeys.size();++i)out+=","+jsonQuoted(lyra_keys::actions[i].key)+":"+std::to_string(webKeys[i]);
         }
+        out+="},\"cosmetics\":{";
+        for(size_t i=0;i<lyra_cosmetic::catalog.size();++i){
+            const auto& cosmetic=lyra_cosmetic::catalog[i];if(i)out+=',';
+            out+=jsonQuoted(cosmetic.id)+":{\"type\":"+jsonQuoted(cosmetic.type);
+            for(const auto field:lyra_cosmetic::fields){
+                const auto key=lyra_cosmetic::storageKey(cosmetic.id,field);
+                auto value=remembered(key.c_str(),lyra_cosmetic::initial(field).data());
+                if(!lyra_cosmetic::validValue(field,value))value=std::string(lyra_cosmetic::initial(field));
+                const bool flag=field=="enabled"||field=="equipped"||field=="reactive"||field=="particles";
+                out+=","+jsonQuoted(field)+":"+(flag?boolean(value=="true"||value=="1"):value);
+            }
+            out+="}";
+        }
         out+="},\"lyrics\":[";
         if(lyricsJson)return out+*lyricsJson+"]}";
         std::string encoded;
@@ -3580,6 +3594,23 @@ public:
         if(web&&action=="keybindReplace"){int i=lyra_keys::index(setting),v=lyra_keys::parse(value);return i>=0&&v>=0&&assignKey(i,v,true);}
         if(web&&action=="keybindReset"){if(value!="confirm")return false;resetKeys(setting=="clear");return true;}
         if(web&&action=="keybindInvoke"){int code=lyra_keys::parse(value);if(code<=0)return false;int idx=-1;{std::lock_guard lock(mu_);for(size_t i=0;i<keybinds_.size();++i)if(keybinds_[i]==code){idx=int(i);break;}}return invokeKey(idx);}
+        if(web&&action=="cosmeticSetting"){
+            std::string_view id,name;
+            if(!lyra_cosmetic::splitKey(setting,id,name)||!lyra_cosmetic::validValue(name,value))return false;
+            auto applyCosmetic=[&](std::string_view target,std::string_view field,std::string_view next){
+                lm_world3d::setCosmetic(std::string(target)+"."+std::string(field),next);
+                persistSetting(lyra_cosmetic::storageKey(target,field),next);
+            };
+            if(name=="equipped"&&value=="true"){
+                const auto* selected=lyra_cosmetic::find(id);if(!selected)return false;
+                for(const auto& item:lyra_cosmetic::catalog)if(item.type==selected->type&&item.id!=id)
+                    applyCosmetic(item.id,"equipped","false");
+                applyCosmetic(id,"enabled","true");
+            }else if(name=="enabled"&&value=="false")applyCosmetic(id,"equipped","false");
+            applyCosmetic(id,name,value);
+            if(lm_world3d::cosmeticActive())lm_world3d::request(true,true);
+            return true;
+        }
         if(action=="setting"){
             if(web){
                 if(const auto* option=lyra_glass::find(setting)){
@@ -4086,7 +4117,7 @@ private:
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
             if(state!=1){lyra_camera::studioCancel();mod.webLyricsJson_.reset();mod.webLyricsRevision_=0;}
-            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
+            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
         }catch(...){}
@@ -4144,7 +4175,7 @@ private:
         }
         lyra_camera::studioCancel();webVisible_=false;webAttempted_=false;webSearchWanted_=false;
         if(releaseClass)webStopping_=false;
-        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
+        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
     }
     void tickWebPanel() {
         bool opened,search,canOpen;
@@ -4156,7 +4187,7 @@ private:
         }
         // Commit accepted settings even when the panel closes before the draw tick.
         for(auto& cmd:pending){
-            if(cmd.action!="setting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
+            if(cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
             try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
             catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
         }
@@ -4561,6 +4592,13 @@ private:
     }
     void setConfig(std::string_view k,std::string_view v){
         if(lyra_glass::find(k))return; // Modern-only; read directly from persisted snapshot.
+        std::string_view cosmeticId,cosmeticField;
+        if(lyra_cosmetic::splitStorage(k,cosmeticId,cosmeticField)){
+            if(lm_world3d::setCosmetic(std::string(cosmeticId)+"."+std::string(cosmeticField),v)){
+                persistSetting(k,v);if(lm_world3d::cosmeticActive())lm_world3d::request(true,true);
+            }
+            return;
+        }
         if(k=="performanceDiagnostics"){lyra_perf::set(v=="true"||v=="1");persistSetting(k,lyra_perf::enabled.load()?"true":"false");return;}
         if(k=="performanceReport"){if(!restoringSettings_&&(v=="true"||v=="1")){try{std::ofstream report(self_.getConfigDir()/"PerformanceReport.txt",std::ios::trunc);report<<"Aurelis Lyra " LEVI_BUILD_VERSION "\n"<<lyra_perf::summary()<<"\n"<<lm_world3d::motionDiagnostics()<<"\n"<<lm_world3d::ambientDiagnostics()<<"\nPressure: "<<lm_world3d::effectivePressure()<<"\n";std::lock_guard lock(mu_);info_=report.good()?"PerformanceReport.txt saved in mod config":"Performance report write failed";}catch(...){}}return;}
         if(k=="native26703Stage")return; // ignore callbacks from obsolete launcher caches

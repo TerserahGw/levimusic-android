@@ -1,5 +1,5 @@
-# Beta1 Rework: full-page Cosmetic catalog, current search stack and safe update notice; native source verified.
-name: Aurelis Lyra 1.9.7 Beta1 dual package
+# Beta2: configurable cosmetics, filtering and persistent native state.
+name: Aurelis Lyra 1.9.7 Beta2 dual package
 on:
   push:
     branches: ['work/1.9.7-beta1']
@@ -26,16 +26,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(cat VERSION)" == 1.9.7 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 1 ]]
+          [[ "$(cat VERSION)" == 1.9.7 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 2 ]]
           {
             echo "version=1.9.7"
-            echo "display_version=1.9.7-Beta1"
+            echo "display_version=1.9.7-Beta2"
             echo "channel=beta"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify full-page Cosmetic catalog and update checker boundaries
+      - name: Verify configurable Cosmetic Studio and update checker boundaries
         run: |
           node tests/CosmeticStudioSmoke.js
+          g++ -std=c++20 -Wall -Wextra -Werror tests/cosmetic_runtime_smoke.cpp -o /tmp/lyra-cosmetic && /tmp/lyra-cosmetic
           python3 tests/update_checker_smoke.py
       - name: Verify Universal Keybind 2.0 schema and migration
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/universal_keybind_smoke.cpp -o /tmp/lyra-keybind && /tmp/lyra-keybind
