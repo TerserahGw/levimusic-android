@@ -213,8 +213,11 @@ struct CosmeticState{
  std::atomic<int> scale{100},opacity{100},glow{55},motion{45},offset{0};
 };
 inline std::array<CosmeticState,4> cosmetics{};
+// A temporary selection is rendered only while Cosmetic Studio is open. It is
+// never persisted and does not equip the item in the world.
+inline std::atomic<int> cosmeticPreview{-1};
 inline int cosmeticIndex(std::string_view id){for(size_t i=0;i<lyra_cosmetic::catalog.size();++i)if(lyra_cosmetic::catalog[i].id==id)return int(i);return -1;}
-inline bool cosmeticActive(){for(auto& c:cosmetics)if(c.enabled.load()&&c.equipped.load()&&c.opacity.load()>0)return true;return false;}
+inline bool cosmeticActive(){if(cosmeticPreview.load()>=0)return true;for(auto& c:cosmetics)if(c.enabled.load()&&c.equipped.load()&&c.opacity.load()>0)return true;return false;}
 inline bool setCosmetic(std::string_view key,std::string_view value){
  std::string_view id,field;if(!lyra_cosmetic::splitKey(key,id,field)||!lyra_cosmetic::validValue(field,value))return false;
  const int i=cosmeticIndex(id);if(i<0)return false;auto& c=cosmetics[size_t(i)];
@@ -222,6 +225,11 @@ inline bool setCosmetic(std::string_view key,std::string_view value){
  if(field=="enabled")c.enabled=flag;else if(field=="equipped")c.equipped=flag;else if(field=="reactive")c.reactive=flag;else if(field=="particles")c.particles=flag;
  else if(field=="scale")c.scale=n;else if(field=="opacity")c.opacity=n;else if(field=="glow")c.glow=n;else if(field=="motion")c.motion=n;else if(field=="offset")c.offset=n;else return false;
  return true;
+}
+inline bool setCosmeticPreview(std::string_view id){
+    if(id.empty()){cosmeticPreview=-1;return true;}
+    const int item=cosmeticIndex(id);if(item<0)return false;
+    cosmeticPreview=item;return true;
 }
 inline lyra_sky::Composition ambientComposition(){
  return {ambientStyle.load(),ambientIntensity.load(),ambientDensity.load(),int(ambientGround.load()),ambientGroundMix.load(),ambientAuroraBrightness.load(),
@@ -2588,23 +2596,25 @@ inline void renderCosmetics(void* renderer,void* ctx,const Pose& view,int64_t no
  auto billboard=[&](Vec3 p,float size,lm_lyrics_fx::Color color,float alpha){const Vec3 r=basis.right*size,u=basis.up*size;emit(p-r-u,p+r-u,p+r+u,p-r+u,color,alpha);};
  const auto poseKind=lyra_cosmetic::posture(view.gliding,view.inWater);
  const float posture=lyra_cosmetic::bodyHeight(poseKind);
+ const int preview=cosmeticPreview.load();
  for(size_t i=0;i<cosmetics.size();++i){
-  auto& c=cosmetics[i];const float reveal=visibility[i].update(c.enabled.load()&&c.equipped.load(),dt);
+  auto& c=cosmetics[i];const bool selected=int(i)==preview;
+  const float reveal=visibility[i].update(selected||(c.enabled.load()&&c.equipped.load()),dt);
   if(reveal<.008f)continue;
-  const float scale=c.scale.load()*.01f,opacity=c.opacity.load()*.01f*reveal,react=c.reactive.load()?energy:0.f;
+  const float scale=c.scale.load()*.01f,opacity=c.opacity.load()*.01f*reveal*(selected&&(!c.enabled.load()||!c.equipped.load())?.72f:1.f),react=c.reactive.load()?energy:0.f;
   const float pulse=1.f+react*.10f,glow=.55f+.45f*c.glow.load()*.01f;
   const float offset=c.offset.load()*.006f,motion=c.motion.load()*.01f;
   if(i==0){
-   const Vec3 center=base+up*(posture+.18f+offset);ring(center,.30f*scale*pulse,.025f*scale,opacity*glow,{.72f,.75f,1.f},20);
-   for(int k=0;k<6;++k){const float a=6.2831853f*k/6.f;const Vec3 p=center+right*(std::cos(a)*.27f*scale)+forward*(std::sin(a)*.27f*scale),tip=p+up*(.16f*scale);emit(p-right*.025f,p+right*.025f,tip+right*.012f,tip-right*.012f,{.92f,.82f,1.f},opacity*.75f);}
+   const Vec3 center=base+up*(posture-.12f+offset);ring(center,.27f*scale*pulse,.022f*scale,opacity*glow,{.72f,.75f,1.f},20);
+   for(int k=0;k<6;++k){const float a=6.2831853f*k/6.f;const Vec3 p=center+right*(std::cos(a)*.24f*scale)+forward*(std::sin(a)*.24f*scale),tip=p+up*(.14f*scale);emit(p-right*.021f,p+right*.021f,tip+right*.010f,tip-right*.010f,{.92f,.82f,1.f},opacity*.75f);}
   }else if(i==1){
-   const Vec3 center=base+up*(posture*.62f+offset)-forward*(.18f*scale);const float flap=std::sin(clock*(1.3f+motion*1.7f))*.12f*motion*(poseKind==lyra_cosmetic::Posture::Standing?1.f:.45f);
-   for(int side=-1;side<=1;side+=2){const Vec3 s=right*float(side),root=center+s*.08f,inner=root+s*(.32f*scale),outer=root+s*((.86f+flap)*scale),low=center+s*(.54f*scale)-up*(.65f*scale),high=center+s*(.62f*scale)+up*(.55f*scale);emit(root,inner,high,outer,{.50f,.82f,1.f},opacity*.55f*glow);emit(root,outer,low,center-up*(.18f*scale),{.68f,.55f,1.f},opacity*.45f*glow);}
+   const Vec3 center=base+up*(posture*.57f+offset)-forward*(.10f*scale);const float flap=std::sin(clock*(1.3f+motion*1.7f))*.09f*motion*(poseKind==lyra_cosmetic::Posture::Standing?1.f:.45f);
+   for(int side=-1;side<=1;side+=2){const Vec3 s=right*float(side),root=center+s*.05f,inner=root+s*(.25f*scale),outer=root+s*((.68f+flap)*scale),low=center+s*(.43f*scale)-up*(.54f*scale),high=center+s*(.49f*scale)+up*(.45f*scale);emit(root,inner,high,outer,{.50f,.82f,1.f},opacity*.55f*glow);emit(root,outer,low,center-up*(.15f*scale),{.68f,.55f,1.f},opacity*.45f*glow);}
   }else if(i==2){
-   const Vec3 center=base+up*(.055f+offset);ring(center,(.58f+.05f*react)*scale,.025f*scale,opacity*glow,{.35f,.88f,1.f},24);ring(center,(.39f+.08f*react)*scale,.015f*scale,opacity*.62f,{.75f,.55f,1.f},20);
+   const Vec3 center=base+up*(.055f+offset);ring(center,(.48f+.04f*react)*scale,.020f*scale,opacity*glow,{.35f,.88f,1.f},24);ring(center,(.31f+.06f*react)*scale,.012f*scale,opacity*.62f,{.75f,.55f,1.f},20);
   }else{
-   const float orbit=.65f+motion*.35f;const float a=clock*orbit+.8f;const Vec3 p=base+right*((.72f+.12f*react)*scale)+up*(posture*.70f+offset+.09f*std::sin(a*1.7f))+forward*(.22f*std::cos(a));
-   billboard(p,.20f*scale*pulse,{.95f,.82f,.52f},opacity*.48f*glow);billboard(p+right*.06f,.11f*scale,{1.f,.95f,.78f},opacity*.82f);
+   const float orbit=.65f+motion*.35f;const float a=clock*orbit+.8f;const Vec3 p=base+right*((.55f+.08f*react)*scale)+up*(posture*.62f+offset+.07f*std::sin(a*1.7f))+forward*(.16f*std::cos(a));
+   billboard(p,.17f*scale*pulse,{.95f,.82f,.52f},opacity*.48f*glow);billboard(p+right*.05f,.09f*scale,{1.f,.95f,.78f},opacity*.82f);
    if(c.particles.load())for(int k=0;k<6;++k){const float q=a+6.2831853f*k/6.f;billboard(p+right*(std::cos(q)*.28f)+up*(std::sin(q)*.18f),.025f*scale,{.75f,.82f,1.f},opacity*.45f);}
   }
  }

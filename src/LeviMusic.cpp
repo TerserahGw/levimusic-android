@@ -3594,6 +3594,12 @@ public:
         if(web&&action=="keybindReplace"){int i=lyra_keys::index(setting),v=lyra_keys::parse(value);return i>=0&&v>=0&&assignKey(i,v,true);}
         if(web&&action=="keybindReset"){if(value!="confirm")return false;resetKeys(setting=="clear");return true;}
         if(web&&action=="keybindInvoke"){int code=lyra_keys::parse(value);if(code<=0)return false;int idx=-1;{std::lock_guard lock(mu_);for(size_t i=0;i<keybinds_.size();++i)if(keybinds_[i]==code){idx=int(i);break;}}return invokeKey(idx);}
+        if(web&&action=="cosmeticPreview"){
+            if(!setting.empty()||value.size()>40)return false;
+            const bool accepted=lm_world3d::setCosmeticPreview(value);
+            if(accepted&&lm_world3d::cosmeticActive())lm_world3d::request(true,true);
+            return accepted;
+        }
         if(web&&action=="cosmeticSetting"){
             std::string_view id,name;
             if(!lyra_cosmetic::splitKey(setting,id,name)||!lyra_cosmetic::validValue(name,value))return false;
@@ -4116,8 +4122,8 @@ private:
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
-            if(state!=1){lyra_camera::studioCancel();mod.webLyricsJson_.reset();mod.webLyricsRevision_=0;}
-            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
+            if(state!=1){lyra_camera::studioCancel();lm_world3d::setCosmeticPreview("");mod.webLyricsJson_.reset();mod.webLyricsRevision_=0;}
+            if(state!=1)std::erase_if(mod.webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="cosmeticPreview"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
             if(state==2){mod.open_=false;mod.settingsOpen_=false;mod.typing_=false;
                 mod.panelToggled_=std::chrono::steady_clock::now();}
         }catch(...){}
@@ -4173,9 +4179,9 @@ private:
                     e->DeleteGlobalRef(webClass_);webClass_=nullptr;}
             }
         }
-        lyra_camera::studioCancel();webVisible_=false;webAttempted_=false;webSearchWanted_=false;
+        lyra_camera::studioCancel();lm_world3d::setCosmeticPreview("");webVisible_=false;webAttempted_=false;webSearchWanted_=false;
         if(releaseClass)webStopping_=false;
-        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
+        std::lock_guard lock(mu_);if(releaseClass)webCommands_.clear();else std::erase_if(webCommands_,[](const auto& cmd){return cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="cosmeticPreview"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset";});
     }
     void tickWebPanel() {
         bool opened,search,canOpen;
@@ -4187,7 +4193,7 @@ private:
         }
         // Commit accepted settings even when the panel closes before the draw tick.
         for(auto& cmd:pending){
-            if(cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
+            if(cmd.action!="setting"&&cmd.action!="cosmeticSetting"&&cmd.action!="cosmeticPreview"&&cmd.action!="resetCameraPage"&&cmd.action!="resetOrdinarySettings"&&cmd.action!="keybindReplace"&&cmd.action!="keybindReset"&&(!opened||!modernMenu_||!webVisible_||webStopping_))continue;
             try{oreCommand(cmd.action,std::move(cmd.value),cmd.setting,true);}
             catch(...){__android_log_print(ANDROID_LOG_WARN,TAG,"Web panel rejected action");}
         }
