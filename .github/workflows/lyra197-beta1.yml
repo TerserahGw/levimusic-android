@@ -33,7 +33,7 @@ jobs:
             echo "channel=beta"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify configurable Cosmetic Studio and update checker boundaries
+      - name: Verify configurable Environment Visual Studio and update checker boundaries
         run: |
           node tests/CosmeticStudioSmoke.js
           g++ -std=c++20 -Wall -Wextra -Werror tests/cosmetic_runtime_smoke.cpp -o /tmp/lyra-cosmetic && /tmp/lyra-cosmetic

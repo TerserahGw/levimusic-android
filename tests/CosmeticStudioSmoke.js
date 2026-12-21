@@ -13,3 +13,6 @@ for(const token of ['studio-workbench','studio-browser','studio-preview','overfl
 assert(html.includes("i!==4&&(i!==6"),'Environment Visual settings section is still exposed in Settings navigation');
 assert(native.includes('player cosmetics removed; Cosmetic Studio now manages Environment Visuals'),'player cosmetic world render pass still active');
 console.log('Beta5 Environment Visual Studio boundaries passed');
+
+assert(html.includes('grid-template-columns:1fr;gap:7px'),'environment list must use a clean single-column card list');
+assert(html.includes('.studio-browser,.studio-preview{min-height:0;overflow-y:auto'),'left and right panes must scroll independently');
