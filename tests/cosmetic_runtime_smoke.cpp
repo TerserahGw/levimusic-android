@@ -20,4 +20,10 @@ int main(){
     assert(a.value.x>1&&a.value.x<2&&a.yaw>.5f&&a.yaw<.6f);
     a.update({100,0,0},0,.016f);
     assert(a.value.x==100&&a.value.y==0&&a.value.z==0);
+
+    assert(posture(false,false)==Posture::Standing&&bodyHeight(Posture::Standing)>1.7f);
+    assert(posture(true,false)==Posture::Gliding&&bodyHeight(Posture::Gliding)<1.f);
+    assert(posture(false,true)==Posture::Swimming&&bodyHeight(Posture::Swimming)<bodyHeight(Posture::Gliding));
+    Visibility fade;const float in=fade.update(true,.05f),out=fade.update(false,.05f);
+    assert(in>0.f&&in<1.f&&out<in);
 }

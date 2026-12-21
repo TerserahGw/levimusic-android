@@ -2567,7 +2567,7 @@ inline void renderCosmetics(void* renderer,void* ctx,const Pose& view,int64_t no
  if(!valid(rp)||!valid(tess)||!valid(holder))return;
  const Vec3 cam=read<Vec3>(rp,profile->camera);if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- static thread_local lyra_cosmetic::Anchor anchor;static thread_local uintptr_t world=0,actor=0;static thread_local int64_t last=0;static thread_local float clock=0;
+ static thread_local lyra_cosmetic::Anchor anchor;static thread_local std::array<lyra_cosmetic::Visibility,4> visibility{};static thread_local uintptr_t world=0,actor=0;static thread_local int64_t last=0;static thread_local float clock=0;
  const float dt=world==view.world&&actor==view.player&&last&&now>=last?std::clamp(float(now-last)*.001f,0.f,.1f):0.f;
  if(!dt){anchor={};clock=0;}world=view.world;actor=view.player;last=now;clock+=dt;
  anchor.update({view.position.x,view.position.y,view.position.z},view.yaw,dt,18.f);
@@ -2586,17 +2586,19 @@ inline void renderCosmetics(void* renderer,void* ctx,const Pose& view,int64_t no
   for(int i=0;i<segments&&count<quads.size();++i){const float a=6.2831853f*i/segments,z=6.2831853f*(i+1)/segments;auto p=[&](float t,float r){return center+right*(std::cos(t)*r)+forward*(std::sin(t)*r);};emit(p(a,radius-width),p(z,radius-width),p(z,radius+width),p(a,radius+width),color,alpha);}
  };
  auto billboard=[&](Vec3 p,float size,lm_lyrics_fx::Color color,float alpha){const Vec3 r=basis.right*size,u=basis.up*size;emit(p-r-u,p+r-u,p+r+u,p-r+u,color,alpha);};
- const float posture=view.gliding||view.inWater?.72f:1.72f;
+ const auto poseKind=lyra_cosmetic::posture(view.gliding,view.inWater);
+ const float posture=lyra_cosmetic::bodyHeight(poseKind);
  for(size_t i=0;i<cosmetics.size();++i){
-  auto& c=cosmetics[i];if(!c.enabled.load()||!c.equipped.load())continue;
-  const float scale=c.scale.load()*.01f,opacity=c.opacity.load()*.01f,react=c.reactive.load()?energy:0.f;
+  auto& c=cosmetics[i];const float reveal=visibility[i].update(c.enabled.load()&&c.equipped.load(),dt);
+  if(reveal<.008f)continue;
+  const float scale=c.scale.load()*.01f,opacity=c.opacity.load()*.01f*reveal,react=c.reactive.load()?energy:0.f;
   const float pulse=1.f+react*.10f,glow=.55f+.45f*c.glow.load()*.01f;
   const float offset=c.offset.load()*.006f,motion=c.motion.load()*.01f;
   if(i==0){
    const Vec3 center=base+up*(posture+.18f+offset);ring(center,.30f*scale*pulse,.025f*scale,opacity*glow,{.72f,.75f,1.f},20);
    for(int k=0;k<6;++k){const float a=6.2831853f*k/6.f;const Vec3 p=center+right*(std::cos(a)*.27f*scale)+forward*(std::sin(a)*.27f*scale),tip=p+up*(.16f*scale);emit(p-right*.025f,p+right*.025f,tip+right*.012f,tip-right*.012f,{.92f,.82f,1.f},opacity*.75f);}
   }else if(i==1){
-   const Vec3 center=base+up*(posture*.62f+offset)-forward*(.18f*scale);const float flap=std::sin(clock*(1.3f+motion*1.7f))*.12f*motion;
+   const Vec3 center=base+up*(posture*.62f+offset)-forward*(.18f*scale);const float flap=std::sin(clock*(1.3f+motion*1.7f))*.12f*motion*(poseKind==lyra_cosmetic::Posture::Standing?1.f:.45f);
    for(int side=-1;side<=1;side+=2){const Vec3 s=right*float(side),root=center+s*.08f,inner=root+s*(.32f*scale),outer=root+s*((.86f+flap)*scale),low=center+s*(.54f*scale)-up*(.65f*scale),high=center+s*(.62f*scale)+up*(.55f*scale);emit(root,inner,high,outer,{.50f,.82f,1.f},opacity*.55f*glow);emit(root,outer,low,center-up*(.18f*scale),{.68f,.55f,1.f},opacity*.45f*glow);}
   }else if(i==2){
    const Vec3 center=base+up*(.055f+offset);ring(center,(.58f+.05f*react)*scale,.025f*scale,opacity*glow,{.35f,.88f,1.f},24);ring(center,(.39f+.08f*react)*scale,.015f*scale,opacity*.62f,{.75f,.55f,1.f},20);

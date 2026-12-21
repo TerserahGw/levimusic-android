@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -100,6 +101,29 @@ struct Anchor {
         const float pi = 3.14159265358979323846f;
         float delta = std::remainder(nextYaw - yaw, 2.f * pi);
         yaw = std::remainder(yaw + delta * a, 2.f * pi);
+    }
+};
+
+// Cosmetic geometry needs a compact posture signal, not an animation-bone
+// hook. This preserves attachment quality on every supported native profile.
+enum class Posture : uint8_t { Standing, Gliding, Swimming };
+inline Posture posture(bool gliding, bool swimming) {
+    return swimming ? Posture::Swimming : gliding ? Posture::Gliding : Posture::Standing;
+}
+inline float bodyHeight(Posture value) {
+    switch (value) {
+        case Posture::Gliding: return .72f;
+        case Posture::Swimming: return .46f;
+        default: return 1.72f;
+    }
+}
+
+struct Visibility {
+    float value = 0.f;
+    float update(bool wanted, float dt) {
+        const float target = wanted ? 1.f : 0.f;
+        value += (target - value) * (1.f - std::exp(-std::clamp(dt, 0.f, .1f) * (wanted ? 12.f : 17.f)));
+        return value;
     }
 };
 

@@ -1,5 +1,5 @@
-# Beta2: configurable cosmetics, filtering and persistent native state.
-name: Aurelis Lyra 1.9.7 Beta2 dual package
+# Beta3: animated cosmetic anchors, refined Studio and DEX-safe UI budget.
+name: Aurelis Lyra 1.9.7 Beta3 dual package
 on:
   push:
     branches: ['work/1.9.7-beta1']
@@ -26,10 +26,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(cat VERSION)" == 1.9.7 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 2 ]]
+          [[ "$(cat VERSION)" == 1.9.7 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 3 ]]
           {
             echo "version=1.9.7"
-            echo "display_version=1.9.7-Beta2"
+            echo "display_version=1.9.7-Beta3"
             echo "channel=beta"
           } >> "$GITHUB_OUTPUT"
 
@@ -325,8 +325,9 @@ jobs:
           # Budget the 18 new camera controls (+3 KB maximum); keep Java literals at 6000 characters.
           html_bytes = len(html.encode("utf-8"))
           # Two new camera controls need a small allowance; keep the UI size guard.
-          # Beta8 adds five expressive and resolution controls; retain a hard cap.
-          assert html_bytes < 230000, f"Modern UI size {html_bytes} exceeds 230000-byte budget"
+          # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
+          # budget with room for its audited per-item settings controls.
+          assert html_bytes < 240000, f"Modern UI size {html_bytes} exceeds 240000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
