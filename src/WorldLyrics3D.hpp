@@ -2809,7 +2809,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     if(!visualActive||pressureWorld!=view.world){frameFilter={};lastPressureFrame=0;pressureWorld=view.world;renderPressure=0;renderPressureStamp=0;}
     if(visualActive&&(!lastPressureFrame||now-lastPressureFrame>=5)){const float interval=lastPressureFrame?float(now-lastPressureFrame):0.f;lastPressureFrame=now;renderPressure=frameFilter.update(interval,true);renderPressureStamp=now;}
     if(ambientEnvironment.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
-    renderCosmetics(renderer,ctx,view,now);
+    // Beta5: player cosmetics removed; Cosmetic Studio now manages Environment Visuals.
     renderHolo(renderer,ctx,view,now);
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
        ||!profile||!valid(renderer)||!valid(ctx))return;

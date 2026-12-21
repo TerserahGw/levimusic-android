@@ -1,5 +1,5 @@
-# Beta4: Cosmetic Studio workbench, temporary native preview and fitted anchors.
-name: Aurelis Lyra 1.9.7 Beta4 dual package
+# Beta5: Environment Visual Studio with independent browser/preview scrolling.
+name: Aurelis Lyra 1.9.7 Beta5 dual package
 on:
   push:
     branches: ['work/1.9.7-beta1']
@@ -26,10 +26,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(cat VERSION)" == 1.9.7 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 4 ]]
+          [[ "$(cat VERSION)" == 1.9.7 && "$(cat RELEASE_CHANNEL)" == beta && "$(cat BETA_ITERATION)" == 5 ]]
           {
             echo "version=1.9.7"
-            echo "display_version=1.9.7-Beta4"
+            echo "display_version=1.9.7-Beta5"
             echo "channel=beta"
           } >> "$GITHUB_OUTPUT"
 
@@ -327,7 +327,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 242000, f"Modern UI size {html_bytes} exceeds 242000-byte budget"
+          assert html_bytes < 250000, f"Modern UI size {html_bytes} exceeds 250000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
