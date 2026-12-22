@@ -14,5 +14,14 @@ assert(html.includes("i!==4&&(i!==6"),'Environment Visual settings section is st
 assert(native.includes('player cosmetics removed; Cosmetic Studio now manages Environment Visuals'),'player cosmetic world render pass still active');
 console.log('Beta5 Environment Visual Studio boundaries passed');
 
-assert(html.includes('grid-template-columns:1fr;gap:7px'),'environment list must use a clean single-column card list');
+assert(html.includes('.studio-grid{display:grid;grid-template-columns:1fr;gap:6px'),'environment list must use a clean single-column card list');
 assert(html.includes('.studio-browser,.studio-preview{min-height:0;overflow-y:auto'),'left and right panes must scroll independently');
+
+assert(html.includes("['cosmetic','visual','Cosmetic']"));
+assert(html.includes("visual:'<path"));
+assert(html.includes("if(key==='ambientEnvironment'&&value===false)return"));
+assert(!html.includes("keys:['ambientEnvironment','ambientAuroraMode'"));
+assert(html.includes("'studio-type-tab'+(studioCategory===x[0]?' chosen':''"));
+assert(html.includes('.studio-search{display:flex;align-items:center;gap:8px;min-height:38px'));
+assert(html.includes('grid-template-columns:72px minmax(0,1fr) auto'));
+assert(html.includes('.env-art.large{width:100%;height:142px'));
