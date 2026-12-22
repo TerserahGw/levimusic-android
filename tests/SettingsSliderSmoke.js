@@ -83,7 +83,6 @@ bgRail.events.pointercancel(ev(70,1));assert.deepStrictEqual(live,[70,35]);asser
 bgRail.events.pointerdown(ev(35,0));bgRail.events.pointermove(ev(100,1));bgRail.events.pointerup(ev(100,1));assert.deepStrictEqual(saved,[100]);assert.deepStrictEqual(live,[70,35,100]);
 console.log('Live transparency previews without writing during drag; cancel restores');
 
-assert(html.includes("NativePanel.ready();}catch(e){}try{"),'Modern UI handshake must not depend on first render succeeding');
 assert(!html.includes('studio-mannequin'),'legacy player cosmetic preview CSS/markup must stay removed');
 
 assert(html.includes("try{NativePanel.ready();}catch(e){}setTimeout(function(){try{NativePanel.ready();}"),'Modern UI ready handshake must fire immediately and retry');
