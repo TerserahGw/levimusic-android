@@ -95,7 +95,7 @@ var environmentCatalog=[],studioTypes=[],studioReady=false;
 function ensureEnvironmentStudio(){
  if(studioReady)return;studioReady=true;
  environmentCatalog=[
- {id:'aurora',type:'sky',name:'Aurora',subtitle:'Aurora curtains',enabled:'ambientEnvironment',reactive:'ambientMusicAurora',keys:['ambientAuroraMode','ambientRealAuroraIntensity','ambientRealAuroraOpacity','ambientAuroraHeight','ambientAuroraSpeed','ambientAuroraBrightness','ambientAuroraLayers']},
+ {id:'aurora',type:'sky',name:'Aurora',subtitle:'Aurora curtains',enabled:'ambientAuroraEnabled',reactive:'ambientMusicAurora',keys:['ambientAuroraEnabled','ambientAuroraMode','ambientRealAuroraIntensity','ambientRealAuroraOpacity','ambientAuroraHeight','ambientAuroraSpeed','ambientAuroraBrightness','ambientAuroraLayers']},
  {id:'nebula',type:'sky',name:'Celestial Nebula',subtitle:'Deep-space color',enabled:'ambientNebula',reactive:'ambientMusicNebula',keys:['ambientNebula','ambientNebulaMix','ambientNebulaDensity','ambientNebulaSpeed','ambientNebulaDepth','ambientNebulaHeight','ambientNebulaRadius','ambientNebulaSize']},
  {id:'meteor',type:'sky',name:'Meteor Shower',subtitle:'Meteor field',enabled:'ambientMeteor',reactive:'ambientMusicMeteor',keys:['ambientMeteor','ambientMeteorMode','ambientMeteorMix','ambientMeteorDensity','ambientMeteorSpeed','ambientMeteorHeight','ambientMeteorRadius','ambientMeteorSize']},
  {id:'constellation',type:'sky',name:'Constellations',subtitle:'Stars and lines',enabled:'ambientConstellation',reactive:'ambientMusicConstellation',keys:['ambientConstellation','ambientAstronomyMode','ambientAstronomyLines','ambientAstronomyLineThickness','ambientAstronomyLineOpacity','ambientAstronomyBrightness']},

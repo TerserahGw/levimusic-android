@@ -181,6 +181,7 @@ inline std::atomic<int> ambientAuroraHeight{100};
 inline std::atomic<int> ambientAuroraSpeed{65};
 inline std::atomic<int> ambientAuroraBrightness{120};
 inline std::atomic<int> ambientAuroraLayers{3};
+inline std::atomic<bool> ambientAuroraEnabled{true};
 inline std::atomic<bool> ambientNebula{false};
 inline std::atomic<bool> ambientMeteor{false};
 inline std::atomic<bool> ambientConstellation{false};
@@ -1620,7 +1621,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
  struct Quad{Vec3 a,b,c,d;lm_lyrics_fx::Color rgb,rgbTop;std::array<float,4> alpha;};
  static thread_local std::array<Quad,3600> quads{};size_t count=0;
- const bool auraStyle=style==4||style==7||(style==8&&ambientAurora.load());
+ const bool auraStyle=ambientAuroraEnabled.load()&&(style==4||style==7||(style==8&&ambientAurora.load()));
  const bool stable=ambientAuroraStabilizer.load(),continuity=stable&&ambientAuroraContinuity.load();
  // Aurora radius is independent from particle radius and runtime pressure.
  const float wantedField=50.f*std::clamp(ambientAuroraRadius.load(),25,400)*.01f;

@@ -91,6 +91,7 @@ inline void migrateHud(std::map<std::string,std::string>& settings){
 inline void seedFresh(std::map<std::string,std::string>& settings){
     if(!settings.empty())return;
     static constexpr const char* profile[][2]={
+        {"ambientAuroraEnabled","true"},
         {"ambientAuroraMode","0"},
     {"ambientDeepSpaceMode","0"},
     {"ambientMeteorMode","0"},

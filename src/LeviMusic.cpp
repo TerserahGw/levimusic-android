@@ -2709,6 +2709,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientVibrancy","Color vibrancy (%)",18,50,150,false},
     {"ambientSaturation","Color saturation (%)",18,25,150,false},
     {"ambientBrightness","Color brightness (%)",18,40,150,false},
+    {"ambientAuroraEnabled","Aurora",19,0,1,true},
     {"ambientAuroraHeight","Aurora curtain size (%)",19,25,400,false},
     {"ambientAuroraSpeed","Aurora wave speed (%)",19,0,200,false},
     {"ambientAuroraBrightness","Aurora brightness (%)",19,25,150,false},
@@ -5320,6 +5321,8 @@ private:
             try{lm_world3d::ambientSaturation=std::clamp(std::stoi(std::string(v)),25,150);}catch(...){}
         } else if(k=="ambientBrightness") {
             try{lm_world3d::ambientBrightness=std::clamp(std::stoi(std::string(v)),40,150);}catch(...){}
+        } else if(k=="ambientAuroraEnabled") {
+            lm_world3d::ambientAuroraEnabled=v=="true"||v=="1";
         } else if(k=="ambientAuroraHeight") {
             try{lm_world3d::ambientAuroraHeight=std::clamp(std::stoi(std::string(v)),25,400);}catch(...){}
         } else if(k=="ambientAuroraSpeed") {
@@ -5801,6 +5804,7 @@ private:
             if((k=="ambientStars"||k=="ambientPetals"||k=="ambientFireflies"||k=="ambientAurora"||k=="ambientDust"||k=="ambientSpiritLights")&&lm_world3d::ambientStyle.load()!=8)return false;
             if(k.starts_with("ambientTrail")&&k!="ambientTrails"&&!lm_world3d::ambientMusicalTrails.load())return false;
             if(k.starts_with("ambientAstronomy")&&k!="ambientAstronomyMode"&&lm_world3d::ambientAstronomyMode.load()==1)return false;
+            if((k=="ambientAuroraMode"||k.starts_with("ambientRealAurora")||k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraSpeed"||k=="ambientAuroraBrightness"||k=="ambientAuroraLayers"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity"||k=="ambientAuroraColor"||k=="ambientMusicAurora")&&!lm_world3d::ambientAuroraEnabled.load())return false;
             if(k.starts_with("ambientRealAurora")&&lm_world3d::ambientAuroraMode.load()==1)return false;
             if((k=="ambientAuroraRadius"||k=="ambientAuroraAltitude"||k=="ambientAuroraHeight"||k=="ambientAuroraSpeed"||k=="ambientAuroraBrightness"||k=="ambientAuroraLayers"||k=="ambientAuroraStabilizer"||k=="ambientAuroraContinuity"||k=="ambientAuroraColor"||k=="ambientMusicAurora")&&lm_world3d::ambientAuroraMode.load()==0)return false;
             if(k.starts_with("ambientGround")&&k!="ambientGround"&&!lm_world3d::ambientGround.load())return false;
@@ -6186,6 +6190,7 @@ private:
         if(k=="ambientVibrancy")return lm_world3d::ambientVibrancy;
         if(k=="ambientSaturation")return lm_world3d::ambientSaturation;
         if(k=="ambientBrightness")return lm_world3d::ambientBrightness;
+        if(k=="ambientAuroraEnabled")return lm_world3d::ambientAuroraEnabled;
         if(k=="ambientAuroraHeight")return lm_world3d::ambientAuroraHeight;
         if(k=="ambientAuroraSpeed")return lm_world3d::ambientAuroraSpeed;
         if(k=="ambientAuroraBrightness")return lm_world3d::ambientAuroraBrightness;
