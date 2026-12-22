@@ -48,3 +48,7 @@ console.log('Single non-repeating selected lens and Light-only background transp
 
 assert(html.includes('function ensureEnvironmentStudio(){'),'Environment Studio must lazy-init');
 assert(html.includes('function studioPage(){\n ensureEnvironmentStudio();'),'Environment Studio must not initialize during Modern UI startup');
+
+assert(html.includes('.studio-env-card,.studio-type-tab,.studio-filter,.studio-search'),'Cosmetic interactive surfaces must participate in Light Glass');
+assert(html.includes('.lm-root[data-glass="light"] :is(.studio-env-card,.studio-type-tab,.studio-filter,.studio-search'),'Cosmetic Light Glass style integration missing');
+assert(html.includes('.lm-root[data-glass="frosted"] :is(.studio-browser-head,.studio-search,.studio-env-card'),'Cosmetic Frosted integration missing');

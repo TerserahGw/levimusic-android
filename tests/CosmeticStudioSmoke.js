@@ -41,3 +41,6 @@ assert(native.includes('inline std::atomic<bool> ambientAuroraEnabled{true};'),'
 assert(native.includes('ambientAuroraEnabled.load()&&(style==4||style==7||(style==8&&ambientAurora.load()))'),'Aurora toggle must gate all Aurora render styles');
 assert(core.includes('{"ambientAuroraEnabled","Aurora",19,0,1,true}'),'Aurora toggle setting row missing');
 assert(core.includes('lm_world3d::ambientAuroraEnabled=v=="true"||v=="1"'),'Aurora toggle setter missing');
+
+assert(html.includes('allSettings.set("ambientAuroraEnabled",["ambientAuroraEnabled","Aurora",true])'),'Aurora UI descriptor missing');
+assert(html.includes('.lm-root[data-glass="light"] .studio-preview-hero'),'Cosmetic preview must receive subtle Light Glass treatment');

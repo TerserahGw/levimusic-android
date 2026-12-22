@@ -48,6 +48,7 @@ int main(){
  assert(lm_defaults::capsuleStyle(4)==3&&lm_defaults::capsuleStyle(-1)==0);
  assert(!fresh.count("chruServer")&&!fresh.count("lyricV5Debug")&&!fresh.count("menuRenderer")&&!fresh.count("bridgeKey"));
  std::map<std::string,std::string> existing{{"lyricTrackingMode","2"}};lm_defaults::seedFresh(existing);assert(existing.size()==1&&existing.at("lyricTrackingMode")=="2");
+ std::map<std::string,std::string> envExisting{{"ambientAuroraEnabled","false"},{"ambientNebula","false"}};lm_defaults::seedFresh(envExisting);assert(envExisting.size()==2&&envExisting.at("ambientAuroraEnabled")=="false"&&envExisting.at("ambientNebula")=="false");
  std::map<std::string,std::string> camera{{"cineSpeed","123"},{"cineEnabled","true"},{"hudLyricSize","99"}};
  lm_defaults::seedCamera(camera);
  assert(camera.size()==72&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
