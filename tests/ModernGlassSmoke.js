@@ -45,3 +45,6 @@ syncCtx.state.settings.modernBackgroundTransparency=100;syncCtx.syncGlass();asse
 syncCtx.state.settings.modernBackgroundTransparency=0;syncCtx.syncGlass();assert.equal(props['--glass-backdrop-opacity'],1);
 syncCtx.state.settings.modernStyle=1;syncCtx.syncGlass();assert.equal(props['--glass-backdrop-opacity'],.75);syncCtx.state.settings.modernStyle=0;syncCtx.syncGlass();assert.equal(syncCtx.root.dataset.glass,'ambient');syncCtx.glassPreviewBackdrop(100);assert.equal(props['--glass-backdrop-opacity'],1);
 console.log('Single non-repeating selected lens and Light-only background transparency verified');
+
+assert(html.includes('function ensureEnvironmentStudio(){'),'Environment Studio must lazy-init');
+assert(html.includes('function studioPage(){\n ensureEnvironmentStudio();'),'Environment Studio must not initialize during Modern UI startup');
