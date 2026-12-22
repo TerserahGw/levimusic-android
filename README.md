@@ -16,15 +16,15 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.6 Stable — Resonance Update
+## 1.9.7 Stable — Environment Studio
 
-- **Glass Evolution:** Ambient, Frosted Glass and Light Glass Modern UI styles.
-- **Resonance Engine:** shared music-reactive signals, reworked celestial and living environments, and 20 ground visualizer styles.
-- **World Music Experience:** HD Holographic Now Playing and Expressive 3D Lyrics.
-- **Cinematic Director 2.0:** refined music-aware shots and AFK detection (Experimental; off by default).
-- **Universal Keybinds:** 48 configurable actions and six default shortcuts; improved adaptive performance and stability.
+- **Environment Visual Studio:** Aurora, Nebula, Meteors, Constellations, Halo, Stream, atmosphere particles, Musical Trails, Ground Visualizer and Holographic Now Playing are organized in the Cosmetic menu with independent scrolling, search/filtering and lightweight 2D previews.
+- **Aurora control:** Aurora now has its own on/off toggle while preserving Classic/Realistic mode and the user's existing visual settings.
+- **Modern UI refinement:** Environment Studio follows Ambient, Frosted Glass and Light Glass styling; Light Glass adds interactive lighting only to relevant controls and cards.
+- **UI stability:** hardened Modern UI startup, update-checker state and WebView diagnostics; removed obsolete Cosmetic UI styling and reduced the Modern UI bundle.
+- **Performance & migration:** existing settings are preserved, visual defaults remain compatible, and off-screen/low-quality UI paths avoid unnecessary glass work.
 
-[1.9.6 changelog](release-notes/v1.9.6.md)
+[1.9.7 changelog](release-notes/v1.9.7.md)
 
 ## Installation
 
@@ -39,7 +39,7 @@ Do not install both packages at once. No Bridge APK or pairing is required. Back
 | Requirement | Supported |
 | --- | --- |
 | Platform | Android ARM64 (arm64-v8a) |
-| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.6 Stable) |
+| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.7 Stable) |
 | Cinematic AFK View | Exact 1.26.70.3 and 1.26.71.1 profiles; experimental |
 
 Native visual features depend on the matching Minecraft binary. Modified or unsupported builds may fall back to reduced functionality. Modern UI availability depends on the native profile and device tier. On supported builds, its default is selected adaptively; Classic remains available as a setting and as a fallback if WebView cannot open. Online playback and lyric availability depend on the source.

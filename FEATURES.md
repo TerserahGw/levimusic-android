@@ -1,6 +1,15 @@
-# Aurelis Lyra — Feature Guide (1.9.6)
+# Aurelis Lyra — Feature Guide (1.9.7)
 
 Lyra is Embedded-only. No separate Bridge app or pairing. NewPipeExtractor, Media3 and optional hosted Aurelis Symphony fallback remain. Declarative Lyra catalog extensions are supported; arbitrary Orpheon ZIP/JS extensions and device-wide storage scanning are not claimed.
+
+
+## Environment Visual Studio
+
+Modern UI now exposes environment visuals from the **Cosmetic** navigation entry instead of scattering their controls through the main Settings pages. The browser and preview/settings panes scroll independently, category/search/status filters remain available, and every supported environment entry has a lightweight 2D preview. The Studio covers Aurora, Celestial Nebula, Meteor Shower, Constellations, Astral Halo, Celestial Stream, Living Atmosphere, Musical Trails, Ground Visualizer and Holographic Now Playing.
+
+Aurora has a dedicated global on/off control. Turning it off suppresses both Realistic and Classic Aurora rendering without erasing mode, intensity, color, height, layer or music-reactivity settings. The existing Custom-atmosphere Aurora flag remains separate. Fresh installs keep Aurora enabled; existing configuration files are not overwritten.
+
+Environment Studio follows the active Modern UI style. Ambient uses lightweight surfaces, Frosted Glass uses blurred translucent surfaces, and Light Glass interactive lighting is limited to actionable cards, category tabs, filters, search and controls. Preview artwork receives only a restrained glow/refraction treatment. Reduced quality and off-screen paths avoid unnecessary interactive-glass work.
 
 ## Library & discovery
 
