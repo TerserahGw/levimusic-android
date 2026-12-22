@@ -904,6 +904,7 @@ function syncGlass(){if(!root)return;if(typeof settingsDragging!=='undefined'&&s
  var sig=[p.active,opacity,blur,edge,refraction,motion,transparency,quality,glassInt(cfg,'modernInteraction',1,0,1),glassInt(cfg,'modernCoverGlow',35,0,50)].join(':');if(sig===glassSignature)return;glassSignature=sig;
  root.dataset.glass=['ambient','frosted','light'][p.active];root.style.setProperty('--glass-backdrop-opacity',p.active===1?.75:1-transparency/100);root.style.setProperty('--glass-opacity',opacity/100);root.style.setProperty('--glass-blur',Math.round(blur*(quality===0?.16:.08))+'px');root.style.setProperty('--glass-edge',edge/100);root.style.setProperty('--lens-blur',Math.round(blur*.16)+'px');root.style.setProperty('--glass-refraction',refraction/100);if(!glassInteractive())glassClear(true);else glassRefreshArtwork();glassLensSchedule();}
 
+// Light optical surfaces
 var glassLayers=[],glassPending=null,glassRaf=0,glassFinger=null,glassProbeCache=null,glassHover=null;
 var glassReach=120;
 var glassSelector='.capsule,.mini,.sheet,.pill,.circle,.nav-button,.mini-main,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.switch,.field,.searchbar input';
@@ -1086,6 +1087,7 @@ CSS+=`.lm-root{--glass-opacity:.78;--glass-blur:8px;--glass-edge:.45;--glass-ref
 .lm-root[data-glass="frosted"]{background:transparent;--glass-backdrop-opacity:.75}
 .lm-root[data-glass="frosted"] .ambient{opacity:.75;backdrop-filter:blur(var(--glass-blur));-webkit-backdrop-filter:blur(var(--glass-blur))}
 .lm-root[data-glass="light"] .ambient{backdrop-filter:blur(var(--glass-blur));-webkit-backdrop-filter:blur(var(--glass-blur));opacity:var(--glass-backdrop-opacity,0);background-image:var(--glass-scene,radial-gradient(ellipse at 10% 12%,var(--lm-a),transparent 66%),radial-gradient(ellipse at 90% 80%,var(--lm-b),transparent 70%));background-size:100% 100%}
+/* Liquid: Aqua convex water droplets */
 .lm-root[data-glass="light"]{--liquid-fill:rgba(255,255,255,calc(.008 + var(--glass-opacity)*.027));--liquid-spec:rgba(255,255,255,calc(.06 + var(--glass-edge)*.28));--aqua-backdrop:blur(calc(var(--lens-blur,8px)*.08)) saturate(1.06)}
 .lm-root[data-glass="light"] :is(.mini,.capsule,.sheet,.pill,.circle,.primary,.accent,.safe-slider-step,.lm-button,.lm-icon,.create-playlist,.searchbar input,.field){
  --glass-optic:linear-gradient(transparent,transparent);background-color:var(--liquid-fill);background-image:var(--glass-optic),radial-gradient(ellipse 64% 35% at 27% -4%,var(--liquid-spec),transparent 77%),radial-gradient(ellipse 47% 21% at 78% 99%,#ffffff0a,transparent 79%);background-size:100% 100%;background-repeat:no-repeat;background-clip:padding-box;border:0;color:#f6faff;box-shadow:0 2px 3px #00000017
