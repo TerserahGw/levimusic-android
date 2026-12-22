@@ -1,4 +1,19 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>Aurelis Lyra</title><style>.safe-slider-controls{display:flex;align-items:center;gap:12px;touch-action:pan-y}.safe-slider-rail{flex:1;min-width:0;height:36px;position:relative;touch-action:pan-y;cursor:ew-resize;user-select:none;-webkit-user-select:none;outline-offset:3px}.safe-slider-rail:before,.safe-slider-fill{content:"";position:absolute;top:16px;left:0;height:4px;border-radius:8px;background:rgba(255,255,255,.16);width:100%;pointer-events:none}.safe-slider-fill{background:var(--accent,#b6e5ea);width:0}.safe-slider-thumb{position:absolute;top:18px;width:16px;height:16px;transform:translate(-50%,-50%);border-radius:50%;background:var(--accent,#b6e5ea);pointer-events:none;box-shadow:0 0 0 3px rgba(255,255,255,.07)}.safe-slider-step{width:34px;height:34px;flex:0 0 34px;border-radius:12px;background:rgba(255,255,255,.09);color:inherit;border:0;font-size:18px;touch-action:pan-y}.safe-slider-step:active{background:rgba(255,255,255,.18)}.settings-nav{flex-wrap:wrap;overflow:visible!important;gap:6px}.settings-nav .pill{white-space:nowrap;min-height:34px}.safe-slider .slider-head{margin-bottom:4px}</style></head><body><script>(function () {
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>Aurelis Lyra</title><style>.safe-slider-controls{display:flex;align-items:center;gap:12px;touch-action:pan-y}.safe-slider-rail{flex:1;min-width:0;height:36px;position:relative;touch-action:pan-y;cursor:ew-resize;user-select:none;-webkit-user-select:none;outline-offset:3px}.safe-slider-rail:before,.safe-slider-fill{content:"";position:absolute;top:16px;left:0;height:4px;border-radius:8px;background:rgba(255,255,255,.16);width:100%;pointer-events:none}.safe-slider-fill{background:var(--accent,#b6e5ea);width:0}.safe-slider-thumb{position:absolute;top:18px;width:16px;height:16px;transform:translate(-50%,-50%);border-radius:50%;background:var(--accent,#b6e5ea);pointer-events:none;box-shadow:0 0 0 3px rgba(255,255,255,.07)}.safe-slider-step{width:34px;height:34px;flex:0 0 34px;border-radius:12px;background:rgba(255,255,255,.09);color:inherit;border:0;font-size:18px;touch-action:pan-y}.safe-slider-step:active{background:rgba(255,255,255,.18)}.settings-nav{flex-wrap:wrap;overflow:visible!important;gap:6px}.settings-nav .pill{white-space:nowrap;min-height:34px}.safe-slider .slider-head{margin-bottom:4px}</style></head><body><script>
+(function(){
+ window.__lyraBoot=1;
+ window.onerror=function(msg,src,line,col,err){
+  try{if(window.NativePanel&&NativePanel.jsError)NativePanel.jsError(String(msg||'JavaScript error'),Number(line)||0);}catch(e){}
+ };
+ setTimeout(function(){
+  try{
+   if(window.NativePanel&&NativePanel.jsProbe){
+    var ok=!!document.querySelector('.lm-root');
+    NativePanel.jsProbe(ok?'mounted':'not-mounted');
+   }
+  }catch(e){}
+ },1800);
+}());
+</script><script>(function () {
 'use strict';
 if (window.LeviMusicWebUI) return;
 var root, panel, content, status, mini, cover, title, artist, seek, time, nav, settings;
@@ -100,7 +115,7 @@ var environmentCatalog=[
  {id:'hologram',type:'world',name:'Holographic Now Playing',subtitle:'World music card',enabled:'holoAlways',reactive:'holoReactive',keys:['holoAlways','holoStyle','holoResolution','holoCinematicMode','holoStay','holoFacing','holoSize','holoDistance','holoHeight','holoOpacity','holoGlow','holoReactive']}
 ];
 var studioTypes=[['all','sparkle','All'],['sky','orbit','Sky'],['atmosphere','sparkle','Atmosphere'],['ground','music','Ground'],['world','library','World UI']];
-Object.assign(ICONS,{sparkle:'<path d="M12 2l2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8z"/>',orbit:'<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="11" ry="6" transform="rotate(-35 12 12)"/>'});
+ICONS.sparkle='<path d="M12 2l2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8z"/>';ICONS.orbit='<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="11" ry="6" transform="rotate(-35 12 12)"/>';
 function syncStudio(){if(root)root.classList.toggle('cosmetic-open',page==='cosmetic'&&!player);}
 function updateOffer(data){
  if(!data||!/^\d+\.\d+\.\d+(?:[-._][A-Za-z0-9.-]{1,24})?$/.test(String(data.version||''))||!/^v?\d+\.\d+\.\d+(?:[-._][A-Za-z0-9.-]{1,24})?$/.test(String(data.tag||'')))return;

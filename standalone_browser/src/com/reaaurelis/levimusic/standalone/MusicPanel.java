@@ -40,6 +40,7 @@ public final class MusicPanel {
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
     private static final Object GATE=new Object();
     private static boolean active, ready, search, classic;
+    private static String lastJsError="";
     private static long generation;
     private static Dialog dialog;
     private static WebView web;
@@ -61,7 +62,7 @@ public final class MusicPanel {
     public static boolean open(boolean inSearch) {
         synchronized(GATE) {
             if(active) return true;
-            active=true; ready=false; classic=false; search=inSearch;
+            active=true; ready=false; classic=false; search=inSearch; lastJsError="";
             final long token=++generation;
             if(!MAIN.post(()->show(token,0))) {active=false;return false;}
             return true;
@@ -193,7 +194,7 @@ public final class MusicPanel {
                 w.destroy();}catch(Throwable ignored){}
         }
         if(notify&&wasActive){
-            if(reason==0&&d!=null)try{Toast.makeText(d.getContext(),"Aurelis Lyra Web UI failed — Classic UI active",Toast.LENGTH_SHORT).show();}catch(Throwable ignored){}
+            if(reason==0&&d!=null)try{String m=lastJsError.isEmpty()?"Aurelis Lyra Web UI failed — Classic UI active":"Modern UI error: "+lastJsError;Toast.makeText(d.getContext(),m,Toast.LENGTH_LONG).show();}catch(Throwable ignored){}
             try{nativeState(reason);}catch(Throwable ignored){}
         }
     }
@@ -202,6 +203,12 @@ public final class MusicPanel {
         Bridge(long token){this.token=token;}
         private boolean current(){return active&&token==generation;}
         @JavascriptInterface public boolean backgroundBlurAvailable(){synchronized(GATE){return current()&&blurAvailable;}}
+        @JavascriptInterface public void jsError(String message,int line){
+            synchronized(GATE){if(!current())return;lastJsError=(message==null?"JavaScript error":message);if(lastJsError.length()>160)lastJsError=lastJsError.substring(0,160);Log.e(TAG,"JS runtime error line "+line+": "+lastJsError);}
+        }
+        @JavascriptInterface public void jsProbe(String state){
+            synchronized(GATE){if(current())Log.i(TAG,"JS bootstrap probe: "+String.valueOf(state));}
+        }
         @JavascriptInterface public boolean startInSearch(){synchronized(GATE){return current()&&search;}}
         @JavascriptInterface public void ready(){
             synchronized(GATE){if(current()&&!ready){ready=true;Log.i(TAG,"HTML mounted and ready");nativeState(1);}}
