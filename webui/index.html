@@ -5,6 +5,7 @@ setTimeout(function(){try{if(window.NativePanel&&NativePanel.jsProbe)NativePanel
 'use strict';
 if (window.LeviMusicWebUI) return;
 var root, panel, content, status, mini, cover, title, artist, seek, time, nav, settings;
+var updateToast=null,updateTimer=0,updateRequested=false;
 var open = false, tab = 'home', pending = false, stopped = false, connected = false, timer = null, handshakeTimer = null, handshakeBusy = false, last = '';
 var inGameProbe = false;
 var preview = !window.NativePanel;

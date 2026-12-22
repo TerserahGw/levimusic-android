@@ -87,3 +87,5 @@ assert(!html.includes('studio-mannequin'),'legacy player cosmetic preview CSS/ma
 
 assert(html.includes("try{NativePanel.ready();}catch(e){}setTimeout(function(){try{NativePanel.ready();}"),'Modern UI ready handshake must fire immediately and retry');
 assert(!html.includes("getBoundingClientRect().width>0){try{NativePanel.ready()"),'Modern UI ready handshake must not depend on layout width');
+
+assert(html.includes('var updateToast=null,updateTimer=0,updateRequested=false;'),'update checker runtime state must be declared before use');
