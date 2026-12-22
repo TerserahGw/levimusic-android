@@ -74,7 +74,7 @@ assert(html.includes("i!==6||(state.settings||{}).cineCompatible"));
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
 // Beta2 adds four configurable cards and their per-cosmetic settings sheet.
-assert(Buffer.byteLength(html,'utf8')<250000);
+assert(Buffer.byteLength(html,'utf8')<242000);
 console.log('Stable camera settings coverage and Classic/Modern parity passed');
 assert.deepStrictEqual(setting('modernBackgroundTransparency').slice(2),[100,100,0]);
 const live=[],saved=[];const bg=env.slider('Background transparency',35,100,0,v=>saved.push(v),v=>live.push(v)),bgRail=bg.children[1].children[1];
@@ -82,3 +82,6 @@ bgRail.events.pointerdown(ev(35,0));bgRail.events.pointermove(ev(70,1));assert.d
 bgRail.events.pointercancel(ev(70,1));assert.deepStrictEqual(live,[70,35]);assert.deepStrictEqual(saved,[]);
 bgRail.events.pointerdown(ev(35,0));bgRail.events.pointermove(ev(100,1));bgRail.events.pointerup(ev(100,1));assert.deepStrictEqual(saved,[100]);assert.deepStrictEqual(live,[70,35,100]);
 console.log('Live transparency previews without writing during drag; cancel restores');
+
+assert(html.includes("NativePanel.ready();}catch(e){}try{"),'Modern UI handshake must not depend on first render succeeding');
+assert(!html.includes('studio-mannequin'),'legacy player cosmetic preview CSS/markup must stay removed');
