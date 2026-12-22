@@ -140,7 +140,7 @@ public final class MusicPanel {
                 }
                 Log.i(TAG,"Dialog shown, loading bundled HTML");
                 w.loadDataWithBaseURL("https://levimusic.invalid/",MusicPanelHtml.VALUE,"text/html","UTF-8",null);
-                MAIN.postDelayed(()->{synchronized(GATE){if(active&&token==generation&&!ready){Log.e(TAG,"HTML handshake timed out");dispose(true,0);}}},8000);
+                MAIN.postDelayed(()->{synchronized(GATE){if(active&&token==generation&&!ready){Log.e(TAG,"HTML handshake timed out after 12s; forcing Classic fallback");dispose(true,0);}}},12000);
             } catch(Throwable t){Log.e(TAG,"Web UI unavailable; using classic UI",t);dispose(true,0);}
         }
     }
