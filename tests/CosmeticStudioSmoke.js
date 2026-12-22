@@ -15,7 +15,7 @@ assert(native.includes('player cosmetics removed; Cosmetic Studio now manages En
 console.log('Beta5 Environment Visual Studio boundaries passed');
 
 assert(html.includes('.studio-grid{display:grid;grid-template-columns:1fr;gap:6px'),'environment list must use a clean single-column card list');
-assert(html.includes('.studio-browser,.studio-preview{min-height:0;overflow-y:auto'),'left and right panes must scroll independently');
+assert(html.includes('.studio-browser,.studio-preview{position:relative;min-height:0;overflow-y:auto'),'left and right panes must scroll independently');
 
 assert(html.includes("['cosmetic','visual','Cosmetic']"));
 assert(html.includes("visual:'<path"));
