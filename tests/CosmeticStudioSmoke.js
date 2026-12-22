@@ -25,3 +25,9 @@ assert(html.includes("'studio-type-tab'+(studioCategory===x[0]?' chosen':''"));
 assert(html.includes('.studio-search{display:flex;align-items:center;gap:8px;min-height:38px'));
 assert(html.includes('grid-template-columns:72px minmax(0,1fr) auto'));
 assert(html.includes('.env-art.large{width:100%;height:142px'));
+
+for(const token of ['.aurora-band{','.nebula-cloud{','.meteor-line{','.halo-ring{','.stream-line,.trail-line{','.particle-dot{','.ground-ring{','.holo-card{'])assert(html.includes(token),'missing 2D preview style: '+token);
+assert(html.includes('.studio-browser:after,.studio-preview:after{'),'missing bottom blur edge');
+assert(html.includes('.studio-preview:before{'),'missing top blur edge');
+assert(html.includes('backdrop-filter:blur(15px)'),'header must blur items passing underneath');
+assert(html.includes('.studio-search{display:flex')&&html.includes('background:transparent;border:1px solid #ffffff13'),'search surface must be transparent glass');
