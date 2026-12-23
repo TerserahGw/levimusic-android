@@ -26,3 +26,9 @@ assert(html.includes('function copyDiagnostics()'), 'diagnostics copy must exist
 assert(html.includes("'Copy diagnostics',copyDiagnostics"),
   'diagnostics popup must expose the copy action');
 console.log('Download toast and diagnostics smoke passed');
+
+assert(html.includes("'Download paused'"), 'paused toast must exist');
+assert(html.includes("'Download cancelled'"), 'cancelled toast must exist');
+assert(html.includes('function downloadBadge(t)'), 'per-track download badge must exist');
+assert(html.includes('offlineActiveId'), 'badge must read the active download id');
+console.log('Beta2 download control UI smoke passed');

@@ -3147,8 +3147,8 @@ class LeviMusic {
     std::string chruBase_="https://aurelis-symphony.go.altare.global";
     std::string romanizationLanguage_="auto";
 #endif
-    std::string coverUrl_,coverImageId_,offlineStatus_,ambientPaletteKey_;
-    std::atomic<bool> offlineBusy_{false};
+    std::string coverUrl_,coverImageId_,offlineStatus_,ambientPaletteKey_,offlineActiveId_,offlineQueuedIds_;
+    std::atomic<bool> offlineBusy_{false},offlinePaused_{false};
     std::map<std::string,int> localPlayCounts_;
     std::map<long long,long long> listeningDays_;
     long long listeningTotal_=0;
@@ -3364,7 +3364,7 @@ public:
                     std::clamp<int64_t>(age,0,useBridge_?1300:30000)));
             }
         }
-        std::string offlineStatus,catalogSource,catalogTitle,catalogSubtitle,catalogArt,catalogError,catalogQuery,hintQuery,hintJson;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;catalogSource=catalogSource_;catalogTitle=catalogTitle_;catalogSubtitle=catalogSubtitle_;catalogArt=catalogArt_;catalogError=catalogError_;catalogQuery=catalogQuery_;hintQuery=hintQuery_;hintJson=hintJson_;}
+        std::string offlineStatus,offlineActiveId,offlineQueuedIds,catalogSource,catalogTitle,catalogSubtitle,catalogArt,catalogError,catalogQuery,hintQuery,hintJson;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;offlineActiveId=offlineActiveId_;offlineQueuedIds=offlineQueuedIds_;catalogSource=catalogSource_;catalogTitle=catalogTitle_;catalogSubtitle=catalogSubtitle_;catalogArt=catalogArt_;catalogError=catalogError_;catalogQuery=catalogQuery_;hintQuery=hintQuery_;hintJson=hintJson_;}
         auto boolean=[](bool v){return v?"true":"false";};
         auto list=[](const std::vector<Track>& tracks){
             std::string out="[";
@@ -3387,7 +3387,7 @@ public:
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
         if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::effectivePressure());
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
-        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
+        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics())+",\"performanceDiagnostics\":"+jsonQuoted(lyra_perf::summary());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
@@ -8351,7 +8351,7 @@ private:
             }catch(...){}
         };
         std::deque<Track> downloadPending;
-        Track downloadActive;int downloadRetry=0;bool downloadPaused=false;
+        Track downloadActive;int downloadRetry=0;bool downloadPaused=false,downloadPauseRequested=false;
         auto findManagedTrack=[&](const std::string& id){
             std::lock_guard lock(mu_);
             for(const auto* list:{&results_,&searchCache_,&queueTracks_})for(const auto& t:*list)if(t.id==id&&!catalogEntity(t.id))return t;
@@ -8692,7 +8692,8 @@ private:
                         {std::lock_guard lock(mu_);offlineStatus_=song+": "+msg+(status=="running"?" ("+progress+"%)":"");}
                         if(status=="done"||status=="error"||status=="cancelled"){
                             offlineBusy_=false;
-                            if(status=="error"&&downloadRetry==0&&!downloadActive.id.empty()){++downloadRetry;}
+                            if(status=="cancelled"&&downloadPauseRequested){downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Paused: "+downloadActive.title;}}
+                            else if(status=="error"&&downloadRetry==0&&!downloadActive.id.empty()){++downloadRetry;}
                             else{downloadActive={};downloadRetry=0;}
                         }
                         env->DeleteLocalRef(root);
@@ -8703,6 +8704,9 @@ private:
                 if(downloadActive.id.empty()&&!downloadPending.empty()){downloadActive=std::move(downloadPending.front());downloadPending.pop_front();downloadRetry=0;}
                 if(!downloadActive.id.empty()){job={Action::OfflineSave,downloadActive.id};hasJob=true;}
             }
+            {std::string queued;size_t shown=0;for(const auto& t:downloadPending){if(shown++>=200)break;if(!queued.empty())queued+=',';queued+=t.id;}
+             std::lock_guard lock(mu_);if(offlineActiveId_!=downloadActive.id)offlineActiveId_=downloadActive.id;if(offlineQueuedIds_!=queued)offlineQueuedIds_=queued;}
+            offlinePaused_=downloadPaused;
             // Hook preparation is separate from playback and never scans the
             // entire game library during a music command.
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
@@ -8913,10 +8917,12 @@ private:
                     }
 #if defined(LEVI_STANDALONE)
                     case Action::DownloadControl:
-                        downloadPaused=job.query=="pause";{std::lock_guard lock(mu_);offlineStatus_=downloadPaused?"Paused after current track":"Download queue resumed";}break;
+                        if(job.query=="pause"){downloadPaused=true;if(offlineBusy_){downloadPauseRequested=true;embedded.call("offline","{\"cmd\":\"cancel\"}");{std::lock_guard lock(mu_);offlineStatus_="Pausing download";}}else{std::lock_guard lock(mu_);offlineStatus_=downloadActive.id.empty()?"Download queue paused":"Paused: "+downloadActive.title;}}
+                        else{downloadPaused=false;downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Download queue resumed";}}break;
                     case Action::OfflineCancel:
-                        downloadPending.clear();downloadActive={};downloadRetry=0;downloadPaused=false;
-                        embedded.call("offline","{\"cmd\":\"cancel\"}");break;
+                        downloadPending.clear();downloadActive={};downloadRetry=0;downloadPaused=false;downloadPauseRequested=false;
+                        embedded.call("offline","{\"cmd\":\"cancel\"}");
+                        {std::lock_guard lock(mu_);offlineStatus_="Download cancelled";}break;
                     case Action::BatchManage:{
                         auto split=job.query.find('\n');if(split==std::string::npos)break;auto op=job.query.substr(0,split);auto tracks=batchTracks(job.query);
                         if(op=="download"){enqueueDownloads(tracks);break;}
@@ -9332,8 +9338,8 @@ private:
             int pos=player.position(env),dur=player.duration(env);
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;Track nextTrack;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1){nextTrack=queueTracks_[1];next=nextTrack.id;}}
-                if(!repeatOne&&dur-pos<=45000&&dur-pos>10000)prefetchNextLyrics(nextTrack,"",true);
-                if(smartPrefetch_&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=std::max(engineProfile_==2?35000:24000,crossfade_?crossfadeSeconds_.load()*1000+15000:0)){prefetchedTrack=next;player.prefetch(next);}
+                if(!repeatOne&&dur-pos<=60000&&dur-pos>10000)prefetchNextLyrics(nextTrack,"",true);
+                if(smartPrefetch_&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=std::max(engineProfile_==2?45000:35000,crossfade_?crossfadeSeconds_.load()*1000+25000:0)){prefetchedTrack=next;player.prefetch(next);}
                 if(crossfade_&&!autoNextQueued&&!repeatOne&&next.size()==11&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next,"auto-fade");}
             }
             if(playing&&dur>0){lastGoodPosition=pos;lastGoodDuration=dur;}
