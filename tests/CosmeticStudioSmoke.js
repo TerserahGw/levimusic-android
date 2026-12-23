@@ -44,3 +44,64 @@ assert(core.includes('lm_world3d::ambientAuroraEnabled=v=="true"||v=="1"'),'Auro
 
 assert(html.includes('allSettings.set("ambientAuroraEnabled",["ambientAuroraEnabled","Aurora",true])'),'Aurora UI descriptor missing');
 assert(html.includes('.lm-root[data-glass="light"] .studio-preview-hero'),'Cosmetic preview must receive subtle Light Glass treatment');
+
+// Beta6: glass header in fixed flex area, card list scrolls separately below it.
+assert(html.includes('.studio-browser{display:flex;flex-direction:column;overflow:hidden'),'left column must be a flex column that does not scroll');
+assert(html.includes('.studio-browser-head{position:relative;flex:none'),'studio header must be a fixed flex area, not sticky over cards');
+assert(html.includes('.studio-grid{flex:1;min-height:0;align-content:start;overflow-y:auto'),'card list must scroll in its own area below the header');
+assert(!html.includes('rgba(10,15,20,.92)'),'opaque black studio header must be gone');
+assert(html.includes('.studio-browser-head{position:relative;flex:none;margin-bottom:10px;padding:8px;border-radius:14px;background:#ffffff06'),'ambient studio header must be translucent glass');
+assert(html.includes('.lm-root[data-glass="frosted"] :is(.studio-browser-head,'),'frosted studio header treatment missing');
+assert(html.includes('.lm-root[data-glass="light"] .studio-browser-head{'),'light studio header treatment missing');
+assert(html.includes('studioScroll.left=grid.scrollTop')&&html.includes('grid.scrollTop=studioScroll.left'),'left scroll memory must track the card list');
+assert(html.includes('studioScroll.right=previewCol.scrollTop')&&html.includes('previewCol.scrollTop=studioScroll.right'),'right scroll memory must be kept');
+
+// Beta6: preset cards/tab removed; presets stay selectable in the right panel.
+assert(!html.includes("['presets','sparkle','Presets']"),'Presets filter tab must be removed');
+assert(!html.includes('presetNames.forEach')&&!html.includes("type:'presets'"),'preset cards must be removed from the catalog');
+assert(html.includes("panel.appendChild(envControl('ambientComposition'))"),'preset dropdown must remain in the right panel');
+assert(html.includes('allSettings.set("ambientComposition"'),'ambientComposition descriptor must remain');
+
+// Beta6: six new environment effects with full 7-key settings each.
+for(const name of ['Sakura Grove','Ocean Depths','Ember Volcano','Crystal Cave','Snowfall','Rainstorm']){
+  assert(html.includes(name),'missing new environment visual: '+name);
+}
+{
+  const vm=require('vm'),allSettings=new Map(),environmentCatalog=[];
+  const data=html.split('\n').find(v=>v.startsWith('var newEnvs='));
+  const rows=html.split('\n').slice(html.split('\n').indexOf(data),html.split('\n').indexOf(data)+7).join('\n');
+  const cat=html.split('\n').find(v=>v.includes('environmentCatalog.push({id:e[0]'));
+  const set=html.split('\n').find(v=>v.includes('allSettings.set(r[0],r)'));
+  assert(data&&cat&&set,'newEnvs data/catalog/settings generation missing');
+  vm.runInNewContext(rows+'\n'+cat+'\n'+set,{allSettings,environmentCatalog});
+  assert.strictEqual(environmentCatalog.length,6);
+  assert.strictEqual(allSettings.size,42);
+  for(const k of allSettings.keys())assert(html.includes(k),'key string missing from html: '+k);
+  for(const item of environmentCatalog){
+    assert.strictEqual(item.keys.length,7,item.id);
+    assert.strictEqual(item.enabled,item.keys[0]);
+    assert.strictEqual(item.reactive,item.keys[6]);
+    assert.strictEqual(item.colors.length,3,item.id);
+    for(const k of item.keys)assert(allSettings.has(k),'missing allSettings entry '+k);
+  }
+  const spec=k=>Array.from(allSettings.get(k));
+  assert.deepStrictEqual(spec('envSakuraEnabled'),['envSakuraEnabled','Sakura Grove',false]);
+  assert.deepStrictEqual(spec('envSakuraDensity').slice(2),[100,200,0]);
+  assert.deepStrictEqual(spec('envRainSize'),['envRainSize','Rain angle',100,250,25]);
+  assert.deepStrictEqual(spec('envOceanSize').slice(1,3),['Caustic intensity',100]);
+  assert.deepStrictEqual(spec('envEmberSize').slice(1,3),['Ground glow',100]);
+  assert.deepStrictEqual(spec('envCrystalSpeed').slice(1,3),['Rotation speed',100]);
+  assert.deepStrictEqual(spec('envSnowSpeed').slice(1,3),['Wind',100]);
+  assert.deepStrictEqual(spec('envRainSpeed').slice(1,3),['Lightning frequency',100]);
+  assert.deepStrictEqual(Array.from(spec('envSakuraColor')[3]),['Pink','White','Coral','Violet','Gold','Mint']);
+  for(const pre of ['envSakura','envOcean','envEmber','envCrystal','envSnow','envRain']){
+    assert.strictEqual(spec(pre+'Color')[3].length,6,pre+'Color options');
+    assert.strictEqual(spec(pre+'Extra')[2],true,pre+'Extra default');
+    assert.strictEqual(spec(pre+'Reactive')[2],true,pre+'Reactive default');
+  }
+}
+assert(html.includes('allSettings.set("ambientCaveEnv",["ambientCaveEnv","Cave environment",0,["None","Ember Volcano","Crystal Cave"]])'),'ambientCaveEnv descriptor missing');
+assert(html.includes('allSettings.set("ambientWaterEnv",["ambientWaterEnv","Underwater environment",0,["None","Ocean Depths"]])'),'ambientWaterEnv descriptor missing');
+assert(html.includes('"ambientCaveTheme","ambientWaterTheme","ambientCaveEnv","ambientWaterEnv","ambientLivingBeat"'),'cave/water env must be in Ambient Environment group');
+assert(html.includes('if(item.colors){box.style.background='),'envArt must render distinct colors for new effects');
+console.log('Beta6 studio layout + new environments passed');

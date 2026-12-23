@@ -52,5 +52,8 @@ assert 'job.query=="auto-fade"&&sleepEndOfTrack_' in native, "queued crossfade c
 assert "deferSettingWrites_=true" in native, "backup settings import batches file writes"
 assert "badgeQueueSet" in webui, "badge queue lookup cached as Set"
 assert "Math.round(r.left/16)" in webui, "optic position buckets coarsened"
-assert "'ambientAutoTheme','ambientCaveTheme','ambientWaterTheme','ambientLivingBeat'" in webui, "Beta3 settings visible in Basic mode"
+basic = webui[webui.index("basicKeys=new Set(["):]
+basic = basic[:basic.index("]);")]
+for key in ["ambientAutoTheme", "ambientCaveTheme", "ambientWaterTheme", "ambientLivingBeat"]:
+    assert f"'{key}'" in basic, f"Beta3 setting {key} visible in Basic mode"
 print("Beta3 hardening boundaries passed")

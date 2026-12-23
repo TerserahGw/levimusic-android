@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta5 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta6 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta5 Cosmetic Fix & Polish: preset environment cards incl. Sakura Drift/Deep Ocean/Volcanic Ember/Golden Hour, scrollable Cosmetic panels, sticky header fix, live accent preview, cosmetic reset."
+  "changelog": "1.9.8 Beta6: six new environments (Sakura Grove, Ocean Depths, Ember Volcano, Crystal Cave, Snowfall, Rainstorm), Cosmetic Studio glass header with separate list scroll, presets out of card list, existing environment improvements."
 }

@@ -1,4 +1,5 @@
 #include "ImmersiveTransition.hpp"
+#include "NewEnvironments.hpp"
 // Aurelis Lyra for LeviLauncher Android: Embedded-only music and lyrics.
 #include <pl/Mod.hpp>
 #include <pl/ModMenu.hpp>
@@ -2590,6 +2591,50 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientCaveTheme","Cave theme preset",17,0,14,false},
     {"ambientWaterTheme","Underwater theme preset",17,0,14,false},
     {"ambientLivingBeat","Living Beat ambient",17,0,1,true},
+    {"envSakuraEnabled","Sakura Grove",17,0,1,true},
+    {"envSakuraDensity","Sakura Grove Petal density (%)",17,0,200,false},
+    {"envSakuraSize","Sakura Grove Petal size (%)",17,25,250,false},
+    {"envSakuraSpeed","Sakura Grove Wind (%)",17,0,200,false},
+    {"envSakuraColor","Sakura Grove Petal color",17,0,5,false},
+    {"envSakuraExtra","Sakura Grove Ground petals",17,0,1,true},
+    {"envSakuraReactive","Sakura Grove Music reactive",17,0,1,true},
+    {"envOceanEnabled","Ocean Depths",17,0,1,true},
+    {"envOceanDensity","Ocean Depths Bubble density (%)",17,0,200,false},
+    {"envOceanSize","Ocean Depths Caustic intensity (%)",17,25,250,false},
+    {"envOceanSpeed","Ocean Depths Rise speed (%)",17,0,200,false},
+    {"envOceanColor","Ocean Depths Water color",17,0,5,false},
+    {"envOceanExtra","Ocean Depths Blue tint",17,0,1,true},
+    {"envOceanReactive","Ocean Depths Music reactive",17,0,1,true},
+    {"envEmberEnabled","Ember Volcano",17,0,1,true},
+    {"envEmberDensity","Ember Volcano Ember density (%)",17,0,200,false},
+    {"envEmberSize","Ember Volcano Ground glow (%)",17,25,250,false},
+    {"envEmberSpeed","Ember Volcano Rise speed (%)",17,0,200,false},
+    {"envEmberColor","Ember Volcano Ember color",17,0,5,false},
+    {"envEmberExtra","Ember Volcano Drifting ash",17,0,1,true},
+    {"envEmberReactive","Ember Volcano Bass reactive",17,0,1,true},
+    {"envCrystalEnabled","Crystal Cave",17,0,1,true},
+    {"envCrystalDensity","Crystal Cave Crystal count (%)",17,0,200,false},
+    {"envCrystalSize","Crystal Cave Glint intensity (%)",17,25,250,false},
+    {"envCrystalSpeed","Crystal Cave Rotation speed (%)",17,0,200,false},
+    {"envCrystalColor","Crystal Cave Crystal color",17,0,5,false},
+    {"envCrystalExtra","Crystal Cave Light drips",17,0,1,true},
+    {"envCrystalReactive","Crystal Cave Music reactive",17,0,1,true},
+    {"envSnowEnabled","Snowfall",17,0,1,true},
+    {"envSnowDensity","Snowfall Snow density (%)",17,0,200,false},
+    {"envSnowSize","Snowfall Flake size (%)",17,25,250,false},
+    {"envSnowSpeed","Snowfall Wind (%)",17,0,200,false},
+    {"envSnowColor","Snowfall Snow color",17,0,5,false},
+    {"envSnowExtra","Snowfall Frost vignette",17,0,1,true},
+    {"envSnowReactive","Snowfall Music reactive",17,0,1,true},
+    {"envRainEnabled","Rainstorm",17,0,1,true},
+    {"envRainDensity","Rainstorm Rain intensity (%)",17,0,200,false},
+    {"envRainSize","Rainstorm Rain angle (%)",17,25,250,false},
+    {"envRainSpeed","Rainstorm Lightning frequency (%)",17,0,200,false},
+    {"envRainColor","Rainstorm Rain color",17,0,5,false},
+    {"envRainExtra","Rainstorm Lightning",17,0,1,true},
+    {"envRainReactive","Rainstorm Onset reactive",17,0,1,true},
+    {"ambientCaveEnv","Cave auto environment (0 None, 1 Ember, 2 Crystal)",17,0,2,false},
+    {"ambientWaterEnv","Underwater auto environment (0 None, 1 Ocean)",17,0,1,false},
     {"accentHue","Accent hue (-1 auto)",17,-1,359,false},
     {"cosmeticPresetSlot","Cosmetic preset slot",17,1,3,false},
     {"cosmeticPresetSave","Save cosmetic preset",17,0,1,true},
@@ -3160,6 +3205,7 @@ class LeviMusic {
     std::string coverUrl_,coverImageId_,offlineStatus_,ambientPaletteKey_,offlineActiveId_,offlineQueuedIds_;
     std::atomic<bool> offlineBusy_{false},offlinePaused_{false};
     std::atomic<bool> ambientAutoTheme_{false},ambientLivingBeat_{false},autoThemeBaselineDirty_{false};
+    std::atomic<int> ambientCaveEnv_{0},ambientWaterEnv_{0};
     std::atomic<int> ambientCaveTheme_{3},ambientWaterTheme_{5},autoThemeAppliedEnv_{-1},accentHue_{-1},cosmeticPresetSlot_{1},hudCardShape_{0};
     std::atomic<int> sleepRemainingSec_{-1};std::atomic<bool> sleepEndOfTrack_{false};
     std::atomic<int64_t> sleepDeadlineMs_{0};
@@ -3807,6 +3853,50 @@ public:
             savedSettings_.try_emplace("ambientCaveTheme","3");
             savedSettings_.try_emplace("ambientWaterTheme","5");
             savedSettings_.try_emplace("ambientLivingBeat","false");
+            savedSettings_.try_emplace("envSakuraEnabled","false");
+            savedSettings_.try_emplace("envSakuraDensity","100");
+            savedSettings_.try_emplace("envSakuraSize","100");
+            savedSettings_.try_emplace("envSakuraSpeed","100");
+            savedSettings_.try_emplace("envSakuraColor","0");
+            savedSettings_.try_emplace("envSakuraExtra","true");
+            savedSettings_.try_emplace("envSakuraReactive","true");
+            savedSettings_.try_emplace("envOceanEnabled","false");
+            savedSettings_.try_emplace("envOceanDensity","100");
+            savedSettings_.try_emplace("envOceanSize","100");
+            savedSettings_.try_emplace("envOceanSpeed","100");
+            savedSettings_.try_emplace("envOceanColor","0");
+            savedSettings_.try_emplace("envOceanExtra","true");
+            savedSettings_.try_emplace("envOceanReactive","true");
+            savedSettings_.try_emplace("envEmberEnabled","false");
+            savedSettings_.try_emplace("envEmberDensity","100");
+            savedSettings_.try_emplace("envEmberSize","100");
+            savedSettings_.try_emplace("envEmberSpeed","100");
+            savedSettings_.try_emplace("envEmberColor","0");
+            savedSettings_.try_emplace("envEmberExtra","true");
+            savedSettings_.try_emplace("envEmberReactive","true");
+            savedSettings_.try_emplace("envCrystalEnabled","false");
+            savedSettings_.try_emplace("envCrystalDensity","100");
+            savedSettings_.try_emplace("envCrystalSize","100");
+            savedSettings_.try_emplace("envCrystalSpeed","100");
+            savedSettings_.try_emplace("envCrystalColor","0");
+            savedSettings_.try_emplace("envCrystalExtra","true");
+            savedSettings_.try_emplace("envCrystalReactive","true");
+            savedSettings_.try_emplace("envSnowEnabled","false");
+            savedSettings_.try_emplace("envSnowDensity","100");
+            savedSettings_.try_emplace("envSnowSize","100");
+            savedSettings_.try_emplace("envSnowSpeed","100");
+            savedSettings_.try_emplace("envSnowColor","0");
+            savedSettings_.try_emplace("envSnowExtra","true");
+            savedSettings_.try_emplace("envSnowReactive","true");
+            savedSettings_.try_emplace("envRainEnabled","false");
+            savedSettings_.try_emplace("envRainDensity","100");
+            savedSettings_.try_emplace("envRainSize","100");
+            savedSettings_.try_emplace("envRainSpeed","100");
+            savedSettings_.try_emplace("envRainColor","0");
+            savedSettings_.try_emplace("envRainExtra","true");
+            savedSettings_.try_emplace("envRainReactive","true");
+            savedSettings_.try_emplace("ambientCaveEnv","0");
+            savedSettings_.try_emplace("ambientWaterEnv","0");
             savedSettings_.try_emplace("accentHue","-1");
             savedSettings_.try_emplace("cosmeticPresetSlot","1");
             savedSettings_.try_emplace("hudCardShape","0");
@@ -5541,6 +5631,16 @@ private:
             try{ambientCaveTheme_=std::clamp(std::stoi(std::string(v)),0,14);persistSetting(k,std::to_string(ambientCaveTheme_.load()));}catch(...){}
         } else if(k=="ambientWaterTheme") {
             try{ambientWaterTheme_=std::clamp(std::stoi(std::string(v)),0,14);persistSetting(k,std::to_string(ambientWaterTheme_.load()));}catch(...){}
+        } else if(k=="ambientCaveEnv") {
+            try{ambientCaveEnv_=std::clamp(std::stoi(std::string(v)),0,2);persistSetting(k,std::to_string(ambientCaveEnv_.load()));}catch(...){}
+        } else if(k=="ambientWaterEnv") {
+            try{ambientWaterEnv_=std::clamp(std::stoi(std::string(v)),0,1);persistSetting(k,std::to_string(ambientWaterEnv_.load()));}catch(...){}
+        } else if(int envField=0,envIndex=lyra_newenv::parseKey(k,envField);envIndex>=0) {
+            try{
+                const int value=lyra_newenv::toggles[size_t(envField)]?(v=="true"||v=="1"?1:0):std::stoi(std::string(v));
+                if(lyra_newenv::setValue(envIndex,envField,value))
+                    persistSetting(k,lyra_newenv::toggles[size_t(envField)]?(value?"true":"false"):std::to_string(lyra_newenv::get(envIndex,envField)));
+            }catch(...){}
         } else if(k=="ambientLivingBeat") {
             ambientLivingBeat_=v=="true"||v=="1";persistSetting(k,ambientLivingBeat_.load()?"true":"false");
             if(!ambientLivingBeat_)lm_world3d::ambientLivingBeatGain=1.f;
@@ -6401,6 +6501,9 @@ private:
         if(k=="cosmeticPresetSlot")return cosmeticPresetSlot_.load();
         if(k=="hudCardShape")return hudCardShape_.load();
         if(k=="ambientLivingBeat")return ambientLivingBeat_.load();
+        if(k=="ambientCaveEnv")return ambientCaveEnv_.load();
+        if(k=="ambientWaterEnv")return ambientWaterEnv_.load();
+        {int envField=0;const int envIndex=lyra_newenv::parseKey(k,envField);if(envIndex>=0)return lyra_newenv::get(envIndex,envField);}
         if(k=="ambientLivingAdaptive")return lm_world3d::ambientLivingAdaptive.load();
         if(k=="ambientFireflyIntensity")return lm_world3d::ambientFireflyIntensity.load();
         if(k=="ambientPetalIntensity")return lm_world3d::ambientPetalIntensity.load();
@@ -8974,6 +9077,12 @@ private:
                 }else if(autoThemeEnv>0){
                     if(autoThemeBaselineValid)applyCompositionPersisted(autoThemeBaseline);
                     autoThemeEnv=-1;autoThemeAppliedEnv_=-1;autoThemeBaselineDirty_=false;
+                }
+                {   // Beta6: auto environment (Ocean underwater, Ember/Crystal in cave).
+                    const int envNow=ambientAutoTheme_.load()?autoThemeEnv:-1;
+                    lyra_newenv::autoActive()[1]=envNow==2&&ambientWaterEnv_.load()==1;
+                    lyra_newenv::autoActive()[2]=envNow==1&&ambientCaveEnv_.load()==1;
+                    lyra_newenv::autoActive()[3]=envNow==1&&ambientCaveEnv_.load()==2;
                 }
                 if(!ambientLivingBeat_.load())livingBeatSmooth=1.f;
                 else if(playing_&&lm_world3d::audioSpectrumReady.load()){
