@@ -2585,11 +2585,17 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineTrackStyle","Track transition style (0 Ambient, 1 Zoom, 2 Minimal)",25,0,2,false},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,10,false},
-    {"ambientComposition","Environment preset",17,0,10,false},
+    {"ambientComposition","Environment preset",17,0,14,false},
     {"ambientAutoTheme","Environment auto-theme (cave/water)",17,0,1,true},
-    {"ambientCaveTheme","Cave theme preset",17,0,10,false},
-    {"ambientWaterTheme","Underwater theme preset",17,0,10,false},
+    {"ambientCaveTheme","Cave theme preset",17,0,14,false},
+    {"ambientWaterTheme","Underwater theme preset",17,0,14,false},
     {"ambientLivingBeat","Living Beat ambient",17,0,1,true},
+    {"accentHue","Accent hue (-1 auto)",17,-1,359,false},
+    {"cosmeticPresetSlot","Cosmetic preset slot",17,1,3,false},
+    {"cosmeticPresetSave","Save cosmetic preset",17,0,1,true},
+    {"cosmeticPresetApply","Apply cosmetic preset",17,0,1,true},
+    {"cosmeticPresetDelete","Delete cosmetic preset",17,0,1,true},
+    {"hudCardShape","HUD card shape",3,0,2,false},
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
     {"holoEnabled","Holographic Now Playing",17,0,1,true},
     {"holoStyle","Hologram style",17,0,3,false},
@@ -2795,7 +2801,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudSize","Compact HUD size (%)",3,55,125,false},
     {"hudX","Compact HUD horizontal (%)",3,0,100,false},
     {"hudY","Compact HUD vertical (%)",3,0,100,false},
-    {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar",3,0,5,false},
+    {"hudTheme","HUD: Classic / Minimal / Glass / Vinyl / Lyrics / Bar / Neon / Sunset",3,0,7,false},
     {"menuRenderer","Menu renderer: Classic / Modern",3,0,1,false},
     {"performanceMode","Adaptive performance",6,0,1,true},
     {"performanceDiagnostics","Performance diagnostics",6,0,1,true},
@@ -3154,7 +3160,7 @@ class LeviMusic {
     std::string coverUrl_,coverImageId_,offlineStatus_,ambientPaletteKey_,offlineActiveId_,offlineQueuedIds_;
     std::atomic<bool> offlineBusy_{false},offlinePaused_{false};
     std::atomic<bool> ambientAutoTheme_{false},ambientLivingBeat_{false},autoThemeBaselineDirty_{false};
-    std::atomic<int> ambientCaveTheme_{3},ambientWaterTheme_{5},autoThemeAppliedEnv_{-1};
+    std::atomic<int> ambientCaveTheme_{3},ambientWaterTheme_{5},autoThemeAppliedEnv_{-1},accentHue_{-1},cosmeticPresetSlot_{1},hudCardShape_{0};
     std::atomic<int> sleepRemainingSec_{-1};std::atomic<bool> sleepEndOfTrack_{false};
     std::atomic<int64_t> sleepDeadlineMs_{0};
     std::atomic<int64_t> sleepFadeStartMs_{0};
@@ -3801,6 +3807,9 @@ public:
             savedSettings_.try_emplace("ambientCaveTheme","3");
             savedSettings_.try_emplace("ambientWaterTheme","5");
             savedSettings_.try_emplace("ambientLivingBeat","false");
+            savedSettings_.try_emplace("accentHue","-1");
+            savedSettings_.try_emplace("cosmeticPresetSlot","1");
+            savedSettings_.try_emplace("hudCardShape","0");
             savedSettings_.try_emplace("ambientMusicalTrails","false");
             savedSettings_.try_emplace("ambientTrailCount","3");
             savedSettings_.try_emplace("ambientTrailRadius","8");
@@ -4003,7 +4012,7 @@ public:
             .config("hudSize","HUD Size (%)",pl::modmenu::ConfigType::SliderInt,remembered("hudSize","84"),"55","125")
             .config("hudX","HUD Horizontal Position (0-100%)",pl::modmenu::ConfigType::SliderInt,remembered("hudX","3"),"0","100")
             .config("hudY","HUD Vertical Position (0-100%)",pl::modmenu::ConfigType::SliderInt,remembered("hudY","93"),"0","100")
-            .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","5")
+            .config("hudTheme","HUD Theme (0 Classic / 1 Minimal / 2 Glass / 3 Vinyl / 4 Lyrics / 5 Bar / 6 Neon / 7 Sunset)",pl::modmenu::ConfigType::SliderInt,remembered("hudTheme","0"),"0","7")
             .config("panelTop","Menu Distance from Top (%)",pl::modmenu::ConfigType::SliderInt,remembered("panelTop","15"),"12","32")
             .config("animation","Subtle Animations",pl::modmenu::ConfigType::Toggle,remembered("animation","true"))
             .config("normalization","Loudness normalization (Embedded Media3)",pl::modmenu::ConfigType::Toggle,remembered("normalization","false"))
@@ -4765,7 +4774,7 @@ private:
         }
         if(k=="ambientComposition"){
             if(restoringSettings_)return;
-            const int id=v=="10"?10:lyra_quality::digit(v,9,-1);if(id<0)return;
+            int id=-1;try{size_t used=0;id=std::stoi(std::string(v),&used);if(used!=v.size())id=-1;}catch(...){} if(id<0||id>14)return;
             {std::lock_guard lock(settingsFileMu_);
                 const auto current=lm_world3d::ambientComposition();const int previous=lyra_sky::compositionId(current);
                 if(id==previous)return;
@@ -5491,10 +5500,47 @@ private:
             try{lm_world3d::ambientLivingWind=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="ambientAutoTheme") {
             ambientAutoTheme_=v=="true"||v=="1";persistSetting(k,ambientAutoTheme_.load()?"true":"false");
+        } else if(k=="accentHue") {
+            try{accentHue_=std::clamp(std::stoi(std::string(v)),-1,359);persistSetting(k,std::to_string(accentHue_.load()));}catch(...){}
+        } else if(k=="cosmeticPresetSlot") {
+            try{cosmeticPresetSlot_=std::clamp(std::stoi(std::string(v)),1,3);persistSetting(k,std::to_string(cosmeticPresetSlot_.load()));}catch(...){}
+        } else if(k=="hudCardShape") {
+            try{hudCardShape_=std::clamp(std::stoi(std::string(v)),0,2);persistSetting(k,std::to_string(hudCardShape_.load()));}catch(...){}
+        } else if(k=="cosmeticPresetSave"||k=="cosmeticPresetApply"||k=="cosmeticPresetDelete") {
+            if(v=="true"||v=="1"){
+                const std::string slot="cosmetic_custom_"+std::to_string(cosmeticPresetSlot_.load());
+                if(k=="cosmeticPresetDelete")persistSetting(slot,"");
+                else if(k=="cosmeticPresetSave"){
+                    auto savedInt=[&](const char* key,int fallback){std::lock_guard lock(settingsFileMu_);const auto it=savedSettings_.find(key);if(it==savedSettings_.end())return fallback;try{return std::stoi(it->second);}catch(...){return fallback;}};
+                    const std::string values="1,"+std::to_string(lyra_sky::compositionId(lm_world3d::ambientComposition()))
+                        +","+std::to_string(std::clamp(savedInt("modernStyle",0),0,2))
+                        +","+std::to_string(accentHue_.load())
+                        +","+std::to_string(lm_world3d::ambientIntensity.load())
+                        +","+std::to_string(lm_world3d::ambientFireflyIntensity.load())
+                        +","+std::to_string(lm_world3d::ambientPetalIntensity.load())
+                        +","+std::to_string(lm_world3d::ambientStardustIntensity.load())
+                        +","+std::to_string(lm_world3d::ambientSpiritIntensity.load());
+                    persistSetting(slot,values);
+                }else{
+                    const std::string values=remembered(slot.c_str(),"");
+                    std::vector<int> f;size_t at=0;bool ok=values.starts_with("1,");
+                    if(ok){at=2;while(at<=values.size()&&f.size()<8){const auto end=values.find(',',at);try{size_t used=0;const std::string tok=values.substr(at,end==std::string::npos?end:end-at);const int x=std::stoi(tok,&used);if(used!=tok.size()){ok=false;break;}f.push_back(x);}catch(...){ok=false;break;}if(end==std::string::npos)break;at=end+1;}}
+                    if(ok&&f.size()==8&&f[0]>=0&&f[0]<=14&&f[1]>=0&&f[1]<=2&&f[2]>=-1&&f[2]<=359){
+                        if(f[0]>0)setConfig("ambientComposition",std::to_string(f[0]));
+                        setConfig("modernStyle",std::to_string(f[1]));
+                        setConfig("accentHue",std::to_string(f[2]));
+                        setConfig("ambientIntensity",std::to_string(std::clamp(f[3],0,100)));
+                        setConfig("ambientFireflyIntensity",std::to_string(std::clamp(f[4],0,150)));
+                        setConfig("ambientPetalIntensity",std::to_string(std::clamp(f[5],0,150)));
+                        setConfig("ambientStardustIntensity",std::to_string(std::clamp(f[6],0,150)));
+                        setConfig("ambientSpiritIntensity",std::to_string(std::clamp(f[7],0,150)));
+                    }
+                }
+            }
         } else if(k=="ambientCaveTheme") {
-            try{ambientCaveTheme_=std::clamp(std::stoi(std::string(v)),0,10);persistSetting(k,std::to_string(ambientCaveTheme_.load()));}catch(...){}
+            try{ambientCaveTheme_=std::clamp(std::stoi(std::string(v)),0,14);persistSetting(k,std::to_string(ambientCaveTheme_.load()));}catch(...){}
         } else if(k=="ambientWaterTheme") {
-            try{ambientWaterTheme_=std::clamp(std::stoi(std::string(v)),0,10);persistSetting(k,std::to_string(ambientWaterTheme_.load()));}catch(...){}
+            try{ambientWaterTheme_=std::clamp(std::stoi(std::string(v)),0,14);persistSetting(k,std::to_string(ambientWaterTheme_.load()));}catch(...){}
         } else if(k=="ambientLivingBeat") {
             ambientLivingBeat_=v=="true"||v=="1";persistSetting(k,ambientLivingBeat_.load()?"true":"false");
             if(!ambientLivingBeat_)lm_world3d::ambientLivingBeatGain=1.f;
@@ -5840,7 +5886,7 @@ private:
         } else if(k=="hudY") {
             try{hudY_=std::clamp(std::stoi(std::string(v)),0,100);}catch(...){}
         } else if(k=="hudTheme") {
-            try{hudTheme_=std::clamp(std::stoi(std::string(v)),0,5);}catch(...){}
+            try{hudTheme_=std::clamp(std::stoi(std::string(v)),0,7);}catch(...){}
         } else if(k=="panelTop") {
             try{panelTop_=std::clamp(std::stoi(std::string(v)),12,32);}catch(...){}
         } else if(k=="animation") {
@@ -6351,6 +6397,9 @@ private:
         if(k=="ambientAutoTheme")return ambientAutoTheme_.load();
         if(k=="ambientCaveTheme")return ambientCaveTheme_.load();
         if(k=="ambientWaterTheme")return ambientWaterTheme_.load();
+        if(k=="accentHue")return accentHue_.load();
+        if(k=="cosmeticPresetSlot")return cosmeticPresetSlot_.load();
+        if(k=="hudCardShape")return hudCardShape_.load();
         if(k=="ambientLivingBeat")return ambientLivingBeat_.load();
         if(k=="ambientLivingAdaptive")return lm_world3d::ambientLivingAdaptive.load();
         if(k=="ambientFireflyIntensity")return lm_world3d::ambientFireflyIntensity.load();
@@ -7631,7 +7680,7 @@ private:
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];
                         else if(settingKey=="lyricFxDirection")displayValue=std::array<const char*,3>{"Horizontal","Vertical","Diagonal"}[size_t(std::clamp(value,0,2))];
-                        else if(settingKey=="ambientComposition"||settingKey=="ambientCaveTheme"||settingKey=="ambientWaterTheme")displayValue=std::array<const char*,11>{"Custom","Aurora Dream","Cosmic Dream","Silent Night","Celestial Symphony","Ethereal Garden","Elysian Night","Astral Symphony","Neon Resonance","Silent Horizon","Grand Symphony"}[size_t(std::clamp(value,0,10))];
+                        else if(settingKey=="ambientComposition"||settingKey=="ambientCaveTheme"||settingKey=="ambientWaterTheme")displayValue=std::array<const char*,15>{"Custom","Aurora Dream","Cosmic Dream","Silent Night","Celestial Symphony","Ethereal Garden","Elysian Night","Astral Symphony","Neon Resonance","Silent Horizon","Grand Symphony","Sakura Drift","Deep Ocean","Volcanic Ember","Golden Hour"}[size_t(std::clamp(value,0,14))];
                         else if(settingKey=="ambientStyle")displayValue=std::array<const char*,11>{"Auto","Celestial","Dreamscape","Fireflies","Aurora","Resonance","Stardust","Aurelis","Custom","Spirit Lights","Ethereal Garden"}[size_t(std::clamp(value,0,10))];
                          else if(settingKey.starts_with("ambient")&&settingKey.ends_with("Color"))displayValue=std::array<const char*,8>{"Ambient","Astral","Red","Amber","Green","Cyan","Blue","Violet"}[size_t(std::clamp(value,0,7))];
                          else if(settingKey=="lyricExpressiveStyle")displayValue=std::array<const char*,6>{"Existing","Flow","Resonance","Bloom","Drift","Impact"}[size_t(std::clamp(value,0,5))];
@@ -7678,16 +7727,18 @@ private:
             if(showHud){
                 const int theme=hudTheme_.load();
                 const bool minimal=theme==1,glass=theme==2,vinyl=theme==3;
-                const bool lyricHud=theme==4,barHud=theme==5;
+                const bool lyricHud=theme==4,barHud=theme==5,neonHud=theme==6,sunsetHud=theme==7;
                 Rect hudRect=l.mini;
                 if(barHud){hudRect.y+=10*u*miniScale;hudRect.h-=20*u*miniScale;}
+                const float cardRadius=hudCardShape_.load()==1?hudRect.h*.5f:hudCardShape_.load()==2?3.f:(barHud?9.f:15*miniScale);
                 const float panelOpacity=hudPanelOpacity_.load()*.01f;
                 auto hudColor=[&](uint32_t color){return (color&0xFFFFFFU)|(uint32_t(float(color>>24)*panelOpacity)<<24);};
                 if(!minimal)box({hudRect.x+2*u,hudRect.y+4*u,hudRect.w,hudRect.h},
-                    hudColor(theme==2?0x48000000U:0x70000000U),barHud?9.f:15*miniScale);
+                    hudColor(theme==2?0x48000000U:0x70000000U),cardRadius);
                 if(!minimal)box(hudRect,hudColor(glass?0xB5283038U:vinyl?0xF1151518U:
-                    lyricHud?0xF1231D2DU:barHud?0xEA171A20U:0xF11D2026U),
-                    barHud?9.f:15*miniScale);
+                    lyricHud?0xF1231D2DU:barHud?0xEA171A20U:neonHud?0xF10B1026U:sunsetHud?0xF12A1608U:0xF11D2026U),
+                    cardRadius);
+                if(neonHud||sunsetHud)box({hudRect.x,hudRect.y,hudRect.w,1.6f*u},neonHud?0xFF7DF9FFU:0xFFFFB347U,2.f);
                 if(glass)box({hudRect.x,hudRect.y,hudRect.w,1.2f*u},0xAAE4F9FFU,2.f);
                 else if(!minimal)box({hudRect.x,hudRect.y,hudRect.w,1.1f*u},0x66FFFFFFU,2.f);
                 const float sz=17*u*miniScale;
@@ -8912,7 +8963,7 @@ private:
                         if(envNow==0){if(autoThemeBaselineValid)applyCompositionPersisted(autoThemeBaseline);}
                         else{
                             const int themeId=envNow==1?ambientCaveTheme_.load():ambientWaterTheme_.load();
-                            if(themeId>=1&&themeId<=10)applyCompositionPersisted(lyra_sky::compositions[size_t(themeId-1)]);
+                            if(themeId>=1&&themeId<=14)applyCompositionPersisted(lyra_sky::compositions[size_t(themeId-1)]);
                             else if(themeId==0){lyra_sky::Composition custom{};bool have=false;
                                 {std::lock_guard lock(settingsFileMu_);const auto it=savedSettings_.find("ambient_custom_composition");
                                  have=it!=savedSettings_.end()&&lyra_sky::decodeComposition(it->second,custom);}

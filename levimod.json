@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta3 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta4 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta3 Living World: environment auto-theme, living beat ambient, download speed/ETA, sleep timer, backup/restore."
+  "changelog": "1.9.8 Beta4 Cosmetic Studio+: Sakura Drift, Deep Ocean, Volcanic Ember, Golden Hour, custom accent, cosmetic preset slots + share code, living preview, new HUD themes."
 }
