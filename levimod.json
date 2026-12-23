@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.4",
+  "version": "1.9.8",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
     "1.26.62.1",
     "1.26.66.1",
-    "1.26.70.3"
+    "1.26.70.3",
+    "1.26.71.1"
   ],
   "info": {
     "name": "Aurelis Lyra",
@@ -27,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.4-arm64-v8a.levipack": "Stable — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta1 — ARM64-v8a"
     }
   },
-  "changelog": "Cosmos Update: realistic aurora, astronomical skies, world-space meteors and deep-space effects."
+  "changelog": "1.9.8 Beta1: release metadata sync, diagnostics export, and download status toast."
 }
