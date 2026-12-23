@@ -24,11 +24,19 @@ Lyrics, world-text occlusion, shader bloom) stays reserved for 1.10.
   other declaration; a stale metadata file cannot pass the release check.
 
 ### 2. Download control that responds immediately
+- [ ] Download status uses the same toast popup as the update toast: generalize
+      the existing `update-toast` in `webui/index.html` into one shared toast
+      host so update and download notices never overlap or replace each other
+      silently. While downloading, the toast stays visible (no 5-second
+      auto-dismiss), shows the track title, `Downloading… n of m · p%`, and a
+      thin progress bar, updating in place. On completion it becomes
+      "Download complete" and auto-dismisses after ~4 seconds; on failure it
+      stays with a Retry action. Tapping it opens the existing Download
+      manager. Classic UI shows the same status text without the toast
+      animation. Per-track state in lists follows in Beta2.
 - [ ] Pause/cancel takes effect on the active transfer, not only between tracks.
 - [ ] Resume or cleanly restart a failed/interrupted download without losing
       already-downloaded lyrics/romanization.
-- [ ] Surface per-track state (queued, downloading, paused, failed, done) in
-      both Modern and Classic UI.
 - Acceptance: cancelling a large download stops network activity promptly and
   leaves no partial file presented as a completed offline track.
 
@@ -81,6 +89,16 @@ Lyrics, world-text occlusion, shader bloom) stays reserved for 1.10.
 - [ ] Lyrics Studio: remember per-track source choice across restarts (verify
       current persistence first).
 - [ ] Reduce Modern UI bundle further; report size in the release check.
+
+## Beta sequence
+
+- **Beta1 — Foundation & Supportability:** metadata sync + guard test,
+  diagnostics export v1, download status toast (shared with the update toast).
+  See `docs/1.9.8-BETA1.md`.
+- **Beta2:** immediate download pause/cancel/resume, smoother track
+  transitions/prefetch, per-track download state in lists.
+- **Beta3:** Modern/Classic UI parity, Discover Mix cold start, Environment
+  Studio presets.
 
 ## Explicitly out of scope for 1.9.8
 
