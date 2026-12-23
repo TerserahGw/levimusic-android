@@ -109,3 +109,10 @@ assert(transparent.data[center+3]<partial.data[center+3]);
 assert(partial.data[center+3]<neutral.data[center+3]);
 assert(transparent.data[edge+3]>0,'water edge retains reflection without synthetic opaque backdrop');
 console.log('Backdrop opacity preserves transparent body and independent reflections');
+
+// Cosmetic Studio light glass: optic image stretches, never tiles into seams.
+assert(html.includes('.aqua-optic-ready{background-image:var(--glass-optic)!important;background-size:100% 100%!important;background-repeat:no-repeat!important'),
+  'optic image must cover the whole element without repeating');
+assert(html.includes('.studio-env-card,.studio-type-tab,.studio-filter,.studio-search'),
+  'studio surfaces keep the light glass treatment');
+console.log('Cosmetic optic tiling guard passed');
