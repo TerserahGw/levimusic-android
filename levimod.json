@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta4 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta5 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta4 Cosmetic Studio+: Sakura Drift, Deep Ocean, Volcanic Ember, Golden Hour, custom accent, cosmetic preset slots + share code, living preview, new HUD themes."
+  "changelog": "1.9.8 Beta5 Cosmetic Fix & Polish: preset environment cards incl. Sakura Drift/Deep Ocean/Volcanic Ember/Golden Hour, scrollable Cosmetic panels, sticky header fix, live accent preview, cosmetic reset."
 }
