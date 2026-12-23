@@ -88,17 +88,31 @@ inline Motion wind(float time,float music,float strength,Profile p){
  const float force=std::clamp(strength,0.f,1.f)*p.wind*(.13f+.13f*std::sin(phase(time,.32f))+.20f*unit(music));
  return {force*std::cos(a),0.f,force*std::sin(a)};
 }
+// Beta9 per-type character, same speed envelope as before:
+// petals flutter and glide (fall slows while tilted), fireflies
+// dart-and-hover, dust settles with a slow two-frequency wander,
+// spirit lights orbit with a breathing radius that swells on energy.
+inline float dartFactor(float q){const float s=.5f+.5f*std::sin(q);return .30f+1.15f*s*s*s;}
 inline Motion motion(int s,float time,float seed,float variation,Motion w,Profile p,float energy){
  const float v=.68f+.64f*unit(variation),q=phase(time,s==3?.63f:s==9?.24f:.34f)+seed;
  const float pulse=1.f+.22f*unit(energy);
- if(s==2)return {(w.x+.14f*std::sin(q))*v,-(.13f+.13f*unit(variation))*p.vertical,w.z+.17f*std::cos(q)};
- if(s==3)return {w.x*.4f+.19f*v*std::cos(q),.105f*p.vertical*std::sin(q*1.f+seed),w.z*.4f+.16f*v*std::sin(q)};
- if(s==6)return {w.x*.65f+.06f*std::cos(q),.035f*p.vertical*std::sin(q+seed),w.z*.65f+.06f*std::sin(q)};
- return {w.x*.25f+.15f*v*pulse*std::cos(q),.12f*p.vertical*std::sin(q+seed),w.z*.25f+.15f*v*pulse*std::sin(q)};
+ if(s==2){const float tilt=.5f+.5f*std::cos(q);
+  return {(w.x+.14f*std::sin(q)+.05f*std::sin(q*2.3f+seed))*v,
+          -(.13f+.13f*unit(variation))*(.55f+.65f*tilt)*p.vertical,
+          w.z+.17f*std::cos(q)+.05f*std::cos(q*1.7f+seed)};}
+ if(s==3){const float dart=dartFactor(q);
+  return {w.x*.4f+.15f*v*dart*std::cos(q),.105f*p.vertical*(1.15f-.45f*dart)*std::sin(q+seed),w.z*.4f+.13f*v*dart*std::sin(q)};}
+ if(s==6)return {w.x*.65f+.045f*std::cos(q)+.025f*std::cos(q*2.9f+seed),
+                 (-.012f+.035f*std::sin(q+seed))*p.vertical,
+                 w.z*.65f+.045f*std::sin(q)+.025f*std::sin(q*2.3f+seed)};
+ const float orbit=.15f*v*pulse*(.82f+.30f*std::sin(q*.5f+seed));
+ return {w.x*.25f+orbit*std::cos(q),.12f*p.vertical*std::sin(q+seed),w.z*.25f+orbit*std::sin(q)};
 }
 inline float pulse(int s,float t,float seed,float energy,float treble){
  const float a=.5f+.5f*std::sin(phase(t,s==3?1.25f:s==9?.82f:2.1f)+seed);
- if(s==3)return .28f+.55f*smooth(a)+.17f*unit(energy);
+ if(s==3){ // double-blink: main flash plus a fainter echo half a cycle later
+  const float echo=.5f+.5f*std::sin(phase(t,2.5f)+seed+2.4f);
+  return std::min(1.f,.24f+.50f*smooth(a)+.18f*smooth(echo)*smooth(echo)+.14f*unit(energy));}
  if(s==9)return .50f+.33f*smooth(a)+.17f*unit(energy);
  if(s==6)return .35f+.45f*smooth(a)+.20f*unit(treble);
  return .78f+.15f*a+.07f*unit(energy);

@@ -142,20 +142,22 @@ struct Detail{
     }
 };
 struct Reveal{
-    uint64_t track=0;float age=0,alpha=0;bool vocalStarted=false;
+    uint64_t track=0;float age=0,alpha=0,progress=0;bool vocalStarted=false;
     int lastPosition=-1;
     float update(uint64_t key,bool playing,bool always,bool intro,bool vocal,int elapsed,int total,int seconds,float dt){
         dt=std::clamp(std::isfinite(dt)?dt:0.f,0.f,.2f);
         const int window=1000*std::clamp(seconds,1,20);
         // Restart only on a new song or a genuine jump to its beginning.
         const bool restarted=key==track&&key&&lastPosition>=2500&&elapsed>=0&&elapsed<1000&&lastPosition-elapsed>=2000;
-        if(key!=track||restarted){track=key;age=0;alpha=0;vocalStarted=false;lastPosition=-1;}
+        if(key!=track||restarted){track=key;age=0;alpha=0;progress=0;vocalStarted=false;lastPosition=-1;}
         if(playing){age+=dt;vocalStarted=vocalStarted||vocal;lastPosition=elapsed;}
         bool outro=intro&&total>=3000&&elapsed>=0&&elapsed<=total&&total-elapsed<=1800;
         bool opening=intro&&elapsed>=0&&elapsed<window&&age<float(std::clamp(seconds,1,20))&&!vocalStarted;
         bool show=key&&playing&&(always||opening||outro);
         float target=show?1.f:0.f;
-        alpha+=std::clamp(target-alpha,-dt*5.f,dt*3.f);
+        // Beta9 smoother entry/exit: linear progress, smoothstep alpha.
+        progress=unit(progress+std::clamp(target-progress,-dt*4.5f,dt*2.6f));
+        alpha=progress*progress*(3.f-2.f*progress);
         return unit(alpha);
     }
 };

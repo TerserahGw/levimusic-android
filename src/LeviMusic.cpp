@@ -215,7 +215,7 @@ struct Lyric {
     std::vector<lm_timing::WordCue> words;
 };
 
-enum class Action { Search, Suggest, ExtensionRepository, ExtensionProbe, Radio, PlayCollection, SaveCollection, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OfflineCancel, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, QueueEdit, BatchManage, DownloadControl, RepeatCycle, ShuffleToggle, SleepTimer, Backup, Account };
+enum class Action { Search, Suggest, ExtensionRepository, ExtensionProbe, Radio, PlayCollection, SaveCollection, PlayPause, Next, Previous, Stop, SetVolume, Seek, Select, Pair, PlaylistList, PlaylistOpen, PlaylistPlay, PlaylistCreate, PlaylistRename, PlaylistDelete, PlaylistAdd, PlaylistRemove, OfflineSave, OfflineCancel, OpenBrowser, QueueRefresh, QueuePlay, QueueRemove, QueueAdd, QueueEdit, BatchManage, DownloadControl, RepeatCycle, ShuffleToggle, SleepTimer, Backup, Profile, Library };
 struct Job {
     Action action;
     std::string query;
@@ -3216,12 +3216,21 @@ class LeviMusic {
     long long listeningTotal_=0;
     std::string listeningStats_;
     std::vector<Track> discoveryTracks_;
-    // Beta8 profiles: registry + account login state. Music data in memory
-    // always belongs to profiles_.active(); switching saves/loads per-profile files.
+    // Profiles (Beta8, local-only since Beta9: no account login). Music data
+    // in memory always belongs to profiles_.active(); switching saves/loads
+    // per-profile files.
     lyra_profiles::Registry profiles_;
-    std::string accountDeviceCode_,accountUserCode_,accountVerifyUrl_;
-    std::atomic<bool> accountLoginPending_{false};
-    int64_t accountPollAtMs_=0,accountExpiresAtMs_=0;int accountPollIntervalSec_=5;
+    // Beta9 per-profile extras + cached state JSON (see loadProfileExtras /
+    // refreshProfileStats / refreshOfflineStorage). profileExtraMu_ guards
+    // the maps, sleepChoice_ and the preview JSON; the stats/storage JSON
+    // strings are guarded by mu_ like listeningStats_.
+    mutable std::mutex profileExtraMu_;
+    std::map<std::string,std::string> importedSources_,playlistCovers_;
+    std::string sleepChoice_;
+    std::string importPreviewJson_="{\"url\":\"\",\"name\":\"\",\"count\":0,\"tracks\":[]}";
+    std::string prunePreviewJson_="[]";
+    std::string profileStatsJson_="{\"minutes\":0,\"weekMinutes\":0,\"topTrack\":\"\",\"topArtist\":\"\"}";
+    std::string offlineStorageJson_="{\"profileBytes\":0,\"totalBytes\":0,\"playlists\":{}}";
     std::filesystem::path profileDir(const std::string& id)const{
         auto base=self_.getConfigDir();
         return id==lyra_profiles::kDefaultProfileId?base:base/"profiles"/id;
@@ -3271,27 +3280,144 @@ class LeviMusic {
             data>>listeningTotal_;listeningTotal_=std::max(0LL,listeningTotal_);
             while(listeningDays_.size()<32&&data>>day>>ms)if(day>0&&ms>=0&&ms<=86400000LL)listeningDays_[day]=ms;}catch(...){}
     }
-    std::filesystem::path accountTokenPath(const std::string& id)const{
-        return self_.getConfigDir()/"profiles"/id/"account.token";
+    // Beta9: account login removed. Delete any Beta8 token files on
+    // startup/upgrade (per-profile and stray root copies); never read them.
+    void purgeAccountTokens(){
+        std::error_code ec;auto base=self_.getConfigDir();
+        std::filesystem::remove(base/"account.token",ec);
+        std::filesystem::remove(base/"account.token.tmp",ec);
+        auto root=base/"profiles";
+        if(std::filesystem::is_directory(root,ec)){
+            for(const auto& entry:std::filesystem::directory_iterator(root,ec)){
+                if(ec)break;
+                if(entry.is_directory(ec)){
+                    std::filesystem::remove(entry.path()/"account.token",ec);
+                    std::filesystem::remove(entry.path()/"account.token.tmp",ec);
+                }
+            }
+        }
     }
-    std::string readAccountToken(const std::string& id){
-        try{auto path=accountTokenPath(id);
-            if(!std::filesystem::is_regular_file(path)||std::filesystem::file_size(path)>8192)return {};
-            std::ifstream f(path);std::string enc((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
-            while(!enc.empty()&&(enc.back()=='\n'||enc.back()=='\r'||enc.back()==' '))enc.pop_back();
-            auto dec=lyra_profiles::decodeToken(id,enc);return dec?*dec:std::string{};}catch(...){return {};}
+    // Beta9 per-profile extras (imported playlist sources, playlist covers,
+    // last sleep-timer choice) in profileDir()/library-extra-v1.dat.
+    // Line format: LYRAEXT1 / sleep "<choice>" / source "<name>" "<url>" /
+    // cover "<name>" "<value>".
+    bool saveProfileExtras(){
+        std::map<std::string,std::string> sources,covers;std::string sleep;
+        {std::lock_guard lock(profileExtraMu_);sources=importedSources_;covers=playlistCovers_;sleep=sleepChoice_;}
+        try{auto dir=profileDir(profiles_.activeId());std::filesystem::create_directories(dir);
+            auto path=dir/"library-extra-v1.dat",tmp=dir/"library-extra-v1.tmp";
+            std::ofstream f(tmp,std::ios::trunc);f<<"LYRAEXT1\n";
+            if(!sleep.empty())f<<"sleep "<<std::quoted(sleep)<<'\n';
+            for(const auto& [n,u]:sources)f<<"source "<<std::quoted(n)<<' '<<std::quoted(u)<<'\n';
+            for(const auto& [n,v]:covers)f<<"cover "<<std::quoted(n)<<' '<<std::quoted(v)<<'\n';
+            f.flush();if(!f)return false;f.close();if(!f)return false;
+            std::filesystem::rename(tmp,path);return true;}catch(...){return false;}
     }
-    bool writeAccountToken(const std::string& id,const std::string& tokenJson){
-        auto enc=lyra_profiles::encodeToken(id,tokenJson);if(!enc)return false;
-        try{auto path=accountTokenPath(id);std::filesystem::create_directories(path.parent_path());
-            auto tmp=path;tmp+=".tmp";std::ofstream f(tmp,std::ios::trunc);f<<*enc<<'\n';f.flush();
-            if(!f)return false;f.close();if(!f)return false;
-            std::filesystem::rename(tmp,path);
-            std::error_code ec;std::filesystem::permissions(path,std::filesystem::perms::owner_read|std::filesystem::perms::owner_write,ec);
-            return true;}catch(...){return false;}
+    void loadProfileExtras(){
+        std::map<std::string,std::string> sources,covers;std::string sleep;
+        try{auto path=profileDir(profiles_.activeId())/"library-extra-v1.dat";
+            if(std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)<=1'000'000){
+                std::ifstream f(path);std::string magic,op,a,b;
+                if(f>>magic&&magic=="LYRAEXT1"){
+                    while(f>>op){
+                        if(op=="sleep"&&f>>std::quoted(a)){if(a.size()<=16)sleep=a;}
+                        else if(op=="source"&&f>>std::quoted(a)>>std::quoted(b)){
+                            if(!a.empty()&&a.size()<=120&&b.size()<=600&&sources.size()<500)sources[a]=b;}
+                        else if(op=="cover"&&f>>std::quoted(a)>>std::quoted(b)){
+                            if(!a.empty()&&a.size()<=120&&b.size()<=120&&covers.size()<500)covers[a]=b;}
+                        else break;
+                    }
+                }
+            }
+        }catch(...){}
+        std::lock_guard lock(profileExtraMu_);
+        importedSources_=std::move(sources);playlistCovers_=std::move(covers);sleepChoice_=std::move(sleep);
+        importPreviewJson_="{\"url\":\"\",\"name\":\"\",\"count\":0,\"tracks\":[]}";
+        prunePreviewJson_="[]";
     }
-    void deleteAccountToken(const std::string& id){
-        std::error_code ec;std::filesystem::remove(accountTokenPath(id),ec);
+    void rememberImportedSource(const std::string& name,const std::string& url){
+        if(name.empty()||url.empty())return;
+        {std::lock_guard lock(profileExtraMu_);importedSources_[name]=url;}
+        saveProfileExtras();
+    }
+    std::string importedSourceFor(const std::string& name){
+        std::lock_guard lock(profileExtraMu_);
+        auto it=importedSources_.find(name);return it==importedSources_.end()?"":it->second;
+    }
+    // Cached profileStats JSON for state, refreshed by the worker and on
+    // profile switch so oreSnapshot never scans playlists/disk.
+    void refreshProfileStats(){
+        long long weekMs=0;const long long day=
+            std::chrono::duration_cast<std::chrono::hours>(
+                std::chrono::system_clock::now().time_since_epoch()).count()/24;
+        for(const auto& [d,ms]:listeningDays_)if(d<=day&&d>=day-6)weekMs+=ms;
+        std::string topTrack,topArtist;
+        std::map<std::string,long long> artists;
+        auto countArtist=[&](const Track& t){
+            auto it=localPlayCounts_.find(t.id);
+            if(it!=localPlayCounts_.end()&&!t.artist.empty())artists[t.artist]+=it->second;};
+        if(auto most=localPlaylists_.find("Most Played");
+           most!=localPlaylists_.end()&&!most->second.empty()){
+            topTrack=most->second.front().title;
+            for(const auto& t:most->second)countArtist(t);
+        }else{
+            int best=0;
+            for(const auto& [name,tracks]:localPlaylists_)for(const auto& t:tracks){
+                countArtist(t);
+                auto it=localPlayCounts_.find(t.id);
+                if(it!=localPlayCounts_.end()&&it->second>best){best=it->second;topTrack=t.title;}
+            }
+        }
+        long long bestArtist=0;
+        for(const auto& [artist,n]:artists)if(n>bestArtist){bestArtist=n;topArtist=artist;}
+        std::string json="{\"minutes\":"+std::to_string(listeningTotal_/60000)+
+            ",\"weekMinutes\":"+std::to_string(weekMs/60000)+
+            ",\"topTrack\":"+jsonQuoted(topTrack)+",\"topArtist\":"+jsonQuoted(topArtist)+"}";
+        std::lock_guard lock(mu_);profileStatsJson_=std::move(json);
+    }
+    // Cached offlineStorage JSON: active profile bytes, all-profile total,
+    // and per-playlist downloaded bytes (audio files are <trackId>.<ext>).
+    void refreshOfflineStorage(){
+        auto dirBytes=[](const std::filesystem::path& dir){
+            long long total=0;std::error_code ec;
+            if(!std::filesystem::is_directory(dir,ec))return total;
+            for(const auto& e:std::filesystem::directory_iterator(dir,ec)){
+                if(ec)break;
+                if(e.is_regular_file(ec)&&!e.is_symlink(ec))
+                    total+=static_cast<long long>(e.file_size(ec));
+            }
+            return total;
+        };
+        auto activeDir=profileMusicDir();
+        long long profileBytes=dirBytes(activeDir);
+        long long totalBytes=profileBytes;
+        for(const auto& pr:profiles_.profiles()){
+            if(pr.id==profiles_.activeId())continue;
+            totalBytes+=dirBytes(pr.id==lyra_profiles::kDefaultProfileId
+                ?self_.getConfigDir()/"music"
+                :self_.getConfigDir()/"profiles"/pr.id/"music");
+        }
+        std::map<std::string,long long> fileBytes;std::error_code ec;
+        if(std::filesystem::is_directory(activeDir,ec)){
+            for(const auto& e:std::filesystem::directory_iterator(activeDir,ec)){
+                if(ec)break;
+                if(e.is_regular_file(ec)&&allowedAudio(e.path()))
+                    fileBytes[e.path().stem().string()]=static_cast<long long>(e.file_size(ec));
+            }
+        }
+        std::string json="{\"profileBytes\":"+std::to_string(profileBytes)+
+            ",\"totalBytes\":"+std::to_string(totalBytes)+",\"playlists\":{";
+        bool first=true;
+        for(const auto& [name,tracks]:localPlaylists_){
+            long long bytes=0;std::set<std::string> seen;
+            for(const auto& t:tracks)if(seen.insert(t.id).second){
+                auto it=fileBytes.find(t.id);if(it!=fileBytes.end())bytes+=it->second;}
+            if(bytes<=0)continue;
+            if(!first)json+=',';first=false;
+            json+=jsonQuoted(name)+":"+std::to_string(bytes);
+        }
+        json+="}}";
+        std::lock_guard lock(mu_);offlineStorageJson_=std::move(json);
     }
     void rebuildPlaylistNamesLocked(){
         playlistNames_.clear();playlistNames_.push_back("Offline");playlistNames_.push_back("Recently Added");
@@ -3304,7 +3430,7 @@ class LeviMusic {
     bool switchProfile(const std::string& id){
         if(id==profiles_.activeId())return true;
         if(!profiles_.find(id))return false;
-        saveLocalPlaylists();savePlayCounts();saveListening();
+        saveLocalPlaylists();savePlayCounts();saveListening();saveProfileExtras();
         if(profiles_.setActive(id)!=lyra_profiles::Status::Ok)return false;
         saveProfiles();
         auto dir=profileDir(id);
@@ -3314,7 +3440,8 @@ class LeviMusic {
         if(!loaded)loaded=readLocalPlaylists(dir/"playlists.dat.bak");
         libraryReadFromBackup_=loaded&&!std::filesystem::exists(dir/"playlists.dat");
         libraryStorageBlocked_=!loaded&&(std::filesystem::exists(dir/"playlists.dat")||std::filesystem::exists(dir/"playlists.dat.bak"));
-        loadPlayCounts();loadListening();
+        loadPlayCounts();loadListening();loadProfileExtras();
+        refreshProfileStats();refreshOfflineStorage();
         discoveryTracks_.clear();
         std::error_code ec;std::filesystem::create_directories(profileMusicDir(),ec);
         {std::lock_guard lock(mu_);
@@ -3349,7 +3476,7 @@ class LeviMusic {
         std::error_code ec;
         if(id==lyra_profiles::kDefaultProfileId){
             // Default profile files live in config root: remove only its own.
-            for(const char* f:{"playlists.dat","playlists.dat.bak","playlists.dat.tmp","play-counts.dat","listening-v1.dat"})
+            for(const char* f:{"playlists.dat","playlists.dat.bak","playlists.dat.tmp","play-counts.dat","listening-v1.dat","library-extra-v1.dat","library-extra-v1.tmp","account.token"})
                 std::filesystem::remove(self_.getConfigDir()/f,ec);
             std::filesystem::remove_all(self_.getConfigDir()/"music",ec);
             std::filesystem::remove_all(self_.getConfigDir()/"profiles"/id,ec);
@@ -3359,7 +3486,8 @@ class LeviMusic {
         {std::lock_guard lock(mu_);info_="Profile deleted";}
         return true;
     }
-    // Merge synced tracks into a local playlist, dedupe by id. Returns added.
+    // Merge imported tracks into a local playlist, dedupe by id. Returns
+    // added. A non-empty source URL is remembered per profile for re-sync.
     size_t mergeSyncedTracks(const std::string& name,const std::vector<Track>& incoming,const std::string& source){
         if(name.empty()||name.size()>120)return 0;
         if(!localPlaylists_.contains(name)){
@@ -3374,10 +3502,7 @@ class LeviMusic {
             if(t.id.empty()||!seen.insert(t.id).second)continue;
             list.push_back(t);++added;
         }
-        if(!source.empty()){
-            std::lock_guard lock(collectionMetaMu_);
-            auto& meta=collectionMeta_[name];meta.source=source;
-        }
+        if(!source.empty())rememberImportedSource(name,source);
         return added;
     }
     std::set<std::string> classicBulkIds_;
@@ -3627,9 +3752,21 @@ public:
         if(web){out+=",\"activeProfile\":"+jsonQuoted(profiles_.activeId())+",\"profiles\":[";
             bool first=true;for(const auto& pr:profiles_.profiles()){if(!first)out+=',';first=false;
                 out+="{\"id\":"+jsonQuoted(pr.id)+",\"name\":"+jsonQuoted(pr.name)+",\"color\":"+std::to_string(pr.color)+
-                    ",\"linked\":"+boolean(pr.linked)+",\"syncStatus\":"+jsonQuoted(std::string(lyra_profiles::toString(pr.syncStatus)))+
-                    ",\"lastSync\":"+std::to_string(pr.lastSync)+",\"autoDownload\":"+boolean(pr.autoDownload)+"}";}
-            out+="],\"accountLogin\":{\"pending\":"+std::string(boolean(accountLoginPending_.load()))+",\"code\":"+jsonQuoted(accountUserCode_)+",\"url\":"+jsonQuoted(accountVerifyUrl_)+"}";}
+                    ",\"icon\":"+std::to_string(pr.icon)+",\"autoDownload\":"+boolean(pr.autoDownload)+"}";}
+            out+="]";
+            std::string stats,storage,preview,prune,sleep;
+            std::map<std::string,std::string> sources,covers;
+            {std::lock_guard lock(mu_);stats=profileStatsJson_;storage=offlineStorageJson_;}
+            {std::lock_guard lock(profileExtraMu_);sources=importedSources_;covers=playlistCovers_;
+             sleep=sleepChoice_;preview=importPreviewJson_;prune=prunePreviewJson_;}
+            auto stringMap=[](const std::map<std::string,std::string>& m){
+                std::string o="{";bool f=true;
+                for(const auto& [k,v]:m){if(!f)o+=',';f=false;o+=jsonQuoted(k)+":"+jsonQuoted(v);}
+                return o+"}";};
+            out+=",\"profileStats\":"+stats+",\"importedSources\":"+stringMap(sources)+
+                 ",\"playlistCovers\":"+stringMap(covers)+",\"offlineStorage\":"+storage+
+                 ",\"sleepChoice\":"+jsonQuoted(sleep)+",\"importPreview\":"+preview+
+                 ",\"prunePreview\":"+prune;}
         if(web&&menuOpenMs_.load()>0)out+=",\"menuOpenMs\":"+std::to_string(menuOpenMs_.load());
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics())+",\"performanceDiagnostics\":"+jsonQuoted(lyra_perf::summary());
         out+=",\"playlists\":[";
@@ -3799,7 +3936,11 @@ public:
         return true;
     }
     bool oreCommand(std::string_view action,std::string value={},std::string_view setting={},bool web=false){
-        if(!enabled_||value.size()>(action=="batchManage"?size_t(1000000):size_t(2048))||(value.find('\n')!=std::string::npos&&action!="batchManage"&&action!="queueEdit")||value.find('\0')!=std::string::npos)return false;
+        const bool multiLine=action=="batchManage"||action=="queueEdit"||action=="importConfirm"||
+            action=="importPreview"||action=="queueRemoveMulti"||action.rfind("profile",0)==0;
+        if(!enabled_||value.size()>(action=="batchManage"?size_t(1000000)
+                :action=="importConfirm"||action=="queueRemoveMulti"?size_t(16384):size_t(2048))||
+           (value.find('\n')!=std::string::npos&&!multiLine)||value.find('\0')!=std::string::npos)return false;
         if(action=="hostReady")return value=="true";
         if(action=="visibility"){
             if(value!="true"&&value!="false")return false;
@@ -3897,13 +4038,32 @@ public:
         if(action=="downloadPause"||action=="downloadResume")return enqueue(Action::DownloadControl,action=="downloadPause"?"pause":"resume");
         if(action=="sleepTimer"&&(value=="0"||value=="-1"||value=="15"||value=="30"||value=="60"))return enqueue(Action::SleepTimer,value);
         if(action=="backupExport"||action=="backupImport"||action=="backupExportAll")return enqueue(Action::Backup,action=="backupExport"?"export":action=="backupExportAll"?"exportAll":"import");
-        if(action.rfind("profile",0)==0||action.rfind("account",0)==0){
+        if(action.rfind("profile",0)==0){
             if(value.size()>200)return false;
-            return enqueue(Action::Account,std::string(action)+"\n"+value);
+            // Accept both value="id\n<arg>" (existing webui) and
+            // namedCommand(action,id,arg) for rename/color/icon.
+            std::string arg=value;
+            if(!setting.empty()&&value.find('\n')==std::string::npos)
+                arg=std::string(setting)+"\n"+value;
+            return enqueue(Action::Profile,std::string(action)+"\n"+arg);
+        }
+        if(action=="importPreview"||action=="importConfirm"||action=="importSync"||
+           action=="dedupePlaylist"||action=="playlistCover"||action=="pruneDownloads"){
+            // Worker parses "op\nsetting\nvalue..."; value may be multiline
+            // (importConfirm URL list). See Action::Library for contracts.
+            return enqueue(Action::Library,std::string(action)+"\n"+std::string(setting)+"\n"+value);
+        }
+        if(action=="queueMove"){
+            if(setting!="up"&&setting!="down"&&setting!="next"&&setting!="top"&&setting!="bottom")return false;
+            return enqueue(Action::QueueEdit,std::string(setting)+"\n"+value);
+        }
+        if(action=="queueRemoveMulti"){
+            if(value.empty())return false;
+            return enqueue(Action::QueueEdit,"removeMulti\n"+value);
         }
         if(action=="queueEdit"){
-            if(setting!="next"&&setting!="up"&&setting!="down"&&setting!="move"&&setting!="clear"&&setting!="save")return false;
-            if(value.size()>400||(value.find('\n')!=std::string::npos&&setting!="move"))return false;
+            if(setting!="next"&&setting!="up"&&setting!="down"&&setting!="move"&&setting!="clear"&&setting!="save"&&setting!="top"&&setting!="bottom"&&setting!="removeMulti")return false;
+            if(value.size()>(setting=="removeMulti"?size_t(16384):size_t(400))||(value.find('\n')!=std::string::npos&&setting!="move"&&setting!="removeMulti"))return false;
             return enqueue(Action::QueueEdit,std::string(setting)+"\n"+value);
         }
         if(action=="batchManage"){
@@ -4129,6 +4289,8 @@ public:
             // Preserve the old token file for rollback, but never read it.
             for(const char* key:{"useBridge","bridgeKey","embeddedEngine"}) savedSettings_.erase(key);
             loadProfiles();
+            purgeAccountTokens(); // Beta9: no account login, delete Beta8 tokens
+            saveProfiles(); // persist LYRAPROF1 -> LYRAPROF2 migration
             // Beta8: Cinematic AFK on by default; only seed when untouched so
             // existing users who changed it keep their choice. Restore still
             // gates on verified-profile availability.
@@ -4143,7 +4305,8 @@ public:
                 EnvScope migration(vm_);if(migration)importLegacyPlaylistBackup(migration.env);
             }
             std::filesystem::create_directories(profileMusicDir());
-            loadPlayCounts();loadListening();
+            loadPlayCounts();loadListening();loadProfileExtras();
+            refreshProfileStats();refreshOfflineStorage();
             lm_world3d::configureNative26703(self_.getConfigDir().string());
             auto image=lm_world3d::findImage();
             lyra_camera::configureIdentity(image.selected&&(image.selected->name=="1.26.70.3"||image.selected->name=="1.26.71.1"));
@@ -4614,7 +4777,7 @@ private:
         for(size_t i=0;i<next.size();++i)savedSettings_[std::string(lyra_sky::compositionKeys[i])]=std::to_string(next[i]);
         writeSettingsLocked();
     }
-    // Beta3 backup, Beta8 per-profile: tokens are never exported.
+    // Beta3 backup, Beta8 per-profile.
     std::string playlistsJson(const std::map<std::string,std::vector<Track>>& lists,bool includeHistory){
         std::string out="[";bool firstList=true;
         for(const auto& [name,tracks]:lists){
@@ -7368,7 +7531,7 @@ private:
                         }else if(name.starts_with("Profile: ")||name.starts_with("Switch profile: ")){
                             auto open=name.rfind('[');auto close=name.rfind(']');
                             if(open!=std::string::npos&&close>open)
-                                addJob(Action::Account,"profileSwitch\n"+name.substr(open+1,close-open-1));
+                                addJob(Action::Profile,"profileSwitch\n"+name.substr(open+1,close-open-1));
                         }else addJob(Action::PlaylistOpen,name);
                     }
                     else if(mode==2)addJob(playlistRemove?Action::PlaylistRemove:Action::PlaylistPlay,id);
@@ -9279,32 +9442,6 @@ private:
                     }
                 }
             }
-            if(accountLoginPending_&&lm_world3d::nowMs()>=accountPollAtMs_){
-                if(lm_world3d::nowMs()>accountExpiresAtMs_){
-                    accountLoginPending_=false;accountDeviceCode_.clear();accountUserCode_.clear();
-                    std::lock_guard lock(mu_);info_="Google login code expired";
-                }else{
-                    accountPollAtMs_=lm_world3d::nowMs()+int64_t(accountPollIntervalSec_)*1000;
-                    auto reply=embedded.call("account","{\"cmd\":\"poll\",\"deviceCode\":"+jsonQuoted(accountDeviceCode_)+"}");
-                    auto root=makeJson(env,reply);
-                    std::string state=root?optString(env,root,"state"):"";
-                    if(state=="ok"){
-                        std::string tokenJson=optString(env,root,"tokensJson");
-                        std::string id=profiles_.activeId();
-                        if(!tokenJson.empty()&&writeAccountToken(id,tokenJson)){
-                            profiles_.setLinked(id,true);saveProfiles();
-                            std::lock_guard lock(mu_);info_="Google account linked to "+profiles_.active().name;
-                        }else{std::lock_guard lock(mu_);info_="Google login failed to save token";}
-                        accountLoginPending_=false;accountDeviceCode_.clear();accountUserCode_.clear();
-                    }else if(state=="slow_down"){
-                        accountPollIntervalSec_+=5;
-                    }else if(state=="denied"||state=="expired"||state=="error"){
-                        accountLoginPending_=false;accountDeviceCode_.clear();accountUserCode_.clear();
-                        std::lock_guard lock(mu_);info_="Google login "+state;
-                    }
-                    if(root)env->DeleteLocalRef(root);
-                }
-            }
             if(offlineBusy_&&!useBridge_){
                 static thread_local auto lastOfflinePoll=std::chrono::steady_clock::time_point{};
                 auto now=std::chrono::steady_clock::now();
@@ -9361,6 +9498,10 @@ private:
                  std::lock_guard lock(mu_);if(offlineQueuedIds_!=queued)offlineQueuedIds_=queued;}
              {std::lock_guard lock(mu_);if(offlineActiveId_!=downloadActive.id)offlineActiveId_=downloadActive.id;}}
             offlinePaused_=downloadPaused;
+            {static thread_local auto lastStatsRefresh=std::chrono::steady_clock::time_point{};
+             auto nowStats=std::chrono::steady_clock::now();
+             if(nowStats-lastStatsRefresh>=std::chrono::seconds(10)){
+                 lastStatsRefresh=nowStats;refreshProfileStats();refreshOfflineStorage();}}
             // Hook preparation is separate from playback and never scans the
             // entire game library during a music command.
 #if defined(LEVI_STANDALONE) && !defined(LEVI_UNIFIED)
@@ -9638,38 +9779,17 @@ private:
                         if(minutes>0){sleepEndOfTrack_=false;sleepDeadlineMs_=lm_world3d::nowMs()+int64_t(minutes)*60000;sleepRemainingSec_=minutes*60;}
                         else if(minutes<0){sleepEndOfTrack_=true;sleepDeadlineMs_=0;sleepRemainingSec_=-1;}
                         else{sleepEndOfTrack_=false;sleepDeadlineMs_=0;sleepRemainingSec_=-1;}
+                        if(minutes!=0){ // remember last choice per profile (Beta9)
+                            {std::lock_guard lock(profileExtraMu_);sleepChoice_=job.query;}
+                            saveProfileExtras();}
                         {std::lock_guard lock(mu_);info_=minutes>0?"Sleep timer: "+std::to_string(minutes)+" min":minutes<0?"Sleep timer: end of track":"Sleep timer off";}
                         break;}
 
-                    case Action::Account:{
+                    case Action::Profile:{
                         auto split=job.query.find('\n');
                         std::string op=split==std::string::npos?job.query:job.query.substr(0,split);
                         std::string arg=split==std::string::npos?"":job.query.substr(split+1);
                         auto setInfo=[&](const std::string& text){std::lock_guard lock(mu_);info_=text;};
-                        auto parseTracks=[&](jobject arr,std::vector<Track>& out){
-                            if(!arr)return;
-                            auto cls=env->GetObjectClass(arr);
-                            auto length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-                            auto get=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-                            if(length&&get&&!clearException(env,"account tracks")){
-                                int n=env->CallIntMethod(arr,length);
-                                if(!clearException(env,"account count")&&n>=0){
-                                    for(int i=0;i<std::min(n,5000);++i){
-                                        auto item=env->CallObjectMethod(arr,get,i);
-                                        if(clearException(env,"account track")||!item)break;
-                                        Track t;t.id=optString(env,item,"id");t.title=optString(env,item,"title");
-                                        t.artist=optString(env,item,"artist");t.art=optString(env,item,"art");
-                                        env->DeleteLocalRef(item);
-                                        if(t.id.size()!=11||t.title.empty()||t.title.size()>400)continue;
-                                        if(t.artist.size()>350)t.artist.resize(350);
-                                        if(!t.art.starts_with("https://")||t.art.size()>1000)t.art.clear();
-                                        t.addedAt=libraryAddedNow();out.push_back(std::move(t));
-                                    }
-                                }
-                            }
-                            if(cls)env->DeleteLocalRef(cls);
-                            env->DeleteLocalRef(arr);
-                        };
                         if(op=="profileSwitch"){if(!switchProfile(arg))setInfo("Profile switch failed");}
                         else if(op=="profileCreate"){
                             auto id=createProfile(arg);
@@ -9682,109 +9802,279 @@ private:
                             if(cut!=std::string::npos&&profiles_.rename(arg.substr(0,cut),arg.substr(cut+1))==lyra_profiles::Status::Ok){saveProfiles();setInfo("Profile renamed");}
                             else setInfo("Profile rename failed");
                         }
-                        else if(op=="profileColor"){
-                            auto cut=arg.find('\n');int color=-1;
-                            if(cut!=std::string::npos){try{color=std::stoi(arg.substr(cut+1));}catch(...){}}
-                            if(cut!=std::string::npos&&profiles_.setColor(arg.substr(0,cut),color)==lyra_profiles::Status::Ok)saveProfiles();
+                        else if(op=="profileColor"||op=="profileIcon"){
+                            auto cut=arg.find('\n');int n=-1;
+                            if(cut!=std::string::npos){try{n=std::stoi(arg.substr(cut+1));}catch(...){}}
+                            if(cut!=std::string::npos){
+                                auto status=op=="profileColor"
+                                    ?profiles_.setColor(arg.substr(0,cut),n)
+                                    :profiles_.setIcon(arg.substr(0,cut),n);
+                                if(status==lyra_profiles::Status::Ok)saveProfiles();
+                            }
                         }
                         else if(op=="profileAutoDownload"){
                             auto cut=arg.find('\n');
                             if(cut!=std::string::npos&&profiles_.setAutoDownload(arg.substr(0,cut),arg.substr(cut+1)=="1")==lyra_profiles::Status::Ok)saveProfiles();
                         }
-                        else if(op=="accountLogin"){
-                            // Experimental InnerTube device-code login for active profile.
-                            auto reply=embedded.call("account","{\"cmd\":\"deviceCode\"}");
-                            auto root=makeJson(env,reply);
-                            if(root&&optString(env,root,"ok")=="true"){
-                                accountDeviceCode_=optString(env,root,"deviceCode");
-                                accountUserCode_=optString(env,root,"userCode");
-                                accountVerifyUrl_=optString(env,root,"verificationUrl");
-                                try{accountPollIntervalSec_=std::max(2,std::stoi(optString(env,root,"interval")));}catch(...){accountPollIntervalSec_=5;}
-                                int expires=300;try{expires=std::stoi(optString(env,root,"expiresIn"));}catch(...){}
-                                accountExpiresAtMs_=lm_world3d::nowMs()+int64_t(expires)*1000;
-                                accountPollAtMs_=lm_world3d::nowMs()+int64_t(accountPollIntervalSec_)*1000;
-                                accountLoginPending_=true;
-                                setInfo("Google login code: "+accountUserCode_);
-                            }else setInfo("Google login unavailable (experimental InnerTube)");
-                            if(root)env->DeleteLocalRef(root);
+                        break;}
+                    // Beta9 library/import commands. Contracts (webui):
+                    //  importPreview: value=url -> state.importPreview
+                    //    {url,name,count,tracks:[first 10 titles]} (no save)
+                    //  importConfirm: value=newline-separated urls (max 10),
+                    //    setting="download" (or a leading "download" line, or
+                    //    the profile autoDownload flag) auto-downloads new
+                    //    tracks; merges+dedupe into active profile and
+                    //    remembers each source URL in state.importedSources.
+                    //  importSync: value=playlist name, setting="remove"
+                    //    deletes tracks missing at source, else keep+report
+                    //    missing count in info. Also accepts
+                    //    namedCommand("importSync",name,"remove").
+                    //  dedupePlaylist: value=playlist name.
+                    //  playlistCover: namedCommand("playlistCover",name,cover)
+                    //    cover is an opaque string ("color:N"/"icon:N"/
+                    //    "collage"); "none"/"clear"/"" clears. Exposed in
+                    //    state.playlistCovers.
+                    //  pruneDownloads: value="preview" -> state.prunePreview
+                    //    [{id,title,artist,bytes}] least-recently-played
+                    //    first; value=<count> deletes that many files+meta.
+                    case Action::Library:{
+                        auto first=job.query.find('\n');
+                        auto second=first==std::string::npos?first:job.query.find('\n',first+1);
+                        std::string op=job.query.substr(0,first);
+                        std::string setting=second==std::string::npos?"":job.query.substr(first+1,second-first-1);
+                        std::string value=second==std::string::npos?"":job.query.substr(second+1);
+                        auto setInfo=[&](const std::string& text){std::lock_guard lock(mu_);info_=text;};
+                        auto trim=[](std::string text){
+                            auto b=text.find_first_not_of(" \t\r\n");
+                            if(b==std::string::npos)return std::string{};
+                            auto e=text.find_last_not_of(" \t\r\n");
+                            return text.substr(b,e-b+1);};
+                        auto splitLines=[&](const std::string& text){
+                            std::vector<std::string> lines;std::istringstream in(text);std::string line;
+                            while(std::getline(in,line)){line=trim(line);if(!line.empty())lines.push_back(line);}
+                            return lines;};
+                        auto importable=[](const std::string& url){
+                            return (youtubeUrl(url)&&url.find("list=")!=std::string::npos)||
+                                url.rfind("spotify:playlist:",0)==0||url.rfind("spotify:album:",0)==0||
+                                (url.rfind("https://open.spotify.com/",0)==0&&
+                                 (url.find("/playlist/")!=std::string::npos||url.find("/album/")!=std::string::npos));};
+                        if(op=="importPreview"){
+                            auto urls=splitLines(value);
+                            std::string url=urls.empty()?"":urls.front();
+                            if(url.empty()||!importable(url)){
+                                setInfo("Import preview: paste a public YouTube or Spotify playlist URL");break;}
+                            setInfo("Loading import preview...");
+                            auto imported=localPlaylist(url);
+                            if(imported.tracks.empty()){
+                                {std::lock_guard lock(profileExtraMu_);
+                                 importPreviewJson_="{\"url\":"+jsonQuoted(url)+
+                                    ",\"name\":\"\",\"count\":0,\"tracks\":[],\"error\":\"Playlist unavailable or empty\"}";}
+                                setInfo("Import preview failed: playlist unavailable or empty");break;
+                            }
+                            std::string name=imported.name;if(name.size()>96)name.resize(96);
+                            std::string json="{\"url\":"+jsonQuoted(url)+",\"name\":"+jsonQuoted(name)+
+                                ",\"count\":"+std::to_string(imported.tracks.size())+",\"tracks\":[";
+                            for(size_t i=0;i<std::min<size_t>(imported.tracks.size(),10);++i){
+                                if(i)json+=',';json+=jsonQuoted(imported.tracks[i].title);}
+                            json+="]}";
+                            {std::lock_guard lock(profileExtraMu_);importPreviewJson_=json;}
+                            setInfo("Import preview: "+name+" ("+std::to_string(imported.tracks.size())+" tracks)");
                         }
-                        else if(op=="accountLoginCancel"){
-                            accountLoginPending_=false;accountDeviceCode_.clear();accountUserCode_.clear();
-                            setInfo("Google login cancelled");
+                        else if(op=="importConfirm"){
+                            bool autoDownload=setting=="download"||setting=="autoDownload"||
+                                setting=="1"||setting=="true"||profiles_.active().autoDownload;
+                            auto urls=splitLines(value);
+                            if(!urls.empty()&&(urls.front()=="download"||urls.front()=="autoDownload")){
+                                autoDownload=true;urls.erase(urls.begin());}
+                            if(urls.empty()){setInfo("Import: paste a playlist URL first");break;}
+                            if(urls.size()>10)urls.resize(10);
+                            size_t importedPlaylists=0,addedTracks=0,failed=0;
+                            std::vector<Track> toDownload;
+                            for(const auto& url:urls){
+                                if(!importable(url)){++failed;continue;}
+                                auto imported=localPlaylist(url);
+                                if(imported.tracks.empty()){++failed;continue;}
+                                std::string name=imported.name;if(name.size()>96)name.resize(96);
+                                if(name.empty()||libraryReadOnly(name)||name=="Offline")name="Imported Playlist";
+                                lyra_library_view::stamp(imported.tracks,{},libraryAddedNow());
+                                size_t before=localPlaylists_.contains(name)?localPlaylists_[name].size():0;
+                                size_t added=mergeSyncedTracks(name,imported.tracks,url);
+                                if(!localPlaylists_.contains(name)){++failed;continue;}
+                                ++importedPlaylists;addedTracks+=added;
+                                if(autoDownload){
+                                    auto& list=localPlaylists_[name];
+                                    for(size_t k=before;k<list.size();++k)toDownload.push_back(list[k]);
+                                }
+                            }
+                            if(importedPlaylists==0){
+                                setInfo("Import failed: playlist unavailable, empty or no reliable matches");break;}
+                            if(!saveLocalPlaylists()){setInfo("Import save failed: check storage");break;}
+                            {std::lock_guard lock(mu_);rebuildPlaylistNamesLocked();}
+                            if(!toDownload.empty())enqueueDownloads(toDownload);
+                            setInfo("Imported "+std::to_string(importedPlaylists)+" playlist(s), "+
+                                std::to_string(addedTracks)+" new tracks"+
+                                (failed?", "+std::to_string(failed)+" failed":"")+
+                                (toDownload.empty()?"":", downloading "+std::to_string(toDownload.size())));
                         }
-                        else if(op=="accountLogout"){
-                            std::string id=profiles_.activeId();
-                            std::string tokenJson=readAccountToken(id);
-                            if(!tokenJson.empty())
-                                embedded.call("account","{\"cmd\":\"revoke\",\"tokens\":"+tokenJson+"}");
-                            deleteAccountToken(id);
-                            profiles_.setLinked(id,false);saveProfiles();
-                            setInfo("Google account unlinked from "+profiles_.active().name);
+                        else if(op=="importSync"){
+                            std::string name=value,mode=setting;
+                            if((value=="remove"||value=="keep"||value.empty())&&
+                               !setting.empty()&&setting!="remove"&&setting!="keep"){
+                                name=setting;mode=value;}
+                            name=trim(name);
+                            std::string url=importedSourceFor(name);
+                            if(url.empty()||!localPlaylists_.contains(name)){
+                                setInfo("Sync unavailable: no imported source for "+name);break;}
+                            setInfo("Syncing "+name+"...");
+                            auto imported=localPlaylist(url);
+                            if(imported.tracks.empty()){
+                                setInfo("Sync failed: source unavailable; local playlist untouched");break;}
+                            std::set<std::string> remote,existing;
+                            for(const auto& t:imported.tracks)remote.insert(t.id);
+                            for(const auto& t:localPlaylists_[name])existing.insert(t.id);
+                            size_t missing=0;
+                            for(const auto& t:localPlaylists_[name])if(!remote.contains(t.id))++missing;
+                            std::vector<Track> fresh;
+                            for(const auto& t:imported.tracks)if(!existing.contains(t.id))fresh.push_back(t);
+                            lyra_library_view::stamp(imported.tracks,{},libraryAddedNow());
+                            size_t added=mergeSyncedTracks(name,imported.tracks,url);
+                            size_t removed=0;
+                            if(mode=="remove"&&missing>0){
+                                auto& list=localPlaylists_[name];
+                                size_t oldSize=list.size();
+                                std::erase_if(list,[&](const Track& t){return !remote.contains(t.id);});
+                                removed=oldSize-list.size();
+                            }
+                            if(!saveLocalPlaylists()){setInfo("Sync save failed: check storage");break;}
+                            if((profiles_.active().autoDownload||mode=="download")&&added>0)enqueueDownloads(fresh);
+                            setInfo("Synced "+name+": +"+std::to_string(added)+" new"+
+                                (mode=="remove"
+                                    ?(removed?", removed "+std::to_string(removed)+" missing":"")
+                                    :(missing?", "+std::to_string(missing)+" missing at source (kept)":"")));
                         }
-                        else if(op=="accountSync"){
-                            std::string id=profiles_.activeId();
-                            std::string tokenJson=readAccountToken(id);
-                            if(tokenJson.empty()||!profiles_.active().linked){setInfo("No Google account linked to this profile");break;}
-                            profiles_.setSyncStatus(id,lyra_profiles::SyncStatus::Syncing);saveProfiles();
-                            auto reply=embedded.call("account","{\"cmd\":\"sync\",\"tokens\":"+tokenJson+"}");
-                            auto root=makeJson(env,reply);
-                            if(!root||optString(env,root,"ok")!="true"){
-                                std::string error=root?optString(env,root,"error"):"";
-                                profiles_.setSyncStatus(id,lyra_profiles::SyncStatus::Error);saveProfiles();
-                                setInfo(error.empty()?"Google sync failed; local data untouched":"Google sync failed: "+error);
-                                if(root)env->DeleteLocalRef(root);
+                        else if(op=="dedupePlaylist"){
+                            std::string name=trim(value.empty()?setting:value);
+                            auto it=localPlaylists_.find(name);
+                            if(it==localPlaylists_.end()){setInfo("Dedupe: playlist not found");break;}
+                            auto before=it->second;std::set<std::string> seen;
+                            std::erase_if(it->second,[&](const Track& t){
+                                return !t.id.empty()&&!seen.insert(t.id).second;});
+                            size_t removed=before.size()-it->second.size();
+                            if(removed&&!saveLocalPlaylists()){
+                                it->second=std::move(before);
+                                setInfo("Dedupe save failed: check storage");break;}
+                            {std::lock_guard lock(mu_);
+                             if(activePlaylist_==name&&libraryMode_==2){
+                                 results_=it->second;
+                                 lyra_library_view::sort(results_,librarySortMode_);}}
+                            setInfo(removed?"Removed "+std::to_string(removed)+
+                                                " duplicate(s) from "+name
+                                            :"No duplicates in "+name);
+                        }
+                        else if(op=="playlistCover"){
+                            std::string name=trim(setting),cover=trim(value);
+                            if(name.empty()){ // fallback value="name|cover"
+                                auto cut=value.rfind('|');
+                                if(cut!=std::string::npos){
+                                    name=trim(value.substr(0,cut));
+                                    cover=trim(value.substr(cut+1));}}
+                            if(name.empty()||cover.size()>120){
+                                setInfo("Playlist cover: invalid");break;}
+                            {std::lock_guard lock(profileExtraMu_);
+                             if(cover.empty()||cover=="none"||cover=="clear")
+                                 playlistCovers_.erase(name);
+                             else playlistCovers_[name]=cover;}
+                            saveProfileExtras();
+                            setInfo("Playlist cover updated: "+name);
+                        }
+                        else if(op=="pruneDownloads"){
+                            std::string arg=trim(value.empty()?setting:value);
+                            // Least-recently-played first: absent from
+                            // Recently Played (or furthest back), then lowest
+                            // play count, then oldest file. Never prune the
+                            // playing or actively downloading track.
+                            struct Candidate{
+                                std::string id,title,artist;long long bytes=0;
+                                int recentRank=1000000,plays=0;int64_t mtime=0;
+                                std::filesystem::path path;};
+                            std::map<std::string,int> recentRank;
+                            if(auto it=localPlaylists_.find("Recently Played");
+                               it!=localPlaylists_.end())
+                                for(size_t i=0;i<it->second.size();++i)
+                                    recentRank.emplace(it->second[i].id,int(i));
+                            std::vector<Candidate> candidates;std::error_code ec;
+                            auto dir=profileMusicDir();
+                            if(std::filesystem::is_directory(dir,ec)){
+                                for(const auto& e:std::filesystem::directory_iterator(dir,ec)){
+                                    if(ec)break;
+                                    if(!e.is_regular_file(ec)||e.is_symlink(ec)||
+                                       !allowedAudio(e.path()))continue;
+                                    Candidate c;c.path=e.path();
+                                    c.id=e.path().stem().string();c.title=c.id;
+                                    if(c.id==downloadActive.id||c.id==playingTrack.id)continue;
+                                    c.bytes=static_cast<long long>(e.file_size(ec));
+                                    if(c.bytes<=0)continue;
+                                    auto meta=e.path();meta.replace_extension(".meta");
+                                    if(std::filesystem::is_regular_file(meta,ec)&&
+                                       std::filesystem::file_size(meta,ec)<4000){
+                                        std::ifstream src(meta);std::string art;
+                                        src>>std::quoted(c.title)>>std::quoted(c.artist)>>
+                                            std::quoted(art);
+                                    }
+                                    if(auto rr=recentRank.find(c.id);rr!=recentRank.end())
+                                        c.recentRank=rr->second;
+                                    if(auto pc=localPlayCounts_.find(c.id);
+                                       pc!=localPlayCounts_.end())c.plays=pc->second;
+                                    auto wt=std::filesystem::last_write_time(e.path(),ec);
+                                    if(!ec)c.mtime=std::chrono::duration_cast<
+                                        std::chrono::seconds>(wt.time_since_epoch()).count();
+                                    candidates.push_back(std::move(c));
+                                }
+                            }
+                            std::sort(candidates.begin(),candidates.end(),
+                                [](const Candidate& a,const Candidate& b){
+                                    if(a.recentRank!=b.recentRank)
+                                        return a.recentRank>b.recentRank;
+                                    if(a.plays!=b.plays)return a.plays<b.plays;
+                                    return a.mtime<b.mtime;});
+                            if(arg=="preview"||arg.empty()){
+                                size_t shown=std::min<size_t>(candidates.size(),50);
+                                std::string json="[";
+                                for(size_t i=0;i<shown;++i){
+                                    if(i)json+=',';
+                                    json+="{\"id\":"+jsonQuoted(candidates[i].id)+
+                                        ",\"title\":"+jsonQuoted(candidates[i].title)+
+                                        ",\"artist\":"+jsonQuoted(candidates[i].artist)+
+                                        ",\"bytes\":"+std::to_string(candidates[i].bytes)+"}";}
+                                json+="]";
+                                {std::lock_guard lock(profileExtraMu_);
+                                 prunePreviewJson_=json;}
+                                setInfo(candidates.empty()?"No downloads to prune"
+                                    :std::to_string(candidates.size())+
+                                        " download(s), least recently played first");
                                 break;
                             }
-                            // Persist possibly-refreshed tokens.
-                            std::string refreshed=optString(env,root,"tokensJson");
-                            if(!refreshed.empty())writeAccountToken(id,refreshed);
-                            size_t added=0;std::vector<Track> fresh;
-                            std::vector<Track> history;parseTracks(optArray(env,root,"history"),history);
-                            if(!history.empty()){
-                                auto& recent=localPlaylists_["Recently Played"];
-                                std::set<std::string> seen;for(const auto& t:recent)seen.insert(t.id);
-                                std::vector<Track> merged;
-                                for(const auto& t:history)if(seen.insert(t.id).second)merged.push_back(t);
-                                added+=merged.size();
-                                merged.insert(merged.end(),recent.begin(),recent.end());
-                                if(merged.size()>500)merged.resize(500);
-                                recent=std::move(merged);
-                            }
-                            std::vector<Track> liked;parseTracks(optArray(env,root,"liked"),liked);
-                            added+=mergeSyncedTracks("Liked Songs",liked,"innertube:LM");
-                            if(auto lists=optArray(env,root,"playlists")){
-                                auto cls=env->GetObjectClass(lists);
-                                auto length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-                                auto get=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-                                if(length&&get&&!clearException(env,"account playlists")){
-                                    int n=env->CallIntMethod(lists,length);
-                                    if(!clearException(env,"account playlist count")&&n>=0){
-                                        for(int i=0;i<std::min(n,200);++i){
-                                            auto item=env->CallObjectMethod(lists,get,i);
-                                            if(clearException(env,"account playlist")||!item)break;
-                                            std::string pid=optString(env,item,"id"),title=optString(env,item,"title");
-                                            std::vector<Track> tracks;parseTracks(optArray(env,item,"tracks"),tracks);
-                                            env->DeleteLocalRef(item);
-                                            if(title.empty()||pid.empty())continue;
-                                            size_t before=localPlaylists_.contains(title)?localPlaylists_[title].size():0;
-                                            size_t got=mergeSyncedTracks(title,tracks,"innertube:"+pid);
-                                            added+=got;
-                                            if(got&&profiles_.active().autoDownload){
-                                                auto& list=localPlaylists_[title];
-                                                for(size_t k=before;k<list.size();++k)fresh.push_back(list[k]);
-                                            }
-                                        }
-                                    }
+                            int count=0;try{count=std::stoi(arg);}catch(...){}
+                            if(count<=0){setInfo("Prune: give a count or preview");break;}
+                            size_t target=std::min<size_t>(size_t(count),candidates.size());
+                            size_t deleted=0;long long freed=0;
+                            for(size_t i=0;i<target;++i){
+                                std::error_code rec;
+                                if(std::filesystem::remove(candidates[i].path,rec)){
+                                    ++deleted;freed+=candidates[i].bytes;
+                                    for(const char* ext:{".meta",".lrc",".part",
+                                                          ".part.meta",".cover"})
+                                        std::filesystem::remove(
+                                            dir/(candidates[i].id+ext),rec);
                                 }
-                                if(cls)env->DeleteLocalRef(cls);
-                                env->DeleteLocalRef(lists);
                             }
-                            saveLocalPlaylists();
-                            {std::lock_guard lock(mu_);rebuildPlaylistNamesLocked();}
-                            profiles_.markSynced(id,lm_world3d::nowMs());saveProfiles();
-                            if(!fresh.empty())enqueueDownloads(fresh);
-                            setInfo("Google sync complete ("+std::to_string(added)+" new tracks)");
-                            env->DeleteLocalRef(root);
+                            {std::lock_guard lock(profileExtraMu_);
+                             prunePreviewJson_="[]";}
+                            refreshOfflineStorage();
+                            std::string msg="Pruned "+std::to_string(deleted)+
+                                " download(s), freed "+
+                                std::to_string(freed/1048576)+" MB";
+                            {std::lock_guard lock(mu_);info_=msg;offlineStatus_=msg;}
                         }
                         break;}
                     case Action::Backup:{
@@ -9951,6 +10241,7 @@ private:
                             const bool playlistLink=(youtubeUrl(name)&&name.find("list=")!=std::string::npos)||(name.rfind("spotify:playlist:",0)==0||name.rfind("spotify:album:",0)==0)||(name.rfind("https://open.spotify.com/",0)==0&&(name.find("/playlist/")!=std::string::npos||name.find("/album/")!=std::string::npos));
                             if(!playlistLink){update("Playlist URL required","Library","Use a public YouTube or Spotify playlist");break;}
                             update("Importing playlist","Online playlist","Reading public metadata and matching tracks...");
+                            const std::string sourceUrl=name;
                             auto imported=localPlaylist(name);
                             if(imported.tracks.empty()){
                                 update("Playlist import failed","Online playlist","Public playlist unavailable, empty or no reliable matches");break;
@@ -9965,6 +10256,7 @@ private:
                             if(!saveLocalPlaylists()){
                                 localPlaylists_.erase(name);update("Playlist save failed",name,"Check storage");break;
                             }
+                            rememberImportedSource(name,sourceUrl);
                             std::vector<std::string> names{"Offline"};
                             for(const auto& item:localPlaylists_)names.push_back(item.first);
                             {std::lock_guard lock(mu_);playlistNames_=std::move(names);
@@ -10014,6 +10306,12 @@ private:
                             revert.key()=old;localPlaylists_.insert(std::move(revert));
                             update("Rename failed",old,"Check storage");break;
                         }
+                        {std::lock_guard lock(profileExtraMu_);
+                         auto src=importedSources_.extract(old);
+                         if(!src.empty()){src.key()=name;importedSources_.insert(std::move(src));}
+                         auto cov=playlistCovers_.extract(old);
+                         if(!cov.empty()){cov.key()=name;playlistCovers_.insert(std::move(cov));}}
+                        saveProfileExtras();
                         std::vector<std::string> names{"Offline"};
                         for(const auto& p:localPlaylists_)names.push_back(p.first);
                         {std::lock_guard lock(mu_);playlistNames_=std::move(names);
@@ -10031,6 +10329,9 @@ private:
                             localPlaylists_.insert(std::move(node));
                             update("Delete failed",job.query,"Check storage");break;
                         }
+                        {std::lock_guard lock(profileExtraMu_);
+                         importedSources_.erase(job.query);playlistCovers_.erase(job.query);}
+                        saveProfileExtras();
                         std::vector<std::string> names{"Offline"};
                         for(const auto& p:localPlaylists_)names.push_back(p.first);
                         {std::lock_guard lock(mu_);playlistNames_=std::move(names);
@@ -10162,6 +10463,19 @@ private:
                             {std::lock_guard lock(mu_);if(queueTracks_.empty())break;localPlaylists_[id]=queueTracks_;lyra_library_view::stamp(localPlaylists_[id],{},libraryAddedNow());}
                             if(!saveLocalPlaylists())localPlaylists_.erase(id);else{std::lock_guard lock(mu_);playlistNames_.push_back(id);info_="Queue saved as "+id;}break;
                         }
+                        if(op=="removeMulti"){
+                            std::set<std::string> ids;std::istringstream in(id);std::string line;
+                            while(std::getline(in,line))if(!line.empty())ids.insert(line);
+                            std::lock_guard lock(mu_);if(queueTracks_.empty())break;
+                            auto& q=queueTracks_;
+                            std::erase_if(playlistOrder_,[&](const Track& t){
+                                return ids.contains(t.id)&&t.id!=q.front().id;});
+                            q.erase(std::remove_if(q.begin()+1,q.end(),
+                                [&](const Track& t){return ids.contains(t.id);}),q.end());
+                            standalonePlaylistQueue_=true;standaloneQueueSelection_=false;
+                            shuffle_=false;results_=q;playlistOrder_=q;selected_=0;
+                            info_="Queue updated";break;
+                        }
                         auto target=findManagedTrack(id);
                         std::lock_guard lock(mu_);if(queueTracks_.empty())break;
                         auto& q=queueTracks_;
@@ -10175,6 +10489,8 @@ private:
                                 auto pos=std::distance(q.begin(),it);
                                 if(op=="up"&&pos>1)std::iter_swap(it,it-1);
                                 else if(op=="down"&&it+1!=q.end())std::iter_swap(it,it+1);
+                                else if(op=="top"&&pos>1){auto t=*it;q.erase(it);q.insert(q.begin()+1,t);}
+                                else if(op=="bottom"&&it+1!=q.end()){auto t=*it;q.erase(it);q.push_back(t);}
                                 else if(op=="move"&&before!=id&&before!=q.front().id){
                                     auto dest=std::find_if(q.begin()+1,q.end(),[&](const Track& t){return t.id==before;});if(dest==q.end())break;auto moving=*it;q.erase(it);dest=std::find_if(q.begin()+1,q.end(),[&](const Track& t){return t.id==before;});q.insert(dest,moving);
                                 }else break;
@@ -10207,7 +10523,7 @@ private:
 #endif
                     case Action::QueueRefresh:
 #if !defined(LEVI_STANDALONE)
-                    case Action::QueuePlay:case Action::QueueRemove:case Action::QueueAdd:case Action::QueueEdit:case Action::BatchManage:case Action::DownloadControl:case Action::SleepTimer:case Action::Backup:
+                    case Action::QueuePlay:case Action::QueueRemove:case Action::QueueAdd:case Action::QueueEdit:case Action::BatchManage:case Action::DownloadControl:case Action::SleepTimer:case Action::Backup:case Action::Profile:case Action::Library:
 #endif
                         break;
                 }

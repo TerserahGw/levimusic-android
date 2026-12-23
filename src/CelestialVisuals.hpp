@@ -190,6 +190,21 @@ inline float nebulaRim(float angle,float seed,float depth,float clock,float amou
  return 1.f+.13f*std::sin(angle*3.f+seed+depth)+.05f*std::sin(angle*5.f-seed+depth*2.f)
      +.045f*unit(amount)*std::sin(angle*2.f+clock*.17f+depth);
 }
+// Beta9: per-cloud, per-depth accent mix so nebula slices vary in hue
+// through the volume instead of one flat two-color ramp. Bounded and
+// seed-stable; 0 at the far shell keeps the original silhouette color.
+inline float nebulaColorMix(float depth,float seed){
+ const float core=ease(1.f-std::abs(std::clamp(depth,-1.f,1.f)));
+ return core*(.14f+.20f*(.5f+.5f*std::sin(seed*2.7f+depth*1.9f)));
+}
+// Core slices glow slightly more, outer shells slightly less; the mean
+// stays ~1 so overall brightness/look is preserved.
+inline float nebulaDepthGain(float depth){
+ return .90f+.20f*ease(1.f-std::abs(std::clamp(depth,-1.f,1.f)));
+}
+// Constellation lines fade out as they approach the horizon instead of
+// ending in a hard clipped edge. y is the unit direction's height.
+inline float constellationHorizonFade(float y){return ease((y+.015f)/.14f);}
 inline float volumeAlpha(float opacity,int layers){return 1.f-std::pow(1.f-unit(opacity),1.f/float(std::max(1,layers)));}
 inline float periodic(float t,float period){return t/period-std::floor(t/period);}
 // Nested, deterministic angular slots. Every prefix covers the sky without moving existing objects.

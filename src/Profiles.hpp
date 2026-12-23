@@ -3,7 +3,8 @@
 // Pure profile-registry logic for Levi Music multi-profile support.
 //
 // Header-only, no I/O, no platform dependencies: callers own persistence
-// (reading/writing the serialized form) and any account/network work.
+// (reading/writing the serialized form). Profiles are local only; there is
+// no account login (removed in Beta9).
 // A registry always holds 1..kMaxProfiles profiles and exactly one active
 // profile; every mutator validates and leaves the registry unchanged on
 // failure.
@@ -11,11 +12,13 @@
 // Serialized form (line based, quoted string fields via std::quoted, in the
 // same style as the other .dat files, e.g. LyraLibraryStorage.hpp):
 //
-//   LYRAPROF1 <count> "<activeId>"
-//   "<id>" "<name>" <color> <linked:0|1> "<syncStatus>" <lastSyncMs> <autoDownload:0|1>
+//   LYRAPROF2 <count> "<activeId>"
+//   "<id>" "<name>" <color> <icon> <autoDownload:0|1>
 //   ... exactly <count> profile lines ...
 //
-// Token helpers at the bottom are OBFUSCATION ONLY (see encodeToken).
+// deserialize() also accepts the Beta8 LYRAPROF1 form
+// ("<id>" "<name>" <color> <linked> "<syncStatus>" <lastSyncMs>
+// <autoDownload>); the account fields are parsed and discarded, icon=0.
 
 #include <algorithm>
 #include <array>
@@ -39,45 +42,20 @@ inline constexpr std::size_t kMaxIdLength = 24;
 inline constexpr std::size_t kMaxNameLength = 40;  // Unicode code points
 inline constexpr int kMinColor = 0;
 inline constexpr int kMaxColor = 7;
+inline constexpr int kMinIcon = 0;
+inline constexpr int kMaxIcon = 31;  // avatar icon index, UI-defined
 inline constexpr std::string_view kDefaultProfileId = "aurelis";
 inline constexpr std::string_view kDefaultProfileName = "Aurelis User";
-inline constexpr std::string_view kFormatHeader = "LYRAPROF1";
-// lastSync is epoch milliseconds; 0 means "never synced". The upper bound is
-// 9999-12-31, matching LyraLibraryStorage's maxAddedAt.
-inline constexpr std::int64_t kMaxLastSyncMs = 253402300799999LL;
-inline constexpr std::size_t kMaxTokenLength = 4096;
+inline constexpr std::string_view kFormatHeader = "LYRAPROF2";
+inline constexpr std::string_view kLegacyFormatHeader = "LYRAPROF1";
 inline constexpr std::size_t kDefaultHistoryCap = 1000;
-
-enum class SyncStatus { Never, Idle, Syncing, Synced, Error };
-
-inline std::string_view toString(SyncStatus status) {
-    switch (status) {
-        case SyncStatus::Never: return "never";
-        case SyncStatus::Idle: return "idle";
-        case SyncStatus::Syncing: return "syncing";
-        case SyncStatus::Synced: return "synced";
-        case SyncStatus::Error: return "error";
-    }
-    return "never";  // unreachable for valid enum values
-}
-
-inline std::optional<SyncStatus> syncStatusFromString(std::string_view text) {
-    if (text == "never") return SyncStatus::Never;
-    if (text == "idle") return SyncStatus::Idle;
-    if (text == "syncing") return SyncStatus::Syncing;
-    if (text == "synced") return SyncStatus::Synced;
-    if (text == "error") return SyncStatus::Error;
-    return std::nullopt;
-}
 
 struct Profile {
     std::string id;
     std::string name;
     int color = 0;  // palette index, kMinColor..kMaxColor
-    bool linked = false;  // an account is linked to this profile
-    SyncStatus syncStatus = SyncStatus::Never;
-    std::int64_t lastSync = 0;  // epoch ms, 0 = never
-    bool autoDownload = false;
+    int icon = 0;   // avatar icon index, kMinIcon..kMaxIcon
+    bool autoDownload = false;  // auto-download newly imported tracks
 
     bool operator==(const Profile&) const = default;
 };
@@ -189,16 +167,11 @@ inline bool isValidName(std::string_view name) {
 
 inline bool isValidColor(int color) { return color >= kMinColor && color <= kMaxColor; }
 
-inline bool isValidLastSync(std::int64_t lastSync) {
-    return lastSync >= 0 && lastSync <= kMaxLastSyncMs;
-}
+inline bool isValidIcon(int icon) { return icon >= kMinIcon && icon <= kMaxIcon; }
 
 inline bool isValidProfile(const Profile& profile) {
-    const int status = static_cast<int>(profile.syncStatus);
     return isValidId(profile.id) && isValidName(profile.name) &&
-           isValidColor(profile.color) && isValidLastSync(profile.lastSync) &&
-           status >= static_cast<int>(SyncStatus::Never) &&
-           status <= static_cast<int>(SyncStatus::Error);
+           isValidColor(profile.color) && isValidIcon(profile.icon);
 }
 
 inline Profile defaultProfile() {
@@ -217,7 +190,7 @@ enum class Status {
     Full,         // already at kMaxProfiles
     NotFound,
     LastProfile,  // the only remaining profile cannot be removed
-    InvalidState, // e.g. marking an unlinked profile as synced
+    InvalidState, // reserved; kept for source compatibility
 };
 
 inline std::string_view toString(Status status) {
@@ -279,11 +252,12 @@ public:
         return Status::Ok;
     }
 
-    Status add(std::string id, std::string name, int color = 0) {
+    Status add(std::string id, std::string name, int color = 0, int icon = 0) {
         Profile profile;
         profile.id = std::move(id);
         profile.name = std::move(name);
         profile.color = color;
+        profile.icon = icon;
         return add(std::move(profile));
     }
 
@@ -321,25 +295,11 @@ public:
         return Status::Ok;
     }
 
-    // Unlinking clears sync state; linking a never-synced profile moves it
-    // to Idle so the UI can offer a first sync.
-    Status setLinked(std::string_view id, bool linked) {
+    Status setIcon(std::string_view id, int icon) {
+        if (!isValidIcon(icon)) return Status::InvalidProfile;
         Profile* profile = findMutable(id);
         if (profile == nullptr) return Status::NotFound;
-        profile->linked = linked;
-        if (!linked) {
-            profile->syncStatus = SyncStatus::Never;
-            profile->lastSync = 0;
-        } else if (profile->syncStatus == SyncStatus::Never) {
-            profile->syncStatus = SyncStatus::Idle;
-        }
-        return Status::Ok;
-    }
-
-    Status setSyncStatus(std::string_view id, SyncStatus status) {
-        Profile* profile = findMutable(id);
-        if (profile == nullptr) return Status::NotFound;
-        profile->syncStatus = status;
+        profile->icon = icon;
         return Status::Ok;
     }
 
@@ -350,29 +310,14 @@ public:
         return Status::Ok;
     }
 
-    // Records a successful sync. Requires a linked profile and a valid
-    // timestamp; sets syncStatus=Synced and lastSync together.
-    Status markSynced(std::string_view id, std::int64_t lastSyncMs) {
-        if (!isValidLastSync(lastSyncMs) || lastSyncMs == 0) {
-            return Status::InvalidProfile;
-        }
-        Profile* profile = findMutable(id);
-        if (profile == nullptr) return Status::NotFound;
-        if (!profile->linked) return Status::InvalidState;
-        profile->syncStatus = SyncStatus::Synced;
-        profile->lastSync = lastSyncMs;
-        return Status::Ok;
-    }
-
     std::string serialize() const {
         std::ostringstream out;
         out << kFormatHeader << ' ' << profiles_.size() << ' '
             << std::quoted(activeId_) << '\n';
         for (const Profile& profile : profiles_) {
             out << std::quoted(profile.id) << ' ' << std::quoted(profile.name) << ' '
-                << profile.color << ' ' << (profile.linked ? 1 : 0) << ' '
-                << std::quoted(std::string(toString(profile.syncStatus))) << ' '
-                << profile.lastSync << ' ' << (profile.autoDownload ? 1 : 0) << '\n';
+                << profile.color << ' ' << profile.icon << ' '
+                << (profile.autoDownload ? 1 : 0) << '\n';
         }
         return out.str();
     }
@@ -404,7 +349,11 @@ public:
         std::string magic;
         std::int64_t count = 0;
         std::string activeId;
-        if (!(header >> magic) || magic != kFormatHeader) return std::nullopt;
+        if (!(header >> magic) ||
+            (magic != kFormatHeader && magic != kLegacyFormatHeader)) {
+            return std::nullopt;
+        }
+        const bool legacy = magic == kLegacyFormatHeader;
         if (!detail::readInt(header, count, 1, static_cast<std::int64_t>(kMaxProfiles))) {
             return std::nullopt;
         }
@@ -419,21 +368,33 @@ public:
             std::istringstream line{std::string(lines[i])};
             Profile profile;
             std::int64_t color = 0;
-            std::string syncStatus;
             if (!detail::readQuoted(line, profile.id) ||
                 !detail::readQuoted(line, profile.name) ||
-                !detail::readInt(line, color, kMinColor, kMaxColor) ||
-                !detail::readBool(line, profile.linked) ||
-                !detail::readQuoted(line, syncStatus) ||
-                !detail::readInt(line, profile.lastSync, 0, kMaxLastSyncMs) ||
-                !detail::readBool(line, profile.autoDownload) ||
-                !detail::atEnd(line)) {
+                !detail::readInt(line, color, kMinColor, kMaxColor)) {
                 return std::nullopt;
             }
             profile.color = static_cast<int>(color);
-            const auto status = syncStatusFromString(syncStatus);
-            if (!status) return std::nullopt;
-            profile.syncStatus = *status;
+            if (legacy) {
+                // Beta8 account fields: validate shape, then discard.
+                bool linked = false;
+                std::string syncStatus;
+                std::int64_t lastSync = 0;
+                if (!detail::readBool(line, linked) ||
+                    !detail::readQuoted(line, syncStatus) ||
+                    !detail::readInt(line, lastSync, 0, 253402300799999LL) ||
+                    !detail::readBool(line, profile.autoDownload) ||
+                    !detail::atEnd(line)) {
+                    return std::nullopt;
+                }
+            } else {
+                std::int64_t icon = 0;
+                if (!detail::readInt(line, icon, kMinIcon, kMaxIcon) ||
+                    !detail::readBool(line, profile.autoDownload) ||
+                    !detail::atEnd(line)) {
+                    return std::nullopt;
+                }
+                profile.icon = static_cast<int>(icon);
+            }
             profiles.push_back(std::move(profile));
         }
         return fromProfiles(std::move(profiles), std::move(activeId));
@@ -453,186 +414,6 @@ private:
     std::vector<Profile> profiles_;
     std::string activeId_;
 };
-
-// ------------------------------------------------------- token obfuscation
-//
-// WARNING: this is obfuscation, NOT encryption. The key is derived from the
-// (public) profile id plus a constant salt compiled into the binary, so
-// anyone with the app can recover a token. It only keeps tokens from being
-// readable at a glance in a .dat file / log / screenshot and binds a token
-// to its profile so copy-pasting it into another profile is detected.
-// Do not rely on it for secrecy; use platform keystore storage for that.
-//
-// Format: "lyra1." + base64( XOR( crc32(profileId || 0 || token) || token ) )
-// The keystream comes from splitmix64 seeded by FNV-1a(salt || 0 || id).
-// The CRC gives tamper / wrong-profile detection, not authenticity.
-
-namespace detail {
-inline constexpr std::string_view kTokenSalt = "lyra-profiles-obfuscation-v1";
-inline constexpr std::string_view kTokenPrefix = "lyra1.";
-
-inline std::uint32_t crc32(std::string_view a, std::string_view b) {
-    std::uint32_t crc = 0xFFFFFFFFu;
-    const auto feed = [&crc](std::string_view data) {
-        for (const char ch : data) {
-            crc ^= static_cast<unsigned char>(ch);
-            for (int bit = 0; bit < 8; ++bit) {
-                crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-            }
-        }
-    };
-    feed(a);
-    feed(std::string_view("\0", 1));
-    feed(b);
-    return crc ^ 0xFFFFFFFFu;
-}
-
-// Deterministic keystream bytes for one profile.
-class Keystream {
-public:
-    explicit Keystream(std::string_view profileId) {
-        std::uint64_t hash = 14695981039346656037ull;  // FNV-1a offset basis
-        const auto feed = [&hash](std::string_view data) {
-            for (const char ch : data) {
-                hash ^= static_cast<unsigned char>(ch);
-                hash *= 1099511628211ull;  // FNV prime
-            }
-        };
-        feed(kTokenSalt);
-        feed(std::string_view("\0", 1));
-        feed(profileId);
-        state_ = hash;
-    }
-
-    std::uint8_t next() {
-        if (remaining_ == 0) {
-            // splitmix64
-            state_ += 0x9E3779B97F4A7C15ull;
-            std::uint64_t z = state_;
-            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-            z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-            block_ = z ^ (z >> 31);
-            remaining_ = 8;
-        }
-        const auto byte = static_cast<std::uint8_t>(block_ & 0xFF);
-        block_ >>= 8;
-        --remaining_;
-        return byte;
-    }
-
-private:
-    std::uint64_t state_;
-    std::uint64_t block_ = 0;
-    int remaining_ = 0;
-};
-
-inline constexpr std::string_view kBase64Alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-inline std::string base64Encode(std::string_view data) {
-    std::string out;
-    out.reserve(((data.size() + 2) / 3) * 4);
-    for (std::size_t i = 0; i < data.size(); i += 3) {
-        const std::size_t remaining = data.size() - i;
-        std::uint32_t value = static_cast<unsigned char>(data[i]) << 16;
-        if (remaining > 1) value |= static_cast<unsigned char>(data[i + 1]) << 8;
-        if (remaining > 2) value |= static_cast<unsigned char>(data[i + 2]);
-        out.push_back(kBase64Alphabet[(value >> 18) & 0x3F]);
-        out.push_back(kBase64Alphabet[(value >> 12) & 0x3F]);
-        out.push_back(remaining > 1 ? kBase64Alphabet[(value >> 6) & 0x3F] : '=');
-        out.push_back(remaining > 2 ? kBase64Alphabet[value & 0x3F] : '=');
-    }
-    return out;
-}
-
-// Strict: canonical padded base64 only (verified by re-encoding).
-inline std::optional<std::string> base64Decode(std::string_view text) {
-    if (text.empty() || text.size() % 4 != 0) return std::nullopt;
-    std::string out;
-    out.reserve((text.size() / 4) * 3);
-    for (std::size_t i = 0; i < text.size(); i += 4) {
-        const bool lastGroup = i + 4 == text.size();
-        std::array<int, 4> values{-1, -1, -1, -1};
-        int padding = 0;
-        for (int j = 0; j < 4; ++j) {
-            const char c = text[i + static_cast<std::size_t>(j)];
-            if (c == '=') {
-                if (!lastGroup || j < 2) return std::nullopt;
-                ++padding;
-            } else {
-                if (padding > 0) return std::nullopt;
-                const std::size_t pos = kBase64Alphabet.find(c);
-                if (pos == std::string_view::npos) return std::nullopt;
-                values[static_cast<std::size_t>(j)] = static_cast<int>(pos);
-            }
-        }
-        if (padding > 2) return std::nullopt;
-        const std::uint32_t value =
-            (static_cast<std::uint32_t>(values[0]) << 18) |
-            (static_cast<std::uint32_t>(values[1]) << 12) |
-            (static_cast<std::uint32_t>(std::max(values[2], 0)) << 6) |
-            static_cast<std::uint32_t>(std::max(values[3], 0));
-        out.push_back(static_cast<char>((value >> 16) & 0xFF));
-        if (padding < 2) out.push_back(static_cast<char>((value >> 8) & 0xFF));
-        if (padding < 1) out.push_back(static_cast<char>(value & 0xFF));
-    }
-    if (base64Encode(out) != text) return std::nullopt;  // non-canonical bits
-    return out;
-}
-
-}  // namespace detail
-
-// Obfuscates `token` for storage under `profileId` (see warning above).
-// Returns nullopt for an invalid profile id or an empty/oversized token.
-inline std::optional<std::string> encodeToken(std::string_view profileId,
-                                              std::string_view token) {
-    if (!isValidId(profileId) || token.empty() || token.size() > kMaxTokenLength) {
-        return std::nullopt;
-    }
-    const std::uint32_t checksum = detail::crc32(profileId, token);
-    std::string payload;
-    payload.reserve(4 + token.size());
-    for (int shift = 24; shift >= 0; shift -= 8) {
-        payload.push_back(static_cast<char>((checksum >> shift) & 0xFF));
-    }
-    payload.append(token);
-    detail::Keystream keystream(profileId);
-    for (char& ch : payload) {
-        ch = static_cast<char>(static_cast<unsigned char>(ch) ^ keystream.next());
-    }
-    return std::string(detail::kTokenPrefix) + detail::base64Encode(payload);
-}
-
-// Inverse of encodeToken(). Returns nullopt on a bad prefix/base64, a
-// checksum mismatch (tampered data, or a token encoded for another
-// profile), or an invalid profile id.
-inline std::optional<std::string> decodeToken(std::string_view profileId,
-                                              std::string_view encoded) {
-    if (!isValidId(profileId) || !encoded.starts_with(detail::kTokenPrefix)) {
-        return std::nullopt;
-    }
-    const auto payload =
-        detail::base64Decode(encoded.substr(detail::kTokenPrefix.size()));
-    if (!payload || payload->size() < 5 ||
-        payload->size() > 4 + kMaxTokenLength) {
-        return std::nullopt;
-    }
-    std::string plain = *payload;
-    detail::Keystream keystream(profileId);
-    for (char& ch : plain) {
-        ch = static_cast<char>(static_cast<unsigned char>(ch) ^ keystream.next());
-    }
-    std::uint32_t storedChecksum = 0;
-    for (int i = 0; i < 4; ++i) {
-        storedChecksum = (storedChecksum << 8) |
-                         static_cast<unsigned char>(plain[static_cast<std::size_t>(i)]);
-    }
-    const std::string token = plain.substr(4);
-    if (token.empty() || detail::crc32(profileId, token) != storedChecksum) {
-        return std::nullopt;
-    }
-    return token;
-}
 
 // ------------------------------------------------------------ track merging
 

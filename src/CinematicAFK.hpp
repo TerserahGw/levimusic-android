@@ -123,6 +123,12 @@ inline Quaternion lookQuaternion(float yaw,float pitch){
     const float cp=std::cos(pitch*.5f),sp=std::sin(pitch*.5f);
     return normalized({cy*sp,-sy*cp,sy*sp,cy*cp});
 }
+// Beta9: one smootherstep drives both shot travel and orientation so
+// AFK entry/exit ease in and out together instead of position leading.
+inline float transitionEase(float strength){
+    const float t=std::clamp(strength,0.f,1.f);
+    return t*t*t*(t*(t*6.f-15.f)+10.f);
+}
 inline Shot shotAt(int64_t elapsed,float strength){
     const float s=std::max(0.f,float(elapsed)*.001f);
     return {(s*.145f+std::sin(s*.071f)*.24f)*strength,
@@ -159,7 +165,8 @@ inline bool prepareFrame(const float* componentRotation){
         savedOrientation=original;
         componentHeld=true;
     }
-    const auto shot=shotAt(nowMs()-enteredAt.load(),strength);
+    const float eased=transitionEase(strength);
+    const auto shot=shotAt(nowMs()-enteredAt.load(),eased);
     constexpr float deg=.01745329251994329577f;
     const float orbit=current.yaw*deg+shot.yaw;
     cinematicPosition={current.x+std::sin(orbit)*shot.distance,
@@ -171,7 +178,6 @@ inline bool prepareFrame(const float* componentRotation){
     if(!sanePosition(cinematicPosition)||horizontal<.05f)return false;
     const float yaw=std::atan2(-dx,dz);
     const float pitch=-std::atan2(dy,horizontal)+shot.pitch;
-    const float eased=strength*strength*(3.f-2.f*strength);
     cinematicOrientation=blended(savedOrientation,lookQuaternion(yaw,pitch),eased);
     if(!saneQuaternion(cinematicOrientation))return false;
     patchedPosition=const_cast<float*>(componentRotation+4);

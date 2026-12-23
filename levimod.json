@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta8 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta9 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta8: up to 3 fully separate music profiles (default Aurelis User), Settings > Advanced > Account with experimental per-profile InnerTube Google login and one-way history/library/liked sync, Cinematic AFK on by default on verified builds, per-profile backup."
+  "changelog": "1.9.8 Beta9: profiles stay (up to 3, default Aurelis User) but the experimental InnerTube Google login is removed; imported playlists can be re-synced from their source URL (importSync); Library upgrades (sort tracks, search in playlist, Recently Added, save queue as playlist, playlist covers); visual polish for Celestial Nebula, Constellations, Living Atmosphere, Ground Visualizer, Holographic Now Playing and Cinematic AFK transitions."
 }

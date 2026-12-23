@@ -58,7 +58,7 @@ template<class V> struct Anchor {
   const float vertical=std::abs(player.y-value.y);
   const float edge=std::max(2.f,radius);
   const float progress=unit(std::max(distance/edge,vertical/4.f));
-  const float target=1.f-progress*progress*(3.f-2.f*progress);
+  const float target=1.f-progress*progress*progress*(progress*(progress*6.f-15.f)+10.f); // smootherstep distance fade
   alpha+=std::clamp(target-alpha,-dt*3.f,dt*2.f);
   if(target<.015f&&alpha<.025f){value=player;alpha=0.f;}
   return value;
@@ -71,6 +71,13 @@ inline float spectrumPosition(int j,int segments){
 inline float hexRadius(float angle,float radius){
  constexpr float sector=tau/6.f;
  return radius*.8660254f/std::max(.8660254f,std::cos(std::remainder(angle,sector)));
+}
+// Beta9 Harmonic Waves pattern: two counter-rotating harmonics form
+// standing-wave nodes (0..1) that modulate height/alpha per segment.
+inline float interference(float angle,float clock,float layer){
+ const float a=.5f+.5f*std::sin(angle*5.f-clock*1.3f+layer*2.1f);
+ const float b=.5f+.5f*std::sin(angle*8.f+clock*.9f-layer*1.4f);
+ return a*b;
 }
 inline float wave(float angle,float clock,float band,float mid,float layer){
  return std::max(.025f,.25f+.24f*std::sin(angle*3.f-clock*1.7f+layer)+.10f*std::sin(angle*7.f+clock*.8f)+.48f*unit(band)+.16f*unit(mid));
