@@ -2587,8 +2587,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientStyle","Atmosphere style",17,0,10,false},
     {"ambientComposition","Environment preset",17,0,10,false},
     {"ambientAutoTheme","Environment auto-theme (cave/water)",17,0,1,true},
-    {"ambientCaveTheme","Cave theme preset",17,1,10,false},
-    {"ambientWaterTheme","Underwater theme preset",17,1,10,false},
+    {"ambientCaveTheme","Cave theme preset",17,0,10,false},
+    {"ambientWaterTheme","Underwater theme preset",17,0,10,false},
     {"ambientLivingBeat","Living Beat ambient",17,0,1,true},
     {"ambientIntensity","Atmosphere intensity (%)",17,0,100,false},
     {"holoEnabled","Holographic Now Playing",17,0,1,true},
@@ -3157,6 +3157,7 @@ class LeviMusic {
     std::atomic<int> ambientCaveTheme_{3},ambientWaterTheme_{5},autoThemeAppliedEnv_{-1};
     std::atomic<int> sleepRemainingSec_{-1};std::atomic<bool> sleepEndOfTrack_{false};
     std::atomic<int64_t> sleepDeadlineMs_{0};
+    std::atomic<int64_t> sleepFadeStartMs_{0};
     std::map<std::string,int> localPlayCounts_;
     std::map<long long,long long> listeningDays_;
     long long listeningTotal_=0;
@@ -4349,6 +4350,7 @@ private:
     // Beta3: apply a composition and persist its keys (auto-theme path).
     // Does not touch ambient_custom_composition, so the user's Custom preset survives.
     void applyCompositionPersisted(const lyra_sky::Composition& next){
+        if(lm_world3d::ambientComposition()==next)return;
         lm_world3d::applyAmbientComposition(next);
         std::lock_guard lock(settingsFileMu_);
         for(size_t i=0;i<next.size();++i)savedSettings_[std::string(lyra_sky::compositionKeys[i])]=std::to_string(next[i]);
@@ -4423,7 +4425,7 @@ private:
                         t.artist=optString(env,song,"artist");t.art=optString(env,song,"art");
                         env->DeleteLocalRef(song);
                         if(!lyra_migration::supportedId(t.id))continue;
-                        if(t.title.empty()||t.title.size()>400||t.artist.size()>350||t.art.size()>1000)return -1;
+                        if(t.title.empty()||t.title.size()>400||t.artist.size()>350||t.art.size()>1000)continue;
                         if(t.art.rfind("https://",0)!=0)t.art.clear();
                         t.addedAt=libraryAddedNow();incoming.push_back(std::move(t));
                     }
@@ -4438,6 +4440,7 @@ private:
             }
             // Settings last, through the normal validated setConfig path.
             if(auto settings=optArray(env,root,"settings")){
+                deferSettingWrites_=true;
                 int count=env->CallIntMethod(settings,length);
                 if(!clearException(env,"backup settings count")&&count>=0&&count<=2000){
                     for(int i=0;i<count;++i){
@@ -4451,6 +4454,8 @@ private:
                     }
                 }
                 env->DeleteLocalRef(settings);
+                deferSettingWrites_=false;
+                {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
             }
             return int(added);
         }catch(...){return -1;}
@@ -5487,9 +5492,9 @@ private:
         } else if(k=="ambientAutoTheme") {
             ambientAutoTheme_=v=="true"||v=="1";persistSetting(k,ambientAutoTheme_.load()?"true":"false");
         } else if(k=="ambientCaveTheme") {
-            try{ambientCaveTheme_=std::clamp(std::stoi(std::string(v)),1,10);persistSetting(k,std::to_string(ambientCaveTheme_.load()));}catch(...){}
+            try{ambientCaveTheme_=std::clamp(std::stoi(std::string(v)),0,10);persistSetting(k,std::to_string(ambientCaveTheme_.load()));}catch(...){}
         } else if(k=="ambientWaterTheme") {
-            try{ambientWaterTheme_=std::clamp(std::stoi(std::string(v)),1,10);persistSetting(k,std::to_string(ambientWaterTheme_.load()));}catch(...){}
+            try{ambientWaterTheme_=std::clamp(std::stoi(std::string(v)),0,10);persistSetting(k,std::to_string(ambientWaterTheme_.load()));}catch(...){}
         } else if(k=="ambientLivingBeat") {
             ambientLivingBeat_=v=="true"||v=="1";persistSetting(k,ambientLivingBeat_.load()?"true":"false");
             if(!ambientLivingBeat_)lm_world3d::ambientLivingBeatGain=1.f;
@@ -8489,7 +8494,7 @@ private:
             }catch(...){}
         };
         std::deque<Track> downloadPending;
-        Track downloadActive;int downloadRetry=0;bool downloadPaused=false,downloadPauseRequested=false;
+        Track downloadActive;int downloadRetry=0;bool downloadPaused=false,downloadPauseRequested=false,downloadResumeAfterPause=false;
         auto findManagedTrack=[&](const std::string& id){
             std::lock_guard lock(mu_);
             for(const auto* list:{&results_,&searchCache_,&queueTracks_})for(const auto& t:*list)if(t.id==id&&!catalogEntity(t.id))return t;
@@ -8835,8 +8840,10 @@ private:
                         std::string rate;
                         {static thread_local long long lastBytes=-1;static thread_local std::chrono::steady_clock::time_point lastAt{};static thread_local double smoothRate=0;
                          long long bytes=0,total=0;try{bytes=std::stoll(optString(env,root,"bytes"));total=std::stoll(optString(env,root,"total"));}catch(...){}
-                         if(status=="running"&&bytes>0){
+                         int progressPct=0;try{progressPct=std::stoi(progress);}catch(...){}
+                         if(status=="running"&&bytes>0&&progressPct<85){
                              auto now=std::chrono::steady_clock::now();
+                             if(lastBytes>=0&&bytes<lastBytes)smoothRate=0;
                              if(lastBytes>=0&&bytes>=lastBytes&&now>lastAt){
                                  double dt=std::chrono::duration<double>(now-lastAt).count();
                                  double inst=dt>0?double(bytes-lastBytes)/dt:0;
@@ -8855,7 +8862,9 @@ private:
                         {std::lock_guard lock(mu_);offlineStatus_=song+": "+msg+(status=="running"?" ("+progress+"%"+rate+")":"");}
                         if(status=="done"||status=="error"||status=="cancelled"){
                             offlineBusy_=false;
-                            if(status=="cancelled"&&downloadPauseRequested){downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Paused: "+downloadActive.title;info_=offlineStatus_;}}
+                            if(status=="cancelled"&&downloadPauseRequested&&downloadResumeAfterPause){downloadPauseRequested=false;downloadResumeAfterPause=false;downloadPaused=false;{std::lock_guard lock(mu_);offlineStatus_="Download queue resumed";}}
+                            else if(status=="cancelled"&&downloadPauseRequested){downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Paused: "+downloadActive.title;info_=offlineStatus_;}}
+                            else if(status=="cancelled"){std::lock_guard lock(mu_);offlineStatus_="Download cancelled";info_="Download cancelled";}
                             else if(status=="error"&&downloadRetry==0&&!downloadActive.id.empty()){++downloadRetry;}
                             else{downloadActive={};downloadRetry=0;}
                         }
@@ -8867,8 +8876,14 @@ private:
                 if(downloadActive.id.empty()&&!downloadPending.empty()){downloadActive=std::move(downloadPending.front());downloadPending.pop_front();downloadRetry=0;}
                 if(!downloadActive.id.empty()){job={Action::OfflineSave,downloadActive.id};hasJob=true;}
             }
-            {std::string queued;size_t shown=0;for(const auto& t:downloadPending){if(shown++>=200)break;if(!queued.empty())queued+=',';queued+=t.id;}
-             std::lock_guard lock(mu_);if(offlineActiveId_!=downloadActive.id)offlineActiveId_=downloadActive.id;if(offlineQueuedIds_!=queued)offlineQueuedIds_=queued;}
+            {static thread_local size_t queuedSigSize=SIZE_MAX;static thread_local std::string queuedSigFront,queuedSigBack;
+             const std::string frontId=downloadPending.empty()?"":downloadPending.front().id;
+             const std::string backId=downloadPending.empty()?"":downloadPending.back().id;
+             if(downloadPending.size()!=queuedSigSize||frontId!=queuedSigFront||backId!=queuedSigBack){
+                 queuedSigSize=downloadPending.size();queuedSigFront=frontId;queuedSigBack=backId;
+                 std::string queued;size_t shown=0;for(const auto& t:downloadPending){if(shown++>=200)break;if(!queued.empty())queued+=',';queued+=t.id;}
+                 std::lock_guard lock(mu_);if(offlineQueuedIds_!=queued)offlineQueuedIds_=queued;}
+             {std::lock_guard lock(mu_);if(offlineActiveId_!=downloadActive.id)offlineActiveId_=downloadActive.id;}}
             offlinePaused_=downloadPaused;
             // Hook preparation is separate from playback and never scans the
             // entire game library during a music command.
@@ -8898,6 +8913,10 @@ private:
                         else{
                             const int themeId=envNow==1?ambientCaveTheme_.load():ambientWaterTheme_.load();
                             if(themeId>=1&&themeId<=10)applyCompositionPersisted(lyra_sky::compositions[size_t(themeId-1)]);
+                            else if(themeId==0){lyra_sky::Composition custom{};bool have=false;
+                                {std::lock_guard lock(settingsFileMu_);const auto it=savedSettings_.find("ambient_custom_composition");
+                                 have=it!=savedSettings_.end()&&lyra_sky::decodeComposition(it->second,custom);}
+                                if(have)applyCompositionPersisted(custom);}
                         }
                         autoThemeEnv=envNow;autoThemeAppliedEnv_=envNow;
                     }
@@ -8905,7 +8924,8 @@ private:
                     if(autoThemeBaselineValid)applyCompositionPersisted(autoThemeBaseline);
                     autoThemeEnv=-1;autoThemeAppliedEnv_=-1;autoThemeBaselineDirty_=false;
                 }
-                if(ambientLivingBeat_.load()&&playing_&&lm_world3d::audioSpectrumReady.load()){
+                if(!ambientLivingBeat_.load())livingBeatSmooth=1.f;
+                else if(playing_&&lm_world3d::audioSpectrumReady.load()){
                     const float target=std::clamp(.55f+lm_world3d::audioEnergy.load()*.7f+lm_world3d::audioOnset.load()*.35f,.4f,1.5f);
                     livingBeatSmooth+=(target-livingBeatSmooth)*.08f;
                 }else livingBeatSmooth+=(1.f-livingBeatSmooth)*.05f;
@@ -9110,9 +9130,11 @@ private:
 #if defined(LEVI_STANDALONE)
                     case Action::DownloadControl:
                         if(job.query=="pause"){downloadPaused=true;if(offlineBusy_){downloadPauseRequested=true;embedded.call("offline","{\"cmd\":\"cancel\"}");{std::lock_guard lock(mu_);offlineStatus_="Pausing download";}}else{std::lock_guard lock(mu_);offlineStatus_=downloadActive.id.empty()?"Download queue paused":"Paused: "+downloadActive.title;}}
+                        else if(offlineBusy_&&downloadPauseRequested){downloadResumeAfterPause=true;{std::lock_guard lock(mu_);offlineStatus_="Resuming download";}}
                         else{downloadPaused=false;downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Download queue resumed";}}break;
                     case Action::SleepTimer:{
                         int minutes=0;try{minutes=std::stoi(job.query);}catch(...){}
+                        if(sleepFadeStartMs_.exchange(0)){int restore;{std::lock_guard lock(mu_);restore=volume_;}player.setVolume(env,restore);}
                         if(minutes>0){sleepEndOfTrack_=false;sleepDeadlineMs_=lm_world3d::nowMs()+int64_t(minutes)*60000;sleepRemainingSec_=minutes*60;}
                         else if(minutes<0){sleepEndOfTrack_=true;sleepDeadlineMs_=0;sleepRemainingSec_=-1;}
                         else{sleepEndOfTrack_=false;sleepDeadlineMs_=0;sleepRemainingSec_=-1;}
@@ -9128,7 +9150,7 @@ private:
                         }
                         break;}
                     case Action::OfflineCancel:
-                        downloadPending.clear();downloadActive={};downloadRetry=0;downloadPaused=false;downloadPauseRequested=false;
+                        downloadPending.clear();downloadActive={};downloadRetry=0;downloadPaused=false;downloadPauseRequested=false;downloadResumeAfterPause=false;
                         embedded.call("offline","{\"cmd\":\"cancel\"}");
                         {std::lock_guard lock(mu_);offlineStatus_="Download cancelled";info_="Download cancelled";}break;
                     case Action::BatchManage:{
@@ -9223,6 +9245,7 @@ private:
                     }
                     case Action::Previous:
                     case Action::Next:{
+                        if(job.query=="auto-fade"&&sleepEndOfTrack_.load()){autoNextQueued=false;break;}
                         if(job.query=="auto-fade"&&!player.isPlaying(env)&&!player.ended()){autoNextQueued=false;break;}
                         Track target;
                         {
@@ -9545,25 +9568,27 @@ private:
             bool playing=player.isPlaying(env);
             int pos=player.position(env),dur=player.duration(env);
             {   // Beta3 sleep timer fade-out.
-                static thread_local int64_t sleepFadeStart=0;static thread_local int sleepFadeVolume=75;
+                static thread_local int sleepFadeVolume=75;
                 const int64_t deadline=sleepDeadlineMs_.load();
+                int64_t sleepFadeStart=sleepFadeStartMs_.load();
                 if(deadline>0){
                     const int64_t now=lm_world3d::nowMs();
                     sleepRemainingSec_=int(std::max<int64_t>(0,(deadline-now+999)/1000));
-                    if(now>=deadline&&!sleepFadeStart){sleepFadeStart=now;{std::lock_guard lock(mu_);sleepFadeVolume=volume_;}}
+                    if(now>=deadline&&!sleepFadeStart){sleepFadeStart=now;sleepFadeStartMs_=now;{std::lock_guard lock(mu_);sleepFadeVolume=volume_;}}
                     if(sleepFadeStart){
+                        {std::lock_guard lock(mu_);if(volume_!=sleepFadeVolume)sleepFadeVolume=volume_;}
                         const float t=std::clamp(float(now-sleepFadeStart)/5000.f,0.f,1.f);
                         player.setVolume(env,int(sleepFadeVolume*(1.f-t)));
                         if(t>=1.f){
                             if(player.isPlaying(env))player.toggle(env);
                             int restore;{std::lock_guard lock(mu_);restore=volume_;playing_=false;info_="Sleep timer: playback stopped";}
                             player.setVolume(env,restore);
-                            sleepDeadlineMs_=0;sleepRemainingSec_=-1;sleepFadeStart=0;playing=false;
+                            sleepDeadlineMs_=0;sleepRemainingSec_=-1;sleepFadeStartMs_=0;playing=false;
                         }
                     }
                 }else if(sleepFadeStart){ // cancelled mid-fade: restore volume
                     int restore;{std::lock_guard lock(mu_);restore=volume_;}
-                    player.setVolume(env,restore);sleepFadeStart=0;
+                    player.setVolume(env,restore);sleepFadeStartMs_=0;
                 }
             }
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){

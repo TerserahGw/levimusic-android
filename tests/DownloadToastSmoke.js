@@ -37,3 +37,7 @@ assert(html.includes('function backupMenu()'),'backup UI must exist');
 assert(html.includes('ambientAutoTheme'),'auto-theme setting must exist');
 assert(html.includes('ambientLivingBeat'),'living beat setting must exist');
 console.log('Beta3 Living World UI smoke passed');
+assert(html.includes("small.textContent!==sub"),'toast updates in place instead of rebuilding DOM per poll');
+assert(html.includes('badgeQueueSet.has(t.id)'),'badge lookup uses cached Set');
+assert(html.includes("indexOf('(paused)')>0"),'paused queue toast state exists');
+console.log('Beta3 hardening UI smoke passed');

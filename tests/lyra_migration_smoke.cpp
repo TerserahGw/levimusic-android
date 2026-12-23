@@ -6,6 +6,12 @@ int main(){
     assert(supportedId("dQw4w9WgXcQ"));
     assert(!supportedId("spotify_abcdefghijklmnopqrstuv"));
     assert(!supportedId("../bad/path"));
+    assert(supportedId("offline:my-song_1"));
+    assert(supportedId("local_abc123"));
+    assert(supportedId("spotify:track:abcdefghijklmnopqrstuv"));
+    assert(!supportedId("offline:../escape"));
+    assert(!supportedId("offline:"));
+    assert(!supportedId("offline:a/b"));
     assert(!validText("bad\nname",120));
     std::map<std::string,std::vector<Track>> lib{{"Favorites",{{"abcdefghijk","Existing","Artist",""}}}};
     size_t added=0;

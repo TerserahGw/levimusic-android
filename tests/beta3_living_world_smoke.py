@@ -37,3 +37,20 @@ assert "backupMenu" in webui
 assert 'info_="Download cancelled"' in native
 assert "Play a few songs first" in native
 print("Beta3 Living World boundaries passed")
+
+# Hardening pass: state-machine and consistency guards
+assert "downloadResumeAfterPause" in native, "resume during pause must not lose the track"
+assert 'offlineStatus_="Download cancelled";info_="Download cancelled";}' in native, "poll must not overwrite cancel confirmation"
+assert "bytes<lastBytes)smoothRate=0" in native, "rate resets when byte counter restarts"
+assert "progressPct<85" in native, "no stale rate during lyrics/cover phase"
+assert "queuedSigSize" in native, "queued-ids snapshot rebuilt only on queue shape change"
+assert "ambientComposition()==next)return" in native, "redundant composition apply/write skipped"
+assert 'themeId==0' in native, "cave/water Custom preset selectable like webui offers"
+assert "livingBeatSmooth=1.f" in native, "living beat snaps off when disabled"
+assert "sleepFadeStartMs_" in native, "sleep fade state resettable on re-arm"
+assert 'job.query=="auto-fade"&&sleepEndOfTrack_' in native, "queued crossfade cannot beat end-of-track"
+assert "deferSettingWrites_=true" in native, "backup settings import batches file writes"
+assert "badgeQueueSet" in webui, "badge queue lookup cached as Set"
+assert "Math.round(r.left/16)" in webui, "optic position buckets coarsened"
+assert "'ambientAutoTheme','ambientCaveTheme','ambientWaterTheme','ambientLivingBeat'" in webui, "Beta3 settings visible in Basic mode"
+print("Beta3 hardening boundaries passed")
