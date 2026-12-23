@@ -32,3 +32,8 @@ assert(html.includes("'Download cancelled'"), 'cancelled toast must exist');
 assert(html.includes('function downloadBadge(t)'), 'per-track download badge must exist');
 assert(html.includes('offlineActiveId'), 'badge must read the active download id');
 console.log('Beta2 download control UI smoke passed');
+assert(html.includes('function sleepTimerMenu()'),'sleep timer UI must exist');
+assert(html.includes('function backupMenu()'),'backup UI must exist');
+assert(html.includes('ambientAutoTheme'),'auto-theme setting must exist');
+assert(html.includes('ambientLivingBeat'),'living beat setting must exist');
+console.log('Beta3 Living World UI smoke passed');

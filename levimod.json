@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta2 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta3 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta2: download pause/cancel control, per-track download badges, earlier prefetch, Light Glass Cosmetic fix."
+  "changelog": "1.9.8 Beta3 Living World: environment auto-theme, living beat ambient, download speed/ETA, sleep timer, backup/restore."
 }

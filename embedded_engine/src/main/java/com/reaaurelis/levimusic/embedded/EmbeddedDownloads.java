@@ -16,17 +16,18 @@ final class EmbeddedDownloads {
         .readTimeout(20,TimeUnit.SECONDS).callTimeout(150,TimeUnit.SECONDS).followRedirects(true).followSslRedirects(false).build();
     private volatile String state="idle",id="",title="",message="";
     private volatile int progress;
+    private volatile long downloadedBytes,totalBytes;
     private volatile boolean cancelled;
     private Future<?> job;
     private volatile Call active;
     private void status(String s,String m,int p){message=m;progress=p;state=s;}
-    String snapshot(){try{return new JSONObject().put("state",state).put("id",id).put("title",title).put("message",message).put("progress",progress).toString();}catch(Exception e){return "";}}
+    String snapshot(){try{return new JSONObject().put("state",state).put("id",id).put("title",title).put("message",message).put("progress",progress).put("bytes",downloadedBytes).put("total",totalBytes).toString();}catch(Exception e){return "";}}
     synchronized boolean start(JSONObject request){
         if(job!=null&&!job.isDone())return false;
         String video=request.optString("id");if(!video.matches("[A-Za-z0-9_-]{11}"))return false;
         File folder=new File(request.optString("folder"));
         if(!folder.isAbsolute()||!folder.getName().equals("music"))return false;
-        id=video;title=request.optString("title");cancelled=false;status("running","Resolving audio",0);
+        id=video;title=request.optString("title");cancelled=false;downloadedBytes=0;totalBytes=0;status("running","Resolving audio",0);
         job=worker.submit(()->run(request,folder,video));return true;
     }
     private void check()throws IOException{if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");}
@@ -42,14 +43,14 @@ final class EmbeddedDownloads {
         Call call=http.newCall(new Request.Builder().url(url).build());active=call;
         try(Response response=call.execute()){
             check();if(!response.isSuccessful()||response.body()==null||!response.request().url().isHttps())throw new IOException("Audio unavailable");
-            long expected=response.body().contentLength();if(expected>MAX)throw new IOException("File too large");
+            long expected=response.body().contentLength();totalBytes=Math.max(0,expected);downloadedBytes=0;if(expected>MAX)throw new IOException("File too large");
             try(InputStream in=response.body().byteStream();FileOutputStream out=new FileOutputStream(temp)){
                 byte[] head=new byte[32];int at=0;
                 while(at<head.length){int n=in.read(head,at,head.length-at);if(n<=0)break;at+=n;}
                 String ext=AudioFormat.extension(head,at,response.header("Content-Type",""));
                 if(ext.isEmpty())throw new IOException("Unsupported audio container");
-                out.write(head,0,at);long count=at;byte[] buffer=new byte[32768];int n;
-                while((n=in.read(buffer))!=-1){check();if(n==0)continue;count+=n;if(count>MAX)throw new IOException("File too large");out.write(buffer,0,n);if(expected>0)progress=(int)Math.min(85,count*85/expected);}
+                out.write(head,0,at);long count=at;downloadedBytes=count;byte[] buffer=new byte[32768];int n;
+                while((n=in.read(buffer))!=-1){check();if(n==0)continue;count+=n;downloadedBytes=count;if(count>MAX)throw new IOException("File too large");out.write(buffer,0,n);if(expected>0)progress=(int)Math.min(85,count*85/expected);}
                 if(count<=0||expected>0&&count!=expected)throw new IOException("Incomplete audio");
                 out.getFD().sync();return ext;
             }

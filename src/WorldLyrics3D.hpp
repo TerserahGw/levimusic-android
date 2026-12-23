@@ -194,6 +194,7 @@ inline std::atomic<int> ambientGroundMix{100},ambientGroundLayers{3},ambientGrou
 inline std::atomic<int> ambientParticleSpeed{100};
 inline std::atomic<int> ambientLivingWind{55},ambientFireflyIntensity{100},ambientPetalIntensity{100},ambientStardustIntensity{100},ambientSpiritIntensity{100};
 inline std::atomic<bool> ambientLivingAdaptive{true},ambientSpiritLights{false};
+inline std::atomic<float> ambientLivingBeatGain{1.f}; // Beta3 runtime multiplier, never persisted
 inline std::atomic<int> ambientParticleLifetime{125};
 inline std::atomic<int> ambientCelestialIntensity{80};
 inline lyra_ambient::Palette ambientTargetPalette=lyra_sky::fallback;
@@ -1733,7 +1734,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const float particleSpeed=ambientParticleSpeed.load()*.01f,particleLifetime=ambientParticleLifetime.load()*.01f;
  const bool particleTrails=ambientTrails.load(),particleGlow=ambientGlow.load();
  const auto wind=lyra_living::wind(f.t,f.energy,ambientLivingWind.load()*.01f,f.livingProfile);
- const std::array<float,10> livingIntensity{1.f,1.f,ambientPetalIntensity.load()*.01f,ambientFireflyIntensity.load()*.01f,1.f,1.f,ambientStardustIntensity.load()*.01f,1.f,1.f,ambientSpiritIntensity.load()*.01f};
+ const float livingBeat=std::clamp(ambientLivingBeatGain.load(),.4f,1.5f);
+ const std::array<float,10> livingIntensity{1.f,1.f,ambientPetalIntensity.load()*.01f,std::min(1.5f,ambientFireflyIntensity.load()*.01f*livingBeat),1.f,1.f,std::min(1.5f,ambientStardustIntensity.load()*.01f*livingBeat),1.f,1.f,ambientSpiritIntensity.load()*.01f};
  const bool livingStable=ambientMotionStabilizer.load();
  const lyra_living::Motion travelVelocity{f.velocity.x,f.velocity.y,f.velocity.z};
  struct LivingFx{Vec3 pos,h,v,tail;lm_lyrics_fx::Color rgb;float glow=0.f,trail=0.f;int style=0;};
@@ -1990,7 +1992,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      std::copysign(std::max(0.f,std::abs(vx)-margin),vx),std::copysign(std::max(0.f,std::abs(vy)-margin),vy));
     const float vis=std::max({visible(base),visible(mid),visible(base+Vec3{0,rise,0}),segmentVis});
     const float ripple=lyra_ambient::curtainRipple(ang,f.waveTime,k,segments);
-    const float alpha=intensity*shotLook.sky*auroraGain*f.skyGain*ambientAuroraBrightness.load()*.01f*gain*vis*protect(mid)*lyra_ambient::curtainEnvelope(ang,k)*ripple*(.58f+.24f*reaction[0]);
+    const float alpha=intensity*shotLook.sky*auroraGain*f.skyGain*ambientAuroraBrightness.load()*.01f*std::clamp(ambientLivingBeatGain.load(),.4f,1.5f)*gain*vis*protect(mid)*lyra_ambient::curtainEnvelope(ang,k)*ripple*(.58f+.24f*reaction[0]);
     return Edge{base,rise,alpha};
    };
    const float phase=f.waveTime*.06f+k*2.1f;

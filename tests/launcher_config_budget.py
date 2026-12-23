@@ -149,8 +149,10 @@ beta196_living = {"ambientLivingWind","ambientLivingAdaptive","ambientFireflyInt
 assert beta196_living.issubset(ambient) and beta196_living.isdisjoint(keys)
 beta196_ground={"ambientGroundLayers","ambientGroundGlow","ambientGroundFadeDistance","ambientGroundPlacement"}
 assert beta196_ground.issubset(ambient) and beta196_ground.isdisjoint(keys)
-assert len(ambient - beta196_ground - beta4_music - beta4_colors - beta193_environment - cosmos - beta2_cosmos - beta3_trails - beta196_celestial - beta196_living) == 88
-assert len(ambient) == 165
+beta198_living_world={"ambientAutoTheme","ambientCaveTheme","ambientWaterTheme","ambientLivingBeat"}
+assert beta198_living_world.issubset(ambient) and beta198_living_world.isdisjoint(keys)
+assert len(ambient - beta198_living_world - beta196_ground - beta4_music - beta4_colors - beta193_environment - cosmos - beta2_cosmos - beta3_trails - beta196_celestial - beta196_living) == 88
+assert len(ambient) == 169
 assert "ambientAuroraRadius" in ambient
 import json
 sky_placement = json.loads(re.search(r"var skyPlacement=(\[\[.*?\]\]);", ui).group(1))
