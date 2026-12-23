@@ -25,8 +25,9 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /** Local metadata and stream resolver, isolated from the UI and Bridge service.
- * Called only by the mod's playback worker. No account credentials, local server,
- * cookies persisted by this adapter, or background threads started by this class.
+ * Called only by the mod's playback worker. Beta8 account sync is opt-in:
+ * InnerTube tokens are passed in per call, kept in memory only here, and
+ * persisted obfuscated by native code; never logged.
  */
 public final class LocalEngine {
     private static final String TAG="LeviMusicEmbedded";
@@ -67,6 +68,88 @@ public final class LocalEngine {
             synchronized(LocalEngine.class){if(downloads==null)downloads=new EmbeddedDownloads();d=downloads;}
             return d.start(request)?"ok":"busy";
         }catch(Exception|LinkageError e){return failed("Offline",e);}
+    }
+    // Beta8 experimental InnerTube account sync. Tokens arrive from native
+    // (obfuscated at rest there), are used in memory only, and refreshed
+    // tokens return as tokensJson for native to persist. Never logged.
+    private static volatile InnerTubeAccount accountClient;
+    private static volatile InnerTubeAccount.DeviceCode pendingDevice;
+    public static String account(String input){
+        try{
+            JSONObject request=new JSONObject(input);String cmd=request.optString("cmd");
+            synchronized(LocalEngine.class){if(accountClient==null)accountClient=new InnerTubeAccount();}
+            InnerTubeAccount client=accountClient;
+            if(cmd.equals("deviceCode")){
+                InnerTubeAccount.DeviceCode code=client.requestDeviceCode();
+                pendingDevice=code;
+                return new JSONObject().put("ok","true").put("userCode",code.userCode)
+                    .put("verificationUrl",code.verificationUrl).put("deviceCode",code.deviceCode)
+                    .put("interval",String.valueOf(code.intervalSec))
+                    .put("expiresIn",String.valueOf(code.expiresInSec)).toString();
+            }
+            if(cmd.equals("poll")){
+                InnerTubeAccount.DeviceCode device=pendingDevice;
+                if(device==null||!device.deviceCode.equals(request.optString("deviceCode")))
+                    return new JSONObject().put("state","error").toString();
+                InnerTubeAccount.PollResult result=client.pollOnce(device);
+                String state;
+                switch(result.status){
+                    case SUCCESS: state="ok"; break;
+                    case PENDING: state="pending"; break;
+                    case SLOW_DOWN: state="slow_down"; break;
+                    case EXPIRED: state="expired"; break;
+                    case DENIED: state="denied"; break;
+                    default: state="error"; break;
+                }
+                JSONObject out=new JSONObject().put("state",state);
+                if(result.status==InnerTubeAccount.PollStatus.SUCCESS&&result.tokens!=null){
+                    out.put("tokensJson",result.tokens.toJson().toString());
+                    pendingDevice=null;
+                }
+                return out.toString();
+            }
+            JSONObject tokensJson=request.optJSONObject("tokens");
+            if(tokensJson!=null)client.setTokens(InnerTubeAccount.Tokens.fromJson(tokensJson));
+            if(cmd.equals("revoke")){
+                try{client.revoke();}catch(Exception ignored){}
+                client.clearTokens();
+                return new JSONObject().put("ok","true").toString();
+            }
+            if(cmd.equals("sync")){
+                if(!client.isSignedIn())
+                    return new JSONObject().put("ok","false").put("error","not signed in").toString();
+                client.ensureFreshToken();
+                JSONObject out=new JSONObject().put("ok","true");
+                if(client.tokens()!=null)out.put("tokensJson",client.tokens().toJson().toString());
+                out.put("history",accountTracks(client.fetchHistory("").items));
+                out.put("liked",accountTracks(client.fetchLikedSongs("").items));
+                JSONArray playlists=new JSONArray();
+                int budget=60;
+                for(InnerTubeAccount.Playlist playlist:client.fetchLibraryPlaylists("").items){
+                    if(budget--<=0)break;
+                    JSONObject item=new JSONObject().put("id",playlist.playlistId).put("title",playlist.title);
+                    try{item.put("tracks",accountTracks(client.fetchPlaylistTracks(playlist.playlistId,"").items));}
+                    catch(Exception ignored){item.put("tracks",new JSONArray());}
+                    playlists.put(item);
+                }
+                out.put("playlists",playlists);
+                return out.toString();
+            }
+            return new JSONObject().put("ok","false").put("error","unknown account command").toString();
+        }catch(Exception|LinkageError e){
+            try{return new JSONObject().put("ok","false").put("state","error")
+                .put("error",e.getClass().getSimpleName()).toString();}
+            catch(Exception ignored){return "{\"ok\":\"false\",\"state\":\"error\"}";}
+        }
+    }
+    private static JSONArray accountTracks(java.util.List<InnerTubeAccount.Track> tracks)throws Exception{
+        JSONArray out=new JSONArray();
+        for(InnerTubeAccount.Track t:tracks){
+            if(out.length()>=500)break;
+            out.put(new JSONObject().put("id",t.videoId).put("title",t.title)
+                .put("artist",t.artistsJoined()).put("art",t.thumbnailUrl));
+        }
+        return out;
     }
     private static volatile android.content.Context hostContext;
     public static void setContext(android.content.Context c){if(c!=null){android.content.Context app=c.getApplicationContext();hostContext=app!=null?app:c;AsyncPlayback a=audio;if(a!=null)a.context(hostContext);}}

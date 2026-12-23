@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta7 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta8 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta7: felt-improvement pass — menu/scroll performance, particle batching, byte-range download resume, crossfade/loudness polish, lyric sync and prefetch, Light Glass cleanup, environment polish, performance diagnostics."
+  "changelog": "1.9.8 Beta8: up to 3 fully separate music profiles (default Aurelis User), Settings > Advanced > Account with experimental per-profile InnerTube Google login and one-way history/library/liked sync, Cinematic AFK on by default on verified builds, per-profile backup."
 }
