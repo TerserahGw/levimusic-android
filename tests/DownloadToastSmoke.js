@@ -13,8 +13,8 @@ assert(html.includes("pendingUpdate=data"),
   'update notice must queue behind an active download toast');
 
 // Download lifecycle on the toast.
-assert(html.includes("showToast('download','Downloading',s,'Manage',manageDownloads"),
-  'active download must show a sticky toast');
+assert(html.includes("showToast('download',res?'Resuming download':'Downloading',s,'Manage',manageDownloads"),
+  'active download must show a sticky toast, titled Resuming when native reports a resume');
 assert(html.includes("'Download complete'"), 'completion toast must exist');
 assert(html.includes("'Download failed',s,'Retry'"), 'failure toast must offer Retry');
 assert(html.includes("command('downloadResume')"), 'Retry must resume the download queue');
@@ -41,3 +41,17 @@ assert(html.includes("small.textContent!==sub"),'toast updates in place instead 
 assert(html.includes('badgeQueueSet.has(t.id)'),'badge lookup uses cached Set');
 assert(html.includes("indexOf('(paused)')>0"),'paused queue toast state exists');
 console.log('Beta3 hardening UI smoke passed');
+
+// Beta7: resume wording, diagnostics, render/scroll waste guards.
+assert(html.includes('/resuming/i.test(s)'),'resume status must be detected');
+assert(html.includes('state.offlineBusy||res&&s!==dlSeen'),'non-busy resume status must still toast once');
+assert(html.includes("'Menu FPS: '")&&html.includes("'Menu open: '")&&html.includes("'Active particles: '"),'diagnostics must include FPS, open time, particles');
+assert(html.includes('state.menuFps??diagFps')&&html.includes('state.menuOpenMs??diagOpenMs')&&html.includes('state.activeParticles??state.particleCount'),'diagnostics must prefer native fields with JS fallbacks');
+assert(html.includes('diagFps=Math.round(qualityFrames*1000/(now-qualityWindow))'),'FPS must come from the existing rAF quality sampler');
+assert(html.includes('diagOpenMs=Math.round(performance.now()-diagT0)'),'menu open time must be tracked to first render');
+assert(html.includes('at+(at?32:16)'),'first track chunk must be smaller than later chunks');
+assert(html.includes('watchItems(frag);host.appendChild(frag);'),'reveal observer must scan only the new chunk, not the whole list');
+assert(html.includes("el.addEventListener('scroll',queue,{passive:true})"),'edge-mask scroll work must be rAF-coalesced and passive');
+assert(html.includes('if(rebuilt)glassLensSchedule();'),'poll renders without a rebuild must not rescan glass optics');
+assert(html.includes('.studio-env-card{content-visibility:auto;contain-intrinsic-size:auto 80px}'),'offscreen env cards must defer rendering');
+console.log('Beta7 webui perf/diagnostics smoke passed');

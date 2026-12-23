@@ -1494,7 +1494,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_ground::Pulses groundPulses{};lyra_ground::Anchor<Vec3> groundAnchor{};std::array<float,4> groundLayerFade{};float groundGlowFade=0;int lastGroundMode=-1;lyra_living::EnvironmentLatch livingEnvironment{};lyra_living::Profile livingProfile{};lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f,trailPhase=0.f,trailMix=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lyra_ambient::Particle,960> newEnvP{};float lightningAge=9.f,lightningWait=3.f;std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<float,6> nebulaVisibility{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{},lastSkyTarget{};std::array<float,12> bands{};};
+ struct Field{lyra_ground::Pulses groundPulses{};lyra_ground::Anchor<Vec3> groundAnchor{};std::array<float,4> groundLayerFade{};float groundGlowFade=0;int lastGroundMode=-1;lyra_living::EnvironmentLatch livingEnvironment{};lyra_living::Profile livingProfile{};lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f,trailPhase=0.f,trailMix=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,560> p{};std::array<lyra_ambient::Particle,960> newEnvP{};float lightningAge=9.f,lightningWait=3.f,intensitySmooth=-1.f;std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<float,6> nebulaVisibility{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{},lastSkyTarget{};std::array<float,12> bands{};};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool stabilize=ambientEnvironmentStable.load()!=0;
@@ -1525,7 +1525,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const bool flight=glide||f.gate.air>1.15f;
  f.flightShape=lyra_ambient::approach(f.flightShape,flight&&ambientFlightAura.load()?1.f:0.f,dt,.55f);
  f.alpha=lyra_ambient::visibility(f.alpha,ambientPlaying.load(),dt);
- if(f.alpha<.005f&&!ambientPlaying.load()){f.count=0;return;}
+ if(f.alpha<.005f&&!ambientPlaying.load()){f.count=0;lyra_newenv::activeParticles=0;return;}
  const int musicMode=ambientMusicMode.load();
  const bool trackChanged=f.trackTransition.changed(ambientTrackKey.load());
  if(trackChanged){f.reactive={};f.musicDirector={};f.groundBeat=0.f;f.bands={};}
@@ -1721,7 +1721,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
  const auto shotLook=f.shotBlend.update(shotTarget,dt,reset);
   f.cineAmbientGain+=(cineAmbientTarget-f.cineAmbientGain)*lyra_ambient::response(dt,.6f);
-  const float baseIntensity=std::clamp(ambientIntensity.load()*.01f,0.f,1.f)*playbackGain*f.cineAmbientGain*(1.f+(trackGain-1.f)*(ambientAtmosphereDirector.load()&&ambientReactivity.load()&&musicMode!=0?atmosphereStrength*.01f:0.f));
+  // Beta7: ease composition intensity (auto-theme/manual preset swaps) over
+  // ~0.8s instead of stepping; playbackGain already fades separately.
+  {const float want=std::clamp(ambientIntensity.load()*.01f,0.f,1.f);
+   f.intensitySmooth=f.intensitySmooth<0.f?want:f.intensitySmooth+(want-f.intensitySmooth)*lyra_ambient::response(dt,.8f);}
+  const float baseIntensity=f.intensitySmooth*playbackGain*f.cineAmbientGain*(1.f+(trackGain-1.f)*(ambientAtmosphereDirector.load()&&ambientReactivity.load()&&musicMode!=0?atmosphereStrength*.01f:0.f));
  const float intensity=baseIntensity*f.styleFade*f.vocalGain*directorGain;
  const float speed=std::sqrt(magnitude2(f.velocity));
  // A minimum fade avoids popping on fast particle recycling during glide.
@@ -1856,10 +1860,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
 
  // Beta6 new environments: bounded particle pass on existing primitives.
- if(lyra_newenv::anyEnabled()&&count<limit){
+ int newEnvRendered=0;
+ if(lyra_newenv::anyVisible()&&count<limit){
   const float groundY=f.fieldCenter.y-budget.height*.55f;
   for(int env=0;env<lyra_newenv::kCount&&count<limit;++env){
-   if(!lyra_newenv::enabled(env))continue;
+   const float envFade=lyra_newenv::fadeStep(env,lyra_newenv::enabled(env),dt);
+   if(envFade<=.004f)continue;
    const float densityGain=lyra_newenv::reactiveGain(env,f.energy,bass,f.onset);
    const int want=lyra_newenv::particleCount(env,f.tier);
    const float sizeMul=lyra_newenv::get(env,lyra_newenv::kSize)*.01f;
@@ -1867,7 +1873,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    const bool extra=lyra_newenv::get(env,lyra_newenv::kExtra)!=0;
    const auto base=lyra_newenv::color(env,lyra_newenv::get(env,lyra_newenv::kColor));
    const lm_lyrics_fx::Color rgb{base.r,base.g,base.b};
-   const float envAlpha=intensity*.85f*densityGain;
+   const float envAlpha=intensity*.85f*densityGain*envFade;
    if(envAlpha<=.004f)continue;
    // Ground / atmosphere dressing first (few quads, setting-driven).
    if(env==0&&extra){ // Sakura ground petal layer
@@ -1926,6 +1932,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      if(env==5)p.y=f.fieldCenter.y+budget.height*(.6f+.5f*lyra_newenv::rand01(seed+9));
     }
     p.age+=dt;
+    // Beta7 cull: particle well behind camera plane -> skip motion trig,
+    // softView/opacity/protect and emit; age still advances so it recycles.
+    if((p.x-visualCam.x)*basis.forward.x+(p.y-visualCam.y)*basis.forward.y+(p.z-visualCam.z)*basis.forward.z<-3.f)continue;
     const float variation=lyra_newenv::rand01(uint32_t(env*500+i+98));
     const float gust=lyra_newenv::gust(f.t,p.phase);
     switch(env){
@@ -1967,6 +1976,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     if(env==2&&i%3==2&&!extra)continue; // ash toggle
     if(env==3&&i%5==4&&!extra)continue; // drip toggle
     const float sz=(.045f+.075f*variation)*(env==5?1.f:std::clamp(sizeMul,.25f,2.5f));
+    const size_t quadsBefore=count;
     if(env==0){ // rotating petal silhouette
      const float angle=p.phase+f.t*(1.2f+variation);
      const Vec3 u=Vec3{std::cos(angle),.45f*std::sin(angle),std::sin(angle)}*sz*1.8f;
@@ -1998,9 +2008,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const Vec3 side=basis.right*sz*.16f;
      emit(pos-side,pos+side,pos+dir*.55f+side,pos+dir*.55f-side,rgb,a*.55f);
     }
+    if(count>quadsBefore)++newEnvRendered;
    }
   }
  }
+ lyra_newenv::activeParticles=newEnvRendered;
  f.count=budget.count;
  // Exact quota preserves the ground pass; unused curtain capacity is harmless.
  limit=std::min(cap-std::min(cap,groundReserve+skyReserve+waveReserve+trailReserve),count+ribbonReserve);
@@ -2712,7 +2724,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  if(!count)return;
  ColorGuard guard(colors);
  nativeTrace26703(44,"tessellator begin");tessBegin(tess,nullptr,1,int(count*4),0);nativeTrace26703(45,"tessellator returned");
- for(size_t i=0;i<count;++i){const auto& q=quads[i];const std::array<Vec3,4> points{q.a,q.b,q.c,q.d};float alpha=-1.f;for(size_t j=0;j<4;++j){if(q.alpha[j]!=alpha||(j==2&&q.rgb!=q.rgbTop)){alpha=q.alpha[j];const auto& rgb=j<2?q.rgb:q.rgbTop;tessColor(tess,rgb[0],rgb[1],rgb[2],alpha);}const auto& v=points[j];tessVertex(tess,v.x,v.y,v.z);}}
+ {float lastAlpha=-1.f;lm_lyrics_fx::Color lastRgb{-1.f,-1.f,-1.f};
+ for(size_t i=0;i<count;++i){const auto& q=quads[i];const std::array<Vec3,4> points{q.a,q.b,q.c,q.d};for(size_t j=0;j<4;++j){const auto& rgb=j<2?q.rgb:q.rgbTop;if(q.alpha[j]!=lastAlpha||rgb!=lastRgb){lastAlpha=q.alpha[j];lastRgb=rgb;tessColor(tess,rgb[0],rgb[1],rgb[2],lastAlpha);}const auto& v=points[j];tessVertex(tess,v.x,v.y,v.z);}}}
  alignas(8) char texture[0x58]{};nativeTrace26703(46,"mesh begin");renderMesh(ctx,tess,&material,texture);nativeTrace26703(47,"mesh returned");
 }
 

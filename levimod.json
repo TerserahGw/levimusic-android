@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta6 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta7 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta6: six new environments (Sakura Grove, Ocean Depths, Ember Volcano, Crystal Cave, Snowfall, Rainstorm), Cosmetic Studio glass header with separate list scroll, presets out of card list, existing environment improvements."
+  "changelog": "1.9.8 Beta7: felt-improvement pass — menu/scroll performance, particle batching, byte-range download resume, crossfade/loudness polish, lyric sync and prefetch, Light Glass cleanup, environment polish, performance diagnostics."
 }

@@ -3237,6 +3237,8 @@ class LeviMusic {
     bool lyricsAutoScroll_=true;
     // The Android dialog is experimental. Never remove the classic UI until JS is ready.
     std::atomic<bool> webVisible_{false},webSearchWanted_{false},modernMenu_{false},webStopping_{false};
+    std::atomic<int64_t> menuOpenRequestMs_{0},menuOpenMs_{0}; // Beta7: open->visible latency
+    std::atomic<bool> spectrumIdle_{false}; // Beta7: menu closed AND paused (worker-maintained)
     bool webAttempted_=false;
     jclass webClass_=nullptr;
     struct WebCommand {std::string action,setting,value;};
@@ -3449,6 +3451,8 @@ public:
         if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::effectivePressure());
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
+        if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
+        if(web&&menuOpenMs_.load()>0)out+=",\"menuOpenMs\":"+std::to_string(menuOpenMs_.load());
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics())+",\"performanceDiagnostics\":"+jsonQuoted(lyra_perf::summary());
         out+=",\"playlists\":[";
         for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){if(i)out+=',';out+=jsonQuoted(names[i]);}
@@ -3853,48 +3857,13 @@ public:
             savedSettings_.try_emplace("ambientCaveTheme","3");
             savedSettings_.try_emplace("ambientWaterTheme","5");
             savedSettings_.try_emplace("ambientLivingBeat","false");
-            savedSettings_.try_emplace("envSakuraEnabled","false");
-            savedSettings_.try_emplace("envSakuraDensity","100");
-            savedSettings_.try_emplace("envSakuraSize","100");
-            savedSettings_.try_emplace("envSakuraSpeed","100");
-            savedSettings_.try_emplace("envSakuraColor","0");
-            savedSettings_.try_emplace("envSakuraExtra","true");
-            savedSettings_.try_emplace("envSakuraReactive","true");
-            savedSettings_.try_emplace("envOceanEnabled","false");
-            savedSettings_.try_emplace("envOceanDensity","100");
-            savedSettings_.try_emplace("envOceanSize","100");
-            savedSettings_.try_emplace("envOceanSpeed","100");
-            savedSettings_.try_emplace("envOceanColor","0");
-            savedSettings_.try_emplace("envOceanExtra","true");
-            savedSettings_.try_emplace("envOceanReactive","true");
-            savedSettings_.try_emplace("envEmberEnabled","false");
-            savedSettings_.try_emplace("envEmberDensity","100");
-            savedSettings_.try_emplace("envEmberSize","100");
-            savedSettings_.try_emplace("envEmberSpeed","100");
-            savedSettings_.try_emplace("envEmberColor","0");
-            savedSettings_.try_emplace("envEmberExtra","true");
-            savedSettings_.try_emplace("envEmberReactive","true");
-            savedSettings_.try_emplace("envCrystalEnabled","false");
-            savedSettings_.try_emplace("envCrystalDensity","100");
-            savedSettings_.try_emplace("envCrystalSize","100");
-            savedSettings_.try_emplace("envCrystalSpeed","100");
-            savedSettings_.try_emplace("envCrystalColor","0");
-            savedSettings_.try_emplace("envCrystalExtra","true");
-            savedSettings_.try_emplace("envCrystalReactive","true");
-            savedSettings_.try_emplace("envSnowEnabled","false");
-            savedSettings_.try_emplace("envSnowDensity","100");
-            savedSettings_.try_emplace("envSnowSize","100");
-            savedSettings_.try_emplace("envSnowSpeed","100");
-            savedSettings_.try_emplace("envSnowColor","0");
-            savedSettings_.try_emplace("envSnowExtra","true");
-            savedSettings_.try_emplace("envSnowReactive","true");
-            savedSettings_.try_emplace("envRainEnabled","false");
-            savedSettings_.try_emplace("envRainDensity","100");
-            savedSettings_.try_emplace("envRainSize","100");
-            savedSettings_.try_emplace("envRainSpeed","100");
-            savedSettings_.try_emplace("envRainColor","0");
-            savedSettings_.try_emplace("envRainExtra","true");
-            savedSettings_.try_emplace("envRainReactive","true");
+            // Beta7: seed from per-env defaults; try_emplace keeps any stored
+            // Beta6 values, so only fresh/pre-Beta6 installs see new defaults.
+            for(int e=0;e<lyra_newenv::kCount;++e)for(int f=0;f<lyra_newenv::kFields;++f){
+                const std::string key=std::string(lyra_newenv::prefixes[size_t(e)])+std::string(lyra_newenv::suffixes[size_t(f)]);
+                const int v=lyra_newenv::defaultFor(e,f);
+                savedSettings_.try_emplace(key,lyra_newenv::toggles[size_t(f)]?(v?"true":"false"):std::to_string(v));
+            }
             savedSettings_.try_emplace("ambientCaveEnv","0");
             savedSettings_.try_emplace("ambientWaterEnv","0");
             savedSettings_.try_emplace("accentHue","-1");
@@ -4234,6 +4203,7 @@ private:
             std::lock_guard lock(mod.mu_);
             if(state==4){mod.webStopping_=false;return;}
             mod.webVisible_=state==1&&mod.enabled_&&mod.open_&&mod.modernMenu_;
+            if(mod.webVisible_&&mod.menuOpenRequestMs_.load()>0){mod.menuOpenMs_=std::max<int64_t>(1,lm_world3d::nowMs()-mod.menuOpenRequestMs_.load());mod.menuOpenRequestMs_=0;}
             __android_log_print(ANDROID_LOG_INFO,"LeviMusicWebUI","Panel state=%d (0 failed, 1 visible, 2 closed, 3 classic)",int(state));
             if(state==1)mod.typing_=false;
             if(state==0){mod.info_="Modern UI unavailable; switched to Classic";mod.modernMenu_=false;mod.settingsOpen_=false;mod.typing_=false;}
@@ -4323,6 +4293,7 @@ private:
         if(!e||!ensureWebClass(e)){
             std::lock_guard lock(mu_);info_="Modern UI initialization failed; switched to Classic";modernMenu_=false;typing_=false;return;
         }
+        menuOpenRequestMs_=lm_world3d::nowMs();
         auto open=e->GetStaticMethodID(webClass_,"open","(Z)Z");
         bool posted=open&&e->CallStaticBooleanMethod(webClass_,open,search?JNI_TRUE:JNI_FALSE);
         if(clearException(e,"MusicPanel.open")||!posted){
@@ -4331,6 +4302,7 @@ private:
         }
     }
     bool spectrumNeeded()const{
+        if(spectrumIdle_.load())return false; // Beta7: no spectrum work menu-closed+paused
         return (ambientReactive_&&webVisible_)||
           (lm_world3d::experimentalBeats.load()&&worldLyrics3D_.load())||
           (hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3)||
@@ -9014,10 +8986,10 @@ private:
                              }
                          }else{lastBytes=-1;smoothRate=0;}}
                         {std::lock_guard lock(mu_);offlineStatus_=song+": "+msg+(status=="running"?" ("+progress+"%"+rate+")":"");}
-                        if(status=="done"||status=="error"||status=="cancelled"){
+                        if(status=="done"||status=="error"||status=="cancelled"||status=="paused"){
                             offlineBusy_=false;
-                            if(status=="cancelled"&&downloadPauseRequested&&downloadResumeAfterPause){downloadPauseRequested=false;downloadResumeAfterPause=false;downloadPaused=false;{std::lock_guard lock(mu_);offlineStatus_="Download queue resumed";}}
-                            else if(status=="cancelled"&&downloadPauseRequested){downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Paused: "+downloadActive.title;info_=offlineStatus_;}}
+                            if((status=="cancelled"||status=="paused")&&downloadPauseRequested&&downloadResumeAfterPause){downloadPauseRequested=false;downloadResumeAfterPause=false;downloadPaused=false;{std::lock_guard lock(mu_);offlineStatus_="Download queue resumed";}}
+                            else if((status=="cancelled"||status=="paused")&&downloadPauseRequested){downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Paused: "+downloadActive.title;info_=offlineStatus_;}}
                             else if(status=="cancelled"){std::lock_guard lock(mu_);offlineStatus_="Download cancelled";info_="Download cancelled";}
                             else if(status=="error"&&downloadRetry==0&&!downloadActive.id.empty()){++downloadRetry;}
                             else{downloadActive={};downloadRetry=0;}
@@ -9084,11 +9056,17 @@ private:
                     lyra_newenv::autoActive()[2]=envNow==1&&ambientCaveEnv_.load()==1;
                     lyra_newenv::autoActive()[3]=envNow==1&&ambientCaveEnv_.load()==2;
                 }
-                if(!ambientLivingBeat_.load())livingBeatSmooth=1.f;
-                else if(playing_&&lm_world3d::audioSpectrumReady.load()){
+                {static thread_local auto livingBeatAt=std::chrono::steady_clock::now();
+                 const auto nowBeat=std::chrono::steady_clock::now();
+                 const float dtBeat=std::clamp(std::chrono::duration<float>(nowBeat-livingBeatAt).count(),0.f,.5f);
+                 livingBeatAt=nowBeat;
+                 // Time-based (tau matched to old .08/.05 per nominal 100ms tick).
+                 const float kBeat=1.f-std::exp(-dtBeat/1.2f),kRest=1.f-std::exp(-dtBeat/1.95f);
+                 if(!ambientLivingBeat_.load())livingBeatSmooth=1.f;
+                 else if(playing_&&lm_world3d::audioSpectrumReady.load()){
                     const float target=std::clamp(.55f+lm_world3d::audioEnergy.load()*.7f+lm_world3d::audioOnset.load()*.35f,.4f,1.5f);
-                    livingBeatSmooth+=(target-livingBeatSmooth)*.08f;
-                }else livingBeatSmooth+=(1.f-livingBeatSmooth)*.05f;
+                    livingBeatSmooth+=(target-livingBeatSmooth)*kBeat;
+                 }else livingBeatSmooth+=(1.f-livingBeatSmooth)*kRest;}
                 lm_world3d::ambientLivingBeatGain=livingBeatSmooth;
             }
             const bool inWorld=lm_world3d::inWorld();
@@ -9147,7 +9125,15 @@ private:
             if(!warmingAttempted&&engineProfile_!=0&&engineWarmup_&&embeddedEnabled_&&!hasJob&&std::chrono::steady_clock::now()>=warmAt){
                 warmingAttempted=true;if(embedded.warm())embedded.call("playback","{\"cmd\":\"warm\"}");
             }
-            player.poll(env);if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
+            {   // Beta7 idle gate: menu closed AND paused -> spectrum off, poll 500ms.
+                bool menuOpen=false;{std::lock_guard lock(mu_);menuOpen=open_;}
+                const bool idle=!menuOpen&&!webVisible_.load()&&!player.isPlaying(env)&&pendingTrack.id.empty()&&!hasJob&&sleepDeadlineMs_.load()==0&&!embeddedLoading_.load();
+                spectrumIdle_=idle;
+                static thread_local auto lastPollAt=std::chrono::steady_clock::time_point{};
+                const auto nowPoll=std::chrono::steady_clock::now();
+                if(!idle||nowPoll-lastPollAt>=std::chrono::milliseconds(500)){player.poll(env);lastPollAt=nowPoll;}
+            }
+            if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
             if(spectrumNeeded()&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();
                 else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());
@@ -9289,7 +9275,11 @@ private:
                     }
 #if defined(LEVI_STANDALONE)
                     case Action::DownloadControl:
-                        if(job.query=="pause"){downloadPaused=true;if(offlineBusy_){downloadPauseRequested=true;embedded.call("offline","{\"cmd\":\"cancel\"}");{std::lock_guard lock(mu_);offlineStatus_="Pausing download";}}else{std::lock_guard lock(mu_);offlineStatus_=downloadActive.id.empty()?"Download queue paused":"Paused: "+downloadActive.title;}}
+                        if(job.query=="pause"){downloadPaused=true;if(offlineBusy_){downloadPauseRequested=true;
+                            // Beta7: "pause" preserves .part for resume. Old engines
+                            // return "" for unknown cmds -> fall back to cancel
+                            // (old behavior, .part deleted) so pause never hangs.
+                            if(embedded.call("offline","{\"cmd\":\"pause\"}")!="ok")embedded.call("offline","{\"cmd\":\"cancel\"}");{std::lock_guard lock(mu_);offlineStatus_="Pausing download";}}else{std::lock_guard lock(mu_);offlineStatus_=downloadActive.id.empty()?"Download queue paused":"Paused: "+downloadActive.title;}}
                         else if(offlineBusy_&&downloadPauseRequested){downloadResumeAfterPause=true;{std::lock_guard lock(mu_);offlineStatus_="Resuming download";}}
                         else{downloadPaused=false;downloadPauseRequested=false;{std::lock_guard lock(mu_);offlineStatus_="Download queue resumed";}}break;
                     case Action::SleepTimer:{
@@ -9738,7 +9728,7 @@ private:
                     if(sleepFadeStart){
                         {std::lock_guard lock(mu_);if(volume_!=sleepFadeVolume)sleepFadeVolume=volume_;}
                         const float t=std::clamp(float(now-sleepFadeStart)/5000.f,0.f,1.f);
-                        player.setVolume(env,int(sleepFadeVolume*(1.f-t)));
+                        player.setVolume(env,int(sleepFadeVolume*lyra_newenv::equalPowerOut(t))); // Beta7 equal-power
                         if(t>=1.f){
                             if(player.isPlaying(env))player.toggle(env);
                             int restore;{std::lock_guard lock(mu_);restore=volume_;playing_=false;info_="Sleep timer: playback stopped";}
@@ -9753,8 +9743,8 @@ private:
             }
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;Track nextTrack;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1){nextTrack=queueTracks_[1];next=nextTrack.id;}}
-                if(!repeatOne&&dur-pos<=60000&&dur-pos>10000)prefetchNextLyrics(nextTrack,"",true);
-                if(smartPrefetch_&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=std::max(engineProfile_==2?45000:35000,crossfade_?crossfadeSeconds_.load()*1000+25000:0)){prefetchedTrack=next;player.prefetch(next);}
+                if(!repeatOne&&dur-pos<=90000&&dur-pos>10000)prefetchNextLyrics(nextTrack,"",true); // Beta7: 60s->90s
+                if((smartPrefetch_||crossfade_)&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=std::max(engineProfile_==2?45000:35000,crossfade_?crossfadeSeconds_.load()*1000+25000:0)){prefetchedTrack=next;player.prefetch(next);}
                 if(crossfade_&&!sleepEndOfTrack_.load()&&!autoNextQueued&&!repeatOne&&next.size()==11&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next,"auto-fade");}
             }
             if(playing&&dur>0){lastGoodPosition=pos;lastGoodDuration=dur;}

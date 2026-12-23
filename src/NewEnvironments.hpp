@@ -19,12 +19,29 @@ inline constexpr std::array<std::string_view,kFields> suffixes{
 inline constexpr std::array<int,kFields> lows{0,0,25,0,0,0,0};
 inline constexpr std::array<int,kFields> highs{1,200,250,200,5,1,1};
 inline constexpr std::array<int,kFields> defaults{0,100,100,100,0,1,1};
+// Beta7 per-environment seed defaults (Enabled,Density,Size,Speed,Color,Extra,Reactive).
+// Seeds only fill missing keys (try_emplace), so existing Beta6 users keep their
+// stored values; these affect fresh installs / pre-Beta6 upgraders only.
+// Sakura/Ocean/Ember/Crystal read better sparser+slower; Snow needs density for
+// coverage; Rain streaks are thin so density up, size=100 keeps fall vertical.
+inline constexpr std::array<std::array<int,kFields>,kCount> envDefaults{{
+ {0,90,110,80,0,1,1},   // Sakura: fewer, larger, slower petals
+ {0,80,90,70,0,1,1},    // Ocean: sparse small bubbles, slow rise
+ {0,85,85,90,0,1,1},    // Ember: smaller sparks, near-full speed
+ {0,70,120,60,0,1,1},   // Crystal: few large slow shards
+ {0,110,80,75,0,1,1},   // Snow: denser, smaller, gentle fall
+ {0,130,100,100,0,1,1}, // Rain: dense streaks, neutral slant
+}};
+inline int defaultFor(int env,int field){
+ if(env<0||env>=kCount||field<0||field>=kFields)return 0;
+ return envDefaults[size_t(env)][size_t(field)];
+}
 inline constexpr std::array<bool,kFields> toggles{true,false,false,false,false,true,true};
 
 inline std::array<std::array<std::atomic<int>,kFields>,kCount>& values(){
  static std::array<std::array<std::atomic<int>,kFields>,kCount> v;
  static const bool init=[]{
-  for(auto& env:v)for(int f=0;f<kFields;++f)env[size_t(f)].store(defaults[size_t(f)]);
+  for(int e=0;e<kCount;++e)for(int f=0;f<kFields;++f)v[size_t(e)][size_t(f)].store(envDefaults[size_t(e)][size_t(f)]);
   return true;
  }();
  (void)init;
@@ -78,10 +95,10 @@ struct Rgb{float r,g,b;};
 // Six palettes per environment; index 0 is the signature look.
 inline Rgb color(int env,int index){
  static constexpr float table[kCount][6][3]={
-  {{1.f,.62f,.78f},{1.f,.92f,.95f},{1.f,.55f,.45f},{.78f,.62f,1.f},{1.f,.85f,.45f},{.62f,1.f,.82f}}, // Sakura
-  {{.35f,.85f,1.f},{.25f,.65f,1.f},{.45f,1.f,.9f},{.55f,.7f,1.f},{.8f,.95f,1.f},{.3f,1.f,.75f}}, // Ocean
-  {{1.f,.48f,.16f},{1.f,.25f,.1f},{1.f,.72f,.25f},{1.f,.4f,.55f},{.95f,.85f,.5f},{.75f,.3f,1.f}}, // Ember
-  {{.65f,.9f,1.f},{.85f,.7f,1.f},{.6f,1.f,.9f},{1.f,.8f,.95f},{1.f,.95f,.7f},{.9f,.95f,1.f}}, // Crystal
+  {{1.f,.68f,.80f},{1.f,.92f,.95f},{1.f,.55f,.45f},{.78f,.62f,1.f},{1.f,.85f,.45f},{.62f,1.f,.82f}}, // Sakura
+  {{.30f,.78f,.98f},{.25f,.65f,1.f},{.45f,1.f,.9f},{.55f,.7f,1.f},{.8f,.95f,1.f},{.3f,1.f,.75f}}, // Ocean
+  {{1.f,.52f,.20f},{1.f,.25f,.1f},{1.f,.72f,.25f},{1.f,.4f,.55f},{.95f,.85f,.5f},{.75f,.3f,1.f}}, // Ember
+  {{.70f,.92f,1.f},{.85f,.7f,1.f},{.6f,1.f,.9f},{1.f,.8f,.95f},{1.f,.95f,.7f},{.9f,.95f,1.f}}, // Crystal
   {{.95f,.98f,1.f},{.85f,.92f,1.f},{1.f,.95f,.9f},{.9f,.85f,1.f},{.85f,1.f,.95f},{1.f,1.f,1.f}}, // Snow
   {{.65f,.8f,1.f},{.55f,.7f,.95f},{.75f,.9f,1.f},{.6f,.85f,.9f},{.85f,.9f,1.f},{.7f,.75f,1.f}}, // Rain
  };
@@ -107,4 +124,30 @@ inline float reactiveGain(int env,float energy,float bass,float onset){
  const float signal=env==2?unit(bass):env==5?unit(onset):unit(energy);
  return .72f+.55f*signal;
 }
+// Beta7: eased per-environment fade so auto-theme/manual toggles crossfade
+// composition over ~1.4s instead of popping. Render-thread only (updated in
+// the ambient pass); autoActive/enabled are the cross-thread inputs.
+inline std::array<float,kCount>& fadeState(){
+ static std::array<float,kCount> v{};
+ return v;
+}
+inline float fadeStep(int env,bool on,float dt){
+ if(env<0||env>=kCount)return 0.f;
+ float& f=fadeState()[size_t(env)];
+ const float step=std::clamp(dt,0.f,.2f)/1.4f;
+ f=std::clamp(f+(on?step:-step),0.f,1.f);
+ const float u=f*f*(3.f-2.f*f); // smoothstep easing
+ return u;
+}
+inline bool fading(int env){return env>=0&&env<kCount&&fadeState()[size_t(env)]>.004f;}
+inline bool anyVisible(){
+ for(int e=0;e<kCount;++e)if(enabled(e)||fading(e))return true;
+ return false;
+}
+// Particles actually emitted (quad written) in the last ambient frame.
+inline std::atomic<int> activeParticles{0};
+// Equal-power fade gains: cos/sin keep perceived loudness constant across a
+// crossfade (linear gains dip ~3dB mid-fade). t in [0,1].
+inline float equalPowerOut(float t){return std::cos(unit(t)*1.5707963f);}
+inline float equalPowerIn(float t){return std::sin(unit(t)*1.5707963f);}
 } // namespace lyra_newenv

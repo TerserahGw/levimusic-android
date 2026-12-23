@@ -105,3 +105,7 @@ assert(html.includes('allSettings.set("ambientWaterEnv",["ambientWaterEnv","Unde
 assert(html.includes('"ambientCaveTheme","ambientWaterTheme","ambientCaveEnv","ambientWaterEnv","ambientLivingBeat"'),'cave/water env must be in Ambient Environment group');
 assert(html.includes('if(item.colors){box.style.background='),'envArt must render distinct colors for new effects');
 console.log('Beta6 studio layout + new environments passed');
+
+assert(html.includes('.studio-env-card{content-visibility:auto;contain-intrinsic-size:auto 80px}'),'offscreen env cards defer paint without changing card height');
+assert(html.includes('.quality-light .env-art *{animation:none!important}'),'light tier pauses env preview animation');
+console.log('Beta7 cosmetic deferral passed');

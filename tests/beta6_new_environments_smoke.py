@@ -12,7 +12,7 @@ for prefix in ["Sakura", "Ocean", "Ember", "Crystal", "Snow", "Rain"]:
         assert key in html, f"webui setting missing {key}"
 for name in ["Sakura Grove", "Ocean Depths", "Ember Volcano", "Crystal Cave", "Snowfall", "Rainstorm"]:
     assert name in html, f"catalog card missing {name}"
-assert "lyra_newenv::anyEnabled()" in world, "render pass missing"
+assert "lyra_newenv::anyVisible()" in world, "render pass missing"
 assert "ambientCaveEnv" in native and "ambientWaterEnv" in native, "auto environment settings missing"
 assert "autoActive" in header, "auto-theme environment override missing"
 # Presets must not be cards in the list anymore.

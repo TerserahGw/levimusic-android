@@ -116,3 +116,17 @@ assert(html.includes('.aqua-optic-ready{background-image:var(--glass-optic)!impo
 assert(html.includes('.studio-env-card,.studio-type-tab,.studio-filter,.studio-search'),
   'studio surfaces keep the light glass treatment');
 console.log('Cosmetic optic tiling guard passed');
+
+// Beta7: wide-card optic sampling is isotropic within the same pixel budget.
+ctx.quality=0;
+const wide=ctx.glassLensSize({width:640,height:80});
+assert(wide[0]*wide[1]<=26000,'wide optic stays in quality-0 pixel budget: '+wide);
+assert(Math.abs(640/wide[0]-80/wide[1])<0.05,'wide optic stretch must be isotropic, got '+wide);
+assert(wide[0]>288,'wide optic must use the budget horizontally instead of the old 288 cap');
+const pill=ctx.glassLensSize({width:120,height:40});
+assert(pill[0]>=130&&pill[1]>=43,'small surfaces keep full quality scale: '+pill);
+ctx.quality=2;
+const wideLight=ctx.glassLensSize({width:640,height:80});
+assert(wideLight[0]*wideLight[1]<=14500,'light tier optic stays in pixel budget: '+wideLight);
+assert(Math.abs(640/wideLight[0]-80/wideLight[1])<0.05,'light tier stretch must be isotropic, got '+wideLight);
+console.log('Beta7 wide-card isotropic optic sizing passed');
