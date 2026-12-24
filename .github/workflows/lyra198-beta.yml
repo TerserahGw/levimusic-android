@@ -59,6 +59,8 @@ jobs:
           python3 tests/beta11_ui_smoke.py
           python3 tests/beta12_ultra_smoke.py
           python3 tests/beta13_letterbox_smoke.py
+          python3 tests/beta14_ui_smoke.py
+          python3 tests/beta14_native_smoke.py
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/context_mix_smoke.cpp -o /tmp/lyra-context-mix && /tmp/lyra-context-mix
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/moments_smoke.cpp -o /tmp/lyra-moments && /tmp/lyra-moments
           g++ -std=c++20 -Wall -Wextra -Werror tests/beta10_environments_smoke.cpp -o /tmp/lyra-beta10-env && /tmp/lyra-beta10-env
@@ -67,6 +69,7 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/letterbox_lyrics_smoke.cpp -o /tmp/lyra-letterbox && /tmp/lyra-letterbox
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/letterbox_dynamic_smoke.cpp -o /tmp/lyra-letterbox-dyn && /tmp/lyra-letterbox-dyn
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/default_settings_smoke.cpp -o /tmp/lyra-defaults && /tmp/lyra-defaults
+          g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/beta14_render_smoke.cpp -o /tmp/lyra-beta14-render && /tmp/lyra-beta14-render
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/profiles_smoke.cpp -o /tmp/lyra-profiles && /tmp/lyra-profiles
       - name: Verify Universal Keybind 2.0 schema and migration
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/universal_keybind_smoke.cpp -o /tmp/lyra-keybind && /tmp/lyra-keybind
