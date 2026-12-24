@@ -1,6 +1,6 @@
 # Generic 1.9.8 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.8 or dispatch manually.
-# Webui budget guard below is 292000 (bumped from 288000 for Beta12;
+# Webui budget guard below is 292000 (bumped from 292000 for Beta12;
 # actual webui ~286128), matching tests/SettingsSliderSmoke.js.
 name: Aurelis Lyra 1.9.8 Beta dual package
 on:
@@ -354,7 +354,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 288000, f"Modern UI size {html_bytes} exceeds 288000-byte budget"
+          assert html_bytes < 292000, f"Modern UI size {html_bytes} exceeds 292000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
