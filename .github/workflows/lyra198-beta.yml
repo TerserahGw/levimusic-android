@@ -1,6 +1,6 @@
 # Generic 1.9.8 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.8 or dispatch manually.
-# Webui budget guard below is 288000 (bumped from 282000 for Beta11;
+# Webui budget guard below is 292000 (bumped from 288000 for Beta12;
 # actual webui ~286128), matching tests/SettingsSliderSmoke.js.
 name: Aurelis Lyra 1.9.8 Beta dual package
 on:
@@ -57,10 +57,13 @@ jobs:
           python3 tests/beta10_partc_smoke.py
           python3 tests/beta10_world_moments_smoke.py
           python3 tests/beta11_ui_smoke.py
+          python3 tests/beta12_ultra_smoke.py
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/context_mix_smoke.cpp -o /tmp/lyra-context-mix && /tmp/lyra-context-mix
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/moments_smoke.cpp -o /tmp/lyra-moments && /tmp/lyra-moments
           g++ -std=c++20 -Wall -Wextra -Werror tests/beta10_environments_smoke.cpp -o /tmp/lyra-beta10-env && /tmp/lyra-beta10-env
           g++ -std=c++20 -Wall -Wextra -Werror tests/beta11_environments_smoke.cpp -o /tmp/lyra-beta11-env && /tmp/lyra-beta11-env
+          g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/ultra_visuals_smoke.cpp -o /tmp/lyra-ultra && /tmp/lyra-ultra
+          g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/letterbox_lyrics_smoke.cpp -o /tmp/lyra-letterbox && /tmp/lyra-letterbox
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/profiles_smoke.cpp -o /tmp/lyra-profiles && /tmp/lyra-profiles
       - name: Verify Universal Keybind 2.0 schema and migration
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/universal_keybind_smoke.cpp -o /tmp/lyra-keybind && /tmp/lyra-keybind
