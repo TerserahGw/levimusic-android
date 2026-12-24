@@ -1,8 +1,6 @@
 # 1.9.8 Beta4: Cosmetic Studio+ (new compositions, accent, preset slots, share code, HUD themes).
 name: Aurelis Lyra 1.9.8 Beta4 dual package
 on:
-  push:
-    branches: ['1.9.8']
   workflow_dispatch:
 permissions:
   contents: read
