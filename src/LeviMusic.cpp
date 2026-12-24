@@ -2132,6 +2132,7 @@ public:
     bool failed()const{return embedded_&&state_=="error";}
     bool ended()const{return embedded_&&state_=="ended";}
     bool ready()const{return embedded_&&(state_=="ready"||state_=="paused");}
+    bool loadedPaused()const{return embedded_&&(state_=="paused"||state_=="ready");}
     bool dsp()const{return embedded_&&dsp_;}
     float intensity()const{return embedded_?intensity_:0.f;}
     bool spectrumAvailable()const{return embedded_&&playing_&&!buffering_&&spectrumAvailable_&&spectrumAge_<=350&&visualSignal_.valid;}
@@ -3209,6 +3210,9 @@ class LeviMusic {
     std::chrono::steady_clock::time_point prefetchedLyricAt_{},prefetchRequestedAt_{};
     uint64_t lyricSerial_=0;
     bool lyricPending_=false;
+    // Beta14: request currently executing on the lyric thread, so an
+    // identical re-queue joins it instead of a second network lookup.
+    LyricRequest lyricInFlight_;bool lyricInFlightActive_=false;
     std::condition_variable lyricCv_;
     std::vector<Track> results_;
     std::vector<Track> searchCache_;
@@ -3260,6 +3264,25 @@ class LeviMusic {
     // in memory always belongs to profiles_.active(); switching saves/loads
     // per-profile files.
     lyra_profiles::Registry profiles_;
+    // Beta14 profile-switch cache: in-memory snapshot of each already-opened
+    // inactive profile (at most 2, profiles cap at 3), so switching back
+    // skips re-reading/parsing its files. Writes still persist to disk on
+    // every switch-away exactly as before; the snapshot is overwritten with
+    // the latest state at that moment, and erased whenever a profile's
+    // files are mutated outside the active slot (backup import, delete).
+    struct ProfileSnapshot{
+        std::map<std::string,std::vector<Track>> playlists;
+        std::map<std::string,lm_library::CollectionMeta> collectionMeta;
+        std::map<std::string,int> playCounts;
+        std::map<long long,long long> listeningDays;
+        long long listeningTotal=0;
+        std::map<std::string,std::string> importedSources,playlistCovers;
+        std::string sleepChoice;
+        lyra_context::Store contextStore;
+        lyra_moments::Store momentsStore;
+        bool readFromBackup=false,storageBlocked=false;
+    };
+    std::map<std::string,ProfileSnapshot> profileCache_;
     // Beta9 per-profile extras + cached state JSON (see loadProfileExtras /
     // refreshProfileStats / refreshOfflineStorage). profileExtraMu_ guards
     // the maps, sleepChoice_ and the preview JSON; the stats/storage JSON
@@ -3677,20 +3700,67 @@ class LeviMusic {
     // Beta8: switch active profile. Saves current music data, loads target.
     // Download queue/active transfer keep running; their files land in the
     // folder chosen at download start (embedded request carries folder).
+    void stashActiveProfile(){
+        ProfileSnapshot snap;
+        snap.playlists=localPlaylists_;
+        {std::lock_guard lock(collectionMetaMu_);snap.collectionMeta=collectionMeta_;}
+        snap.playCounts=localPlayCounts_;
+        snap.listeningDays=listeningDays_;snap.listeningTotal=listeningTotal_;
+        {std::lock_guard lock(profileExtraMu_);
+            snap.importedSources=importedSources_;snap.playlistCovers=playlistCovers_;
+            snap.sleepChoice=sleepChoice_;}
+        snap.contextStore=contextStore_;snap.momentsStore=momentsStore_;
+        snap.readFromBackup=libraryReadFromBackup_;
+        snap.storageBlocked=libraryStorageBlocked_;
+        profileCache_[profiles_.activeId()]=std::move(snap);
+    }
+    bool restoreCachedProfile(const std::string& id){
+        auto it=profileCache_.find(id);
+        if(it==profileCache_.end())return false;
+        ProfileSnapshot snap=std::move(it->second);
+        profileCache_.erase(it);
+        localPlaylists_=std::move(snap.playlists);
+        {std::lock_guard lock(collectionMetaMu_);collectionMeta_=std::move(snap.collectionMeta);}
+        localPlayCounts_=std::move(snap.playCounts);
+        listeningDays_=std::move(snap.listeningDays);listeningTotal_=snap.listeningTotal;
+        {std::lock_guard lock(profileExtraMu_);
+            importedSources_=std::move(snap.importedSources);
+            playlistCovers_=std::move(snap.playlistCovers);
+            sleepChoice_=std::move(snap.sleepChoice);
+            importPreviewJson_="{\"url\":\"\",\"name\":\"\",\"count\":0,\"tracks\":[]}";
+            prunePreviewJson_="[]";}
+        contextStore_=std::move(snap.contextStore);
+        momentsStore_=std::move(snap.momentsStore);
+        libraryReadFromBackup_=snap.readFromBackup;
+        libraryStorageBlocked_=snap.storageBlocked;
+        refreshContextJson();
+        ++profileCacheHits_;
+        return true;
+    }
     bool switchProfile(const std::string& id){
         if(id==profiles_.activeId())return true;
         if(!profiles_.find(id))return false;
+        const auto loadStart=std::chrono::steady_clock::now();
+        // Persist first (unchanged), then snapshot the outgoing profile so
+        // the cache always holds its latest, already-saved state.
         saveLocalPlaylists();savePlayCounts();saveListening();saveProfileExtras();saveContextMoments();
-        if(profiles_.setActive(id)!=lyra_profiles::Status::Ok)return false;
+        const std::string outgoing=profiles_.activeId();
+        stashActiveProfile();
+        if(profiles_.setActive(id)!=lyra_profiles::Status::Ok){
+            profileCache_.erase(outgoing);return false;}
         saveProfiles();
-        auto dir=profileDir(id);
-        localPlaylists_.clear();
-        {std::lock_guard lock(collectionMetaMu_);collectionMeta_.clear();}
-        bool loaded=readLocalPlaylists(dir/"playlists.dat");
-        if(!loaded)loaded=readLocalPlaylists(dir/"playlists.dat.bak");
-        libraryReadFromBackup_=loaded&&!std::filesystem::exists(dir/"playlists.dat");
-        libraryStorageBlocked_=!loaded&&(std::filesystem::exists(dir/"playlists.dat")||std::filesystem::exists(dir/"playlists.dat.bak"));
-        loadPlayCounts();loadListening();loadProfileExtras();loadContextMoments();
+        if(!restoreCachedProfile(id)){
+            auto dir=profileDir(id);
+            localPlaylists_.clear();
+            {std::lock_guard lock(collectionMetaMu_);collectionMeta_.clear();}
+            bool loaded=readLocalPlaylists(dir/"playlists.dat");
+            if(!loaded)loaded=readLocalPlaylists(dir/"playlists.dat.bak");
+            libraryReadFromBackup_=loaded&&!std::filesystem::exists(dir/"playlists.dat");
+            libraryStorageBlocked_=!loaded&&(std::filesystem::exists(dir/"playlists.dat")||std::filesystem::exists(dir/"playlists.dat.bak"));
+            loadPlayCounts();loadListening();loadProfileExtras();loadContextMoments();
+        }
+        libraryLoadMs_=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now()-loadStart).count();
         refreshProfileStats();refreshOfflineStorage();
         discoveryTracks_.clear();
         std::error_code ec;std::filesystem::create_directories(profileMusicDir(),ec);
@@ -3722,6 +3792,7 @@ class LeviMusic {
             if(other.empty()||!switchProfile(other))return false;
         }
         if(profiles_.remove(id)!=lyra_profiles::Status::Ok)return false;
+        profileCache_.erase(id); // Beta14
         saveProfiles();
         std::error_code ec;
         if(id==lyra_profiles::kDefaultProfileId){
@@ -3766,6 +3837,16 @@ class LeviMusic {
     std::atomic<int> uiQualityMode_{0},globalVisualQuality_{3};
     int coverCount_=0;
     std::map<std::string,std::string> coverImages_;
+    // Beta14: bounded LRU cover cache (120 entries, max 240 launcher
+    // registrations per session) + 60s negative cache for failed fetches,
+    // so long sessions keep getting fresh covers instead of freezing at
+    // the first 120, without unbounded texture growth.
+    std::deque<std::string> coverLru_; // front = least recently used
+    std::map<std::string,std::chrono::steady_clock::time_point> coverFailures_;
+    std::atomic<long long> coverCacheHits_{0},coverCacheMisses_{0};
+    std::atomic<long long> dedupedRequests_{0},profileCacheHits_{0};
+    std::atomic<int64_t> libraryLoadMs_{0}; // last profile/library load
+    std::atomic<bool> workerIdle_{false}; // Beta14 merged idle wakeups
     int selected_=-1,page_=0,volume_=75,elapsed_=0,total_=0;
     std::string catalogQuery_,catalogSource_,catalogTitle_,catalogSubtitle_,catalogArt_,catalogError_,hintQuery_,hintJson_="[]",hintFirst_;
     int searchEpoch_=0,pendingCollectionSaveEpoch_=-1,collectionSavePages_=0;
@@ -4023,7 +4104,7 @@ public:
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+offlineQueueJson+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
-        if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load());
+        if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load())+",\"quadsPerFrame\":"+std::to_string(lyra_newenv::diagQuadsPerFrame.load())+",\"renderCacheHits\":"+std::to_string(lyra_newenv::diagCacheHitsPerFrame.load())+",\"renderCacheMisses\":"+std::to_string(lyra_newenv::diagCacheMissesPerFrame.load())+",\"renderCulled\":"+std::to_string(lyra_newenv::diagCulledPerFrame.load());
         if(web){out+=",\"activeProfile\":"+jsonQuoted(profiles_.activeId())+",\"profiles\":[";
             bool first=true;for(const auto& pr:profiles_.profiles()){if(!first)out+=',';first=false;
                 out+="{\"id\":"+jsonQuoted(pr.id)+",\"name\":"+jsonQuoted(pr.name)+",\"color\":"+std::to_string(pr.color)+
@@ -4046,6 +4127,13 @@ public:
                  ",\"prunePreview\":"+prune+",\"contextMixes\":"+ctxMixes+
                  ",\"moments\":"+ctxMoments+",\"recap\":"+ctxRecap;}
         if(web&&menuOpenMs_.load()>0)out+=",\"menuOpenMs\":"+std::to_string(menuOpenMs_.load());
+        // Beta14 optimization diagnostics (additive, web state only).
+        if(web)out+=",\"libraryLoadMs\":"+std::to_string(libraryLoadMs_.load())+
+            ",\"coverCacheHits\":"+std::to_string(coverCacheHits_.load())+
+            ",\"coverCacheMisses\":"+std::to_string(coverCacheMisses_.load())+
+            ",\"dedupedRequests\":"+std::to_string(dedupedRequests_.load())+
+            ",\"profileCacheHits\":"+std::to_string(profileCacheHits_.load())+
+            ",\"workerIdle\":"+boolean(workerIdle_.load());
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics())+",\"performanceDiagnostics\":"+jsonQuoted(lyra_perf::summary());
         // Beta10 diagnostics bridge (filled via beta10ClassicState()).
         if(web){std::string activeContext;size_t momentsCount;{std::lock_guard lock(mu_);
@@ -4137,6 +4225,12 @@ public:
     // handshake. No public listener or unverified Gameface ABI is installed.
     bool queueSearchLocked(std::string query,bool more=false){
         if(shutdown_||query.empty()||query.size()>1500||jobs_.size()>=30)return false;
+        // Beta14 in-flight dedupe: an identical search already running
+        // (discovery ticket pending) is reused instead of cancelling and
+        // restarting the network request. Callers binding a collection
+        // save to searchEpoch_ still bind to that same in-flight search.
+        // A repeat after completion (catalogBusy_ false) refreshes as before.
+        if(!more&&catalogBusy_&&query==catalogQuery_){++dedupedRequests_;return true;}
         if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
         else {
             ++searchEpoch_;classicCollectionMenu_.clear();pendingCollectionSaveEpoch_=-1;collectionSavePages_=0;collectionSaveTitle_.clear();collectionSaveArtist_.clear();collectionSaveArt_.clear();collectionRefreshName_.clear();catalogQuery_=query;catalogMore_=false;catalogSource_.clear();catalogTitle_.clear();catalogSubtitle_.clear();catalogArt_.clear();catalogError_.clear();
@@ -4396,6 +4490,8 @@ public:
         if(action=="search"){libraryMode_=0;rightTab_=0;return queueSearchLocked(value);}
         if(action=="suggest"){
             if(value.size()>180)return false;
+            // Beta14: identical suggestion already queued -> keep it.
+            for(const auto& j:jobs_)if(j.action==Action::Suggest&&j.query==value){++dedupedRequests_;return true;}
             std::erase_if(jobs_,[](const Job& j){return j.action==Action::Suggest;});
             return enqueue(Action::Suggest,value);
         }
@@ -4610,7 +4706,10 @@ public:
             }
             std::filesystem::create_directories(profileMusicDir());
             loadPlayCounts();loadListening();loadProfileExtras();loadContextMoments();
-            refreshProfileStats();refreshOfflineStorage();
+            // Beta14 lazy init: profile-stats + offline-storage directory
+            // scans deferred to the worker's first tick (refresh block runs
+            // immediately there, spectrumIdle_ starts false), off the load
+            // path; state JSON defaults only until that first tick.
             lm_world3d::configureNative26703(self_.getConfigDir().string());
             auto image=lm_world3d::findImage();
             lyra_camera::configureIdentity(image.selected&&(image.selected->name=="1.26.70.3"||image.selected->name=="1.26.71.1"));
@@ -5232,6 +5331,7 @@ private:
                             if(!lm_library::write(out,merged,meta))return -1;
                             out.flush();if(!out)return -1;out.close();if(!out)return -1;
                             std::filesystem::rename(tmp,path);
+                            profileCache_.erase(pid); // Beta14: files mutated off-slot
                         }
                         if(lists)env->DeleteLocalRef(lists);
                     }
@@ -5419,6 +5519,7 @@ private:
                 lyricCv_.wait(lock,[this]{return shutdown_||lyricPending_||lyricPrefetchPending_;});
                 if(shutdown_)return;
                 if(lyricPending_){req=lyricRequest_;lyricPending_=false;}else{req=lyricPrefetchRequest_;lyricPrefetchPending_=false;}
+                lyricInFlight_=req;lyricInFlightActive_=true;
             }
             std::vector<Lyric> found;
             if(req.rebuild)found=std::move(req.original);
@@ -5448,6 +5549,7 @@ private:
             }
             {
                 std::lock_guard lock(mu_);
+                lyricInFlightActive_=false;
                 if(shutdown_)return;
                 if(req.serial==0){if(!found.empty()){prefetchedLyricId_=req.track.id;prefetchedTitle_=req.track.title;prefetchedArtist_=req.track.artist;prefetchedStandalone_=req.standalone;prefetchedRomanized_=requestedRomanization;prefetchedLyrics_=std::move(found);prefetchedDisplay_=std::move(shown);prefetchedLyricAt_=std::chrono::steady_clock::now();}continue;}
                 if(req.serial!=lyricSerial_)continue;
@@ -5498,6 +5600,8 @@ private:
         {
             std::lock_guard lock(mu_);
             playerLyricOffset_=0;selectLyricTrackLocked(track);
+            const LyricRequest previousPending=lyricRequest_;
+            const bool wasPending=lyricPending_;
             lyricRequest_={track,duration,key,++lyricSerial_};
             lyricRequest_.standalone=standalone;
 #if defined(LEVI_STANDALONE)
@@ -5505,11 +5609,30 @@ private:
             lyricRequest_.language=romanizationLanguage_;
 #endif
             lyricRequest_.preferred=lyricPreferred_;lastLyricTrack_=lyricRequest_;
+            // Beta14 in-flight dedupe: identical lookup already pending or
+            // executing -> keep its serial so its result still applies to
+            // this (re)selection; no second network request is queued.
+            const auto sameLyric=[](const LyricRequest& a,const LyricRequest& b){
+                return !a.rebuild&&!b.rebuild&&a.track.id==b.track.id&&
+                    a.track.title==b.track.title&&a.track.artist==b.track.artist&&
+                    a.duration==b.duration&&a.standalone==b.standalone&&
+                    a.preferred==b.preferred;};
+            // Join the identical pending/executing request: adopt its
+            // serial (prefetch serial 0 never joins) so its result applies
+            // to this selection, and queue nothing new.
+            uint64_t joinSerial=0;bool joinPending=false;
+            if(wasPending&&previousPending.serial!=0&&sameLyric(previousPending,lyricRequest_)){
+                joinSerial=previousPending.serial;joinPending=true;}
+            else if(lyricInFlightActive_&&lyricInFlight_.serial!=0&&sameLyric(lyricInFlight_,lyricRequest_))
+                joinSerial=lyricInFlight_.serial;
+            const bool lyricDeduped=joinSerial!=0;
+            if(lyricDeduped){++dedupedRequests_;lyricSerial_=joinSerial;
+                lyricRequest_.serial=joinSerial;lastLyricTrack_=lyricRequest_;}
             if(lyricSmartPrefetch_&&lyricPreferred_==0&&prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==romanizeLyrics_.load()&&duration>0&&!prefetchedLyrics_.empty()&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)){
                 const int tail=prefetchedLyrics_.back().ms;if(tail>duration*.5f&&tail<=duration+1000){lyricsSource_=prefetchedLyrics_;lyricsDisplayBase_=prefetchedDisplay_;applyLyricOffsetLocked();}
             }
             lyricPrefetchPending_=false;lyricPrefetchRequest_={};
-            lyricPending_=true;
+            lyricPending_=!lyricDeduped||joinPending;
         }
         lyricCv_.notify_one();
     }
@@ -6833,17 +6956,39 @@ private:
     }
     void loadTrackCovers(JNIEnv* env,std::vector<Track>& songs){
         size_t loaded=0,attempted=0;const size_t budget=modernMenu_&&webVisible_?0:8;
+        const auto now=std::chrono::steady_clock::now();
         for(auto& song:songs){
             if(song.art.rfind("https://",0)!=0||song.art.size()>2048)continue;
             if(auto it=coverImages_.find(song.art);it!=coverImages_.end()){
-                song.imageId=it->second;continue;
+                ++coverCacheHits_;song.imageId=it->second;
+                // LRU touch: move to back (most recently used).
+                auto lru=std::find(coverLru_.begin(),coverLru_.end(),song.art);
+                if(lru!=coverLru_.end()){coverLru_.erase(lru);coverLru_.push_back(song.art);}
+                continue;
             }
+            ++coverCacheMisses_;
             // Reuse all available artwork even after the per-call download budget is exhausted.
-            if(coverCount_>=120||loaded>=budget||attempted>=budget)continue;
+            // Beta14: 120-entry LRU; evicting the coldest entry frees a slot
+            // for a fresh cover, bounded by 240 registrations per session
+            // (launcher textures cannot be unregistered). Failed fetches
+            // are negatively cached for 60s instead of retrying per call.
+            if(coverCount_>=240||loaded>=budget||attempted>=budget)continue;
+            if(auto fail=coverFailures_.find(song.art);
+               fail!=coverFailures_.end()&&now-fail->second<std::chrono::seconds(60))continue;
             ++attempted;
             const std::string id="levimusic.row."+std::to_string(coverCount_+1);
             if(registerCover(env,song.art,id)){
-                ++coverCount_;coverImages_[song.art]=id;song.imageId=id;++loaded;
+                ++coverCount_;coverImages_[song.art]=id;coverLru_.push_back(song.art);
+                song.imageId=id;++loaded;
+                while(coverImages_.size()>120&&!coverLru_.empty()){
+                    coverImages_.erase(coverLru_.front());coverLru_.pop_front();}
+            }else{
+                coverFailures_[song.art]=now;
+                if(coverFailures_.size()>240){
+                    std::erase_if(coverFailures_,[&](const auto& e){
+                        return now-e.second>=std::chrono::seconds(60);});
+                    while(coverFailures_.size()>240)coverFailures_.erase(coverFailures_.begin());
+                }
             }
         }
     }
@@ -9789,7 +9934,7 @@ private:
             std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;
             for(auto& [url,status]:health)extensionHealth_[url]=std::move(status);
             while(extensionHealth_.size()>24)extensionHealth_.erase(extensionHealth_.begin());
-            for(auto& t:found){auto it=coverImages_.find(t.art);if(it!=coverImages_.end())t.imageId=it->second;}
+            for(auto& t:found){auto it=coverImages_.find(t.art);if(it!=coverImages_.end()){t.imageId=it->second;++coverCacheHits_;}}
             if(!pendingDiscoveryQuery.starts_with("@more:")||!found.empty())searchCache_=std::move(found);
             if(!source.empty())catalogSource_=source;if(!heading.empty())catalogTitle_=heading;if(!subtitle.empty())catalogSubtitle_=subtitle;if(!art.empty())catalogArt_=art;catalogError_=error;catalogMore_=more;catalogBusy_=false;
             if(rightTab_==0){results_=searchCache_;if(!pendingDiscoveryQuery.starts_with("@more:")){selected_=-1;page_=0;}}
@@ -9811,7 +9956,10 @@ private:
             Job job{};bool hasJob=false;
             {
                 std::unique_lock lock(mu_);
-                cv_.wait_for(lock,std::chrono::milliseconds(100),
+                // Beta14 merged wakeups: fully idle (menu closed, music
+                // stopped, nothing pending) wakes 1x/s instead of 10x/s.
+                // Enqueued jobs still wake immediately via cv_.notify_one.
+                cv_.wait_for(lock,std::chrono::milliseconds(workerIdle_.load()?1000:100),
                     [this]{return shutdown_||!jobs_.empty();});
                 if(shutdown_)break;
                 if(!jobs_.empty()){
@@ -9901,6 +10049,10 @@ private:
                 if(downloadActive.id.empty()&&!downloadPending.empty()){downloadActive=std::move(downloadPending.front());downloadPending.pop_front();downloadRetry=0;}
                 if(!downloadActive.id.empty()){job={Action::OfflineSave,downloadActive.id};hasJob=true;}
             }
+            // Beta14: skip the signature/publish block while idle once the
+            // empty queue state has actually been published.
+            static thread_local bool downloadSigPublishedEmpty=false;
+            if(!(downloadPending.empty()&&downloadActive.id.empty()&&workerIdle_.load()&&downloadSigPublishedEmpty))
             {static thread_local size_t queuedSigSize=SIZE_MAX;static thread_local uint64_t queuedSigHash=0;
              // Beta10: order-sensitive signature so a middle reorder (not
              // just front/back/size changes) refreshes the queue state.
@@ -9918,11 +10070,14 @@ private:
                  std::lock_guard lock(mu_);
                  if(offlineQueuedIds_!=queued)offlineQueuedIds_=queued;
                  if(offlineQueueJson_!=json)offlineQueueJson_=json;}
-             {std::lock_guard lock(mu_);if(offlineActiveId_!=downloadActive.id)offlineActiveId_=downloadActive.id;}}
+             {std::lock_guard lock(mu_);if(offlineActiveId_!=downloadActive.id)offlineActiveId_=downloadActive.id;}
+             downloadSigPublishedEmpty=downloadPending.empty()&&downloadActive.id.empty();}
             offlinePaused_=downloadPaused;
             {static thread_local auto lastStatsRefresh=std::chrono::steady_clock::time_point{};
              auto nowStats=std::chrono::steady_clock::now();
-             if(nowStats-lastStatsRefresh>=std::chrono::seconds(10)){
+             bool menuOpenNow=false;{std::lock_guard lock(mu_);menuOpenNow=open_;}
+             if(nowStats-lastStatsRefresh>=std::chrono::seconds(10)&&
+                !(spectrumIdle_.load()&&!menuOpenNow&&!webVisible_.load())){
                  lastStatsRefresh=nowStats;refreshProfileStats();refreshOfflineStorage();refreshContextJson();}}
             // Hook preparation is separate from playback and never scans the
             // entire game library during a music command.
@@ -10043,13 +10198,20 @@ private:
             if(!warmingAttempted&&engineProfile_!=0&&engineWarmup_&&embeddedEnabled_&&!hasJob&&std::chrono::steady_clock::now()>=warmAt){
                 warmingAttempted=true;if(embedded.warm())embedded.call("playback","{\"cmd\":\"warm\"}");
             }
-            {   // Beta7 idle gate: menu closed AND paused -> spectrum off, poll 500ms.
+            {   // Beta7 idle gate, Beta14 completed: menu closed AND music
+                // stopped AND nothing else pending (discovery, extensions,
+                // downloads, related) -> spectrum meter off and status
+                // polling fully stops. A loaded-but-paused track keeps a
+                // 5s heartbeat poll so engine errors are still detected;
+                // any job/menu-open/play wakes the worker immediately and
+                // normal polling resumes that same iteration.
                 bool menuOpen=false;{std::lock_guard lock(mu_);menuOpen=open_;}
-                const bool idle=!menuOpen&&!webVisible_.load()&&!player.isPlaying(env)&&pendingTrack.id.empty()&&!hasJob&&sleepDeadlineMs_.load()==0&&!embeddedLoading_.load();
-                spectrumIdle_=idle;
+                const bool idle=!menuOpen&&!webVisible_.load()&&!player.isPlaying(env)&&pendingTrack.id.empty()&&!hasJob&&sleepDeadlineMs_.load()==0&&!embeddedLoading_.load()&&pendingDiscoveryTicket.empty()&&!extensionProbeBusy_.load()&&!extensionRepoBusy_.load()&&!offlineBusy_.load()&&downloadPending.empty()&&downloadActive.id.empty()&&relatedTrack.empty();
+                spectrumIdle_=idle;workerIdle_=idle;
                 static thread_local auto lastPollAt=std::chrono::steady_clock::time_point{};
                 const auto nowPoll=std::chrono::steady_clock::now();
-                if(!idle||nowPoll-lastPollAt>=std::chrono::milliseconds(500)){player.poll(env);lastPollAt=nowPoll;}
+                if(!idle||(player.loadedPaused()&&nowPoll-lastPollAt>=std::chrono::seconds(5))){
+                    player.poll(env);lastPollAt=nowPoll;}
             }
             if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
             if(spectrumNeeded()&&player.dsp()){
@@ -11137,7 +11299,16 @@ private:
                     }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
                 }
             }
-            if(player.embedded()){player.effects(desiredEnvironment,normalization_,spectrumNeeded());player.tuning(audioQuality_,bandsCsv());}
+            if(player.embedded()){player.effects(desiredEnvironment,normalization_,spectrumNeeded());
+                // Beta14: cache the bands CSV string; player.tuning() is
+                // still called every iteration so its own dedupe (and
+                // re-send after release/reset) semantics are unchanged.
+                static thread_local std::array<int,10> lastTuningBands{};
+                static thread_local std::string lastBandsCsv;
+                std::array<int,10> bandsNow{};for(int i=0;i<10;++i)bandsNow[size_t(i)]=eqBands_[size_t(i)].load();
+                if(bandsNow!=lastTuningBands||lastBandsCsv.empty()){
+                    lastTuningBands=bandsNow;lastBandsCsv=bandsCsv();}
+                player.tuning(audioQuality_,lastBandsCsv);}
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
             {bool count=playing&&!recoveryPending&&pendingTrack.id.empty();if(count&&countedPlaying){auto ms=std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(recoveryNow-listeningTick).count(),0,1000);listeningDays_[dayNow()]+=ms;listeningTotal_+=ms;}

@@ -40,12 +40,18 @@ public final class LocalEngine {
     private static final Map<String,String> typedProviders=new LinkedHashMap<>();
     private static final ThreadLocal<Long> deadline=new ThreadLocal<>();
     // Bounded session-only metadata cache. Never cache signed stream URLs here.
-    private static final int CACHE_LIMIT=16;
+    // Beta14: entry bound raised 16->24 for small results, but total bytes
+    // capped at 1.5MB (was up to ~2.9MB), LRU eviction, hit/miss counters.
+    private static final int CACHE_LIMIT=24;
+    private static final int CACHE_BYTES=1_500_000;
     private static final long CACHE_TTL=TimeUnit.MINUTES.toNanos(2);
     private static final class Entry {final String json;final long at;Entry(String json){this.json=json;at=System.nanoTime();}}
     private static final LinkedHashMap<String,Entry> catalogCache=new LinkedHashMap<>(16,.75f,true);
-    private static String cached(String key){synchronized(catalogCache){Entry e=catalogCache.get(key);if(e==null)return null;if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);return null;}return e.json;}}
-    private static String remember(String key,String json,int count){synchronized(catalogCache){if(!cancelled&&count>0&&json.length()<=180000){long now=System.nanoTime();catalogCache.entrySet().removeIf(e->now-e.getValue().at>=CACHE_TTL);catalogCache.put(key,new Entry(json));while(catalogCache.size()>CACHE_LIMIT)catalogCache.remove(catalogCache.keySet().iterator().next());}return json;}}
+    private static int catalogCacheBytes;
+    static final java.util.concurrent.atomic.AtomicLong catalogCacheHits=new java.util.concurrent.atomic.AtomicLong();
+    static final java.util.concurrent.atomic.AtomicLong catalogCacheMisses=new java.util.concurrent.atomic.AtomicLong();
+    private static String cached(String key){synchronized(catalogCache){Entry e=catalogCache.get(key);if(e==null){catalogCacheMisses.incrementAndGet();return null;}if(System.nanoTime()-e.at>=CACHE_TTL){catalogCache.remove(key);catalogCacheBytes-=e.json.length();catalogCacheMisses.incrementAndGet();return null;}catalogCacheHits.incrementAndGet();return e.json;}}
+    private static String remember(String key,String json,int count){synchronized(catalogCache){if(!cancelled&&count>0&&json.length()<=180000){long now=System.nanoTime();catalogCache.entrySet().removeIf(e->{boolean old=now-e.getValue().at>=CACHE_TTL;if(old)catalogCacheBytes-=e.getValue().json.length();return old;});Entry prev=catalogCache.put(key,new Entry(json));catalogCacheBytes+=json.length()-(prev==null?0:prev.json.length());while(catalogCache.size()>CACHE_LIMIT||catalogCacheBytes>CACHE_BYTES){String victim=catalogCache.keySet().iterator().next();catalogCacheBytes-=catalogCache.remove(victim).json.length();}}return json;}}
     private static final Set<String> YOUTUBE_HOSTS=Collections.unmodifiableSet(new HashSet<>(Arrays.asList("www.youtube.com","youtube.com","m.youtube.com","music.youtube.com","youtu.be")));
     private static final java.util.regex.Pattern VIDEO_ID=java.util.regex.Pattern.compile("[A-Za-z0-9_-]{11}");
     private static final java.util.regex.Pattern NON_MUSIC=java.util.regex.Pattern.compile("\\b(podcast|interview|reaction|live stream|full album)\\b");
@@ -450,7 +456,7 @@ public final class LocalEngine {
         return AudioTuning.quality(s.getAverageBitrate(),mode,f.contains("m4a")||f.contains("aac"));
     }
     public static synchronized void close(){
-        ready=false;cancel();DiscoveryDispatcher dd=dispatcher;dispatcher=null;if(dd!=null)dd.close();explorer=null;MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();}synchronized(pipeSessions){pipeSessions.clear();}synchronized(typedProviders){typedProviders.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
+        ready=false;cancel();DiscoveryDispatcher dd=dispatcher;dispatcher=null;if(dd!=null)dd.close();explorer=null;MusicSourceManager manager=discovery;discovery=null;if(manager!=null)manager.close();InnerTubeClient music=musicClient;musicClient=null;if(music!=null)music.close();EmbeddedDownloads d=downloads;downloads=null;if(d!=null)d.close();LyricsFinder.close();synchronized(catalogCache){catalogCache.clear();catalogCacheBytes=0;}synchronized(pipeSessions){pipeSessions.clear();}synchronized(typedProviders){typedProviders.clear();}AsyncPlayback a=audio;audio=null;if(a!=null)a.close();hostContext=null;
         if(http!=null){http.dispatcher().cancelAll();http.connectionPool().evictAll();http.dispatcher().executorService().shutdown();http=null;}
     }
 }

@@ -17,13 +17,19 @@ final class DiscoveryDispatcher {
     private Future<?> current,suggestion;
     private volatile long generation,hintGeneration;
     private volatile String result="",hintResult="";
+    // Beta14 in-flight dedupe: identical request already running joins it
+    // (same ticket) instead of cancelling and restarting the network call.
+    private String inFlightInput="";private long inFlightTicket;
+    private String inFlightHint="";
     private volatile boolean closed;
     DiscoveryDispatcher(Search search,Cancel cancel,Hints fallbackHints){this.search=search;this.cancel=cancel;this.fallbackHints=fallbackHints;}
     synchronized String start(String input)throws Exception{
         if(closed)return "";
         JSONObject req=new JSONObject(input);String q=req.optString("query");int mode=req.optInt("mode");String server=req.optString("server");JSONArray slots=req.optJSONArray("extensions");final JSONArray extensions=slots==null?new JSONArray():slots;
         if(q.isEmpty()||q.length()>2048)return "";
-        long ticket=++generation;result="";
+        if(input.equals(inFlightInput)&&current!=null&&!current.isDone())
+            return Long.toString(inFlightTicket);
+        long ticket=++generation;result="";inFlightInput=input;inFlightTicket=ticket;
         if(current!=null){current.cancel(true);cancel.cancel(searchThread);worker.purge();}
         current=worker.submit(()->{
             searchThread=Thread.currentThread();
@@ -47,7 +53,8 @@ final class DiscoveryDispatcher {
     synchronized String poll(){String r=result;result="";return r;}
     synchronized String suggest(String q){
         if(closed||q.length()>180)return "";
-        long ticket=++hintGeneration;hintResult="";
+        if(q.equals(inFlightHint)&&suggestion!=null&&!suggestion.isDone())return "ok";
+        long ticket=++hintGeneration;hintResult="";inFlightHint=q;
         if(suggestion!=null)suggestion.cancel(true);hints.purge();suggestionClient.cancel();
         if(q.trim().length()<2)return "ok";
         suggestion=hints.submit(()->{

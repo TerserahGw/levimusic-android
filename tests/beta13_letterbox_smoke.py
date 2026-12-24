@@ -3,8 +3,8 @@
 import pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert int((root / "BETA_ITERATION").read_text().strip()) == 13
-assert "Beta13" in (root / "levimod.json").read_text(encoding="utf-8")
+assert int((root / "BETA_ITERATION").read_text().strip()) >= 13
+# Beta14: levimod label moves on; letterbox rules below still hold
 cine = (root / "src/LyraCinematic.cpp").read_text(encoding="utf-8")
 layout = (root / "src/LetterboxLayout.hpp").read_text(encoding="utf-8")
 assert "0xff000000" in layout, "solid black bars restored"

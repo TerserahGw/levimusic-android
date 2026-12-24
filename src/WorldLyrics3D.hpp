@@ -1635,6 +1635,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  }
  struct Quad{Vec3 a,b,c,d;lm_lyrics_fx::Color rgb,rgbTop;std::array<float,4> alpha;};
  static thread_local std::array<Quad,3600> quads{};size_t count=0;
+ // Beta14 diagnostics: cache totals snapshot; deltas + quad/culled counts are
+ // published once at the ambientDiagnosticBudget store below.
+ const auto beta14CacheStart=lyra_newenv::renderCacheStats();int beta14Culled=0;
  const bool auraStyle=ambientAuroraEnabled.load()&&(style==4||style==7||(style==8&&ambientAurora.load()));
  const bool stable=ambientAuroraStabilizer.load(),continuity=stable&&ambientAuroraContinuity.load();
  // Aurora radius is independent from particle radius and runtime pressure.
@@ -1760,6 +1763,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  std::array<LivingFx,128> livingFx;
  size_t livingFxCount=0,livingDemand=0;
  const Vec3 particleTail=speed>4.f?normalized(f.velocity)*std::min(4.f,speed*.085f):Vec3{};
+ // Beta14: per-index variation is deterministic; table holds Beta13 values.
+ static const std::array<float,760> variationTable=[]{
+  std::array<float,760> t{};for(size_t k=0;k<t.size();++k)t[k]=lyra_ambient::rand01(uint32_t(k+98));return t;}();
  for(int i=0;i<budget.count;++i){
   const int s=lyra_living::species(style,custom,unsigned(i));
   const bool living=lyra_living::living(s);
@@ -1785,7 +1791,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   }
   p.age+=dt;
   if(!s)continue;
-  const float variation=lyra_ambient::rand01(uint32_t(i+98));
+  const float variation=variationTable[size_t(i)];
   lyra_living::Motion driftVector{};
   if(living){
    driftVector=lyra_living::motion(s,f.t,p.phase,variation,wind,f.livingProfile,f.energy);
@@ -1892,14 +1898,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   // Beta11 soft radial disc: centre-fan quads, full alpha at centre, 0 at an
   // irregular rotated rim. Replaces axis-aligned diamonds (plus-sign read).
   // Bounded: discSegments(tier)=5..8 quads per particle.
+  // Beta14: rim points come from the seed cache (bit-identical to Beta13's
+  // per-frame discPoint/discVertexRadius evaluation); alpha at/below
+  // emitGradient's .008 rejection threshold emits nothing, so skip early.
+  // Quad count per disc is unchanged: merging fan quads would alter the
+  // radial alpha gradient, so it is deliberately not done.
   auto softDiscAxes=[&](Vec3 pos,Vec3 u,Vec3 w,lm_lyrics_fx::Color rgb,float alpha,uint32_t seed){
+   if(alpha<=.008f){++beta14Culled;return;}
    const int seg=lyra_newenv::discSegments(f.tier);
-   const float rot=lyra_newenv::rand01(seed)*6.2831853f;
+   const auto& pts=lyra_newenv::discLocalPoints(seed,seg);
    Vec3 rim[8];
-   for(int k=0;k<seg;++k){
-    const auto pt=lyra_newenv::discPoint(k,seg,rot,lyra_newenv::discVertexRadius(seed,k));
-    rim[k]=pos+u*pt.x+w*pt.y;
-   }
+   for(int k=0;k<seg;++k)rim[k]=pos+u*pts[size_t(k)].x+w*pts[size_t(k)].y;
    for(int k=0;k<seg&&count<limit;++k)
     emitGradient(rim[k],rim[(k+1)%seg],pos,pos,rgb,{0.f,0.f,alpha,alpha},rgb,false,true);
   };
@@ -1908,40 +1917,58 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
   };
   // Rotated irregular ground patch (never an axis-aligned rectangle).
   auto groundPatch=[&](Vec3 c,float rx,float rz,lm_lyrics_fx::Color rgb,float alpha,uint32_t seed){
-   const float rot=lyra_newenv::patchRotation(seed);
-   const Vec3 u{std::cos(rot)*rx*lyra_newenv::patchScale(seed,1),0.f,std::sin(rot)*rx*lyra_newenv::patchScale(seed,1)};
-   const Vec3 w{-std::sin(rot)*rz*lyra_newenv::patchScale(seed,2),0.f,std::cos(rot)*rz*lyra_newenv::patchScale(seed,2)};
+   if(alpha<=.008f){++beta14Culled;return;}
+   const auto g=lyra_newenv::patchGeometry(seed); // cached Beta13 values
+   const Vec3 u{g.cosRot*rx*g.scale1,0.f,g.sinRot*rx*g.scale1};
+   const Vec3 w{-g.sinRot*rz*g.scale2,0.f,g.cosRot*rz*g.scale2};
+   // Beta14 early cull: rim radius <1.18, so if the centre depth plus that
+   // bound is behind emitGradient's plane every fan quad would be rejected.
+   if(lyra_newenv::behindPlane(dot(c-visualCam,basis.forward),
+       1.18f*(std::abs(dot(u,basis.forward))+std::abs(dot(w,basis.forward))))){
+    ++beta14Culled;return;
+   }
    softDiscAxes(c,u,w,rgb,alpha,seed);
   };
   // Beta11 layered gradient fog: elliptical disc sized by fogExtent() for the
   // worst-case viewport (no FOV/aspect signal exists in this pass), alpha
   // profile reaching exactly 0 at a rim beyond the screen on every side.
   // Bounded: fogSegments*fogRings <= 24*4=96 quads at the top tier.
+  // Beta14: shared ring vertices/alphas are evaluated once per disc instead
+  // of per quad corner (unit-circle + profile caches hold Beta13 values).
+  // Same quad count/order/alphas: merging fog quads would change the chord
+  // geometry and gradient interpolation, so it is deliberately not done.
   auto emitFog=[&](float distance,float upOffset,lm_lyrics_fx::Color rgb,float peak,bool vignette){
+   diagFogMax=std::max(diagFogMax,
+    lyra_newenv::fogCoverage(distance,lyra_newenv::kFogDesignAspect));
+   // Profile peaks at 1, so peak<=.008 means every quad is alpha-rejected.
+   if(peak<=.008f){++beta14Culled;return;}
    const auto ext=lyra_newenv::fogExtent(distance);
    const Vec3 center=visualCam+basis.forward*distance+basis.up*upOffset;
    const int seg=lyra_newenv::fogSegments(f.tier),rings=lyra_newenv::fogRings(f.tier);
-   auto point=[&](int k,float r){
-    const float a=6.2831853f*float(k)/float(seg);
-    return center+basis.right*(ext.halfW*r*std::cos(a))+basis.up*(ext.halfH*r*std::sin(a));
-   };
-   auto alphaAt=[&](float r){
-    return peak*(vignette?lyra_newenv::vignetteProfile(r):lyra_newenv::fogProfile(r));
-   };
-   for(int k=0;k<seg&&count<limit;++k){
-    const float r1=1.f/float(rings);
-    emitGradient(point(k,r1),point(k+1,r1),center,center,rgb,
-     {alphaAt(r1),alphaAt(r1),alphaAt(0.f),alphaAt(0.f)},rgb,false,true);
+   const auto& circle=lyra_newenv::unitCircle(seg);
+   const auto& profile=lyra_newenv::fogRingProfile(f.tier,vignette);
+   Vec3 grid[4][25]; // grid[j-1][k] = ring j vertex k, j in 1..rings
+   for(int j=1;j<=rings;++j){
+    const float r=float(j)/float(rings);
+    for(int k=0;k<=seg;++k)
+     grid[j-1][k]=center+basis.right*(ext.halfW*r*circle[size_t(k)].x)
+      +basis.up*(ext.halfH*r*circle[size_t(k)].y);
    }
-   for(int j=1;j<rings;++j){
-    const float r0=float(j)/float(rings),r1=float(j+1)/float(rings);
+   for(int k=0;k<seg&&count<limit;++k)
+    emitGradient(grid[0][k],grid[0][k+1],center,center,rgb,
+     {peak*profile[1],peak*profile[1],peak*profile[0],peak*profile[0]},rgb,false,true);
+   for(int j=1;j<rings;++j)
     for(int k=0;k<seg&&count<limit;++k)
-     emitGradient(point(k,r0),point(k+1,r0),point(k+1,r1),point(k,r1),rgb,
-      {alphaAt(r0),alphaAt(r0),alphaAt(r1),alphaAt(r1)},rgb,false,true);
-   }
-   diagFogMax=std::max(diagFogMax,
-    lyra_newenv::fogCoverage(distance,lyra_newenv::kFogDesignAspect));
+     emitGradient(grid[j-1][k],grid[j-1][k+1],grid[j][k+1],grid[j][k],rgb,
+      {peak*profile[size_t(j)],peak*profile[size_t(j)],
+       peak*profile[size_t(j+1)],peak*profile[size_t(j+1)]},rgb,false,true);
   };
+  // Beta14: per-(env,index) variation is deterministic; Beta13 values.
+  static const std::array<std::array<float,160>,lyra_newenv::kCount> envVariation=[]{
+   std::array<std::array<float,160>,lyra_newenv::kCount> t{};
+   for(int e=0;e<lyra_newenv::kCount;++e)
+    for(int i=0;i<160;++i)t[size_t(e)][size_t(i)]=lyra_newenv::rand01(uint32_t(e*500+i+98));
+   return t;}();
   for(int env=0;env<lyra_newenv::kCount&&count<limit;++env){
    const float envFade=lyra_newenv::fadeStep(env,lyra_newenv::enabled(env),dt);
    if(envFade<=.004f)continue;
@@ -1962,6 +1989,19 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     lyra_newenv::color(env,lyra_newenv::get(env,lyra_newenv::kColor)));
    const float envAlpha=intensity*.85f*densityGain*envFade;
    if(envAlpha<=.004f)continue;
+   // Beta14 hoists: settings/clamps/layer values Beta13 re-read or recomputed
+   // per particle; snapshot once per environment per frame (same values).
+   const bool reactiveOn=lyra_newenv::get(env,lyra_newenv::kReactive)!=0;
+   const float bassReactive=reactiveOn?bass:0.f,midReactive=reactiveOn?f.mid:0.f;
+   const float sizeClamp=std::clamp(sizeMul,.25f,2.5f);
+   const float alphaMaxMul=lyra_newenv::maxAlphaMultiplier(env,sizeClamp);
+   const Vec3 rainDir=normalized(Vec3{(sizeMul-1.f)*.45f,-1.f,0.f});
+   std::array<Vec3,3> layerOffset{};std::array<float,3> layerAlphaV{1.f,1.f,1.f},layerScaleV{1.f,1.f,1.f};
+   if(ultraEnv)for(int l=0;l<3;++l){
+    layerOffset[size_t(l)]=basis.forward*lyra_ultra::layerDepth(l);
+    layerAlphaV[size_t(l)]=lyra_ultra::layerAlpha(l);
+    layerScaleV[size_t(l)]=lyra_ultra::layerScale(l);
+   }
    // Beta12 Ultra: second, slower fog layer behind the Beta11 fog discs.
    // The guard removes it before any lyric quality is reduced.
    if(ultraEnv&&!ultraFogDone&&ultraGuard.fogLayers>0&&count<limit){
@@ -1972,7 +2012,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    if(env==0&&extra){ // Sakura ground petal layer
     for(int i=0;i<14&&count<limit;++i){
      const float a=lyra_newenv::rand01(uint32_t(i*31+7))*6.283f,r=budget.radius*(.25f+.65f*lyra_newenv::rand01(uint32_t(i*17+3)));
-     const Vec3 c{f.fieldCenter.x+std::cos(a)*r,groundY+.03f,f.fieldCenter.z+std::sin(a)*r};
+     const auto sc=lyra_newenv::angleSinCos(a);
+     const Vec3 c{f.fieldCenter.x+sc.c*r,groundY+.03f,f.fieldCenter.z+sc.s*r};
      const float sz=.5f+.5f*lyra_newenv::rand01(uint32_t(i*13+5));
      groundPatch(c,sz,sz*.4f,rgb,envAlpha*.34f,uint32_t(i*31+7));
     }
@@ -1990,11 +2031,19 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const float glow=std::clamp(sizeMul,0.f,2.5f);
     for(int i=0;i<12&&count<limit;++i){
      const float a=lyra_newenv::rand01(uint32_t(i*23+11))*6.283f,r=budget.radius*(.15f+.7f*lyra_newenv::rand01(uint32_t(i*29+4)));
-     const Vec3 c{f.fieldCenter.x+std::cos(a)*r,groundY+.04f,f.fieldCenter.z+std::sin(a)*r};
+     const auto sc=lyra_newenv::angleSinCos(a);
+     const Vec3 c{f.fieldCenter.x+sc.c*r,groundY+.04f,f.fieldCenter.z+sc.s*r};
      const float len=.8f+1.8f*lyra_newenv::rand01(uint32_t(i*7+1)),pulse=.6f+.4f*std::sin(f.t*2.2f+float(i)*2.4f);
+     const float crackAlpha=envAlpha*.35f*glow*pulse;
+     if(crackAlpha<=.008f){++beta14Culled;continue;}
      const float ww=.06f*lyra_newenv::patchScale(uint32_t(i*23+11),3);
-     const Vec3 d{std::cos(a+1.2f)*len,0.f,std::sin(a+1.2f)*len},w{-d.z*ww,0.f,d.x*ww};
-     emit(c-d-w,c+d-w,c+d+w,c-d+w,rgb,envAlpha*.35f*glow*pulse);
+     const auto dc=lyra_newenv::angleSinCos(a+1.2f);
+     const Vec3 d{dc.c*len,0.f,dc.s*len},w{-d.z*ww,0.f,d.x*ww};
+     if(lyra_newenv::behindPlane(dot(c-visualCam,basis.forward),
+         std::abs(dot(d,basis.forward))+std::abs(dot(w,basis.forward)))){
+      ++beta14Culled;continue;
+     }
+     emit(c-d-w,c+d-w,c+d+w,c-d+w,rgb,crackAlpha);
     }
    }else if(env==4&&extra){ // Snow frost vignette: layered rim gradient
     emitFog(2.6f,0.f,rgb,envAlpha*.22f,true);
@@ -2002,9 +2051,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const float glow=std::clamp(sizeMul,0.f,2.5f);
     for(int i=0;i<10&&count<limit;++i){
      const float a=lyra_newenv::rand01(uint32_t(i*37+3))*6.283f,r=budget.radius*(.15f+.7f*lyra_newenv::rand01(uint32_t(i*41+6)));
-     const Vec3 c{f.fieldCenter.x+std::cos(a)*r,groundY+.04f,f.fieldCenter.z+std::sin(a)*r};
+     const auto sc=lyra_newenv::angleSinCos(a);
+     const Vec3 c{f.fieldCenter.x+sc.c*r,groundY+.04f,f.fieldCenter.z+sc.s*r};
      const float sz=.7f+1.1f*lyra_newenv::rand01(uint32_t(i*43+1));
-     const float g=lyra_newenv::sensorGlow(f.t,i,speedMul,lyra_newenv::get(env,lyra_newenv::kReactive)?bass:0.f);
+     const float g=lyra_newenv::sensorGlow(f.t,i,speedMul,bassReactive);
      groundPatch(c,sz,sz*.45f,rgb,envAlpha*(.12f+.55f*g)*glow,uint32_t(i*37+3));
     }
     if(extra&&count<limit)emitFog(3.5f,0.f,shifted({.02f,.09f,.10f}),envAlpha*.16f,false); // dark fog
@@ -2012,11 +2062,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const int stars=f.tier<=0?8:f.tier==1?14:f.tier==2?20:26;
     for(int i=0;i<stars&&count<limit;++i){
      const float a=lyra_newenv::rand01(uint32_t(i*53+9))*6.283f;
-     const Vec3 c{f.fieldCenter.x+std::cos(a)*budget.radius*1.35f,
+     const auto sc=lyra_newenv::angleSinCos(a);
+     const Vec3 c{f.fieldCenter.x+sc.c*budget.radius*1.35f,
       f.fieldCenter.y+budget.height*(.1f+.9f*lyra_newenv::rand01(uint32_t(i*59+4))),
-      f.fieldCenter.z+std::sin(a)*budget.radius*1.35f};
-     billboard(c,.14f*std::clamp(sizeMul,.25f,2.5f)*(0.7f+.6f*lyra_newenv::rand01(uint32_t(i*61+2))),1.f,
-      lm_lyrics_fx::Color{.92f,.9f,1.f},envAlpha*.55f*lyra_newenv::voidTwinkle(f.t,float(i)*2.39f));
+      f.fieldCenter.z+sc.s*budget.radius*1.35f};
+     const float starSize=.14f*sizeClamp*(0.7f+.6f*lyra_newenv::rand01(uint32_t(i*61+2)));
+     const float starAlpha=envAlpha*.55f*lyra_newenv::voidTwinkle(f.t,float(i)*2.39f);
+     if(starAlpha<=.008f||lyra_newenv::behindPlane(dot(c-visualCam,basis.forward),
+         starSize*(std::abs(dot(basis.right,basis.forward))+std::abs(dot(basis.up,basis.forward))))){
+      ++beta14Culled;continue;
+     }
+     billboard(c,starSize,1.f,lm_lyrics_fx::Color{.92f,.9f,1.f},starAlpha);
     }
     if(extra&&count<limit)emitFog(3.5f,0.f,shifted({.10f,.05f,.18f}),envAlpha*.15f,false); // void fog
    }else if(env==8&&extra){ // Mangrove swamp fog: low wide bands
@@ -2042,25 +2098,31 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     const float rr=budget.radius*(.15f+.55f*q),width=(.18f+.30f*q)*lyra_ultra::ringGain(ultraEnv);
     const float ringAlpha=envAlpha*.5f*(1.f-q)*lyra_ultra::ringGain(ultraEnv);
     const int seg=lyra_newenv::fogSegments(f.tier);
-    for(int k=0;k<seg&&count<limit;++k){
-     const float a0=6.2831853f*float(k)/float(seg),a1=6.2831853f*float(k+1)/float(seg);
-     const Vec3 c0{f.fieldCenter.x+std::cos(a0)*rr,groundY+.06f,f.fieldCenter.z+std::sin(a0)*rr};
-     const Vec3 c1{f.fieldCenter.x+std::cos(a1)*rr,groundY+.06f,f.fieldCenter.z+std::sin(a1)*rr};
-     const Vec3 o0{f.fieldCenter.x+std::cos(a0)*(rr+width),groundY+.06f,f.fieldCenter.z+std::sin(a0)*(rr+width)};
-     const Vec3 o1{f.fieldCenter.x+std::cos(a1)*(rr+width),groundY+.06f,f.fieldCenter.z+std::sin(a1)*(rr+width)};
-     emitGradient(c0,c1,o1,o0,rgb,{ringAlpha,ringAlpha,0.f,0.f},rgb,false,true);
-    }
-    // Beta12 Ultra echo ring trailing the main beat ring.
-    if(ultraEnv&&ultraGuard.companion&&count<limit){
-     const float er=rr*.82f,ew=width*.6f,ea=ringAlpha*.38f;
-     for(int k=0;k<seg&&count<limit;++k){
-      const float a0=6.2831853f*float(k)/float(seg),a1=6.2831853f*float(k+1)/float(seg);
-      const Vec3 c0{f.fieldCenter.x+std::cos(a0)*er,groundY+.05f,f.fieldCenter.z+std::sin(a0)*er};
-      const Vec3 c1{f.fieldCenter.x+std::cos(a1)*er,groundY+.05f,f.fieldCenter.z+std::sin(a1)*er};
-      const Vec3 o0{f.fieldCenter.x+std::cos(a0)*(er+ew),groundY+.05f,f.fieldCenter.z+std::sin(a0)*(er+ew)};
-      const Vec3 o1{f.fieldCenter.x+std::cos(a1)*(er+ew),groundY+.05f,f.fieldCenter.z+std::sin(a1)*(er+ew)};
-      emitGradient(c0,c1,o1,o0,rgb,{ea,ea,0.f,0.f},rgb,false,true);
-     }
+    // Beta14: cached unit circle shared by main+echo rings (Beta13 trig per
+    // corner per ring); segments wholly behind the camera plane are culled
+    // with the exact emitGradient condition, and a ring alpha at/below the
+    // .008 threshold (echo is .38x) emits nothing. Same visible quads.
+    if(ringAlpha<=.008f){++beta14Culled;}
+    else{
+     const auto& circle=lyra_newenv::unitCircle(seg);
+     auto ring=[&](float radius,float w,float y,float alpha){
+      if(alpha<=.008f){++beta14Culled;return;}
+      for(int k=0;k<seg&&count<limit;++k){
+       const Vec3 c0{f.fieldCenter.x+circle[size_t(k)].x*radius,y,f.fieldCenter.z+circle[size_t(k)].y*radius};
+       const Vec3 c1{f.fieldCenter.x+circle[size_t(k+1)].x*radius,y,f.fieldCenter.z+circle[size_t(k+1)].y*radius};
+       const Vec3 o0{f.fieldCenter.x+circle[size_t(k)].x*(radius+w),y,f.fieldCenter.z+circle[size_t(k)].y*(radius+w)};
+       const Vec3 o1{f.fieldCenter.x+circle[size_t(k+1)].x*(radius+w),y,f.fieldCenter.z+circle[size_t(k+1)].y*(radius+w)};
+       if(dot(c0-visualCam,basis.forward)<-.25f&&dot(c1-visualCam,basis.forward)<-.25f
+          &&dot(o1-visualCam,basis.forward)<-.25f&&dot(o0-visualCam,basis.forward)<-.25f){
+        ++beta14Culled;continue;
+       }
+       emitGradient(c0,c1,o1,o0,rgb,{alpha,alpha,0.f,0.f},rgb,false,true);
+      }
+     };
+     ring(rr,width,groundY+.06f,ringAlpha);
+     // Beta12 Ultra echo ring trailing the main beat ring.
+     if(ultraEnv&&ultraGuard.companion&&count<limit)
+      ring(rr*.82f,width*.6f,groundY+.05f,ringAlpha*.38f);
     }
    }
    for(int i=0;i<want&&count<limit;++i){
@@ -2079,12 +2141,15 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     // Beta7 cull: particle well behind camera plane -> skip motion trig,
     // softView/opacity/protect and emit; age still advances so it recycles.
     if((p.x-visualCam.x)*basis.forward.x+(p.y-visualCam.y)*basis.forward.y+(p.z-visualCam.z)*basis.forward.z<-3.f)continue;
-    const float variation=lyra_newenv::rand01(uint32_t(env*500+i+98));
-    const float gust=lyra_newenv::gust(f.t,p.phase);
+    const float variation=envVariation[size_t(env)][size_t(i)];
+    // Beta14: gust (sin) is only consumed by Sakura/Snow; Beta13 computed it
+    // for every environment. Pure function, so lazy evaluation is identical.
+    const float gust=(env==0||env==4)?lyra_newenv::gust(f.t,p.phase):0.f;
     switch(env){
      case 0: // Sakura: rotating fall + gusts
-      p.x+=dt*(.25f+1.5f*speedMul*gust)*std::cos(p.phase*.3f);
-      p.z+=dt*(.25f+1.5f*speedMul*gust)*std::sin(p.phase*.3f);
+      {const auto sc=lyra_newenv::angleSinCos(p.phase*.3f);
+       p.x+=dt*(.25f+1.5f*speedMul*gust)*sc.c;
+       p.z+=dt*(.25f+1.5f*speedMul*gust)*sc.s;}
       p.y-=dt*(.35f+.4f*variation)*(0.5f+speedMul*.5f);
       break;
      case 1: // Ocean: bubbles rise with wobble
@@ -2110,33 +2175,44 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       p.x+=dt*(sizeMul-1.f)*3.2f;
       break;
      case 6: // Sculk souls rise, bass pulse lifts them
-      p.y+=dt*(.35f+.5f*variation)*(.3f+speedMul)*(1.f+.8f*(lyra_newenv::get(env,lyra_newenv::kReactive)?bass:0.f));
+      p.y+=dt*(.35f+.5f*variation)*(.3f+speedMul)*(1.f+.8f*bassReactive);
       p.x+=dt*.22f*std::sin(f.t*1.3f+p.phase);
       p.z+=dt*.22f*std::cos(f.t*1.1f+p.phase);
       break;
      case 7: // Void chorus: very slow drift, gentle sway
-      p.x+=dt*(.10f+.16f*variation)*(.2f+speedMul)*std::cos(p.phase*.4f);
-      p.z+=dt*(.10f+.16f*variation)*(.2f+speedMul)*std::sin(p.phase*.4f);
+      {const auto sc=lyra_newenv::angleSinCos(p.phase*.4f);
+       p.x+=dt*(.10f+.16f*variation)*(.2f+speedMul)*sc.c;
+       p.z+=dt*(.10f+.16f*variation)*(.2f+speedMul)*sc.s;}
       p.y+=dt*.10f*std::sin(f.t*.35f+p.phase);
       break;
      default: // Fireflies wander; melody lifts/bobs them when reactive
-      {const float mel=lyra_newenv::get(env,lyra_newenv::kReactive)?f.mid:0.f;
+      {const float mel=midReactive;
        p.x+=dt*(.35f+.4f*variation)*(.3f+speedMul)*std::sin(f.t*.7f+p.phase*2.f);
        p.z+=dt*(.35f+.4f*variation)*(.3f+speedMul)*std::cos(f.t*.6f+p.phase*1.7f);
        p.y+=dt*(.30f*std::sin(f.t*(1.f+mel*1.6f)+p.phase)+.35f*mel*std::sin(f.t*2.2f+p.phase));}
       break;
     }
     if(p.y<groundY-.2f||p.y>f.fieldCenter.y+budget.height+3.f){p.age=p.life;continue;}
+    // Beta14: ash/drip toggles were checked after protect()/opacity in
+    // Beta13; checking here (motion already advanced) emits identically.
+    if((env==2&&i%3==2&&!extra)||(env==3&&i%5==4&&!extra)){++beta14Culled;continue;}
     const int ultraLayer=ultraEnv?lyra_ultra::depthLayer(i):1;
-    const Vec3 pos=Vec3{p.x,p.y,p.z}+(ultraEnv?basis.forward*lyra_ultra::layerDepth(ultraLayer):Vec3{});
+    const Vec3 pos=Vec3{p.x,p.y,p.z}+layerOffset[size_t(ultraLayer)];
     const Vec3 rel=pos-visualCam;const float depth=dot(rel,basis.forward);
-    const float vis=lyra_ambient::softView(depth,dot(rel,basis.right),dot(rel,basis.up));
+    const float side=dot(rel,basis.right),up=dot(rel,basis.up);
+    if(lyra_newenv::softViewExactlyZero(depth,side,up)){++beta14Culled;continue;}
+    const float vis=lyra_ambient::softView(depth,side,up);
     if(vis<=.001f)continue;
     const float d=std::hypot(dx,dz);
-    float a=envAlpha*vis*lyra_ambient::opacity(p,d,budget.radius,entry)*protect(pos)*(ultraEnv?lyra_ultra::layerAlpha(ultraLayer):1.f);
-    if(env==2&&i%3==2&&!extra)continue; // ash toggle
-    if(env==3&&i%5==4&&!extra)continue; // drip toggle
-    const float sz=(.045f+.075f*variation)*(env==5?1.f:std::clamp(sizeMul,.25f,2.5f))*(ultraEnv?lyra_ultra::layerScale(ultraLayer):1.f);
+    const float opacity=lyra_ambient::opacity(p,d,budget.radius,entry);
+    // Beta14: protect()<=1, so this bounds `a`; below the emit threshold
+    // every quad of this particle would be alpha-rejected (see header).
+    if(lyra_newenv::alphaBelowEmitThreshold(
+        envAlpha*vis*opacity*layerAlphaV[size_t(ultraLayer)],alphaMaxMul)){
+     ++beta14Culled;continue;
+    }
+    float a=envAlpha*vis*opacity*protect(pos)*layerAlphaV[size_t(ultraLayer)];
+    const float sz=(.045f+.075f*variation)*(env==5?1.f:sizeClamp)*layerScaleV[size_t(ultraLayer)];
     const uint32_t discSeed=uint32_t(env*100003+i*97+13);
     const size_t quadsBefore=count;
     if(env==0){ // rotating petal silhouette
@@ -2160,14 +2236,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
       const Vec3 u=Vec3{std::cos(angle),.8f,std::sin(angle)}*sz*2.2f;
       const Vec3 w=basis.right*sz*.55f;
       const float glint=.55f+.45f*std::sin(f.t*2.6f+p.phase*4.f);
-      softDiscAxes(pos,u,w,rgb,a*glint*std::clamp(sizeMul,.25f,2.5f),discSeed);
+      softDiscAxes(pos,u,w,rgb,a*glint*sizeClamp,discSeed);
       if(f.tier>=2&&i%4==0&&count<limit)softDisc(pos,sz*2.6f,rgb,a*.20f*glint,discSeed+5); // Beta10 glint halo
      }
     }else if(env==4){ // snowflake soft dot
      softDisc(pos,sz,rgb,a*1.05f,discSeed);
      if(f.tier>=2&&i%4==0&&count<limit)softDisc(pos,sz*2.1f,rgb,a*.26f,discSeed+5);
     }else if(env==6){ // soul: teal diamond + pale core, bass pulse scale
-     const float pulse=1.f+.55f*(lyra_newenv::get(env,lyra_newenv::kReactive)?bass:0.f);
+     const float pulse=1.f+.55f*bassReactive;
      const Vec3 h=basis.right*sz*.8f*pulse,v=basis.up*sz*1.5f*pulse;
      softDiscAxes(pos,h,v,rgb,a*1.2f,discSeed);
      if(f.tier>0&&count<limit)billboard(pos,sz*.4f*pulse,1.f,lm_lyrics_fx::Color{.9f,1.f,.97f},a*.75f);
@@ -2177,13 +2253,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      const Vec3 w=basis.right*sz*.5f;
      softDiscAxes(pos,u,w,rgb,a*1.1f,discSeed);
     }else if(env==8){ // firefly: blinking core + soft halo (size = glow)
-     const float blink=lyra_newenv::fireflyBlink(f.t,p.phase*3.f,lyra_newenv::get(env,lyra_newenv::kReactive)?f.mid:0.f);
+     const float blink=lyra_newenv::fireflyBlink(f.t,p.phase*3.f,midReactive);
      softDisc(pos,sz*.55f,rgb,a*(.30f+.90f*blink),discSeed);
-     if(f.tier>0&&count<limit)softDisc(pos,sz*2.4f*std::clamp(sizeMul,.25f,2.5f),rgb,a*.24f*blink,discSeed+9);
+     if(f.tier>0&&count<limit)softDisc(pos,sz*2.4f*sizeClamp,rgb,a*.24f*blink,discSeed+9);
     }else{ // rain streak
-     const Vec3 dir=normalized(Vec3{(sizeMul-1.f)*.45f,-1.f,0.f});
      const Vec3 side=basis.right*sz*.16f;
-     emit(pos-side,pos+side,pos+dir*.55f+side,pos+dir*.55f-side,rgb,a*.55f);
+     emit(pos-side,pos+side,pos+rainDir*.55f+side,pos+rainDir*.55f-side,rgb,a*.55f);
     }
     if(count>quadsBefore)++newEnvRendered;
    }
@@ -2903,6 +2978,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    }
   }
  }
+ {const auto cs=lyra_newenv::renderCacheStats();
+  lyra_newenv::diagQuadsPerFrame=int(count);
+  lyra_newenv::diagCacheHitsPerFrame=int(cs.hits-beta14CacheStart.hits);
+  lyra_newenv::diagCacheMissesPerFrame=int(cs.misses-beta14CacheStart.misses);
+  lyra_newenv::diagCulledPerFrame=beta14Culled;}
  ambientDiagnosticBudget=(unsigned(curtain.cap)<<16)|unsigned(count);ambientDiagnosticSky=int(f.skyGain*100.f+.5f);ambientDiagnosticScene=int(f.musicDirector.current);ambientDiagnosticPhase=int(phase);ambientDiagnosticStamp=now;
  if(!count)return;
  ColorGuard guard(colors);

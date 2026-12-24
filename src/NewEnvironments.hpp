@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 namespace lyra_newenv {
 inline constexpr int kCount=9;
@@ -135,12 +136,43 @@ inline float lightning(float age){
 // pass as f.treble, smoothed by lyra_music::Response like the others).
 inline constexpr float kAttackTau=.075f;  // ~63% of a step in 75ms
 inline constexpr float kReleaseTau=.42f;  // ~63% decay in 420ms
+// Beta14: exact-value caches. Every cache below stores the float result of
+// the Beta13 formula evaluated once and returns it verbatim for identical
+// inputs, so cached and uncached output are bit-identical; a miss/eviction
+// only costs the original computation. Render-thread caches (thread_local),
+// with hit/miss totals for the diagnostics mirrors at the end of this file.
+inline uint32_t floatBits(float v){uint32_t u=0;std::memcpy(&u,&v,sizeof(u));return u;}
+struct CacheStats{uint64_t hits=0,misses=0;};
+// Envelope coefficient: within a frame every environment steps with the same
+// dt, so at most two distinct coefficients (attack/release) exist. Keyed by
+// the clamped dt bit pattern; the stored k is the Beta13 expression itself.
+struct EnvelopeKCache{
+ uint32_t dtBits=0;bool hasAttack=false,hasRelease=false;
+ float kAttack=0.f,kRelease=0.f;CacheStats stats;
+};
+inline EnvelopeKCache& envelopeKCache(){static thread_local EnvelopeKCache c;return c;}
+inline float envelopeK(float dtClamped,bool attack){
+ auto& c=envelopeKCache();
+ const uint32_t bits=floatBits(dtClamped);
+ if(bits!=c.dtBits){c.dtBits=bits;c.hasAttack=c.hasRelease=false;}
+ bool& has=attack?c.hasAttack:c.hasRelease;
+ float& slot=attack?c.kAttack:c.kRelease;
+ if(has){++c.stats.hits;return slot;}
+ ++c.stats.misses;
+ slot=1.f-std::exp(-dtClamped/(attack?kAttackTau:kReleaseTau));
+ has=true;
+ return slot;
+}
 struct Envelope{
  float value=0.f;
  float step(float target,float dt){
   target=unit(target);
-  const float tau=target>value?kAttackTau:kReleaseTau;
-  const float k=1.f-std::exp(-std::clamp(dt,0.f,.2f)/tau);
+  // Exact no-ops in Beta13 arithmetic: (target-value)==0 adds 0*k, and a
+  // clamped dt of 0 gives k==0. NaN dt/value fall through to the formula.
+  if(target==value)return value;
+  const float dtClamped=std::clamp(dt,0.f,.2f);
+  if(dtClamped==0.f)return value;
+  const float k=envelopeK(dtClamped,target>value);
   value+=(target-value)*k;
   return value;
  }
@@ -310,18 +342,41 @@ inline float equalPowerIn(float t){return std::sin(unit(t)*1.5707963f);}
 // softens the gradient; centre alpha is unchanged.
 inline constexpr float kFogDesignVfovDeg=115.f,kFogDesignAspect=3.f,kFogMargin=1.18f;
 struct FogExtent{float halfW,halfH;};
+// Beta14: fog distances repeat every frame (2.6/3.5/4/6.5) and fogCoverage
+// re-derived both extents per fog disc; cache the exact Beta13 result keyed
+// by the raw input bit patterns (kind separates margin/no-margin).
+struct ExtentCache{
+ struct Entry{uint32_t d=0,a=0,v=0;bool kind=false,valid=false;FogExtent extent{0.f,0.f};};
+ std::array<Entry,32> entries{};CacheStats stats;
+};
+inline ExtentCache& extentCache(){static thread_local ExtentCache c;return c;}
+inline FogExtent cachedExtent(bool kind,float distance,float aspect,float vfovDeg){
+ auto& c=extentCache();
+ const uint32_t d=floatBits(distance),a=floatBits(aspect),v=floatBits(vfovDeg);
+ auto& e=c.entries[(d*2654435761U^a*97U^v*40503U^(kind?0x9e3779b9U:0U))>>27];
+ if(e.valid&&e.kind==kind&&e.d==d&&e.a==a&&e.v==v){++c.stats.hits;return e.extent;}
+ ++c.stats.misses;
+ FogExtent out;
+ if(!kind){
+  const float dc=std::clamp(std::isfinite(distance)?distance:1.f,.5f,64.f);
+  const float halfH=dc*std::tan(std::clamp(vfovDeg,20.f,170.f)*.008726646f)*kFogMargin;
+  out={halfH*std::clamp(std::isfinite(aspect)?aspect:kFogDesignAspect,.5f,3.f),halfH};
+ }else{
+  const float dc=std::clamp(distance,.5f,64.f);
+  const float halfH=dc*std::tan(std::clamp(vfovDeg,20.f,170.f)*.008726646f);
+  out={halfH*std::clamp(aspect,.5f,3.f),halfH};
+ }
+ e={d,a,v,kind,true,out};
+ return out;
+}
 inline FogExtent fogExtent(float distance,float aspect=kFogDesignAspect,
                            float vfovDeg=kFogDesignVfovDeg){
- const float d=std::clamp(std::isfinite(distance)?distance:1.f,.5f,64.f);
- const float halfH=d*std::tan(std::clamp(vfovDeg,20.f,170.f)*.008726646f)*kFogMargin;
- return {halfH*std::clamp(std::isfinite(aspect)?aspect:kFogDesignAspect,.5f,3.f),halfH};
+ return cachedExtent(false,distance,aspect,vfovDeg);
 }
 // Viewport half-extents at a distance for a given aspect/vfov (no margin):
 // fogExtent must cover these for aspect 0.5..3.0 at the design vfov.
 inline FogExtent viewportExtent(float distance,float aspect,float vfovDeg=kFogDesignVfovDeg){
- const float d=std::clamp(distance,.5f,64.f);
- const float halfH=d*std::tan(std::clamp(vfovDeg,20.f,170.f)*.008726646f);
- return {halfH*std::clamp(aspect,.5f,3.f),halfH};
+ return cachedExtent(true,distance,aspect,vfovDeg);
 }
 inline float fogCoverage(float distance,float aspect){
  const auto fog=fogExtent(distance),view=viewportExtent(distance,aspect);
@@ -358,5 +413,174 @@ inline float discVertexRadius(uint32_t seed,int k){
 inline float patchRotation(uint32_t seed){return rand01(seed)*3.14159265f;}
 inline float patchScale(uint32_t seed,uint32_t salt){
  return .6f+.8f*rand01(seed^salt*2246822519U);
+}
+// ---- Beta14 render caches + early-cull predicates (output-identical) ----
+// Disc local points: a particle/patch seed is constant across frames, so its
+// rotated irregular rim (rand01 + cos/sin per vertex) is recomputed identically
+// every frame in Beta13. Direct-mapped, bounded; eviction only recomputes.
+struct DiscCache{
+ struct Entry{uint32_t seed=0;int seg=0;bool valid=false;std::array<DiscPoint,8> pts{};};
+ std::array<Entry,2048> entries{};CacheStats stats;
+};
+inline DiscCache& discCache(){static thread_local DiscCache c;return c;}
+inline const std::array<DiscPoint,8>& discLocalPoints(uint32_t seed,int seg){
+ auto& c=discCache();
+ seg=std::max(3,seg);
+ if(seg>8){ // not a discSegments() tier; compute uncached into scratch
+  static thread_local std::array<DiscPoint,8> scratch{};
+  ++c.stats.misses;
+  const float rot=rand01(seed)*6.2831853f;
+  for(int k=0;k<8;++k)scratch[size_t(k)]=discPoint(k,seg,rot,discVertexRadius(seed,k));
+  return scratch;
+ }
+ auto& e=c.entries[(seed*2654435761U^uint32_t(seg)*97U)>>21];
+ if(e.valid&&e.seed==seed&&e.seg==seg){++c.stats.hits;return e.pts;}
+ ++c.stats.misses;
+ const float rot=rand01(seed)*6.2831853f;
+ for(int k=0;k<seg;++k)e.pts[size_t(k)]=discPoint(k,seg,rot,discVertexRadius(seed,k));
+ e.seed=seed;e.seg=seg;e.valid=true;
+ return e.pts;
+}
+// Ground-patch geometry: rotation trig + axis scales are seed-constant
+// (Beta13 also evaluated each patchScale twice per patch per frame).
+struct PatchGeometry{float cosRot,sinRot,scale1,scale2;};
+struct PatchCache{
+ struct Entry{uint32_t seed=0;bool valid=false;PatchGeometry geom{0.f,0.f,0.f,0.f};};
+ std::array<Entry,256> entries{};CacheStats stats;
+};
+inline PatchCache& patchCache(){static thread_local PatchCache c;return c;}
+inline PatchGeometry patchGeometry(uint32_t seed){
+ auto& c=patchCache();
+ auto& e=c.entries[(seed*2654435761U)>>24];
+ if(e.valid&&e.seed==seed){++c.stats.hits;return e.geom;}
+ ++c.stats.misses;
+ const float rot=patchRotation(seed);
+ e.geom={std::cos(rot),std::sin(rot),patchScale(seed,1),patchScale(seed,2)};
+ e.seed=seed;e.valid=true;
+ return e.geom;
+}
+// Deterministic-angle trig: dressing placement angles and per-particle phase
+// angles repeat verbatim across frames. Keyed by the angle bit pattern, so a
+// hit returns cos/sin of exactly that float.
+struct SinCos{float c,s;};
+struct AngleCache{
+ struct Entry{uint32_t bits=0;bool valid=false;SinCos value{0.f,0.f};};
+ std::array<Entry,1024> entries{};CacheStats stats;
+};
+inline AngleCache& angleCache(){static thread_local AngleCache c;return c;}
+inline SinCos angleSinCos(float angle){
+ auto& c=angleCache();
+ const uint32_t bits=floatBits(angle);
+ auto& e=c.entries[(bits*2654435761U)>>22];
+ if(e.valid&&e.bits==bits){++c.stats.hits;return e.value;}
+ ++c.stats.misses;
+ e.value={std::cos(angle),std::sin(angle)};
+ e.bits=bits;e.valid=true;
+ return e.value;
+}
+// Unit circle for fog discs / beat rings: Beta13 evaluated cos/sin per quad
+// corner (each interior corner up to 4x, ring angles again for the echo ring).
+// Entry k is cos/sin of 6.2831853f*k/seg exactly as Beta13 computed it,
+// including k==seg (not folded to k==0).
+struct UnitCircleCache{
+ std::array<std::array<DiscPoint,25>,25> tables{};
+ std::array<bool,25> ready{};CacheStats stats;
+};
+inline UnitCircleCache& unitCircleCache(){static thread_local UnitCircleCache c;return c;}
+inline const std::array<DiscPoint,25>& unitCircle(int seg){
+ auto& c=unitCircleCache();
+ if(seg<1||seg>24){
+  static thread_local std::array<DiscPoint,25> scratch{};
+  ++c.stats.misses;
+  const int n=std::max(1,seg);
+  for(int k=0;k<=std::min(n,24);++k){
+   const float a=6.2831853f*float(k)/float(n);
+   scratch[size_t(k)]={std::cos(a),std::sin(a)};
+  }
+  return scratch;
+ }
+ if(c.ready[size_t(seg)]){++c.stats.hits;return c.tables[size_t(seg)];}
+ ++c.stats.misses;
+ for(int k=0;k<=seg;++k){
+  const float a=6.2831853f*float(k)/float(seg);
+  c.tables[size_t(seg)][size_t(k)]={std::cos(a),std::sin(a)};
+ }
+ c.ready[size_t(seg)]=true;
+ return c.tables[size_t(seg)];
+}
+// Fog ring alpha profile: Beta13 evaluated fogProfile (cos) / vignetteProfile
+// (pow+sin) for every quad; the profile depends only on tier + vignette flag.
+// Callers still multiply by peak exactly as Beta13's alphaAt did.
+struct FogProfileCache{
+ std::array<std::array<std::array<float,5>,2>,4> tables{};
+ std::array<std::array<bool,2>,4> ready{};CacheStats stats;
+};
+inline FogProfileCache& fogProfileCache(){static thread_local FogProfileCache c;return c;}
+inline const std::array<float,5>& fogRingProfile(int tier,bool vignette){
+ auto& c=fogProfileCache();
+ const int t=std::clamp(tier,0,3),v=vignette?1:0;
+ if(c.ready[size_t(t)][size_t(v)]){++c.stats.hits;return c.tables[size_t(t)][size_t(v)];}
+ ++c.stats.misses;
+ const int rings=fogRings(tier);
+ for(int j=0;j<=rings;++j){
+  const float r=float(j)/float(rings);
+  c.tables[size_t(t)][size_t(v)][size_t(j)]=vignette?vignetteProfile(r):fogProfile(r);
+ }
+ c.ready[size_t(t)][size_t(v)]=true;
+ return c.tables[size_t(t)][size_t(v)];
+}
+inline CacheStats renderCacheStats(){
+ CacheStats out;
+ const CacheStats all[]={envelopeKCache().stats,extentCache().stats,
+  discCache().stats,patchCache().stats,angleCache().stats,
+  unitCircleCache().stats,fogProfileCache().stats};
+ for(const auto& s:all){out.hits+=s.hits;out.misses+=s.misses;}
+ return out;
+}
+// Diagnostics mirrors (written once per ambient frame by the render pass,
+// following diagReaction/diagFogCoverage/activeParticles). Quad count is the
+// whole ambient pass; cache/culled counts cover the Beta14 caches/culls.
+inline std::atomic<int> diagQuadsPerFrame{0},diagCacheHitsPerFrame{0},
+ diagCacheMissesPerFrame{0},diagCulledPerFrame{0};
+// Early-cull predicates. Each is a sufficient condition for the Beta13 path
+// to emit nothing for that item, so skipping it is visible-output identical
+// (quad count and quota consumption unchanged). None of them skip particle
+// motion: a particle culled for geometry still advances exactly as Beta13,
+// so its future trajectory is unchanged. (The pre-existing Beta7 behind-
+// camera motion skip at depth<-3 is retained verbatim, not extended.)
+// lyra_ambient::softView(z,x,y) is a product of fade() factors, each exactly
+// 0 when its argument is <=0; this is that condition, checked before the
+// protect()/opacity/emit work. NaN inputs return false (Beta13 path taken).
+inline bool softViewExactlyZero(float z,float x,float y){
+ const float m=std::max(z,1.f);
+ return z<=-.8f||std::abs(x)>=m*2.8f||std::abs(y)>=m*2.1f;
+}
+// emitGradient rejects a quad whose vertices are all at depth < -.25. If a
+// shape's centre depth plus a bound on its vertices' depth offset is below
+// that (with a .002 margin for the different float summation order), every
+// quad of the shape would be rejected.
+inline bool behindPlane(float centerDepth,float extent){
+ return centerDepth+extent<-.252f;
+}
+// Largest alpha multiplier any emission of this environment applies to the
+// particle alpha `a` (pulse/blink/glint factors bounded by 1; Crystal shard
+// alpha additionally scales by the clamped size). If an upper bound on `a`
+// times this stays under emitGradient's .008 rejection threshold, every quad
+// would be rejected. The .999 factor covers float reordering in the bound.
+inline float maxAlphaMultiplier(int env,float sizeClamp){
+ switch(env){
+  case 0:return 1.25f;  // petal a*1.25
+  case 1:return .95f;   // bubble a*.95, highlight a*.8
+  case 2:return 1.2f;   // a*pulse*1.2, pulse<=1
+  case 3:return std::max(.9f,sizeClamp); // drip a*.9, shard a*glint*sizeClamp
+  case 4:return 1.05f;  // flake a*1.05, halo a*.26
+  case 5:return .55f;   // rain streak a*.55
+  case 6:return 1.2f;   // soul a*1.2, core a*.75
+  case 7:return 1.1f;   // mote a*1.1
+  default:return 1.2f;  // firefly core a*(.30+.90*blink), blink<=1
+ }
+}
+inline bool alphaBelowEmitThreshold(float boundAlpha,float maxMultiplier){
+ return boundAlpha>=0.f&&boundAlpha*maxMultiplier<=.008f*.999f;
 }
 } // namespace lyra_newenv
