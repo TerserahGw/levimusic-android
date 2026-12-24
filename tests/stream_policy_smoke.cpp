@@ -53,7 +53,7 @@ void testRetryLadder() {
 
 void testTimeout() {
     // Beta16: native pending timeouts must stay above the embedded
-    // Java deadlines (resolve 22s + prepare 20s); Beta15's 20s/12s
+    // Java deadlines (resolve 35s + prepare 20s); Beta15's 20s/12s
     // cancelled valid cold resolves.
     CHECK(timeoutMs(0) >= 45000);
     CHECK(timeoutMs(1) >= 30000);
@@ -62,7 +62,7 @@ void testTimeout() {
     CHECK(timeoutMs(1) > kJavaResolveDeadlineMs + kJavaPrepareDeadlineMs);
     CHECK(timeoutMs(2) > kJavaResolveDeadlineMs + kJavaPrepareDeadlineMs);
     CHECK(!pendingTimedOut(20000, 0));   // Beta15 timeout: still valid
-    CHECK(!pendingTimedOut(42000, 0));   // Java resolve+prepare budget
+    CHECK(!pendingTimedOut(42000, 0));   // inside Java resolve+prepare budget
     CHECK(!pendingTimedOut(12000, 1));   // Beta15 retry timeout
     CHECK(pendingTimedOut(timeoutMs(0), 0));
     CHECK(pendingTimedOut(60000, 2));

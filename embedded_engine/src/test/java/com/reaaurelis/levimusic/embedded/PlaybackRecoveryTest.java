@@ -43,10 +43,11 @@ public class PlaybackRecoveryTest {
     @Test public void resolverDeadlineAndPrefetchValidation(){
         long deadline=PlaybackRecovery.resolveDeadline(1000);
         assertFalse(PlaybackRecovery.resolveExpired(0,99999));
-        assertFalse(PlaybackRecovery.resolveExpired(deadline,22999));
-        assertTrue(PlaybackRecovery.resolveExpired(deadline,23000));
-        assertTrue(PlaybackRecovery.resolveAcceptable(deadline,22999));
-        assertFalse(PlaybackRecovery.resolveAcceptable(deadline,23000));
+        assertEquals(36000,deadline);
+        assertFalse(PlaybackRecovery.resolveExpired(deadline,35999));
+        assertTrue(PlaybackRecovery.resolveExpired(deadline,36000));
+        assertTrue(PlaybackRecovery.resolveAcceptable(deadline,35999));
+        assertFalse(PlaybackRecovery.resolveAcceptable(deadline,36000));
         assertFalse(PlaybackRecovery.resolveAcceptable(0,1000));
         assertEquals(21000,PlaybackRecovery.prepareDeadline(1000));
         assertFalse(PlaybackRecovery.hasCandidates(""));

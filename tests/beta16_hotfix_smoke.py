@@ -27,7 +27,14 @@ emb = "\n".join(read(str(p.relative_to(root)))
 check("altare" not in emb and "aurelis-symphony" not in emb,
       "embedded hosted API host remains")
 
-# Native timeouts above Java resolve(22s)+prepare(20s) deadlines.
+# Native timeouts above Java resolve(35s)+prepare(20s) deadlines.
+# Guard the Java deadline and its unit test together (CI run 51577656653
+# failed testDebugUnitTest when only the deadline moved 22s -> 35s).
+check("resolveDeadline(long now){return now+35000;}" in emb,
+      "Java resolve deadline is not 35s")
+recovery_test = read("embedded_engine/src/test/java/com/reaaurelis/levimusic/embedded/PlaybackRecoveryTest.java")
+check("assertEquals(36000,deadline)" in recovery_test,
+      "PlaybackRecoveryTest deadline expectation out of sync")
 policy = read("src/StreamPolicy.hpp")
 m = re.search(r"timeoutMs\(int attempt\) \{([^}]*)\}", policy)
 check(m is not None, "timeoutMs missing")

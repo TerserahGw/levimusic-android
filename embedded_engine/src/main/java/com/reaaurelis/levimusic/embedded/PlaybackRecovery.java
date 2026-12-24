@@ -36,7 +36,8 @@ final class PlaybackRecovery {
         }
     }
     // Bounds resolver queue + network time independently of decoder preparation.
-    // The resolver's own HTTP deadline is 20s, so waiting longer cannot succeed.
+    // Beta16: 35s, so a cold embedded resolve is not cancelled early
+    // (native StreamPolicy timeouts stay above this plus prepare).
     static long resolveDeadline(long now){return now+35000;}
     static boolean resolveExpired(long deadline,long now){return deadline>0&&now>=deadline;}
     static boolean resolveAcceptable(long deadline,long now){return deadline>0&&now<deadline;}
