@@ -1021,6 +1021,10 @@ int main(){
     lyricScaleReady=false;
     lyricTrackingMode=0;lyricLayoutMode=0;
     // Ambient-only render: verify mesh submission, shader restoration, independent toggle and all styles.
+    // Force seasonal effects off so ambient mesh counts do not depend on the
+    // calendar date the test runs on (e.g. winter snow on 2026-12-24..26
+    // otherwise emits meshes during the ground hide-on-glide check below).
+    seasonalPreview=-1;
     enabled=false;ambientEnvironment=false;ambientPlaying=true;ambientGround=true;
     pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();cam=pose.position+Vec3{0,1.6f,0};ptr(rp,profile->camera,cam);
     int beforeAmbient=meshes;renderHook(renderer.data(),screen.data(),nullptr);assert(meshes==beforeAmbient);
@@ -1104,6 +1108,9 @@ int main(){
     pose.inWater=false;pose.onGround=true;ambientFrames(24);assert(meshes>meshBefore);
     pose.onGround=false;pose.gliding=true;ambientFrames(22);meshBefore=meshes;ambientFrames(3);assert(meshes==meshBefore);
     pose.gliding=false;pose.onGround=true;ambientFrames(24);assert(meshes>meshBefore);
+    // Seasonal preview still renders on demand (and only then in this test).
+    ambientGround=false;seasonalPreview=1;meshBefore=meshes;ambientFrames(30);assert(meshes>meshBefore);
+    seasonalPreview=-1;ambientFrames(30);meshBefore=meshes;ambientFrames(3);assert(meshes==meshBefore);
     // An exact water query remains available without enabling immersive audio.
     environmentFixture=2;assert(!lm_immersive::enabled&&lm_immersive::waterKnown()&&lm_immersive::waterAtPlayer(actorFixture.data()));environmentFixture=0;
     pose.nativeFlight=false;pose.waterKnown=false;pose.onGround=false;ambientGround=false;

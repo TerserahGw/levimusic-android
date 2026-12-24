@@ -139,7 +139,7 @@ inline SeasonClock seasonClock(){
    state.midnight=lyra_cine_lyrics::midnightCelebration(local.tm_year+1900,local.tm_mon+1,local.tm_mday,local.tm_hour,local.tm_min);
   }else{state.kind=0;state.midnight=false;}
  }
- auto result=state;const int preview=seasonalPreview.load();if(preview){result.kind=preview;result.midnight=false;}return result;
+ auto result=state;const int preview=seasonalPreview.load();if(preview>0){result.kind=preview;result.midnight=false;}else if(preview<0){result.kind=0;result.midnight=false;}return result; // preview -1 forces seasonal off (deterministic tests)
 }
 inline int activeSeason(){return seasonClock().kind;}
 inline std::atomic<bool> ambientEnvironment{true},ambientGround{false},ambientPlaying{false},ambientTrails{true},ambientMusicalTrails{false};
