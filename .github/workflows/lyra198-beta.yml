@@ -62,6 +62,7 @@ jobs:
           python3 tests/beta14_ui_smoke.py
           python3 tests/beta14_native_smoke.py
           python3 tests/beta15_fix_stream_smoke.py
+          python3 tests/beta16_hotfix_smoke.py
           node tests/beta15_ui_smoke.js
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/context_mix_smoke.cpp -o /tmp/lyra-context-mix && /tmp/lyra-context-mix
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/moments_smoke.cpp -o /tmp/lyra-moments && /tmp/lyra-moments
