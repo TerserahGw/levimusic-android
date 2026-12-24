@@ -1,8 +1,6 @@
 # 1.9.8 Beta5: Cosmetic Fix & Polish (preset cards, panel scroll, sticky header, live accent, reset).
 name: Aurelis Lyra 1.9.8 Beta5 dual package
 on:
-  push:
-    branches: ['1.9.8']
   workflow_dispatch:
 permissions:
   contents: read
