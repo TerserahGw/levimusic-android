@@ -104,7 +104,7 @@ inline int rasterTier(int quality,int pressure,bool cinematic){
 struct RasterQualityLatch {
  int tier=0,cue=-1;bool initialized=false;
  int update(int wanted,int nextCue,bool reset){
-  wanted=std::clamp(wanted,0,2);
+  wanted=std::clamp(wanted,0,3); // 3 = Beta12 Ultra raster tier
   if(reset||!initialized||nextCue!=cue||wanted<tier){tier=wanted;initialized=true;}
   cue=nextCue;return tier;
  }

@@ -20,6 +20,7 @@
 #include "LyraLibraryView.hpp"
 #include "LyraDeviceProfile.hpp"
 #include "LyraVisualQuality.hpp"
+#include "UltraVisuals.hpp"
 #include "ModernAppearance.hpp"
 #include "UniversalKeybind.hpp"
 #include "LyraRuntimePressure.hpp"
@@ -367,8 +368,8 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
     jobject config=env->GetStaticObjectField(configClass,configField);
     const bool unicodeLine=std::any_of(line.begin(),line.end(),[](unsigned char c){return c>=128;});
     // Latin was sampled at 36 cells/em; use 60 for HD, and keep existing Unicode density.
-    const float rasterEm=minecraft||compactRaster?72.f:hdTier>=2?80.f:hdTier==1?72.f:unicodeLine?72.f:60.f;
-    const int baseline=rasterEm>72.f?92:80;
+    const float rasterEm=minecraft||compactRaster?72.f:hdTier>=3?96.f:hdTier==2?80.f:hdTier==1?72.f:unicodeLine?72.f:60.f;
+    const int baseline=hdTier>=3&&!minecraft&&!compactRaster?108:rasterEm>72.f?92:80;
     const int hdStep=compactRaster?2:1;
     // The Minecraft option keeps the proven v1.7.0 Latin renderer. Unsupported
     // scripts switch per-part to the Unicode fallback introduced in v1.7.1.
@@ -479,7 +480,7 @@ bool rasterizeWorldText(JNIEnv* env,std::string_view line,int font,
         size_t total=0,largest=0;
         for(const auto& m:result){const size_t n=m.pixels.size()+m.outline.size();total+=n;largest=std::max(largest,n);}
         // Avoid losing a complete long line to the renderer's whole-panel limit.
-        if(largest>20000||total>56000){
+        if(largest>(hdTier>=3?30000:20000)||total>(hdTier>=3?80000:56000)){
             std::vector<lm_world3d::GlyphMesh>().swap(result);
             return rasterizeWorldText(env,line,font,words,result,characters,groupWords,phrase,true);
         }
@@ -8017,6 +8018,10 @@ private:
     }
     float hudPlaybackAlpha_=0.f;
     int64_t hudPlaybackStamp_=0;
+    // Beta12 HUD Ultra state (paint thread only, serialized by paintMu_).
+    float hudUltraAge_=1.f;bool hudUltraShown_=false,hudUltraExiting_=false;
+    lyra_ultra::Envelope hudUltraBeat_{};
+    std::string hudUltraTrack_;float hudUltraFlipAge_=1.f;
     struct FadeCue {std::vector<Lyric> lines;std::string title,artist,track;int elapsed=0,total=0;};
     FadeCue fadeCue_;
     std::string palettePendingKey_;int64_t palettePendingSince_=0;
@@ -8113,6 +8118,7 @@ private:
         const bool compact=compactUi_.load();
         const float tick=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const int64_t visualNow=lm_world3d::nowMs();
+        lm_world3d::globalVisualQuality=globalVisualQuality_.load();
         const auto visualMusic=lyra_music_signal::shared.read();
         const float visualDt=hudPlaybackStamp_?std::clamp(float(visualNow-hudPlaybackStamp_)*.001f,0.f,.2f):0.f;
         hudPlaybackStamp_=visualNow;hudPlaybackAlpha_=lyra_ambient::visibility(hudPlaybackAlpha_,playing,visualDt);
@@ -8319,7 +8325,9 @@ private:
             if(rasterTrackChanged){rasterCache_.clear();rasterCachePixels_=0;rasterCacheTrack_=visualTrack;lastRaster_.reset();lastRasterText_.clear();lastRasterWords_.clear();}
             if(worldLine.empty()){rasterCache_.clear();rasterCachePixels_=0;lastRaster_.reset();lastRasterWords_.clear();lastRasterText_.clear();}
             const int rasterPressure=lm_world3d::effectivePressure();
-            const int wantedHd=font==0?0:lyra_cine_type::rasterTier(lm_world3d::lyricQualityProfile.load(),rasterPressure,lyra_camera::get("cineEnabled")&&lyra_camera::get("cineLyrics"));
+            const bool ultraRaster=lyra_ultra::enabled(globalVisualQuality_.load());
+            const int wantedHd=font==0?0:ultraRaster?lyra_ultra::rasterTier(rasterPressure)
+                :lyra_cine_type::rasterTier(lm_world3d::lyricQualityProfile.load(),rasterPressure,lyra_camera::get("cineEnabled")&&lyra_camera::get("cineLyrics"));
             static thread_local lyra_cine_type::RasterQualityLatch rasterQuality;
             const int hdTier=rasterQuality.update(wantedHd,cueStart,worldLine.empty()||wantedHd==0||rasterTrackChanged);
             const size_t cacheLimit=rasterPressure>=2?48000:rasterPressure==1?72000:100000;
@@ -8614,15 +8622,46 @@ private:
                     text((l.w-hudWidth(greeting,fs))*.5f,8.f*l.s+fs*1.25f,greeting,fs,withAlpha(ambientSoft,int(a*255.f)),greeting.size());}
                 if(eventUi.introAge>=4.f)eventUi.announced=true;
             }
-            if(showHud){
+            // Beta12 HUD Ultra (all themes): spring enter/exit, accent
+            // glow, progress shimmer, enveloped beat pulse on the cover,
+            // track-change cover flip + title slide. Below Ultra every
+            // value collapses to the previous static geometry/colours.
+            const bool ultraHud=lyra_ultra::enabled(globalVisualQuality_.load());
+            if(ultraHud&&animation_){
+                if(showHud&&!hudUltraShown_){hudUltraAge_=0.f;hudUltraExiting_=false;}
+                if(!showHud&&hudUltraShown_&&!hudEnabled){hudUltraAge_=0.f;hudUltraExiting_=true;}
+                hudUltraAge_=std::min(1.f,hudUltraAge_+visualDt);
+                if(hudUltraExiting_&&hudUltraAge_>=.28f)hudUltraExiting_=false;
+                const std::string flipKey=visualTrack.empty()?title:visualTrack;
+                if(!flipKey.empty()&&flipKey!=hudUltraTrack_){
+                    if(!hudUltraTrack_.empty())hudUltraFlipAge_=0.f;
+                    hudUltraTrack_=flipKey;
+                }
+                hudUltraFlipAge_=std::min(1.f,hudUltraFlipAge_+visualDt);
+                const bool beatFresh=playing&&lm_world3d::audioSpectrumReady.load()&&visualMusic.fresh(uint64_t(visualNow));
+                hudUltraBeat_.step(beatFresh?std::clamp(.65f*visualMusic.bass+.35f*visualMusic.onset,0.f,1.f):0.f,visualDt);
+            }else{hudUltraExiting_=false;hudUltraAge_=1.f;hudUltraFlipAge_=1.f;hudUltraBeat_.value=0.f;}
+            hudUltraShown_=showHud;
+            const float hudSpring=ultraHud?lyra_ultra::spring(hudUltraExiting_?1.f-hudUltraAge_/.28f:hudUltraAge_/.42f):1.f;
+            const float hudFade=std::clamp(hudSpring,0.f,1.f);
+            const float hudBeat=ultraHud?hudUltraBeat_.value:0.f;
+            const float hudFlip=ultraHud?lyra_ultra::flipScale(hudUltraFlipAge_/.45f):1.f;
+            const float hudTitleSlide=ultraHud?lyra_ultra::slideOffset(hudUltraFlipAge_/.45f,18.f*u*miniScale):0.f;
+            if(showHud||hudUltraExiting_){
                 const int theme=hudTheme_.load();
                 const bool minimal=theme==1,glass=theme==2,vinyl=theme==3;
                 const bool lyricHud=theme==4,barHud=theme==5,neonHud=theme==6,sunsetHud=theme==7;
                 Rect hudRect=l.mini;
                 if(barHud){hudRect.y+=10*u*miniScale;hudRect.h-=20*u*miniScale;}
+                hudRect.y+=(1.f-hudSpring)*16.f*u*miniScale;
                 const float cardRadius=hudCardShape_.load()==1?hudRect.h*.5f:hudCardShape_.load()==2?3.f:(barHud?9.f:15*miniScale);
-                const float panelOpacity=hudPanelOpacity_.load()*.01f;
+                const float panelOpacity=hudPanelOpacity_.load()*.01f*hudFade;
                 auto hudColor=[&](uint32_t color){return (color&0xFFFFFFU)|(uint32_t(float(color>>24)*panelOpacity)<<24);};
+                if(ultraHud)for(int layer=2;layer>=0;--layer){ // accent glow, widest first
+                    const float grow=float(layer+1)*3.2f*u*miniScale;
+                    box({hudRect.x-grow,hudRect.y-grow,hudRect.w+2.f*grow,hudRect.h+2.f*grow},
+                        withAlpha(ambientAccent,int(hudFade*(layer==0?30.f:layer==1?17.f:9.f)*(.75f+.45f*hudBeat))),cardRadius+grow);
+                }
                 if(!minimal)box({hudRect.x+2*u,hudRect.y+4*u,hudRect.w,hudRect.h},
                     hudColor(theme==2?0x48000000U:0x70000000U),cardRadius);
                 if(!minimal)box(hudRect,hudColor(glass?0xB5283038U:vinyl?0xF1151518U:
@@ -8633,39 +8672,55 @@ private:
                 else if(!minimal)box({hudRect.x,hudRect.y,hudRect.w,1.1f*u},0x66FFFFFFU,2.f);
                 const float sz=17*u*miniScale;
                 if(hudShowCover_&&!coverImage.empty()&&!vinyl&&!lyricHud) {
+                    const float side=34*u*miniScale*(1.f+.07f*hudBeat);
+                    const float cx=hudRect.x+8*u*miniScale+17*u*miniScale,cy=hudRect.y+hudRect.h/2;
+                    if(ultraHud&&hudBeat>.01f)disc(cx,cy,side*.72f,withAlpha(ambientAccent,int(hudFade*hudBeat*95.f)));
                     pl::modmenu::DrawCommand c;
                     c.type=pl::modmenu::DrawCommandType::Image;c.imageId=coverImage;
-                    c.x=hudRect.x+8*u*miniScale;c.y=hudRect.y+(hudRect.h-34*u*miniScale)/2;
-                    c.w=34*u*miniScale;c.h=34*u*miniScale;c.color=glass?0xE8FFFFFFU:0xFFFFFFFFU;
+                    c.x=cx-side*hudFlip/2;c.y=cy-side/2;
+                    c.w=side*hudFlip;c.h=side;c.color=withAlpha(glass?0xE8FFFFFFU:0xFFFFFFFFU,uint8_t((glass?232.f:255.f)*hudFade));
                     out.push_back(std::move(c));
                 } else if(hudShowCover_) {
                     const float dx=hudRect.x+(vinyl?27:24)*u*miniScale;
-                    disc(dx,hudRect.y+hudRect.h*.50f,vinyl?20*u*miniScale:sz,
+                    if(ultraHud&&hudBeat>.01f)disc(dx,hudRect.y+hudRect.h*.50f,(vinyl?23.f:20.f)*u*miniScale,withAlpha(ambientAccent,int(hudFade*hudBeat*80.f)));
+                    disc(dx,hudRect.y+hudRect.h*.50f,(vinyl?20*u*miniScale:sz)*(1.f+.06f*hudBeat),
                          vinyl?0xFF08090BU:0xFF37393DU);
-                    if(vinyl)disc(dx,hudRect.y+hudRect.h*.50f,5*u*miniScale,0xFF9EDCE7U);
+                    if(vinyl)disc(dx,hudRect.y+hudRect.h*.50f,5*u*miniScale*(1.f+.35f*hudBeat),0xFF9EDCE7U);
                     else icon("disc-3",hudRect.x+13*u*miniScale,
                               hudRect.y+(hudRect.h-23*u*miniScale)/2,23*u*miniScale);
                 }
                 float x=hudRect.x+(hudShowCover_?(vinyl?55:48):10)*u*miniScale;
                 float fs=std::max(10.f,12.5f*u*miniScale);
+                const uint32_t titleInk=withAlpha(C_TEXT,uint8_t(255.f*hudFade));
+                const uint32_t dimInk=withAlpha(C_DIM,uint8_t(255.f*hudFade));
                 if(lyricHud){
-                    text(x,hudRect.y+hudRect.h*.30f,animation_?marqueeTitle(title,27,tick):title,
-                         fs*.72f,C_DIM,90);
-                    text(x,hudRect.y+hudRect.h*.69f,lyric.empty()?"Waiting for lyrics...":lyric,
-                         fs*.94f,C_TEXT,80);
+                    text(x+hudTitleSlide,hudRect.y+hudRect.h*.30f,animation_?marqueeTitle(title,27,tick):title,
+                         fs*.72f,dimInk,90);
+                    text(x+hudTitleSlide*.6f,hudRect.y+hudRect.h*.69f,lyric.empty()?"Waiting for lyrics...":lyric,
+                         fs*.94f,titleInk,80);
                 }else{
-                    text(x,hudRect.y+hudRect.h*(barHud?.62f:.40f),
-                         animation_?marqueeTitle(title,25,tick):title,barHud?fs*.88f:fs,C_TEXT,125);
-                    if(!barHud&&hudShowArtist_)text(x,hudRect.y+hudRect.h*.72f,artist,fs*.77f,C_DIM,37);
+                    text(x+hudTitleSlide,hudRect.y+hudRect.h*(barHud?.62f:.40f),
+                         animation_?marqueeTitle(title,25,tick):title,barHud?fs*.88f:fs,titleInk,125);
+                    if(!barHud&&hudShowArtist_)text(x+(ultraHud?lyra_ultra::slideOffset((hudUltraFlipAge_-.08f)/.45f,14.f*u*miniScale):0.f),hudRect.y+hudRect.h*.72f,artist,fs*.77f,dimInk,37);
                 }
                 if(hudShowEqualizer_&&!minimal&&!lyricHud)equalizer(hudRect.x+hudRect.w-19*u*miniScale,
                     hudRect.y+hudRect.h*.24f,13*u*miniScale,hudRect.h*.47f);
                 if(total>0&&hudShowProgress_){
                     float ratio=std::clamp(float(elapsed)/total,0.f,1.f);
-                    box({hudRect.x+10*u*miniScale,hudRect.y+hudRect.h-5*u*miniScale,
-                         hudRect.w-20*u*miniScale,1.8f*u*miniScale},0xFF2A4056U,1.f);
-                    box({hudRect.x+10*u*miniScale,hudRect.y+hudRect.h-5*u*miniScale,
-                         (hudRect.w-20*u*miniScale)*ratio,1.8f*u*miniScale},C_MINT,1.f);
+                    const float barX=hudRect.x+10*u*miniScale,barW=hudRect.w-20*u*miniScale;
+                    const float barY=hudRect.y+hudRect.h-5*u*miniScale,barH=1.8f*u*miniScale;
+                    box({barX,barY,barW,barH},0xFF2A4056U,1.f);
+                    box({barX,barY,barW*ratio,barH},C_MINT,1.f);
+                    if(ultraHud&&ratio>0.f){ // shimmer flowing along the fill + glowing head
+                        const float center=lyra_ultra::shimmerCenter(tick);
+                        for(int seg=0;seg<8;++seg){
+                            const float segX=barX+barW*ratio*float(seg)/8.f,segW=barW*ratio/8.f;
+                            const float a=lyra_ultra::shimmerAlpha((float(seg)+.5f)/8.f,center);
+                            if(a>.02f)box({segX,barY,segW,barH},withAlpha(ambientSoft,int(hudFade*a*190.f)),1.f);
+                        }
+                        disc(barX+barW*ratio,barY+barH/2,3.2f*u*miniScale*(1.f+.5f*hudBeat),
+                             withAlpha(ambientAccent,int(hudFade*(120.f+110.f*hudBeat))));
+                    }
                 }
             }
             // No background: white text + black multi-pass outline.
@@ -8784,6 +8839,7 @@ private:
                         }
                         const float lineOpacity=opacity*(1.f-.7f*intensity*(1.f-fade));
                         if(intensity>0.f&&!plan.scroll){const float slack=std::max(0.f,contentLeft+contentWidth-x-hudWidth(row.text,fs));x+=std::min(slack,fs*.4f*intensity)*(1.f-fade);}
+                        if(ultraHud&&!plan.scroll){const float slack=std::max(0.f,contentLeft+contentWidth-x-hudWidth(row.text,fs));x+=std::min(slack,lyra_ultra::slideOffset(fade,fs*.55f));}
                         if(!plan.scroll&&part>0&&partEntry<1.f){
                             const auto& outgoing=plan.parts[part-1];
                             const float ow=hudWidth(outgoing.text,fs);
@@ -8841,6 +8897,16 @@ private:
                             const bool activeInk=covered(activeRange.begin,activeRange.end);
                             run(past,activeEnd,activeInk?0x183649U:wordColor,opacity,activeInk);
                             run(activeEnd,row.text.size(),0x9098A8U,opacity*std::max(.35f,hudInactiveOpacity_.load()*.01f),false);
+                            if(ultraHud&&activeWord&&!reading&&activeRange.end>activeRange.begin){
+                                const auto& cue=item->words[shown-1];
+                                const float glow=lyra_ultra::wordGlow(float(visualElapsed-cue.startMs)/float(std::max(1,cue.endMs-cue.startMs)));
+                                const float gx=x+hudWidth(row.text.substr(0,activeRange.begin),fs);
+                                const std::string word=row.text.substr(activeRange.begin,activeRange.end-activeRange.begin);
+                                const float d=std::max(.6f,fs*.045f);
+                                text(gx-d,baseline,word,fs,withAlpha(ambientAccent,int(opacity*glow*120.f)),word.size());
+                                text(gx+d,baseline,word,fs,withAlpha(ambientAccent,int(opacity*glow*120.f)),word.size());
+                                text(gx,baseline-d,word,fs,withAlpha(ambientAccent,int(opacity*glow*90.f)),word.size());
+                            }
                         }
                     };
                     const bool reading=hasReading;
@@ -8943,7 +9009,8 @@ private:
                         // of the same dimmed line, without re-centering each word.
                         for(size_t ri=0;ri<rows.size();++ri){
                             const auto& row=rows[ri];const float rw=hudWidth(row.text,size);
-                            const float x=scrolling?contentLeft+scrollX:contentLeft+(contentWidth-rw)*.5f*float(alignment);
+                            const float ultraSlide=ultraHud&&index==active?lyra_ultra::slideOffset(phase,size*.8f):0.f;
+                            const float x=(scrolling?contentLeft+scrollX:contentLeft+(contentWidth-rw)*.5f*float(alignment))+ultraSlide;
                             const float yy=y+size+float(ri)*step;
                             if(item.words.empty()){outlineText(x,yy,row.text,size,alpha);continue;}
                             auto prefixFor=[&](const std::string& source){return row.text.substr(0,lm_hud_layout::safePrefix(row.text,source.size()>row.offset?source.size()-row.offset:0));};
@@ -8990,6 +9057,13 @@ private:
                             }else{
                                 if(!old.empty()&&wordBlend<1.f)outlineText(x,yy,old,size,alpha*(1.f-wordBlend));
                                 if(!prefix.empty())outlineText(x,yy,prefix,size,alpha*wordBlend);
+                            }
+                            if(ultraHud&&shown&&!prefix.empty()){
+                                const auto& cue=item.words[shown-1];
+                                const float glow=lyra_ultra::wordGlow(float(visualElapsed-cue.startMs)/float(std::max(1,cue.endMs-cue.startMs)));
+                                const float d=std::max(.6f,size*.045f);
+                                text(x-d,yy,prefix,size,withAlpha(ambientAccent,int(alpha*glow*110.f)),prefix.size());
+                                text(x+d,yy,prefix,size,withAlpha(ambientAccent,int(alpha*glow*110.f)),prefix.size());
                             }
                         }
                         if(readingEnabled){const float rw=hudWidth(reading,readSize),rx=contentLeft+(contentWidth-rw)*.5f*float(alignment),ry=y+size+float(rows.size()-1)*step+gap;

@@ -67,10 +67,10 @@ assert ".studio-grid{flex:1;min-height:0;align-content:start;overflow-y:auto" in
 assert "['presets','sparkle','Presets']" not in web and "type:'presets'" not in web
 assert "panel.appendChild(envControl('ambientComposition'))" in web
 
-# --- WebUI budget guard (Beta11: 282000 -> 288000, actual ~286128) ---
-assert len(web.encode("utf-8")) < 288000, "webui over 288000 budget"
-assert "<288000" in (root / "tests" / "SettingsSliderSmoke.js").read_text(encoding="utf-8")
+# --- WebUI budget guard (Beta12: 288000 -> 292000, actual ~290127) ---
+assert len(web.encode("utf-8")) < 292000, "webui over 292000 budget"
+assert "<292000" in (root / "tests" / "SettingsSliderSmoke.js").read_text(encoding="utf-8")
 # NOTE: tests/beta10_world_moments_smoke.py still asserts the old 282000 guard;
-# it is outside the Beta11 WebUI edit scope and needs its guard bumped to 288000.
+# it is outside the Beta11 WebUI edit scope and needs its guard bumped to 292000.
 
 print("Beta11 WebUI Ultra tier + ColorReact + diagnostics smoke passed")

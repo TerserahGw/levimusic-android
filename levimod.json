@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta11 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta12 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta11 Sempurna: environment fog/tint covers the full screen on any aspect ratio (layered gradient, faded edges); diamond/plus-shaped particles replaced with soft radial discs and rotated irregular ground/sensor patches; per-environment audio reaction envelope (fast attack, smooth release) with hue shift and new Color reaction intensity setting; beat rings for Sculk/Ember; Ultra UI animation tier (spring easing, capped stagger, shared cover transition, skeleton shimmer, FPS guard); Cosmetic Studio preview shows color reaction; diagnostics include reaction envelope and fog coverage. See docs/1.9.8-BETA11.md."
+  "changelog": "1.9.8 Beta12 Ultra Mentok: Ultra quality now a distinct visual class across menu, HUD, 3D lyrics and environments (layered page enter, living glass, cover glow/tilt, HUD spring/glow/shimmer/beat pulse, 3D lyric layered glow/outline/shadow/per-word karaoke, higher glyph raster, denser depth-layered particles, second fog layer); cinematic letterbox lyrics fixed (gradient album-tinted bars, bottom film-subtitle layout, accent karaoke glow, text shadow, line enter/exit animation); FPS guard sheds blur/stagger/particles before lyric quality. See docs/1.9.8-BETA12.md."
 }

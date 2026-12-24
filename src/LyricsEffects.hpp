@@ -86,7 +86,10 @@ inline GlowProfile pixelGlow(float gain,float strength,int tier){
 inline GlowProfile pixelHalo(const GlowProfile& inner){return {std::min(1.88f,inner.size+.24f),inner.opacity*.30f};}
 inline float centeredExpansion(float size,float cellWidth){return (size-1.f)*.5f*cellWidth;}
 inline float shadowOpacity(float coverage){return .78f*std::clamp(coverage,0.f,1.f);}
-enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8, Halo=16 };
+// UltraGlow/Shadow/TrailEcho are Beta12 Ultra-only passes; they are only
+// ever wanted when global visual quality is Ultra, so below-Ultra plans
+// are unchanged.
+enum Mask:unsigned { Glow=1, Split=2, Trail=4, Echo=8, Halo=16, UltraGlow=32, Shadow=64, TrailEcho=128 };
 struct Plan{unsigned mask=0;size_t particles=0,quads=0;};
 inline size_t budget(int quality,float frameMs){
     size_t n=quality==0?1600:quality==1?6000:quality==2?12000:16000;
@@ -111,6 +114,11 @@ inline Plan plan(unsigned wanted,size_t samples,size_t glowSamples,size_t partic
     };
     add(Glow,glowSamples);add(Split,samples*2);add(Trail,samples);add(Echo,samples);
     if(p.mask&Glow)add(Halo,glowSamples);
+    // Ultra layers reserve after the base passes: under pressure the plan
+    // drops UltraGlow/Shadow/TrailEcho before any base lyric geometry.
+    if(p.mask&Glow)add(UltraGlow,glowSamples);
+    add(Shadow,glowSamples);
+    if(p.mask&Trail)add(TrailEcho,samples);
     p.particles=std::min(particles,room-p.quads);p.quads+=p.particles;
     return p;
 }
@@ -118,7 +126,7 @@ inline Plan plan(unsigned wanted,size_t samples,size_t particles,size_t room){re
 // Choose sparse sampling instead of silently dropping every enabled pass
 // on large glyph meshes. Exact emission counts are still reserved afterwards.
 inline size_t passCost(unsigned mask){
- return size_t(bool(mask&Glow))+size_t(bool(mask&Split))*2+size_t(bool(mask&Trail))+size_t(bool(mask&Echo))+size_t(bool(mask&Halo)&&bool(mask&Glow));
+ return size_t(bool(mask&Glow))+size_t(bool(mask&Split))*2+size_t(bool(mask&Trail))+size_t(bool(mask&Echo))+size_t(bool(mask&Halo)&&bool(mask&Glow))+size_t(bool(mask&UltraGlow)&&bool(mask&Glow))+size_t(bool(mask&Shadow))+size_t(bool(mask&TrailEcho)&&bool(mask&Trail));
 }
 inline unsigned cinematicStride(unsigned current,size_t visibleSamples,unsigned mask,size_t room){
  current=std::clamp(current,1U,64U);

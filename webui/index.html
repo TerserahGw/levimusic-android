@@ -213,7 +213,7 @@ var reducedMq=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):n
 // Beta11 Ultra animation tier: only Global Visual Quality=Ultra (4) with motion on.
 // Below Ultra / animation off / reduced motion: no lm-ultra class, light behavior unchanged.
 function ultraMotion(){return motionEnabled()&&Number((state.settings||{}).globalVisualQuality)===4;}
-function syncUltra(){if(!root)return;var on=ultraMotion(),fps=state.menuFps??diagFps;root.classList.toggle('lm-ultra',on);root.classList.toggle('lm-ultra-lowfps',on&&fps!=null&&Number(fps)<30);}
+function syncUltra(){if(!root)return;var on=ultraMotion(),fps=state.menuFps??diagFps;root.classList.toggle('lm-ultra',on);root.classList.toggle('lm-ultra-lowfps',on&&fps!=null&&Number(fps)<30);if(on&&!root._u){root._u=1;var f=function(e){root.style.setProperty('--ux',e.clientX*100/innerWidth);root.style.setProperty('--uy',e.clientY*100/innerHeight);};root.addEventListener('pointermove',f,{passive:true});root.addEventListener('pointerdown',f,{passive:true});}}
 function ultraStagger(){if(!ultraMotion()||!main)return;main.querySelectorAll('.track-row,.tile,.library-entry,.playlist-bar,.studio-env-card,.settings-card .choice,.current-card').forEach(function(el,i){if(i<12){el.classList.add('ultra-in');el.style.setProperty('--ui',i);}});}
 function loadingBlock(text){if(!ultraMotion())return node('p','muted',text);var w=node('div','skeleton-wrap');w.setAttribute('aria-label',text);for(var i=0;i<4;i++)w.appendChild(node('div','skeleton'));return w;}
 function openPlayer(){if(player)return;glassClear(true);var a=miniArt.getBoundingClientRect();clearTimeout(scrollTimer);root.classList.remove('scrolling');player=true;root.classList.add('player-open');syncStudio();renderPlayer(true);if(motionEnabled()&&largeArt.animate){var b=largeArt.getBoundingClientRect();if(b.width>0&&b.height>0)largeArt.animate([{transformOrigin:'top left',transform:'translate('+(a.left-b.left)+'px,'+(a.top-b.top)+'px) scale('+a.width/b.width+','+a.height/b.height+')',borderRadius:'12px',opacity:.65},{transformOrigin:'top left',transform:'none',borderRadius:'22px',opacity:1}],ultraMotion()?{duration:640,easing:'cubic-bezier(.34,1.3,.64,1)'}:{duration:420,easing:'cubic-bezier(.2,.8,.2,1)'});}if(side==='queue')command('queueRefresh');syncClock();glassLensSchedule();}
@@ -243,7 +243,7 @@ function empty(g,t,d){var e=node('div','empty');append(e,[icon(g),node('strong',
 function heading(k,t,d){var h=node('header','heading');append(h,[node('small','eyebrow',k),node('h1','',t),node('p','muted',d)]);return h;}
 function namedCommand(action,setting,value){if(window.NativePanel&&connected){try{return !!NativePanel.command(action,setting,value);}catch(e){return false;}}return false;}
 var lastScrollTop=0,suppressScrollUntil=0;
-function onMainScroll(){var now=main.scrollTop;if(renderedKey&&!sessionRestoring){sessionScroll[renderedKey]=now;saveSession(false);}if(Math.abs(now-lastScrollTop)<1)return;lastScrollTop=now;if(performance.now()<suppressScrollUntil||player)return;if(!root.classList.contains('scrolling'))root.classList.add('scrolling');clearTimeout(scrollTimer);scrollTimer=setTimeout(function(){root.classList.remove('scrolling');},3000);}
+function onMainScroll(){var now=main.scrollTop;if(renderedKey&&!sessionRestoring){sessionScroll[renderedKey]=now;saveSession(false);}if(Math.abs(now-lastScrollTop)<1)return;lastScrollTop=now;if(root.classList.contains('lm-ultra'))root.style.setProperty('--up',now);if(performance.now()<suppressScrollUntil||player)return;if(!root.classList.contains('scrolling'))root.classList.add('scrolling');clearTimeout(scrollTimer);scrollTimer=setTimeout(function(){root.classList.remove('scrolling');},3000);}
 var bulkMode='',bulkIds=new Set(),dragTrack='';
 function copyDiagnostics(){var cfg=state.settings||{},fps=state.menuFps??diagFps,openMs=state.menuOpenMs??diagOpenMs,parts=state.activeParticles??state.particleCount,text=['Aurelis Lyra '+(state.buildVersion||'unknown'),'Engine: '+(state.engine||'Unknown'),'Device tier: '+(['Low-End','Mid-Range','High-End'][state.deviceTier]||'Unknown'),'UI: Modern','Visual quality: '+(cfg.globalVisualQuality==null?'default':cfg.globalVisualQuality),'Playback: '+(state.loading?'Buffering':state.playing?'Playing':'Paused'),'Download: '+(state.offlineStatus||'idle'),'Download queue: '+((state.offlineQueue||[]).length),'Active context: '+(state.activeContext||'n/a'),'Moments: '+(state.momentsCount??'n/a'),'Menu FPS: '+(fps==null?'n/a':Math.round(fps)),'Menu open: '+(openMs==null?'n/a':Math.round(openMs)+' ms'),'Active particles: '+(parts==null?'n/a':parts),'Reaction envelope: '+((state.envReaction??state.reactionEnvelope??'n/a')),'Fog coverage: '+((state.envFogCoverage??state.fogCoverage??'n/a')),state.motionDiagnostics||'',state.ambientDiagnostics||''].filter(Boolean).join('\n');function done(){showStatus('Diagnostics copied');}if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(done,function(){showStatus('Copy unavailable');});else{var ta=node('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done();}catch(e){showStatus('Copy unavailable');}ta.remove();}}
 var badgeQueueKey=null,badgeQueueSet=null;function downloadBadge(t){var label='';if(state.offlineActiveId&&t.id===state.offlineActiveId)label=state.offlinePaused?'Paused':state.offlineBusy?'Downloading':'Queued';else if(state.offlineQueuedIds){if(badgeQueueKey!==state.offlineQueuedIds){badgeQueueKey=state.offlineQueuedIds;badgeQueueSet=new Set(badgeQueueKey.split(','));}if(badgeQueueSet.has(t.id))label='Queued';}return label?node('span','dl-badge',label):document.createTextNode('');}
@@ -1284,6 +1284,40 @@ CSS+=`
 @keyframes ultra-in{from{opacity:0;transform:translateY(14px) scale(.985)}60%{opacity:1}to{opacity:1;transform:none}}
 .lm-ultra .skeleton{height:52px;border-radius:14px;margin:8px 0;background:linear-gradient(100deg,#ffffff08 40%,#ffffff1e 50%,#ffffff08 60%);background-size:200% 100%;animation:ultra-shimmer 1.2s linear infinite}
 @keyframes ultra-shimmer{to{background-position:-200% 0}}
+/* Beta12 Menu Ultra */
+.lm-ultra{--s2:cubic-bezier(.3,1.85,.4,1)}
+.lm-ultra .orb{--f:-.045;animation:drift 18s ease-in-out infinite alternate,ultra-orb .9s var(--ease-out-long) both;translate:0 calc(min(var(--up,0),700)*var(--f)*1px)}
+.lm-ultra .orb1{--f:-.08;animation-delay:-8s,0s}
+.lm-ultra .orb2{--f:-.12}
+@keyframes ultra-orb{from{scale:.82;opacity:0}to{scale:1}}
+.lm-ultra .main>:is(.heading,h2){animation:ultra-in .6s var(--ease-out-long) both}
+.lm-ultra .main>:is(.settings-card,.current-card,.grid,.studio-workbench){animation:ultra-in .65s var(--ease-spring) .07s both}
+.lm-ultra .ambient:after{content:'';position:absolute;inset:0;background:radial-gradient(340px circle at calc(var(--ux,50)*1%) calc(var(--uy,28)*1%),#ffffff1c,transparent 70%)}
+.lm-ultra:not(.quality-light) :is(.mini,.capsule,.sheet){backdrop-filter:blur(18px) saturate(1.45);-webkit-backdrop-filter:blur(18px) saturate(1.45)}
+.lm-ultra .highlight{transition:transform .6s var(--s2),border-radius .6s,background-color .5s}
+.lm-ultra :is(.nav-button .lm-glyph,.category-strip .pill,.studio-type-tab,.studio-filter){transition:transform .5s var(--s2),background-color .35s,color .35s}
+.lm-ultra .nav-button.selected .lm-glyph{transform:scale(1.16) translateY(-1px)}
+.lm-ultra :is(.category-strip .pill,.studio-type-tab,.studio-filter).chosen{transform:scale(1.06)}
+.lm-ultra .playlist-body{animation:ultra-expand .55s var(--s2);transform-origin:top}
+@keyframes ultra-expand{from{opacity:0;transform:translateY(-10px) scaleY(.92);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+.lm-ultra :is(.large-art,.tile-art){box-shadow:0 26px 56px #000b,0 0 44px color-mix(in srgb,var(--lm-accent) 38%,transparent);transition:transform .55s var(--s2),box-shadow .5s}
+.lm-ultra :is(.large-art:active,.tile:active .tile-art){transform:perspective(650px) rotateX(calc((50 - var(--uy,50))*.07deg)) rotateY(calc((var(--ux,50) - 50)*.07deg)) scale(.975)}
+.lm-ultra .lyric-line{transition:opacity .5s,transform .65s var(--s2),color .4s,filter .5s}
+.lm-ultra .lyric-line.current{transform:scale(1.07) translateX(5px);filter:drop-shadow(0 0 14px color-mix(in srgb,var(--lm-accent) 45%,transparent));animation:ultra-lyric .65s var(--s2)}
+@keyframes ultra-lyric{from{transform:scale(.97)}55%{transform:scale(1.1) translateX(6px)}to{transform:scale(1.07) translateX(5px)}}
+.lm-ultra .lyric-line.current .word{background-image:linear-gradient(90deg,var(--lm-accent),#fff var(--fill),#ffffff4d var(--fill))}
+.lm-ultra .lyric-line:has(+.current),.lm-ultra .current+.lyric-line{opacity:.78;transform:scale(1.01)}
+.lm-ultra .lyric-line:has(+*+.current),.lm-ultra .current+*+.lyric-line{opacity:.6}
+.lm-ultra .sheet{animation:ultra-sheet2 .68s var(--s2)}
+@keyframes ultra-sheet2{0%{transform:translateY(72px) scale(.97);opacity:0;backdrop-filter:blur(0)}62%{transform:translateY(-7px) scale(1.005);opacity:1}100%{transform:none;opacity:1;backdrop-filter:blur(18px) saturate(1.45)}}
+.lm-ultra .update-toast{transition:opacity .35s,transform .65s var(--s2),backdrop-filter .65s;backdrop-filter:blur(2px) saturate(1.05)}
+.lm-ultra .update-toast.visible{backdrop-filter:blur(28px) saturate(1.55)}
+.lm-ultra-lowfps :is(.mini,.capsule,.sheet){backdrop-filter:blur(8px) saturate(1.1)!important}
+.lm-ultra-lowfps .orb{animation:drift 24s ease-in-out infinite alternate;translate:none}
+.lm-ultra-lowfps .ambient:after{display:none}
+.lm-ultra-lowfps :is(.lyric-line.current,.main>.heading,.main>.settings-card,.main>.grid){animation:none}
+.lm-ultra-lowfps :is(.large-art,.tile-art){box-shadow:0 14px 30px #0008}
+.lm-ultra-lowfps .sheet{animation-duration:.35s}
 /* FPS guard: low menu FPS trims stagger + moving blur + shimmer */
 .lm-ultra-lowfps .ultra-in{animation-duration:.3s;animation-delay:calc(var(--ui,0)*10ms)}
 .lm-ultra-lowfps .update-toast.visible{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}

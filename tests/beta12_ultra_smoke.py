@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Beta12 Ultra Mentok + letterbox lyrics smoke."""
+import pathlib
+root = pathlib.Path(__file__).resolve().parent.parent
+web = (root / "webui/index.html").read_text(encoding="utf-8")
+assert int((root / "BETA_ITERATION").read_text().strip()) == 12
+assert "Beta12" in (root / "levimod.json").read_text(encoding="utf-8")
+# Ultra gating in webui
+assert "lm-ultra" in web and "globalVisualQuality" in web
+# Letterbox: no solid black bars, bottom subtitle helpers present
+cine = (root / "src/LyraCinematic.cpp").read_text(encoding="utf-8")
+assert "0xff000000" not in cine, "solid black letterbox bars must be gone"
+assert (root / "src/LetterboxLyrics.hpp").exists()
+assert (root / "src/UltraVisuals.hpp").exists()
+assert (root / "tests/letterbox_lyrics_smoke.cpp").exists()
+assert (root / "tests/ultra_visuals_smoke.cpp").exists()
+# Budget guard
+assert len(web.encode("utf-8")) < 292000, "webui over 292000 budget"
+assert "<292000" in (root / "tests/SettingsSliderSmoke.js").read_text(encoding="utf-8")
+print("beta12_ultra_smoke OK")

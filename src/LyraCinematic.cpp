@@ -11,6 +11,7 @@
 #include "CosmosDirector.hpp"
 #include "LyraCinematic.hpp"
 #include "CinematicTypography.hpp"
+#include "LetterboxLyrics.hpp"
 #include <pl/memory/Hook.hpp>
 #include <android/log.h>
 #include <link.h>
@@ -1232,7 +1233,12 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                     int previous=-1,previousBars=-1,previousTrack=-1;uint64_t previousTrackRevision=0;float oldW=0,oldH=0;
                     uint64_t previousRevision=0;bool previousFresh=false;std::array<int,4> previousSettings{};
                     float barFactor=1.f;uint64_t barAt=0;lyra_cine_type::Director barDirector;
-                    lyra_camera::LetterCue cachedLetter;lyra_camera::TrackCard cachedTrack;int previousTrackStyle=-1,previousTrackCover=-1,previousTrackAmbient=-1;
+                    lyra_camera::TrackCard cachedTrack;int previousTrackStyle=-1,previousTrackCover=-1,previousTrackAmbient=-1;
+                    // Letterbox lyric animation state: identity (line/line2/reading)
+                    // changes drive enter/exit; karaoke sung-prefix updates do not.
+                    lyra_camera::LetterCue displayedLetter,exitingLetter;bool hasExiting=false;
+                    uint64_t seenRevision=0,enterAt=0,exitAt=0,titleAt=0;int previousPulse=-1;bool previousUltra=false,previousTitle=false;
+                    std::string retainedTitle;float retainedTitleWidth=1.f;
                     std::array<uint32_t,3> cardPalette{},paletteFrom{},paletteTarget{};float paletteMs=400.f;bool paletteReady=false;
                     while(runtime.load()){
                         const auto size=pl::modmenu::getHudSurfaceSize();
@@ -1254,72 +1260,153 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             else if(paletteTarget!=cachedTrack.palette){paletteFrom=cardPalette;paletteTarget=cachedTrack.palette;paletteMs=0.f;}
                         }
                         const auto oldPalette=cardPalette;
-                        if(cardAlpha>0&&paletteReady&&paletteMs<400.f){
+                        if(paletteReady&&paletteMs<400.f){ // keep blending after the card so the bar tint settles
                             paletteMs=std::min(400.f,paletteMs+barDt);const float t=paletteMs/400.f;
                             for(size_t i=0;i<cardPalette.size();++i)cardPalette[i]=lyra_cine_adaptive::blendRgb(paletteFrom[i],paletteTarget[i],t*t*(3.f-2.f*t));
                         }
-                        const bool lyrics=bars>=8&&cineLetterLyrics.load()&&barCue.hudLyrics&&live&&cardAlpha<96;
+                        // Ultra = globalVisualQuality==4, published to this TU via
+                        // setVisualBudget(globalVisualQuality, pressure) in LeviMusic.
+                        const bool ultra=cameraQuality.load()==4;
+                        if(cardAlpha>0&&!cachedTrack.title.empty()){retainedTitle=cachedTrack.title;retainedTitleWidth=cachedTrack.titleWidth;}
+                        if(cardAlpha==0&&previousTrack>0&&!retainedTitle.empty())titleAt=now;
+                        const bool lyricsGate=bars>=8&&cineLetterLyrics.load()&&live&&cardAlpha<96;
                         const bool wasLyrics=letterboxVisible.load();
                         const auto revision=letterRevision.load();
-                        const bool cueFresh=lyrics&&fresh(letterStamp.load(),now,750)&&playingMusic.load();
+                        const bool cueFresh=lyricsGate&&barCue.hudLyrics&&fresh(letterStamp.load(),now,750)&&playingMusic.load();
+                        const auto hasText=[](const lyra_camera::LetterCue& c){return !c.line.empty()||!c.line2.empty()||!c.reading.empty();};
+                        if(revision!=seenRevision){
+                            seenRevision=revision;lyra_camera::LetterCue incoming;
+                            {std::lock_guard lock(cueMutex);incoming=letterCue;}
+                            const auto identity=[](const lyra_camera::LetterCue& c){return c.line+'\x1f'+c.line2+'\x1f'+c.reading;};
+                            if(identity(incoming)!=identity(displayedLetter)){
+                                if(hasText(displayedLetter)){exitingLetter=displayedLetter;hasExiting=true;exitAt=now;}
+                                displayedLetter=std::move(incoming);enterAt=now;
+                            }else displayedLetter=std::move(incoming);
+                        }
+                        if(!cueFresh&&hasText(displayedLetter)&&!fresh(letterStamp.load(),now,750)){
+                            exitingLetter=displayedLetter;hasExiting=true;exitAt=now;displayedLetter={};
+                        }
+                        if(hasExiting&&now>=exitAt&&float(now-exitAt)>=lyra_letterbox::ExitMs){hasExiting=false;exitingLetter={};}
+                        const bool drawCurrent=cueFresh&&hasText(displayedLetter);
+                        const bool drawExiting=hasExiting&&lyricsGate;
+                        const bool lyrics=drawCurrent||drawExiting;
+                        const float pulse=barCue.audioValid?std::clamp(barCue.onset,0.f,1.f):0.f;
+                        const int pulseBucket=drawCurrent&&cineLetterKaraoke.load()&&displayedLetter.timed?int(pulse*12.f):-1;
+                        const bool titleVisible=titleAt&&bars>=18&&live&&cardAlpha==0&&!retainedTitle.empty()&&now>=titleAt&&lyra_letterbox::titleAlpha(float(now-titleAt))>0.f;
+                        const bool animating=(drawCurrent&&lyra_letterbox::animating(float(now-enterAt),lyra_letterbox::EnterMs))||drawExiting||titleVisible;
                         const std::array<int,4> settings{cineLetterSize.load(),cineLetterRoman.load(),cineLetterKaraoke.load(),cineLetterOpacity.load()};
-                        if(cardAlpha!=previousTrack||oldPalette!=cardPalette||(cardAlpha&&(cardRevision!=previousTrackRevision||cardStyle!=previousTrackStyle||cardCover!=previousTrackCover||cardAmbient!=previousTrackAmbient))||alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics!=wasLyrics||(lyrics&&(revision!=previousRevision||cueFresh!=previousFresh||settings!=previousSettings))){
-                            std::array<pl::modmenu::DrawCommand,20> commands{};
+                        if(cardAlpha!=previousTrack||oldPalette!=cardPalette||(cardAlpha&&(cardRevision!=previousTrackRevision||cardStyle!=previousTrackStyle||cardCover!=previousTrackCover||cardAmbient!=previousTrackAmbient))||alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics!=wasLyrics||animating||titleVisible!=previousTitle||pulseBucket!=previousPulse||ultra!=previousUltra||(lyrics&&(revision!=previousRevision||cueFresh!=previousFresh||settings!=previousSettings))){
+                            // Worst case: gradient bars 2*(1+10) + two lyric stacks
+                            // (shadow/base/glow/edge per line) + title + fade + card.
+                            std::array<pl::modmenu::DrawCommand,80> commands{};
                             size_t n=0;bool hasInk=false;
                             auto rect=[&](float y,float height,uint32_t color){
+                                if(n>=commands.size()||height<=0.f)return;
                                 auto& command=commands[n++];command.type=pl::modmenu::DrawCommandType::RectFilled;
-                                command.y=y;command.w=size.width;command.h=height;command.color=color;
+                                command.x=0;command.y=y;command.w=size.width;command.h=height;command.color=color;
                             };
-                            if(bars>0){rect(0,float(bars),0xff000000u);rect(size.height-float(bars),float(bars),0xff000000u);}
-                            if(lyrics&&cueFresh){
-                                if(revision!=previousRevision||!previousFresh){std::lock_guard lock(cueMutex);cachedLetter=letterCue;}
-                                const auto& cue=cachedLetter;
-                                const float opacity=std::clamp(cue.alpha,0.f,1.f)*cineLetterOpacity.load()*.01f*lyra_cine_adaptive::lyricHandoff(cardAlpha);
-                                hasInk=opacity>.025f&&(!cue.line.empty()||!cue.line2.empty()||!cue.reading.empty());
-                                auto label=[&](const std::string& value,float width,float fs,float x,float y,uint32_t rgb){if(value.empty()||width<=0||n>=commands.size())return;auto& c=commands[n++];c.type=pl::modmenu::DrawCommandType::Text;c.x=x;c.y=y;c.size=fs;c.text=value;c.color=(uint32_t(opacity*255.f)<<24)|rgb;};
-                                const bool split=!cue.line2.empty();
-                                const float font=std::min({float(bars)*(split?.39f:.70f)*cineLetterSize.load()*.01f,float(bars)*(split?.43f:.82f),size.width*.90f/std::max({.1f,cue.width,cue.width2})});
-                                const float y=(float(bars)+font*.65f)*.5f;
-                                const bool karaoke=cineLetterKaraoke.load()&&cue.timed;
-                                auto line=[&](const std::string& value,const std::string& sung,float w,float sw,float baseline){
-                                    const float x=(size.width-w*font)*.5f;
-                                    label(value,w,font,x,baseline,karaoke?0xCCCCD8u:0xFFFFFFu);
-                                    if(karaoke)label(sung,sw,font,x,baseline,0xFFFFFFu);
+                            auto label=[&](const std::string& value,float width,float fs,float x,float y,uint32_t rgb,float a){
+                                if(value.empty()||width<=0||fs<=0||a<=.004f||n>=commands.size())return;
+                                auto& c=commands[n++];c.type=pl::modmenu::DrawCommandType::Text;c.x=x;c.y=y;c.size=fs;c.text=value;
+                                c.color=(uint32_t(std::clamp(a,0.f,1.f)*255.f)<<24)|rgb;
+                            };
+                            if(bars>0){
+                                // Album-tinted near-black core + stepped gradient feather
+                                // into the scene instead of a hard solid black edge.
+                                const uint32_t tint=lyra_letterbox::tintedBarRgb(cardPalette[0],ultra);
+                                const auto profile=lyra_letterbox::barProfile(float(bars),ultra);
+                                auto bar=[&](bool top){
+                                    rect(top?0.f:size.height-profile.solid,profile.solid,(uint32_t(profile.coreAlpha*255.f)<<24)|tint);
+                                    for(int i=0;i<profile.steps;++i){
+                                        const auto slice=lyra_letterbox::barSlice(profile,i);
+                                        if(slice.alpha<=.004f)continue;
+                                        rect(top?slice.fromEdge:size.height-slice.fromEdge-slice.height,slice.height,(uint32_t(slice.alpha*255.f)<<24)|tint);
+                                    }
                                 };
-                                line(cue.line,cue.sung,cue.width,cue.sungWidth,y-(split?font*.57f:0.f));
-                                if(split)line(cue.line2,cue.sung2,cue.width2,cue.sungWidth2,y+font*.57f);
-                                const float rf=std::min({font*cineLetterRoman.load()*.01f,float(bars)*.60f,size.width*.90f/std::max(.1f,cue.readingWidth)});
-                                label(cue.reading,cue.readingWidth,rf,(size.width-cue.readingWidth*rf)*.5f,size.height-float(bars)*.5f+rf*.325f,0xDDDDDDu);
+                                bar(true);bar(false);
                             }
+                            if(titleVisible){
+                                // Top bar stays clean except a small title briefly
+                                // after a track-change card (only if one was seen).
+                                const float tf=lyra_letterbox::titleFont(float(bars),size.height,retainedTitleWidth);
+                                const float a=lyra_letterbox::titleAlpha(float(now-titleAt))*.85f;
+                                const float x=size.height*.028f,y=float(bars)*.5f+tf*.325f;
+                                label(retainedTitle,retainedTitleWidth,tf,x+tf*.045f,y+tf*.055f,0x000000u,a*.55f);
+                                label(retainedTitle,retainedTitleWidth,tf,x,y,0xE8EAF2u,a);
+                            }
+                            auto drawCue=[&](const lyra_camera::LetterCue& cue,float animAlpha,float rise01){
+                                // Publisher alpha already fades line ends; lift its
+                                // mid-range so it does not double-dim the enter anim.
+                                const float base=std::pow(std::clamp(cue.alpha,0.f,1.f),.65f);
+                                const float opacity=base*cineLetterOpacity.load()*.01f*lyra_cine_adaptive::lyricHandoff(cardAlpha)*animAlpha;
+                                if(opacity<=.004f)return;
+                                hasInk=hasInk||opacity>.025f;
+                                lyra_letterbox::LayoutInput li;
+                                li.width=size.width;li.height=size.height;li.bars=float(bars);li.ultra=ultra;
+                                li.split=!cue.line2.empty();li.reading=!cue.reading.empty();
+                                li.letterSize=cineLetterSize.load();li.romanSize=cineLetterRoman.load();
+                                li.lineWidth=cue.width;li.line2Width=cue.width2;li.readingWidth=cue.readingWidth;
+                                const auto lay=lyra_letterbox::layout(li);
+                                if(lay.font<=0.f)return;
+                                const float rise=rise01*lay.font*.38f;
+                                const bool karaoke=cineLetterKaraoke.load()&&cue.timed;
+                                const uint32_t accent=lyra_letterbox::accentRgb(cardPalette[2],pulse,ultra);
+                                auto line=[&](const std::string& value,const std::string& sung,float w,float sw,float baseline){
+                                    const float x=(size.width-w*lay.font)*.5f,y=baseline+rise;
+                                    label(value,w,lay.font,x+lay.font*.045f,y+lay.font*.055f,0x000000u,opacity*.55f); // shadow
+                                    if(!karaoke){label(value,w,lay.font,x,y,0xFFFFFFu,opacity);return;}
+                                    label(value,w,lay.font,x,y,0xAEB4C2u,opacity*.62f); // unsung, softer
+                                    if(sung.empty())return;
+                                    const float glowA=opacity*(ultra?.30f:.20f)*(1.f+pulse*(ultra?1.1f:.45f));
+                                    const float g=lay.font*.035f;
+                                    label(sung,sw,lay.font,x-g,y,accent,glowA);
+                                    label(sung,sw,lay.font,x+g,y,accent,glowA);
+                                    if(ultra){label(sung,sw,lay.font,x,y-g,accent,glowA*.8f);label(sung,sw,lay.font,x,y+g,accent,glowA*.8f);}
+                                    label(sung,sw,lay.font,x+lay.font*.022f,y,accent,opacity*.38f); // softened leading edge
+                                    label(sung,sw,lay.font,x,y,accent,opacity);
+                                };
+                                // Main lyric in the bottom bar, romanization beneath it.
+                                line(cue.line,cue.sung,cue.width,cue.sungWidth,lay.lineY);
+                                if(li.split)line(cue.line2,cue.sung2,cue.width2,cue.sungWidth2,lay.line2Y);
+                                if(li.reading){
+                                    const float x=(size.width-cue.readingWidth*lay.romanFont)*.5f,y=lay.romanY+rise;
+                                    label(cue.reading,cue.readingWidth,lay.romanFont,x+lay.romanFont*.045f,y+lay.romanFont*.055f,0x000000u,opacity*.5f);
+                                    label(cue.reading,cue.readingWidth,lay.romanFont,x,y,0xC9CEDAu,opacity*.78f);
+                                }
+                            };
+                            if(drawExiting){const auto a=lyra_letterbox::exitAnim(float(now-exitAt));drawCue(exitingLetter,a.alpha,a.rise);}
+                            if(drawCurrent){const auto a=lyra_letterbox::enterAnim(float(now-enterAt));drawCue(displayedLetter,a.alpha,a.rise);}
                             if(alpha>0)rect(0,size.height,uint32_t(alpha)<<24);
                             if(cardAlpha>0){
                                 const auto& card=cachedTrack;
                                 const auto dark=[&](uint32_t rgb,float gain){const float k=cardStyle==2?0.f:gain*cardAmbient*.01f;return (uint32_t(cardAlpha)<<24)|(uint32_t(8+((rgb>>16)&255)*k)<<16)|(uint32_t(9+((rgb>>8)&255)*k)<<8)|uint32_t(13+(rgb&255)*k);};
                                 rect(0,size.height,dark(cardPalette[0],.38f));
                                 // Soft layered ambient bands use only proven draw commands.
-                                for(int i=0;i<(cardStyle==2?0:4);++i){auto& b=commands[n++];b.type=pl::modmenu::DrawCommandType::RectFilled;b.x=0;b.y=size.height*(.45f+.14f*i);b.w=size.width;b.h=size.height*.55f;b.color=(uint32_t(cardAlpha*(.08f+.035f*i))<<24)|(dark(cardPalette[1],.35f)&0xffffffu);}
+                                for(int i=0;i<(cardStyle==2?0:4)&&n<commands.size();++i){auto& b=commands[n++];b.type=pl::modmenu::DrawCommandType::RectFilled;b.x=0;b.y=size.height*(.45f+.14f*i);b.w=size.width;b.h=size.height*.55f;b.color=(uint32_t(cardAlpha*(.08f+.035f*i))<<24)|(dark(cardPalette[1],.35f)&0xffffffu);}
                                 const float envelope=float(cardAlpha)/255.f;
                                 const float zoom=cardStyle==2?1.f:(cardStyle==1?.90f+.10f*envelope:.96f+.04f*envelope);
                                 const auto layout=lyra_cine_smart::cardLayout(size.width,size.height,cardCover,zoom,envelope);
                                 const float side=layout.side,y=layout.y;
-                                auto& backing=commands[n++];backing.type=pl::modmenu::DrawCommandType::RectFilled;backing.x=(size.width-side)*.5f-3;backing.y=y-3;backing.w=side+6;backing.h=side+6;backing.x3=side*.09f;backing.color=dark(cardPalette[2],.65f);
-                                auto& image=commands[n++];image.type=pl::modmenu::DrawCommandType::Image;image.imageId=card.image.empty()?"levimusic.icon.disc-3":card.image;image.x=(size.width-side)*.5f;image.y=y;image.w=side;image.h=side;image.color=(uint32_t(cardAlpha)<<24)|0xffffffu;
-                                auto label=[&](const std::string& value,float width,float scale,float baseline,uint32_t rgb){if(value.empty())return;auto& t=commands[n++];t.type=pl::modmenu::DrawCommandType::Text;t.size=std::min(size.height*scale,size.width*.82f/std::max(1.f,width));t.x=(size.width-width*t.size)*.5f;t.y=baseline;t.text=value;t.color=(uint32_t(cardAlpha)<<24)|rgb;};
-                                label(card.title,card.titleWidth,.047f,layout.titleY,0xffffffu);
-                                label(card.artist,card.artistWidth,.033f,layout.artistY,0xccccddu);
+                                if(n<commands.size()){auto& backing=commands[n++];backing.type=pl::modmenu::DrawCommandType::RectFilled;backing.x=(size.width-side)*.5f-3;backing.y=y-3;backing.w=side+6;backing.h=side+6;backing.x3=side*.09f;backing.color=dark(cardPalette[2],.65f);}
+                                if(n<commands.size()){auto& image=commands[n++];image.type=pl::modmenu::DrawCommandType::Image;image.imageId=card.image.empty()?"levimusic.icon.disc-3":card.image;image.x=(size.width-side)*.5f;image.y=y;image.w=side;image.h=side;image.color=(uint32_t(cardAlpha)<<24)|0xffffffu;}
+                                auto cardLabel=[&](const std::string& value,float width,float scale,float baseline,uint32_t rgb){if(value.empty()||n>=commands.size())return;auto& t=commands[n++];t.type=pl::modmenu::DrawCommandType::Text;t.size=std::min(size.height*scale,size.width*.82f/std::max(1.f,width));t.x=(size.width-width*t.size)*.5f;t.y=baseline;t.text=value;t.color=(uint32_t(cardAlpha)<<24)|rgb;};
+                                cardLabel(card.title,card.titleWidth,.047f,layout.titleY,0xffffffu);
+                                cardLabel(card.artist,card.artistWidth,.033f,layout.artistY,0xccccddu);
                             }
                             if(!cardAlpha&&previousTrack>0){
-                                cachedTrack={};paletteReady=false;
-                                // Release finished metadata only if the same revision is still current.
-                                // Keep readiness timing for the director until the next track/session.
+                                cachedTrack={};
+                                // Palette/title are retained for the letterbox tint and
+                                // top-bar title; release finished card metadata only if
+                                // the same revision is still current. Keep readiness
+                                // timing for the director until the next track/session.
                                 std::lock_guard lock(trackMutex);
                                 if(trackRevision.load()==cardRevision&&transitionAlpha(now)<=0.f&&(trackReady.load()||!trackStart.load()||now>=trackDeadline.load()))trackCard={};
                             }
-                            if(!cueFresh&&previousFresh)cachedLetter={};
                             previousTrack=cardAlpha;previousTrackRevision=cardRevision;previousTrackStyle=cardStyle;previousTrackCover=cardCover;previousTrackAmbient=cardAmbient;
                             pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(commands.data(),n));
                             previous=alpha;previousBars=bars;oldW=size.width;oldH=size.height;
                             previousRevision=revision;previousFresh=cueFresh;previousSettings=settings;letterboxVisible=lyrics;letterboxInk=hasInk;
+                            previousPulse=pulseBucket;previousUltra=ultra;previousTitle=titleVisible;
                         }
                         std::this_thread::sleep_for(std::chrono::milliseconds(armed.load()?(live?25:50):200));
                     }
