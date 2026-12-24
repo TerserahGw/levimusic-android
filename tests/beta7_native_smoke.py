@@ -17,7 +17,7 @@ assert "basis.forward.z<-3.f" in world
 assert "fadeStep(env" in world and "intensitySmooth" in world
 # Prefetch earlier; crossfade prefetches even without smartPrefetch.
 assert "dur-pos<=90000" in levi and "(smartPrefetch_||crossfade_)" in levi
-# Equal-power sleep fade; per-env seeds via try_emplace loop.
-assert "equalPowerOut(t)" in levi and "defaultFor(e,f)" in levi
+# Equal-power sleep fade (Beta10: smootherstep-shaped); per-env seeds.
+assert "equalPowerOut(smoother(t))" in levi and "defaultFor(e,f)" in levi
 assert "envDefaults" in newenv
 print("beta7 native smoke ok")

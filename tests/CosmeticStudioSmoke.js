@@ -62,20 +62,20 @@ assert(!html.includes('presetNames.forEach')&&!html.includes("type:'presets'"),'
 assert(html.includes("panel.appendChild(envControl('ambientComposition'))"),'preset dropdown must remain in the right panel');
 assert(html.includes('allSettings.set("ambientComposition"'),'ambientComposition descriptor must remain');
 
-// Beta6: six new environment effects with full 7-key settings each.
-for(const name of ['Sakura Grove','Ocean Depths','Ember Volcano','Crystal Cave','Snowfall','Rainstorm']){
+// Beta6 six + Beta10 three new environment effects, full 7-key settings each.
+for(const name of ['Sakura Grove','Ocean Depths','Ember Volcano','Crystal Cave','Snowfall','Rainstorm','Deep Dark Sculk','End Void','Mangrove Fireflies']){
   assert(html.includes(name),'missing new environment visual: '+name);
 }
 {
   const vm=require('vm'),allSettings=new Map(),environmentCatalog=[];
   const data=html.split('\n').find(v=>v.startsWith('var newEnvs='));
-  const rows=html.split('\n').slice(html.split('\n').indexOf(data),html.split('\n').indexOf(data)+7).join('\n');
+  const rows=html.split('\n').slice(html.split('\n').indexOf(data),html.split('\n').indexOf(data)+10).join('\n');
   const cat=html.split('\n').find(v=>v.includes('environmentCatalog.push({id:e[0]'));
   const set=html.split('\n').find(v=>v.includes('allSettings.set(r[0],r)'));
   assert(data&&cat&&set,'newEnvs data/catalog/settings generation missing');
   vm.runInNewContext(rows+'\n'+cat+'\n'+set,{allSettings,environmentCatalog});
-  assert.strictEqual(environmentCatalog.length,6);
-  assert.strictEqual(allSettings.size,42);
+  assert.strictEqual(environmentCatalog.length,9);
+  assert.strictEqual(allSettings.size,63);
   for(const k of allSettings.keys())assert(html.includes(k),'key string missing from html: '+k);
   for(const item of environmentCatalog){
     assert.strictEqual(item.keys.length,7,item.id);
@@ -94,15 +94,16 @@ for(const name of ['Sakura Grove','Ocean Depths','Ember Volcano','Crystal Cave',
   assert.deepStrictEqual(spec('envSnowSpeed').slice(1,3),['Wind',100]);
   assert.deepStrictEqual(spec('envRainSpeed').slice(1,3),['Lightning frequency',100]);
   assert.deepStrictEqual(Array.from(spec('envSakuraColor')[3]),['Pink','White','Coral','Violet','Gold','Mint']);
-  for(const pre of ['envSakura','envOcean','envEmber','envCrystal','envSnow','envRain']){
+  for(const pre of ['envSakura','envOcean','envEmber','envCrystal','envSnow','envRain','envSculk','envVoid','envFirefly']){
     assert.strictEqual(spec(pre+'Color')[3].length,6,pre+'Color options');
     assert.strictEqual(spec(pre+'Extra')[2],true,pre+'Extra default');
     assert.strictEqual(spec(pre+'Reactive')[2],true,pre+'Reactive default');
   }
 }
-assert(html.includes('allSettings.set("ambientCaveEnv",["ambientCaveEnv","Cave environment",0,["None","Ember Volcano","Crystal Cave"]])'),'ambientCaveEnv descriptor missing');
+assert(html.includes('allSettings.set("ambientCaveEnv",["ambientCaveEnv","Cave environment",0,["None","Ember Volcano","Crystal Cave","Deep Dark Sculk"]])'),'ambientCaveEnv descriptor missing');
+assert(html.includes('allSettings.set("ambientNightEnv",["ambientNightEnv","Night surface environment",0,["None","Mangrove Fireflies"]])'),'ambientNightEnv descriptor missing');
 assert(html.includes('allSettings.set("ambientWaterEnv",["ambientWaterEnv","Underwater environment",0,["None","Ocean Depths"]])'),'ambientWaterEnv descriptor missing');
-assert(html.includes('"ambientCaveTheme","ambientWaterTheme","ambientCaveEnv","ambientWaterEnv","ambientLivingBeat"'),'cave/water env must be in Ambient Environment group');
+assert(html.includes('"ambientCaveTheme","ambientWaterTheme","ambientCaveEnv","ambientWaterEnv","ambientNightEnv","ambientLivingBeat"'),'cave/water env must be in Ambient Environment group');
 assert(html.includes('if(item.colors){box.style.background='),'envArt must render distinct colors for new effects');
 console.log('Beta6 studio layout + new environments passed');
 

@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta9 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta10 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta9: profiles stay (up to 3, default Aurelis User) but the experimental InnerTube Google login is removed; imported playlists can be re-synced from their source URL (importSync); Library upgrades (sort tracks, search in playlist, Recently Added, save queue as playlist, playlist covers); visual polish for Celestial Nebula, Constellations, Living Atmosphere, Ground Visualizer, Holographic Now Playing and Cinematic AFK transitions."
+  "changelog": "1.9.8 Beta10: new environments and Context Mix / Moments (see docs/1.9.8-BETA10.md); download queue can be reordered (pending tracks show title/cover, active download untouched); sleep timer gains end-of-playlist and a smoother 30s fade; Classic UI parity for Context Mix, import sync, weekly recap and Moments; diagnostics include active context and moments count; generic lyra198-beta CI workflow reads BETA_ITERATION dynamically."
 }
