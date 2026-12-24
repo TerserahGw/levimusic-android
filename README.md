@@ -16,15 +16,15 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.7 Stable — Environment Studio
+## 1.9.8 Stable
 
-- **Environment Visual Studio:** Aurora, Nebula, Meteors, Constellations, Halo, Stream, atmosphere particles, Musical Trails, Ground Visualizer and Holographic Now Playing are organized in the Cosmetic menu with independent scrolling, search/filtering and lightweight 2D previews.
-- **Aurora control:** Aurora now has its own on/off toggle while preserving Classic/Realistic mode and the user's existing visual settings.
-- **Modern UI refinement:** Environment Studio follows Ambient, Frosted Glass and Light Glass styling; Light Glass adds interactive lighting only to relevant controls and cards.
-- **UI stability:** hardened Modern UI startup, update-checker state and WebView diagnostics; removed obsolete Cosmetic UI styling and reduced the Modern UI bundle.
-- **Performance & migration:** existing settings are preserved, visual defaults remain compatible, and off-screen/low-quality UI paths avoid unnecessary glass work.
+- **Local Profiles:** up to three separate libraries, histories, and recommendations, switchable from Library and Settings.
+- **Context Mix & Moments:** mixes learned from caves, underwater, gliding, open sky, and night, plus capture cards and listening recaps.
+- **Nine new Environments:** Sakura Grove, Ocean Depths, Ember Volcano, Crystal Cave, Snowfall, Rainstorm, Deep Dark Sculk, End Void, and Mangrove Fireflies.
+- **Cinematic AFK View:** solid letterbox bars that breathe with the song while lyric size stays fixed, with a duration bar.
+- **Performance & playback:** faster loading across all quality levels; search, playback, and playlist import run through the embedded engine with automatic retry.
 
-[1.9.7 changelog](release-notes/v1.9.7.md)
+[1.9.8 changelog](release-notes/v1.9.8.md)
 
 ## Installation
 
@@ -39,7 +39,7 @@ Do not install both packages at once. No Bridge APK or pairing is required. Back
 | Requirement | Supported |
 | --- | --- |
 | Platform | Android ARM64 (arm64-v8a) |
-| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.7 Stable) |
+| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.8 Stable) |
 | Cinematic AFK View | Exact 1.26.70.3 and 1.26.71.1 profiles; experimental |
 
 Native visual features depend on the matching Minecraft binary. Modified or unsupported builds may fall back to reduced functionality. Modern UI availability depends on the native profile and device tier. On supported builds, its default is selected adaptively; Classic remains available as a setting and as a fallback if WebView cannot open. Online playback and lyric availability depend on the source.

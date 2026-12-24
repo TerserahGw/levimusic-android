@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[1]
 native = (root / "src/LeviMusic.cpp").read_text()
 web = (root / "webui/index.html").read_text()
 
-assert int((root / "BETA_ITERATION").read_text().strip()) >= 10  # Beta11+ keeps Beta10 features
+assert int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 10  # Beta11+ keeps Beta10 features
 assert "Beta10" in (root / "docs/1.9.8-BETA10.md").read_text()
 assert (root / "docs/1.9.8-BETA10.md").exists()
 

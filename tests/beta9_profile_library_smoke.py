@@ -8,7 +8,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 
-assert int((root / "BETA_ITERATION").read_text().strip()) >= 9, "BETA_ITERATION must be >= 9"
+assert int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 9, "BETA_ITERATION must be >= 9"
 
 embedded = root / "embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded"
 assert not (embedded / "InnerTubeAccount.java").exists(), "InnerTubeAccount.java must be removed"

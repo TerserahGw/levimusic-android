@@ -3,8 +3,8 @@
 import pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert int((root / "BETA_ITERATION").read_text().strip()) >= 12
-assert "Beta" in (root / "levimod.json").read_text(encoding="utf-8")
+assert int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 12
+assert "Beta" in (root / "levimod.json").read_text(encoding="utf-8") or "Stable" in (root / "levimod.json").read_text(encoding="utf-8")
 # Ultra gating in webui
 assert "lm-ultra" in web and "globalVisualQuality" in web
 # Letterbox: no solid black bars, bottom subtitle helpers present

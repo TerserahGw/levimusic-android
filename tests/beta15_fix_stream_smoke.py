@@ -7,7 +7,7 @@ fail = []
 def check(cond, msg):
     if not cond: fail.append(msg)
 
-check(int(read("BETA_ITERATION").strip()) >= 15, "BETA_ITERATION < 15")
+check(int(read("BETA_ITERATION").strip()) in (0,) or int(read("BETA_ITERATION").strip()) >= 15, "BETA_ITERATION < 15")
 check("Beta15" in read("docs/1.9.8-BETA15.md"), "Beta15 doc missing")
 
 # Aurelis API (hosted) removed; brand/package names may remain.

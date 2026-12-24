@@ -13,8 +13,8 @@ fail = []
 def check(cond, msg):
     if not cond: fail.append(msg)
 
-check(int(read("BETA_ITERATION").strip()) >= 16, "BETA_ITERATION < 16")
-check("Beta16" in read("levimod.json"), "levimod not Beta16")
+check(int(read("BETA_ITERATION").strip()) in (0,) or int(read("BETA_ITERATION").strip()) >= 16, "BETA_ITERATION < 16")
+check("Beta16" in read("levimod.json") or "Stable" in read("levimod.json"), "levimod not Beta16/Stable")
 check((root / "docs/1.9.8-BETA16.md").exists(), "Beta16 doc missing")
 
 # Aurelis API stays removed.

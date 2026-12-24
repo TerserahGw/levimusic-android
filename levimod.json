@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta16 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Stable — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta16 hotfix: embedded search resilience (both InnerTube and NewPipe tried, cooldown reset on explicit query, direct/typed alternates, real errors surfaced; Aurelis API stays removed), native stream timeouts above Java resolve/prepare deadlines, empty stream replies never cached, join-prefetch cache recheck, async re-resolve retry, stale discovery no longer leaves search busy. See docs/1.9.8-BETA16.md."
+  "changelog": "1.9.8 Stable: local profiles, Context Mix, nine new environments, Moments and listening recaps, reworked Cinematic AFK letterbox, improved Ultra visuals, faster loading across all quality levels, hosted Aurelis API removed in favor of the embedded engine with automatic retry. See release-notes/v1.9.8.md."
 }

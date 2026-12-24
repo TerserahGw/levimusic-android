@@ -3,7 +3,7 @@
 import pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert int((root / "BETA_ITERATION").read_text().strip()) >= 13
+assert int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 13
 # Beta14: levimod label moves on; letterbox rules below still hold
 cine = (root / "src/LyraCinematic.cpp").read_text(encoding="utf-8")
 layout = (root / "src/LetterboxLayout.hpp").read_text(encoding="utf-8")
