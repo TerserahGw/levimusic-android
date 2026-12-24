@@ -9,7 +9,7 @@ block = source[start:end]
 keys = re.findall(r'\.config\("([^"]+)"', block)
 assert len(keys) == len(set(keys)), "Duplicate launcher config key"
 assert len(keys) <= 128, f"Preloader rejects {len(keys)} configs (limit 128)"
-assert len(keys) == 110, f"Expected Embedded-only registration; got {len(keys)}"
+assert len(keys) == 108, f"Expected Embedded-only registration; got {len(keys)}"
 assert "native26703Stage" not in keys
 assert 'savedSettings_.erase("native26703Stage")' in source
 assert 'if(k=="native26703Stage")return;' in source
@@ -211,7 +211,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 413 and len(dict(ordinary)) == len(ordinary)
+assert len(ordinary) == 412 and len(dict(ordinary)) == len(ordinary)
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
@@ -222,7 +222,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 413 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 412 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}
