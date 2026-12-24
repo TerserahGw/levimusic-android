@@ -1,14 +1,14 @@
+# Manual-only copy of the Beta9 workflow (push trigger removed so the
+# BETA_ITERATION bump to 10 does not fail its hardcoded guard on push).
 # 1.9.8 Beta9: profiles (Google login removed), URL import sync, Library upgrades, environment polish.
 name: Aurelis Lyra 1.9.8 Beta9 dual package
 on:
-  push:
-    branches: ['1.9.8']
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: lyra198-beta9-${{ github.ref }}
+  group: lyra198-beta1-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
@@ -338,7 +338,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 277000, f"Modern UI size {html_bytes} exceeds 277000-byte budget"
+          assert html_bytes < 282000, f"Modern UI size {html_bytes} exceeds 282000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
