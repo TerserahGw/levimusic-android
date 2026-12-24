@@ -51,8 +51,8 @@ for(const k of ['Nebula','Meteor','Constellation','Halo','Stream']){assert.deepS
 const cameraNames=['Cinematic AFK','Camera Movement','Music Reactivity','Smart Shot Director','Cinematic Lyrics','Transitions & Bars','Stabilization'];
 const native=fs.readFileSync('src/LeviMusic.cpp','utf8');
 const cameraRows=Array.from(native.matchAll(/\{"(cine\w+)","[^"]+",(\d+),-?\d+,-?\d+,(?:true|false)\}/g));
-assert.strictEqual(cameraRows.length,71);
-assert.strictEqual(new Set(cameraRows.map(m=>m[1])).size,71);
+assert.strictEqual(cameraRows.length,73); // Beta13: +cineLetterDuration +cineBarBreath (71->73)
+assert.strictEqual(new Set(cameraRows.map(m=>m[1])).size,73);
 for(const [i,name] of cameraNames.entries()){
   const line=html.split('\n').find(v=>v.startsWith('["'+name+'",'));
   assert(line,name);

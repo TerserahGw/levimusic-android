@@ -204,6 +204,11 @@ std::atomic<int> cineLetterSize{100};
 std::atomic<int> cineLetterRoman{75};
 std::atomic<int> cineLetterKaraoke{1};
 std::atomic<int> cineLetterOpacity{100};
+std::atomic<int> cineLetterDuration{1}; // duration bar at letterbox bottom edge
+std::atomic<int> cineBarBreath{0};      // optional tiny beat breath on bar size
+// Letterbox diagnostics (pct-points x100), written by the overlay worker,
+// read via letterboxDiagnostics() and appended to status().
+std::atomic<int> diagBarCurrentPct{0},diagBarTargetPct{0};
 std::mutex cueMutex;lyra_cine_smart::Cue songCue;lyra_camera::LetterCue letterCue;uint64_t cueAt=0;std::atomic<uint64_t> letterStamp{0},letterRevision{0},cueEpoch{0};std::atomic<bool> letterboxVisible{false};
 std::atomic<bool> letterboxInk{false};
 // Release owned lyric text on stop/disable; invalidate each consumer's
@@ -1048,7 +1053,15 @@ void configureLog(std::string path){std::lock_guard lock(logMutex);reportPath=st
 void configureOwner(std::string id){std::lock_guard lock(lifecycleMutex);ownerModId=std::move(id);}
 void configureIdentity(bool exact){exactIdentity=exact;if(!exact){studioCancel();if(requested.exchange(false))clearCue();syncArmed();}}
 bool compatible(){return exactIdentity.load();}
-const char* status(){return available()?"Ready":cameraStatus.load();}
+const char* status(){
+ if(!available())return cameraStatus.load();
+ const int cur=diagBarCurrentPct.load(),tgt=diagBarTargetPct.load();
+ if(cur<=0)return "Ready";
+ thread_local char buf[96];
+ snprintf(buf,sizeof(buf),"Ready · letterbox %.1f%%→%.1f%%",cur*.01f,tgt*.01f);
+ return buf;
+}
+void letterboxDiagnostics(int& currentPctX100,int& targetPctX100){currentPctX100=diagBarCurrentPct.load();targetPctX100=diagBarTargetPct.load();}
 bool available(){return exactIdentity.load()&&ready.load()&&active.load();}
 bool cameraNeeded(){return requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160);}
 bool studioRequest(bool on){
@@ -1125,6 +1138,8 @@ bool set(std::string_view key,int value){
  if(key=="cineLetterRoman"){cineLetterRoman=std::clamp(value,40,100);return true;}
  if(key=="cineLetterKaraoke"){cineLetterKaraoke=std::clamp(value,0,1);return true;}
  if(key=="cineLetterOpacity"){cineLetterOpacity=std::clamp(value,20,100);return true;}
+ if(key=="cineLetterDuration"){cineLetterDuration=std::clamp(value,0,1);return true;}
+ if(key=="cineBarBreath"){cineBarBreath=std::clamp(value,0,1);return true;}
  if(key=="cineTransitionMs"){cineTransitionMs=std::clamp(value,400,5000);return true;}
  if(key=="cineDuration"){cineDuration=std::clamp(value,8,60);return true;}
  if(key=="cineMusicOnly"){cineMusicOnly=std::clamp(value,0,1);return true;}
@@ -1198,6 +1213,8 @@ int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&
  if(key=="cineLetterRoman")return cineLetterRoman.load();
  if(key=="cineLetterKaraoke")return cineLetterKaraoke.load();
  if(key=="cineLetterOpacity")return cineLetterOpacity.load();
+ if(key=="cineLetterDuration")return cineLetterDuration.load();
+ if(key=="cineBarBreath")return cineBarBreath.load();
  if(key=="cineTransitionMs")return cineTransitionMs.load();
  if(key=="cineDuration")return cineDuration.load();
  if(key=="cineMusicOnly")return cineMusicOnly.load();
@@ -1231,8 +1248,13 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
  if(fadeRegistered){
                 fadeWorker=std::thread([]{
                     int previous=-1,previousBars=-1,previousTrack=-1;uint64_t previousTrackRevision=0;float oldW=0,oldH=0;
-                    uint64_t previousRevision=0;bool previousFresh=false;std::array<int,4> previousSettings{};
-                    float barFactor=1.f;uint64_t barAt=0;lyra_cine_type::Director barDirector;
+                    uint64_t previousRevision=0;bool previousFresh=false;std::array<int,6> previousSettings{};
+                    // Beta13 dynamic letterbox: slow easer over a song-driven
+                    // target (LetterboxLayout.hpp). Seeded at the full base
+                    // size whenever not live, so AFK entry animates from full
+                    // bars to the dynamic target, synced with letterboxAmount.
+                    lyra_letterbox::BarEaser barEaser;uint64_t barAt=0;lyra_cine_type::Director barDirector;
+                    float breathSmooth=0.f,progressSmooth=-1.f;int previousDurationBucket=-2;
                     lyra_camera::TrackCard cachedTrack;int previousTrackStyle=-1,previousTrackCover=-1,previousTrackAmbient=-1;
                     // Letterbox lyric animation state: identity (line/line2/reading)
                     // changes drive enter/exit; karaoke sung-prefix updates do not.
@@ -1249,9 +1271,6 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const float barDt=barAt&&now>=barAt?float(std::min<uint64_t>(now-barAt,100)):0.f;barAt=now;
                         const auto barCue=live?currentCue(now):lyra_cine_smart::Cue{};
                         const auto barDirection=barDirector.update(barCue,barDt,!live);
-                        const float barTarget=live&&cineDynamicBars.load()&&cineLetterLyrics.load()&&barCue.hudLyrics?lyra_cine_type::barScale(barDirection,barCue.vocal,barCue.hudTextLoad):1.f;
-                        if(!live)barFactor=1.f;else barFactor+=(barTarget-barFactor)*(1.f-std::exp(-barDt/300.f));
-                        const int bars=live&&cineBars.load()?int(std::round(size.height*std::clamp(float(cineBarSize.load())*barFactor,3.f,15.f)*.01f*letterboxAmount.load()*.001f)):0;
                         const int cardAlpha=live?int(transitionAlpha(now)*255.f):0;
                         const auto cardRevision=trackRevision.load();const int cardStyle=cineTrackStyle.load(),cardCover=cineTrackCover.load(),cardAmbient=cineTrackAmbient.load();
                         if(cardAlpha>0&&(cardRevision!=previousTrackRevision||previousTrack<=0)){
@@ -1260,7 +1279,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             else if(paletteTarget!=cachedTrack.palette){paletteFrom=cardPalette;paletteTarget=cachedTrack.palette;paletteMs=0.f;}
                         }
                         const auto oldPalette=cardPalette;
-                        if(paletteReady&&paletteMs<400.f){ // keep blending after the card so the bar tint settles
+                        if(paletteReady&&paletteMs<400.f){ // keep blending after the card so karaoke/duration accents settle
                             paletteMs=std::min(400.f,paletteMs+barDt);const float t=paletteMs/400.f;
                             for(size_t i=0;i<cardPalette.size();++i)cardPalette[i]=lyra_cine_adaptive::blendRgb(paletteFrom[i],paletteTarget[i],t*t*(3.f-2.f*t));
                         }
@@ -1269,10 +1288,12 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const bool ultra=cameraQuality.load()==4;
                         if(cardAlpha>0&&!cachedTrack.title.empty()){retainedTitle=cachedTrack.title;retainedTitleWidth=cachedTrack.titleWidth;}
                         if(cardAlpha==0&&previousTrack>0&&!retainedTitle.empty())titleAt=now;
-                        const bool lyricsGate=bars>=8&&cineLetterLyrics.load()&&live&&cardAlpha<96;
                         const bool wasLyrics=letterboxVisible.load();
                         const auto revision=letterRevision.load();
-                        const bool cueFresh=lyricsGate&&barCue.hudLyrics&&fresh(letterStamp.load(),now,750)&&playingMusic.load();
+                        // Freshness without the bar gate: letter state must
+                        // update (and stale text exit) even while bars are
+                        // still growing/shrinking with letterboxAmount.
+                        const bool freshLetter=live&&cineLetterLyrics.load()&&barCue.hudLyrics&&fresh(letterStamp.load(),now,750)&&playingMusic.load();
                         const auto hasText=[](const lyra_camera::LetterCue& c){return !c.line.empty()||!c.line2.empty()||!c.reading.empty();};
                         if(revision!=seenRevision){
                             seenRevision=revision;lyra_camera::LetterCue incoming;
@@ -1283,21 +1304,85 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 displayedLetter=std::move(incoming);enterAt=now;
                             }else displayedLetter=std::move(incoming);
                         }
-                        if(!cueFresh&&hasText(displayedLetter)&&!fresh(letterStamp.load(),now,750)){
+                        // Long instrumental / pause: publisher sends an empty
+                        // letter (identity change above) or the stamp goes
+                        // stale -- either way the old line exits and is gone,
+                        // never stale text over narrow bars.
+                        if(!freshLetter&&hasText(displayedLetter)&&!fresh(letterStamp.load(),now,750)){
                             exitingLetter=displayedLetter;hasExiting=true;exitAt=now;displayedLetter={};
                         }
                         if(hasExiting&&now>=exitAt&&float(now-exitAt)>=lyra_letterbox::ExitMs){hasExiting=false;exitingLetter={};}
+                        const bool hasCurrent=freshLetter&&hasText(displayedLetter);
+                        // Fixed lyric layout (height + settings only) also
+                        // yields the minimum bar height that contains it.
+                        auto lyricInput=[&](const lyra_camera::LetterCue& c){
+                            lyra_letterbox::LyricInput li;
+                            li.width=size.width;li.height=size.height;
+                            li.split=!c.line2.empty();li.reading=!c.reading.empty();
+                            li.letterSize=cineLetterSize.load();li.romanSize=cineLetterRoman.load();
+                            li.lineWidth=c.width;li.line2Width=c.width2;li.readingWidth=c.readingWidth;
+                            return li;
+                        };
+                        float needPct=0.f;
+                        if(hasCurrent)needPct=std::max(needPct,lyra_letterbox::lyricLayout(lyricInput(displayedLetter)).needPx/size.height*100.f);
+                        if(hasExiting)needPct=std::max(needPct,lyra_letterbox::lyricLayout(lyricInput(exitingLetter)).needPx/size.height*100.f);
+                        // Dynamic target: instrumental/quiet narrow,
+                        // vocal/chorus wide, split+romanization slightly
+                        // wider, short single line slimmer (pure logic in
+                        // LetterboxLayout.hpp). Easer is slow + rate-capped.
+                        lyra_letterbox::BarInput barIn;
+                        barIn.basePct=float(cineBarSize.load());
+                        barIn.dynamic=cineDynamicBars.load()!=0;
+                        barIn.hasLyric=hasCurrent||hasExiting;
+                        barIn.vocal=barCue.vocal;
+                        barIn.energy=barDirection.energy;barIn.density=barDirection.density;
+                        barIn.textLoad=barCue.hudTextLoad;barIn.anticipation=barDirection.anticipation;
+                        barIn.split=hasCurrent&&!displayedLetter.line2.empty();
+                        barIn.reading=hasCurrent&&!displayedLetter.reading.empty();
+                        barIn.lineWidthEm=hasCurrent?displayedLetter.width:0.f;
+                        barIn.needPct=needPct;
+                        const float barTargetPct=lyra_letterbox::barTargetPct(barIn);
+                        const int amount=letterboxAmount.load();
+                        float barPct;
+                        // Not live, or bars fully closed (before AFK entry /
+                        // after exit): hold the easer at full base size so
+                        // entry animates full -> dynamic and exit reverses.
+                        if(!live||amount<=0){barEaser.reset(barIn.basePct);barPct=barEaser.pct;breathSmooth=0.f;progressSmooth=-1.f;diagBarCurrentPct=0;diagBarTargetPct=0;}
+                        else{
+                            barPct=barEaser.update(barTargetPct,barDt);
+                            diagBarCurrentPct=int(std::round(barPct*100.f));
+                            diagBarTargetPct=int(std::round(barTargetPct*100.f));
+                        }
+                        const float pulse=barCue.audioValid?std::clamp(barCue.onset,0.f,1.f):0.f;
+                        breathSmooth=lyra_letterbox::breathStep(breathSmooth,pulse,barDt);
+                        const float breathPct=live&&amount>=1000?lyra_letterbox::breathOffsetPct(breathSmooth,cineBarBreath.load()!=0):0.f;
+                        const int bars=live&&cineBars.load()?int(std::round(size.height*(barPct+breathPct)*.01f*amount*.001f)):0;
+                        const bool lyricsGate=bars>=8&&cineLetterLyrics.load()&&live&&cardAlpha<96;
+                        const bool cueFresh=lyricsGate&&freshLetter;
                         const bool drawCurrent=cueFresh&&hasText(displayedLetter);
                         const bool drawExiting=hasExiting&&lyricsGate;
                         const bool lyrics=drawCurrent||drawExiting;
-                        const float pulse=barCue.audioValid?std::clamp(barCue.onset,0.f,1.f):0.f;
                         const int pulseBucket=drawCurrent&&cineLetterKaraoke.load()&&displayedLetter.timed?int(pulse*12.f):-1;
-                        const bool titleVisible=titleAt&&bars>=18&&live&&cardAlpha==0&&!retainedTitle.empty()&&now>=titleAt&&lyra_letterbox::titleAlpha(float(now-titleAt))>0.f;
+                        const bool titleVisible=titleAt&&float(bars)>=lyra_letterbox::titleNeedPx(size.height)&&live&&cardAlpha==0&&!retainedTitle.empty()&&now>=titleAt&&lyra_letterbox::titleAlpha(float(now-titleAt))>0.f;
                         const bool animating=(drawCurrent&&lyra_letterbox::animating(float(now-enterAt),lyra_letterbox::EnterMs))||drawExiting||titleVisible;
-                        const std::array<int,4> settings{cineLetterSize.load(),cineLetterRoman.load(),cineLetterKaraoke.load(),cineLetterOpacity.load()};
-                        if(cardAlpha!=previousTrack||oldPalette!=cardPalette||(cardAlpha&&(cardRevision!=previousTrackRevision||cardStyle!=previousTrackStyle||cardCover!=previousTrackCover||cardAmbient!=previousTrackAmbient))||alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics!=wasLyrics||animating||titleVisible!=previousTitle||pulseBucket!=previousPulse||ultra!=previousUltra||(lyrics&&(revision!=previousRevision||cueFresh!=previousFresh||settings!=previousSettings))){
-                            // Worst case: gradient bars 2*(1+10) + two lyric stacks
-                            // (shadow/base/glow/edge per line) + title + fade + card.
+                        // Duration bar: elapsed/trackDuration already ride
+                        // the cue (LeviMusic publishes both); smooth the
+                        // progress so the dot glides, snap on seek.
+                        const bool durationWanted=live&&cineBars.load()&&cineLetterDuration.load()&&bars>=10&&cardAlpha<96&&playingMusic.load()&&barCue.trackDuration>0;
+                        lyra_letterbox::DurationBar duration;
+                        if(durationWanted){
+                            const float wanted=float(std::clamp(barCue.elapsed,0,barCue.trackDuration))/float(barCue.trackDuration);
+                            progressSmooth=lyra_letterbox::smoothProgress(progressSmooth,wanted,barDt);
+                            duration=lyra_letterbox::durationBar(size.width,size.height,progressSmooth*float(barCue.trackDuration),float(barCue.trackDuration));
+                        }else progressSmooth=-1.f;
+                        // Redraw bucket: dot x in px, plus a pulse tick in
+                        // the near-end window; -1 when hidden.
+                        const int durationBucket=duration.visible?int(duration.dotX)+(duration.nearEnd>0.f?int(now/100)%2*100000:0):-1;
+                        const std::array<int,6> settings{cineLetterSize.load(),cineLetterRoman.load(),cineLetterKaraoke.load(),cineLetterOpacity.load(),cineLetterDuration.load(),cineBarBreath.load()};
+                        if(cardAlpha!=previousTrack||oldPalette!=cardPalette||(cardAlpha&&(cardRevision!=previousTrackRevision||cardStyle!=previousTrackStyle||cardCover!=previousTrackCover||cardAmbient!=previousTrackAmbient))||alpha!=previous||bars!=previousBars||size.width!=oldW||size.height!=oldH||lyrics!=wasLyrics||animating||titleVisible!=previousTitle||pulseBucket!=previousPulse||ultra!=previousUltra||durationBucket!=previousDurationBucket||(lyrics&&(revision!=previousRevision||cueFresh!=previousFresh||settings!=previousSettings))){
+                            // Worst case: 2 solid bars + two lyric stacks
+                            // (shadow/base/glow/edge per line) + title +
+                            // duration bar + fade + card.
                             std::array<pl::modmenu::DrawCommand,80> commands{};
                             size_t n=0;bool hasInk=false;
                             auto rect=[&](float y,float height,uint32_t color){
@@ -1305,32 +1390,31 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 auto& command=commands[n++];command.type=pl::modmenu::DrawCommandType::RectFilled;
                                 command.x=0;command.y=y;command.w=size.width;command.h=height;command.color=color;
                             };
+                            auto rectXY=[&](float x,float y,float w,float h,uint32_t color,float radius=0.f){
+                                if(n>=commands.size()||w<=0.f||h<=0.f)return;
+                                auto& command=commands[n++];command.type=pl::modmenu::DrawCommandType::RectFilled;
+                                command.x=x;command.y=y;command.w=w;command.h=h;command.x3=radius;command.color=color;
+                            };
                             auto label=[&](const std::string& value,float width,float fs,float x,float y,uint32_t rgb,float a){
                                 if(value.empty()||width<=0||fs<=0||a<=.004f||n>=commands.size())return;
                                 auto& c=commands[n++];c.type=pl::modmenu::DrawCommandType::Text;c.x=x;c.y=y;c.size=fs;c.text=value;
                                 c.color=(uint32_t(std::clamp(a,0.f,1.f)*255.f)<<24)|rgb;
                             };
                             if(bars>0){
-                                // Album-tinted near-black core + stepped gradient feather
-                                // into the scene instead of a hard solid black edge.
-                                const uint32_t tint=lyra_letterbox::tintedBarRgb(cardPalette[0],ultra);
-                                const auto profile=lyra_letterbox::barProfile(float(bars),ultra);
-                                auto bar=[&](bool top){
-                                    rect(top?0.f:size.height-profile.solid,profile.solid,(uint32_t(profile.coreAlpha*255.f)<<24)|tint);
-                                    for(int i=0;i<profile.steps;++i){
-                                        const auto slice=lyra_letterbox::barSlice(profile,i);
-                                        if(slice.alpha<=.004f)continue;
-                                        rect(top?slice.fromEdge:size.height-slice.fromEdge-slice.height,slice.height,(uint32_t(slice.alpha*255.f)<<24)|tint);
-                                    }
-                                };
-                                bar(true);bar(false);
+                                // Solid black bars, hard edge: exactly two
+                                // opaque black rects, no gradient, feather
+                                // or album tint (Ana, Beta13).
+                                for(const auto& bar:lyra_letterbox::solidBars(size.width,size.height,float(bars)))
+                                    rectXY(bar.x,bar.y,bar.w,bar.h,bar.color);
                             }
                             if(titleVisible){
                                 // Top bar stays clean except a small title briefly
                                 // after a track-change card (only if one was seen).
-                                const float tf=lyra_letterbox::titleFont(float(bars),size.height,retainedTitleWidth);
+                                // Fixed size/position from screen height,
+                                // never tracking the moving bar height.
+                                const float tf=lyra_letterbox::titleFont(size.height,retainedTitleWidth);
                                 const float a=lyra_letterbox::titleAlpha(float(now-titleAt))*.85f;
-                                const float x=size.height*.028f,y=float(bars)*.5f+tf*.325f;
+                                const float x=size.height*.028f,y=lyra_letterbox::titleBaseline(size.height);
                                 label(retainedTitle,retainedTitleWidth,tf,x+tf*.045f,y+tf*.055f,0x000000u,a*.55f);
                                 label(retainedTitle,retainedTitleWidth,tf,x,y,0xE8EAF2u,a);
                             }
@@ -1338,16 +1422,17 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                                 // Publisher alpha already fades line ends; lift its
                                 // mid-range so it does not double-dim the enter anim.
                                 const float base=std::pow(std::clamp(cue.alpha,0.f,1.f),.65f);
-                                const float opacity=base*cineLetterOpacity.load()*.01f*lyra_cine_adaptive::lyricHandoff(cardAlpha)*animAlpha;
+                                // Fixed layout: no bar height input, so
+                                // size/position cannot move as bars move.
+                                // Coverage only fades the lyric in/out
+                                // while bars grow/shrink past it on
+                                // AFK enter/exit (steady state = 1).
+                                const auto li=lyricInput(cue);
+                                const auto lay=lyra_letterbox::lyricLayout(li);
+                                if(lay.font<=0.f)return;
+                                const float opacity=base*cineLetterOpacity.load()*.01f*lyra_cine_adaptive::lyricHandoff(cardAlpha)*animAlpha*lyra_letterbox::lyricCoverage(float(bars),lay.needPx);
                                 if(opacity<=.004f)return;
                                 hasInk=hasInk||opacity>.025f;
-                                lyra_letterbox::LayoutInput li;
-                                li.width=size.width;li.height=size.height;li.bars=float(bars);li.ultra=ultra;
-                                li.split=!cue.line2.empty();li.reading=!cue.reading.empty();
-                                li.letterSize=cineLetterSize.load();li.romanSize=cineLetterRoman.load();
-                                li.lineWidth=cue.width;li.line2Width=cue.width2;li.readingWidth=cue.readingWidth;
-                                const auto lay=lyra_letterbox::layout(li);
-                                if(lay.font<=0.f)return;
                                 const float rise=rise01*lay.font*.38f;
                                 const bool karaoke=cineLetterKaraoke.load()&&cue.timed;
                                 const uint32_t accent=lyra_letterbox::accentRgb(cardPalette[2],pulse,ultra);
@@ -1376,6 +1461,19 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             };
                             if(drawExiting){const auto a=lyra_letterbox::exitAnim(float(now-exitAt));drawCue(exitingLetter,a.alpha,a.rise);}
                             if(drawCurrent){const auto a=lyra_letterbox::enterAnim(float(now-enterAt));drawCue(displayedLetter,a.alpha,a.rise);}
+                            if(duration.visible){
+                                // Thin accent progress line at the very
+                                // bottom edge + position dot; last-10s
+                                // cue brightens/pulses the dot subtly.
+                                const float fade=float(amount)*.001f*lyra_cine_adaptive::lyricHandoff(cardAlpha);
+                                const float phase=.5f+.5f*std::sin(float(now)*.00628f/1.4f);
+                                const uint32_t accent=lyra_letterbox::accentRgb(cardPalette[2],pulse,ultra);
+                                auto withA=[&](uint32_t rgb,float a){return (uint32_t(std::clamp(a,0.f,1.f)*255.f)<<24)|rgb;};
+                                rectXY(duration.trackX,duration.trackY,duration.trackW,duration.trackH,withA(0xFFFFFFu,.20f*fade),duration.trackH*.5f);
+                                rectXY(duration.trackX,duration.trackY,duration.fillW,duration.trackH,withA(accent,(.55f+.35f*duration.nearEnd*phase)*fade),duration.trackH*.5f);
+                                const float dotR=duration.dotR*(1.f+.30f*duration.nearEnd*phase);
+                                rectXY(duration.dotX-dotR,duration.dotY-dotR,dotR*2.f,dotR*2.f,withA(accent,(.85f+.15f*duration.nearEnd*phase)*fade),dotR);
+                            }
                             if(alpha>0)rect(0,size.height,uint32_t(alpha)<<24);
                             if(cardAlpha>0){
                                 const auto& card=cachedTrack;
@@ -1395,8 +1493,8 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             }
                             if(!cardAlpha&&previousTrack>0){
                                 cachedTrack={};
-                                // Palette/title are retained for the letterbox tint and
-                                // top-bar title; release finished card metadata only if
+                                // Palette/title are retained for the karaoke/duration
+                                // accents and top-bar title; release finished card metadata only if
                                 // the same revision is still current. Keep readiness
                                 // timing for the director until the next track/session.
                                 std::lock_guard lock(trackMutex);
@@ -1406,7 +1504,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             pl::modmenu::submitDrawCommands(FadeModule,std::span<const pl::modmenu::DrawCommand>(commands.data(),n));
                             previous=alpha;previousBars=bars;oldW=size.width;oldH=size.height;
                             previousRevision=revision;previousFresh=cueFresh;previousSettings=settings;letterboxVisible=lyrics;letterboxInk=hasInk;
-                            previousPulse=pulseBucket;previousUltra=ultra;previousTitle=titleVisible;
+                            previousPulse=pulseBucket;previousUltra=ultra;previousTitle=titleVisible;previousDurationBucket=durationBucket;
                         }
                         std::this_thread::sleep_for(std::chrono::milliseconds(armed.load()?(live?25:50):200));
                     }

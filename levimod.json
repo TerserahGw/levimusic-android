@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta12 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta13 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta12 Ultra Mentok: Ultra quality now a distinct visual class across menu, HUD, 3D lyrics and environments (layered page enter, living glass, cover glow/tilt, HUD spring/glow/shimmer/beat pulse, 3D lyric layered glow/outline/shadow/per-word karaoke, higher glyph raster, denser depth-layered particles, second fog layer); cinematic letterbox lyrics fixed (gradient album-tinted bars, bottom film-subtitle layout, accent karaoke glow, text shadow, line enter/exit animation); FPS guard sheds blur/stagger/particles before lyric quality. See docs/1.9.8-BETA12.md."
+  "changelog": "1.9.8 Beta13 Letterbox Hidup: cinematic letterbox bars are solid black again and narrow/widen with the song (quiet/instrumental narrow, vocal/chorus wide) while lyric size and position stay fixed; duration bar at the very bottom of the letterbox; HUD Minimal theme has no glow at any quality (glow only Glass/Neon/Sunset, others subdued); Cinematic AFK View defaults ON for untouched users (explicit off respected). See docs/1.9.8-BETA13.md."
 }

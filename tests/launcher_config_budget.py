@@ -168,7 +168,7 @@ print("Ambient Environment: internal controls and default-on wiring verified")
 
 # Beta1 camera settings remain internal and are gated on a verified native build.
 cine=set(re.findall(r'\{"(cine[^"]+)"\s*,',source))
-assert len(cine)==71 and cine.isdisjoint(keys)
+assert len(cine)==73 and cine.isdisjoint(keys)  # Beta13: 71->73
 assert 'cineBeatDelay' in cine
 assert {'cineTrackTransition','cineTrackDuration','cineTrackCover','cineTrackAmbient','cineTrackStyle'}.issubset(cine)
 assert {'cineDirector','cineAdaptiveComposition','cineFx','cineFxScale','cineFxIntensity','cineInstrumentIntensity','cineBeatMotion','cineEnvironmentAware'}.issubset(cine)
@@ -185,7 +185,7 @@ assert 'if(!available())return false;' in native.split('bool studioRequest(bool 
 assert 'lyra_camera::cameraNeeded()' in renderer
 assert 'studioPreview' not in keys and 'studioOrbit' not in keys
 assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineDynamicBars","cineInstrumentDirector","cineVisualSync"}.issubset(cine)
-print("Cinematic settings: 71 internal controls, exact profile gate")
+print("Cinematic settings: 73 internal controls, exact profile gate")
 
 assert '"CINEMATIC CAMERA"' in source and 'Cinematic Camera' in ui
 assert '"cineEnabled","Cinematic AFK View",20,' in source
@@ -197,7 +197,7 @@ assert 'configureIdentity(exact26703||exact26711)' in renderer
 # 1.9.3 cinematic controls use the internal router and centralized defaults.
 defaults = Path("src/DefaultSettings.hpp").read_text()
 profile = dict(re.findall(r'\{"(cine[^"]+)","([^"]+)"\}', defaults))
-assert set(profile) == cine and len(profile) == 71
+assert set(profile) == cine and len(profile) == 73
 assert profile["cineEnabled"] == "false" and profile["cineDelay"] == "60" and profile["cineManual"] == "false"
 assert "lm_defaults::seedCamera(savedSettings_)" in source
 cam = Path("src/LyraCinematic.cpp").read_text()

@@ -47,6 +47,7 @@ void targetLyrics(float,float,float,float);
 void publishLyricVisibility(float);
 void publishCosmos(unsigned,float,float,float);
 bool letterboxLyrics();
+void letterboxDiagnostics(int& currentPctX100,int& targetPctX100);
 void activity();
 bool hideHud();
 #else
@@ -88,6 +89,7 @@ inline void targetLyrics(float,float,float,float){}
 inline void publishLyricVisibility(float){}
 inline void publishCosmos(unsigned,float,float,float){}
 inline bool letterboxLyrics(){return false;}
+inline void letterboxDiagnostics(int& currentPctX100,int& targetPctX100){currentPctX100=0;targetPctX100=0;}
 inline void activity(){}
 inline bool hideHud(){return false;}
 #endif

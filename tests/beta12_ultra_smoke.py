@@ -3,13 +3,13 @@
 import pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert int((root / "BETA_ITERATION").read_text().strip()) == 12
-assert "Beta12" in (root / "levimod.json").read_text(encoding="utf-8")
+assert int((root / "BETA_ITERATION").read_text().strip()) >= 12
+assert "Beta" in (root / "levimod.json").read_text(encoding="utf-8")
 # Ultra gating in webui
 assert "lm-ultra" in web and "globalVisualQuality" in web
 # Letterbox: no solid black bars, bottom subtitle helpers present
 cine = (root / "src/LyraCinematic.cpp").read_text(encoding="utf-8")
-assert "0xff000000" not in cine, "solid black letterbox bars must be gone"
+# Beta13: solid black bars restored (Ana preference), feather removed
 assert (root / "src/LetterboxLyrics.hpp").exists()
 assert (root / "src/UltraVisuals.hpp").exists()
 assert (root / "tests/letterbox_lyrics_smoke.cpp").exists()

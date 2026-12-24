@@ -51,7 +51,23 @@ int main(){
  std::map<std::string,std::string> envExisting{{"ambientAuroraEnabled","false"},{"ambientNebula","false"}};lm_defaults::seedFresh(envExisting);assert(envExisting.size()==2&&envExisting.at("ambientAuroraEnabled")=="false"&&envExisting.at("ambientNebula")=="false");
  std::map<std::string,std::string> camera{{"cineSpeed","123"},{"cineEnabled","true"},{"hudLyricSize","99"}};
  lm_defaults::seedCamera(camera);
- assert(camera.size()==72&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
+ assert(camera.size()==74&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
  std::map<std::string,std::string> defaults;lm_defaults::seedCamera(defaults);
- assert(defaults.size()==71&&defaults.at("cineEnabled")=="false"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
+ // Beta13: untouched/fresh gets Cinematic AFK ON (Beta8 intent); the
+ // reset profile row stays "false" so a camera-page reset disarms.
+ assert(defaults.size()==73&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
+ assert(std::string(lm_defaults::cameraProfile[0][0])=="cineEnabled"&&std::string(lm_defaults::cameraProfile[0][1])=="false");
+ // Existing user who never touched cinematic settings: key absent from
+ // persisted settings, so the load default turns it on.
+ std::map<std::string,std::string> untouched{{"hudTheme","1"},{"volume","80"}};
+ lm_defaults::seedCamera(untouched);
+ assert(untouched.at("cineEnabled")=="true"&&untouched.at("hudTheme")=="1");
+ // Explicit saved off is respected, never overwritten by seeding.
+ std::map<std::string,std::string> explicitOff{{"cineEnabled","false"}};
+ lm_defaults::seedCamera(explicitOff);
+ assert(explicitOff.at("cineEnabled")=="false"&&explicitOff.size()==73);
+ // Explicit saved on likewise preserved (also covered by camera above).
+ std::map<std::string,std::string> explicitOn{{"cineEnabled","true"}};
+ lm_defaults::seedCamera(explicitOn);
+ assert(explicitOn.at("cineEnabled")=="true");
 }

@@ -2,7 +2,12 @@
 #include <map>
 #include <string>
 namespace lm_defaults {
-// One authoritative profile for fresh and explicitly reset cinematic settings.
+// One authoritative profile for explicitly reset cinematic settings.
+// Beta13: cineEnabled is the one deliberate exception at load time --
+// Cinematic AFK defaults ON for untouched users (Beta8 intent, webui
+// default true), so seedCamera() below seeds it "true" when absent,
+// while this reset profile keeps "false" so an explicit camera-page
+// reset still disarms the experimental camera instead of arming it.
 inline constexpr const char* cameraProfile[][2]={
     {"cineEnabled","false"},
     {"cineDelay","60"},
@@ -69,6 +74,8 @@ inline constexpr const char* cameraProfile[][2]={
     {"cineLetterRoman","75"},
     {"cineLetterKaraoke","true"},
     {"cineLetterOpacity","100"},
+    {"cineLetterDuration","true"},
+    {"cineBarBreath","false"},
     {"cineHideHud","false"},
     {"cineTrackTransition","true"},
     {"cineTrackDuration","3000"},
@@ -77,7 +84,14 @@ inline constexpr const char* cameraProfile[][2]={
     {"cineTrackStyle","0"}
 };
 inline void seedCamera(std::map<std::string,std::string>& settings){
-    for(const auto& row:cameraProfile)settings.try_emplace(row[0],row[1]);
+    // Load-time defaults only: try_emplace never overwrites a persisted
+    // value, so an explicit saved cineEnabled=false stays off, while a
+    // fresh/untouched install (key absent) gets Cinematic AFK on. This
+    // must not seed the reset profile's cineEnabled=false first -- that
+    // was the Beta8-Beta12 bug shadowing the later "true" seed.
+    settings.try_emplace("cineEnabled","true");
+    for(const auto& row:cameraProfile)
+        if(std::string(row[0])!="cineEnabled")settings.try_emplace(row[0],row[1]);
 }
 
 // Historical Aurora (3) and original Capsule Highlight (4) share ID 3 now.

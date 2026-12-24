@@ -11,6 +11,7 @@
 #include "WorldLyrics3D.hpp"
 #include "CinematicTypography.hpp"
 #include "HudLyricLayout.hpp"
+#include "HudThemeGlow.hpp"
 #include "DefaultSettings.hpp"
 #include "SettingsReset.hpp"
 #include "LyraMigration.hpp"
@@ -2582,6 +2583,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineLetterRoman","Romanization size (%)",25,40,100,false},
     {"cineLetterKaraoke","Letterbox karaoke highlight",25,0,1,true},
     {"cineLetterOpacity","Letterbox lyrics opacity (%)",25,20,100,false},
+    {"cineLetterDuration","Letterbox duration bar",25,0,1,true},
+    {"cineBarBreath","Letterbox beat breath",25,0,1,true},
     {"cineHideHud","Hide Music HUD",25,0,1,true},
     {"cineTrackTransition","Track Transition",25,0,1,true},
     {"cineTrackDuration","Track transition duration (ms)",25,1000,6000,false},
@@ -4592,7 +4595,9 @@ public:
             saveProfiles(); // persist LYRAPROF1 -> LYRAPROF2 migration
             // Beta8: Cinematic AFK on by default; only seed when untouched so
             // existing users who changed it keep their choice. Restore still
-            // gates on verified-profile availability.
+            // gates on verified-profile availability. Beta13: seedCamera()
+            // now seeds the same "true" load default instead of shadowing
+            // this with the reset profile's "false".
             savedSettings_.try_emplace("cineEnabled","true");
             savedSettings_.try_emplace("cineDelay","60");
             auto dir=profileDir(profiles_.activeId());
@@ -8622,11 +8627,15 @@ private:
                     text((l.w-hudWidth(greeting,fs))*.5f,8.f*l.s+fs*1.25f,greeting,fs,withAlpha(ambientSoft,int(a*255.f)),greeting.size());}
                 if(eventUi.introAge>=4.f)eventUi.announced=true;
             }
-            // Beta12 HUD Ultra (all themes): spring enter/exit, accent
-            // glow, progress shimmer, enveloped beat pulse on the cover,
-            // track-change cover flip + title slide. Below Ultra every
-            // value collapses to the previous static geometry/colours.
+            // Beta12 HUD Ultra: spring enter/exit, accent glow, progress
+            // shimmer, enveloped beat pulse on the cover, track-change
+            // cover flip + title slide. Below Ultra every value collapses
+            // to the previous static geometry/colours. Beta13: glow is
+            // scaled per theme (lm_hud::glowStrength) at every quality --
+            // Minimal is exactly 0, Glass/Neon/Sunset carry the glow,
+            // Classic/Vinyl/Lyrics/Bar stay subdued.
             const bool ultraHud=lyra_ultra::enabled(globalVisualQuality_.load());
+            const float hudGlow=lm_hud::glowStrength(hudTheme_.load());
             if(ultraHud&&animation_){
                 if(showHud&&!hudUltraShown_){hudUltraAge_=0.f;hudUltraExiting_=false;}
                 if(!showHud&&hudUltraShown_&&!hudEnabled){hudUltraAge_=0.f;hudUltraExiting_=true;}
@@ -8657,10 +8666,10 @@ private:
                 const float cardRadius=hudCardShape_.load()==1?hudRect.h*.5f:hudCardShape_.load()==2?3.f:(barHud?9.f:15*miniScale);
                 const float panelOpacity=hudPanelOpacity_.load()*.01f*hudFade;
                 auto hudColor=[&](uint32_t color){return (color&0xFFFFFFU)|(uint32_t(float(color>>24)*panelOpacity)<<24);};
-                if(ultraHud)for(int layer=2;layer>=0;--layer){ // accent glow, widest first
+                if(ultraHud&&hudGlow>0.f)for(int layer=2;layer>=0;--layer){ // accent glow, widest first
                     const float grow=float(layer+1)*3.2f*u*miniScale;
                     box({hudRect.x-grow,hudRect.y-grow,hudRect.w+2.f*grow,hudRect.h+2.f*grow},
-                        withAlpha(ambientAccent,int(hudFade*(layer==0?30.f:layer==1?17.f:9.f)*(.75f+.45f*hudBeat))),cardRadius+grow);
+                        withAlpha(ambientAccent,int(hudFade*hudGlow*(layer==0?30.f:layer==1?17.f:9.f)*(.75f+.45f*hudBeat))),cardRadius+grow);
                 }
                 if(!minimal)box({hudRect.x+2*u,hudRect.y+4*u,hudRect.w,hudRect.h},
                     hudColor(theme==2?0x48000000U:0x70000000U),cardRadius);
@@ -8674,7 +8683,7 @@ private:
                 if(hudShowCover_&&!coverImage.empty()&&!vinyl&&!lyricHud) {
                     const float side=34*u*miniScale*(1.f+.07f*hudBeat);
                     const float cx=hudRect.x+8*u*miniScale+17*u*miniScale,cy=hudRect.y+hudRect.h/2;
-                    if(ultraHud&&hudBeat>.01f)disc(cx,cy,side*.72f,withAlpha(ambientAccent,int(hudFade*hudBeat*95.f)));
+                    if(ultraHud&&hudGlow>0.f&&hudBeat>.01f)disc(cx,cy,side*.72f,withAlpha(ambientAccent,int(hudFade*hudGlow*hudBeat*95.f)));
                     pl::modmenu::DrawCommand c;
                     c.type=pl::modmenu::DrawCommandType::Image;c.imageId=coverImage;
                     c.x=cx-side*hudFlip/2;c.y=cy-side/2;
@@ -8682,7 +8691,7 @@ private:
                     out.push_back(std::move(c));
                 } else if(hudShowCover_) {
                     const float dx=hudRect.x+(vinyl?27:24)*u*miniScale;
-                    if(ultraHud&&hudBeat>.01f)disc(dx,hudRect.y+hudRect.h*.50f,(vinyl?23.f:20.f)*u*miniScale,withAlpha(ambientAccent,int(hudFade*hudBeat*80.f)));
+                    if(ultraHud&&hudGlow>0.f&&hudBeat>.01f)disc(dx,hudRect.y+hudRect.h*.50f,(vinyl?23.f:20.f)*u*miniScale,withAlpha(ambientAccent,int(hudFade*hudGlow*hudBeat*80.f)));
                     disc(dx,hudRect.y+hudRect.h*.50f,(vinyl?20*u*miniScale:sz)*(1.f+.06f*hudBeat),
                          vinyl?0xFF08090BU:0xFF37393DU);
                     if(vinyl)disc(dx,hudRect.y+hudRect.h*.50f,5*u*miniScale*(1.f+.35f*hudBeat),0xFF9EDCE7U);
@@ -8711,15 +8720,15 @@ private:
                     const float barY=hudRect.y+hudRect.h-5*u*miniScale,barH=1.8f*u*miniScale;
                     box({barX,barY,barW,barH},0xFF2A4056U,1.f);
                     box({barX,barY,barW*ratio,barH},C_MINT,1.f);
-                    if(ultraHud&&ratio>0.f){ // shimmer flowing along the fill + glowing head
+                    if(ultraHud&&hudGlow>0.f&&ratio>0.f){ // shimmer flowing along the fill + glowing head
                         const float center=lyra_ultra::shimmerCenter(tick);
                         for(int seg=0;seg<8;++seg){
                             const float segX=barX+barW*ratio*float(seg)/8.f,segW=barW*ratio/8.f;
                             const float a=lyra_ultra::shimmerAlpha((float(seg)+.5f)/8.f,center);
-                            if(a>.02f)box({segX,barY,segW,barH},withAlpha(ambientSoft,int(hudFade*a*190.f)),1.f);
+                            if(a>.02f)box({segX,barY,segW,barH},withAlpha(ambientSoft,int(hudFade*hudGlow*a*190.f)),1.f);
                         }
                         disc(barX+barW*ratio,barY+barH/2,3.2f*u*miniScale*(1.f+.5f*hudBeat),
-                             withAlpha(ambientAccent,int(hudFade*(120.f+110.f*hudBeat))));
+                             withAlpha(ambientAccent,int(hudFade*hudGlow*(120.f+110.f*hudBeat))));
                     }
                 }
             }
@@ -8897,9 +8906,9 @@ private:
                             const bool activeInk=covered(activeRange.begin,activeRange.end);
                             run(past,activeEnd,activeInk?0x183649U:wordColor,opacity,activeInk);
                             run(activeEnd,row.text.size(),0x9098A8U,opacity*std::max(.35f,hudInactiveOpacity_.load()*.01f),false);
-                            if(ultraHud&&activeWord&&!reading&&activeRange.end>activeRange.begin){
+                            if(ultraHud&&hudGlow>0.f&&activeWord&&!reading&&activeRange.end>activeRange.begin){
                                 const auto& cue=item->words[shown-1];
-                                const float glow=lyra_ultra::wordGlow(float(visualElapsed-cue.startMs)/float(std::max(1,cue.endMs-cue.startMs)));
+                                const float glow=hudGlow*lyra_ultra::wordGlow(float(visualElapsed-cue.startMs)/float(std::max(1,cue.endMs-cue.startMs)));
                                 const float gx=x+hudWidth(row.text.substr(0,activeRange.begin),fs);
                                 const std::string word=row.text.substr(activeRange.begin,activeRange.end-activeRange.begin);
                                 const float d=std::max(.6f,fs*.045f);
@@ -9058,9 +9067,9 @@ private:
                                 if(!old.empty()&&wordBlend<1.f)outlineText(x,yy,old,size,alpha*(1.f-wordBlend));
                                 if(!prefix.empty())outlineText(x,yy,prefix,size,alpha*wordBlend);
                             }
-                            if(ultraHud&&shown&&!prefix.empty()){
+                            if(ultraHud&&hudGlow>0.f&&shown&&!prefix.empty()){
                                 const auto& cue=item.words[shown-1];
-                                const float glow=lyra_ultra::wordGlow(float(visualElapsed-cue.startMs)/float(std::max(1,cue.endMs-cue.startMs)));
+                                const float glow=hudGlow*lyra_ultra::wordGlow(float(visualElapsed-cue.startMs)/float(std::max(1,cue.endMs-cue.startMs)));
                                 const float d=std::max(.6f,size*.045f);
                                 text(x-d,yy,prefix,size,withAlpha(ambientAccent,int(alpha*glow*110.f)),prefix.size());
                                 text(x+d,yy,prefix,size,withAlpha(ambientAccent,int(alpha*glow*110.f)),prefix.size());

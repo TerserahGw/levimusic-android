@@ -1,6 +1,7 @@
 // Beta12 native Ultra: gating, envelope, guard order and budgets.
 // Pure helpers only; rendering lives in LeviMusic.cpp / WorldLyrics3D.hpp.
 #include "../src/UltraVisuals.hpp"
+#include "../src/HudThemeGlow.hpp"
 #include "../src/LyraVisualQuality.hpp"
 #include "../src/LyricsEffects.hpp"
 #include "../src/NewEnvironments.hpp"
@@ -17,6 +18,20 @@ int main(){
     assert(lyra_quality::edit(s,1,4)&&lyra_quality::edit(s,2,3));
     assert(lyra_quality::mode(s)==3&&!enabled(lyra_quality::mode(s)));
     assert(lyra_quality::select(s,2)&&!enabled(lyra_quality::mode(s)));
+
+    // --- Beta13 per-theme HUD glow: Minimal exactly 0 at every quality
+    // (strength is quality-independent), Glass/Neon/Sunset carry the
+    // glow, Classic/Vinyl/Lyrics/Bar subdued.
+    assert(lm_hud::glowStrength(1)==0.f);
+    for(int q=-1;q<=5;++q)assert(lm_hud::glowStrength(1)*(enabled(q)?1.f:0.f)==0.f);
+    assert(near(lm_hud::glowStrength(0),.30f)&&near(lm_hud::glowStrength(2),.85f));
+    assert(near(lm_hud::glowStrength(3),.25f)&&near(lm_hud::glowStrength(4),.25f));
+    assert(near(lm_hud::glowStrength(5),.30f)&&near(lm_hud::glowStrength(6),1.f));
+    assert(near(lm_hud::glowStrength(7),.90f));
+    for(int t:{0,3,4,5})assert(lm_hud::glowStrength(t)>0.f&&lm_hud::glowStrength(t)<=.30f);
+    for(int t:{2,6,7})assert(lm_hud::glowStrength(t)>=.85f);
+    assert(lm_hud::glowStrength(-3)==lm_hud::glowStrength(0));
+    assert(lm_hud::glowStrength(99)==lm_hud::glowStrength(7));
 
     // --- Spring enter/exit: exact end states, one bounded overshoot.
     assert(near(spring(0.f),0.f)&&near(spring(1.f),1.f)&&near(spring(2.f),1.f));

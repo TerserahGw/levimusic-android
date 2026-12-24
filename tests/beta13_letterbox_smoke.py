@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Beta13 Letterbox Hidup smoke."""
+import pathlib
+root = pathlib.Path(__file__).resolve().parent.parent
+web = (root / "webui/index.html").read_text(encoding="utf-8")
+assert int((root / "BETA_ITERATION").read_text().strip()) == 13
+assert "Beta13" in (root / "levimod.json").read_text(encoding="utf-8")
+cine = (root / "src/LyraCinematic.cpp").read_text(encoding="utf-8")
+layout = (root / "src/LetterboxLayout.hpp").read_text(encoding="utf-8")
+assert "0xff000000" in layout, "solid black bars restored"
+code = "\n".join(l for l in cine.splitlines() if not l.strip().startswith("//"))
+assert "feather" not in code.lower(), "no gradient feather in code"
+assert "cineLetterDuration" in web and "cineBarBreath" in web
+glow = (root / "src/HudThemeGlow.hpp").read_text(encoding="utf-8")
+assert "Minimal" in glow
+defaults = (root / "src/DefaultSettings.hpp").read_text(encoding="utf-8")
+assert '{"cineLetterDuration","true"}' in defaults
+assert (root / "tests/letterbox_dynamic_smoke.cpp").exists()
+assert len(web.encode("utf-8")) < 292000, "webui over 292000 budget"
+print("beta13_letterbox_smoke OK")
