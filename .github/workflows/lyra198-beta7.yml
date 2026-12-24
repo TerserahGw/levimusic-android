@@ -1,8 +1,6 @@
 # 1.9.8 Beta7: felt-improvement pass — performance, byte-range resume, audio/lyrics/visual polish, diagnostics.
 name: Aurelis Lyra 1.9.8 Beta7 dual package
 on:
-  push:
-    branches: ['1.9.8']
   workflow_dispatch:
 permissions:
   contents: read
