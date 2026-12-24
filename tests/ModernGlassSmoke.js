@@ -14,7 +14,7 @@ ctx.qualityFloor=()=>2;assert.equal(run(3,0,0).active,0);
 assert.equal(ctx.glassPolicy({},0).wanted,0);
 for(const name of ['ambient','frosted','light'])assert(html.includes('data-glass="'+name+'"'));
 assert(html.includes('Modern UI Appearance'));assert(html.includes('resetModernAppearance'));
-const frosted=html.match(/\.lm-root\[data-glass="frosted"\] :is\(\.mini,\.capsule,\.sheet,\.pill[^}]+}/)[0];
+const frosted=html.match(/\.lm-root\[data-glass="frosted"\] :is\(\.mini,\.capsule,\.pill[^}]+}/)[0];
 assert(frosted.includes('border:0'));assert(frosted.includes('box-shadow:none'));assert(frosted.includes('rgba(8,16,26'));
 assert(!html.includes('.lm-root.quality-balanced :is(.pill,.circle,.primary,.accent,.current-card){backdrop-filter:none'));
 assert(html.includes('var(--liquid-fill)'));assert(!html.includes('url("#lyra-liquid-lens")'));assert(html.includes('Aqua convex water droplets'));assert(html.includes('var(--glass-optic'));assert(html.includes('glassSceneSample'));
@@ -22,7 +22,7 @@ console.log('Glass policy, syntax, dark outline-free frosting, and liquid optics
 const light=html.slice(html.indexOf('/* Liquid:'),html.indexOf('.lm-root[data-glass="ambient"] :is(.primary'));
 const flat=light.match(/:is\(\.right,\.settings-card,\.current-card,\.library-entry,\.track-row,\.tile,\.choice\)\{([^}]+)\}/)[1];
 assert(flat.includes('background:transparent')&&flat.includes('border-radius:0'));
-assert(light.includes('.sheet{background-color:rgba(13,15,18,.52)'));
+assert(light.includes('.sheet{background-color:rgba(13,15,18,.94)'),'sheet must stay solid enough that page text does not bleed through');assert(!html.includes('[data-glass="frosted"] :is(.mini,.capsule,.sheet'),'frosted sheet must not use translucent glass fill');
 assert(light.includes('.safe-slider-step,.lm-button,.lm-icon'));
 assert(!html.includes('glass-flow-drop'));assert(!html.includes('glass-fused'));assert(!html.includes('touch-action:none}')||!html.includes('glass-rich-motion'));
 assert(!html.includes('input,textarea,select,.safe-slider,.seek'));

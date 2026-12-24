@@ -355,7 +355,6 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"smartPrefetch","true"},
     {"asyncPreparation","true"},
     {"embeddedMedia3","true"},
-    {"aurelisFallback","true"},
     {"audioQuality","0"},
     {"eqPreset","4"},
     {"eqBand0","4"},

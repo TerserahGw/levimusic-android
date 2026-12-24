@@ -62,7 +62,7 @@ public class DiscoveryTest {
     }
     @Test public void latestRequestWins()throws Exception{
         java.util.concurrent.CountDownLatch entered=new java.util.concurrent.CountDownLatch(1);
-        DiscoveryDispatcher d=new DiscoveryDispatcher((q,mode,server,extensions)->{
+        DiscoveryDispatcher d=new DiscoveryDispatcher((q,mode,extensions)->{
             if(q.equals("old")){entered.countDown();try{Thread.sleep(2000);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
             return new JSONObject().put("query",q).toString();
         },thread->{},q->new JSONArray());
@@ -93,8 +93,8 @@ public class DiscoveryTest {
     }
     @Test public void extensionNetworkBoundariesAndHealth()throws Exception{
         for(String address:new String[]{"127.0.0.1","10.0.0.1","192.168.1.1","172.16.0.1","100.64.0.1","169.254.1.1","::1","fc00::1","fe80::1","192.0.0.1","192.0.2.1","198.51.100.1","203.0.113.1","2001:db8::1","2002:7f00:1::1"})
-            assertFalse(address,HostedCatalogFallback.publicAddress(java.net.InetAddress.getByName(address)));
-        assertTrue(HostedCatalogFallback.publicAddress(java.net.InetAddress.getByName("8.8.8.8")));
+            assertFalse(address,CatalogExtensionClient.publicAddress(java.net.InetAddress.getByName(address)));
+        assertTrue(CatalogExtensionClient.publicAddress(java.net.InetAddress.getByName("8.8.8.8")));
         JSONArray slots=new JSONArray().put("https://catalog.example");
         JSONObject response=new JSONObject(CatalogExtensions.report("{\"tracks\":[]}",slots));
         assertEquals("Not tested",response.getJSONArray("extensionHealth").getJSONObject(0).getString("status"));
@@ -102,15 +102,15 @@ public class DiscoveryTest {
     @Test public void declarativeManifestCannotEscapeOrigin()throws Exception{
         okhttp3.HttpUrl origin=okhttp3.HttpUrl.get("https://catalog.example/extensions/source.json");
         JSONObject spec=new JSONObject().put("schema","aurelis.catalog.v1").put("searchPath","/catalog/find").put("queryParameter","keyword");
-        okhttp3.HttpUrl url=HostedCatalogFallback.manifestSearchUrl(origin,spec,"song & title");
+        okhttp3.HttpUrl url=CatalogExtensionClient.manifestSearchUrl(origin,spec,"song & title");
         assertNotNull(url);assertEquals("catalog.example",url.host());assertEquals("/catalog/find",url.encodedPath());
         assertEquals("song & title",url.queryParameter("keyword"));assertEquals("24",url.queryParameter("limit"));
         for(String path:new String[]{"//evil.example","https://evil.example/search","/a/../b","/a%2fb","/a?x=1","/a#b"})
-            assertNull(path,HostedCatalogFallback.manifestSearchUrl(origin,spec.put("searchPath",path),"song"));
+            assertNull(path,CatalogExtensionClient.manifestSearchUrl(origin,spec.put("searchPath",path),"song"));
         spec.put("searchPath","/search").put("queryParameter","limit");
-        assertNull(HostedCatalogFallback.manifestSearchUrl(origin,spec,"song"));
+        assertNull(CatalogExtensionClient.manifestSearchUrl(origin,spec,"song"));
         spec.put("queryParameter","q").put("schema","unknown");
-        assertNull(HostedCatalogFallback.manifestSearchUrl(origin,spec,"song"));
+        assertNull(CatalogExtensionClient.manifestSearchUrl(origin,spec,"song"));
     }
     @Test public void declarativeMappingAndCacheAreBounded()throws Exception{
         JSONObject spec=new JSONObject().put("schema","aurelis.catalog.v1").put("resultsPath","data.items")
@@ -163,20 +163,20 @@ public class DiscoveryTest {
     @Test public void streamCandidatesAreAuthorizedAndSameOrigin()throws Exception{
         okhttp3.HttpUrl origin=okhttp3.HttpUrl.get("https://catalog.example/source.json");
         JSONObject spec=new JSONObject().put("schema","aurelis.catalog.v1").put("streamPath","/media/resolve");
-        assertEquals("abcdefghijk",HostedCatalogFallback.manifestStreamUrl(origin,spec,"abcdefghijk").queryParameter("id"));
-        assertNull(HostedCatalogFallback.manifestStreamUrl(origin,spec.put("streamPath","//evil.example"),"abcdefghijk"));
+        assertEquals("abcdefghijk",CatalogExtensionClient.manifestStreamUrl(origin,spec,"abcdefghijk").queryParameter("id"));
+        assertNull(CatalogExtensionClient.manifestStreamUrl(origin,spec.put("streamPath","//evil.example"),"abcdefghijk"));
         JSONObject result=new JSONObject().put("url","https://catalog.example/audio.mp3").put("mime","audio/mpeg");
-        assertEquals("",HostedCatalogFallback.streamCandidate(origin,result));
+        assertEquals("",CatalogExtensionClient.streamCandidate(origin,result));
         result.put("authorized",true);
-        assertEquals("lyra-extension:https://catalog.example/audio.mp3",HostedCatalogFallback.streamCandidate(origin,result));
+        assertEquals("lyra-extension:https://catalog.example/audio.mp3",CatalogExtensionClient.streamCandidate(origin,result));
         for(String url:new String[]{"https://other.example/a.mp3","http://catalog.example/a.mp3","https://catalog.example:8443/a.mp3","https://user@catalog.example/a.mp3"})
-            assertEquals("",HostedCatalogFallback.streamCandidate(origin,result.put("url",url)));
-        assertEquals("",HostedCatalogFallback.streamCandidate(origin,result.put("url","https://catalog.example/a.m3u8").put("mime","application/vnd.apple.mpegurl")));
+            assertEquals("",CatalogExtensionClient.streamCandidate(origin,result.put("url",url)));
+        assertEquals("",CatalogExtensionClient.streamCandidate(origin,result.put("url","https://catalog.example/a.m3u8").put("mime","application/vnd.apple.mpegurl")));
     }
     @Test public void extensionArtworkNeverUsesProviderHost(){
-        assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",HostedCatalogFallback.artwork("abcdefghijk","https://private.example/cover",true));
-        assertEquals("",HostedCatalogFallback.artwork("bad","https://private.example/cover",true));
-        assertEquals("https://example.org/cover",HostedCatalogFallback.artwork("abcdefghijk","https://example.org/cover",false));
+        assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg",CatalogExtensionClient.artwork("abcdefghijk","https://private.example/cover",true));
+        assertEquals("",CatalogExtensionClient.artwork("bad","https://private.example/cover",true));
+        assertEquals("https://example.org/cover",CatalogExtensionClient.artwork("abcdefghijk","https://example.org/cover",false));
     }
     @Test public void browseSectionKeysAreStrict()throws Exception{
         assertEquals("artist",InnerTubeCatalog.entityKind("UCabcdefgh~EgWKAQ%3D"));

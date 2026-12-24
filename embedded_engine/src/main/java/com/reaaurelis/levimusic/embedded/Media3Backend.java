@@ -31,7 +31,14 @@ final class Media3Backend implements AsyncPlayback.Backend {
             }
         };
         p=new ExoPlayer.Builder(context,factory).setLooper(Looper.myLooper())
-            .setLoadControl(new DefaultLoadControl.Builder().setBufferDurationsMs(2500,12000,350,750).build()).build();
+            // Small initial buffer for fast first sound (250ms to start,
+            // 600ms to resume after rebuffer), deeper max buffer once
+            // playing, and a retained back buffer so seek-back/resume
+            // reuses already-buffered audio instead of refetching.
+            .setLoadControl(new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1500,15000,250,600)
+                .setBackBuffer(8000,true)
+                .setPrioritizeTimeOverSizeThresholds(true).build()).build();
         p.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),false);
     }
     public void prepare(String url,int seek,AsyncPlayback.Listener listener){
@@ -44,8 +51,8 @@ final class Media3Backend implements AsyncPlayback.Backend {
         });
         if(url.startsWith("lyra-extension:")){
             HttpUrl audio=HttpUrl.parse(url.substring("lyra-extension:".length()));
-            if(audio==null||!HostedCatalogFallback.sameOrigin(audio,audio)){listener.error();return;}
-            OkHttpDataSource.Factory factory=new OkHttpDataSource.Factory(HostedCatalogFallback.audioClient(audio));
+            if(audio==null||!CatalogExtensionClient.sameOrigin(audio,audio)){listener.error();return;}
+            OkHttpDataSource.Factory factory=new OkHttpDataSource.Factory(CatalogExtensionClient.audioClient(audio));
             p.setMediaSource(new ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(audio.toString())));
         }else p.setMediaItem(MediaItem.fromUri(url));
         if(seek>0)p.seekTo(seek);p.prepare();

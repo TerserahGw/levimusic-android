@@ -16,7 +16,7 @@ assert "lyra_newenv::activeParticles=newEnvRendered" in world
 assert "basis.forward.z<-3.f" in world
 assert "fadeStep(env" in world and "intensitySmooth" in world
 # Prefetch earlier; crossfade prefetches even without smartPrefetch.
-assert "dur-pos<=90000" in levi and "(smartPrefetch_||crossfade_)" in levi
+assert "shouldPrefetch" in levi  # Beta15 StreamPolicy early prefetch
 # Equal-power sleep fade (Beta10: smootherstep-shaped); per-env seeds.
 assert "equalPowerOut(smoother(t))" in levi and "defaultFor(e,f)" in levi
 assert "envDefaults" in newenv

@@ -36,7 +36,7 @@ final class CatalogRepository {
             try{
                 if(probe)result=new JSONObject().put("health",CatalogExtensions.probe(url)).toString();
                 else{
-                    JSONArray rows=entries(HostedCatalogFallback.get(HttpUrl.get(url),true,65536L));
+                    JSONArray rows=entries(CatalogExtensionClient.get(HttpUrl.get(url),65536L));
                     result=new JSONObject().put("tracks",rows).put("error",rows.length()==0?"No compatible extensions":"").toString();
                 }
             }catch(Exception|LinkageError e){result="{\"tracks\":[],\"error\":\"Repository unavailable\"}";}
@@ -47,6 +47,6 @@ final class CatalogRepository {
     static synchronized String poll(){String out=ready;ready="";return out;}
     static synchronized void cancel(){
         ++generation;ready="";
-        if(worker!=null){worker.interrupt();HostedCatalogFallback.cancelThread(worker);worker=null;}
+        if(worker!=null){worker.interrupt();CatalogExtensionClient.cancelThread(worker);worker=null;}
     }
 }

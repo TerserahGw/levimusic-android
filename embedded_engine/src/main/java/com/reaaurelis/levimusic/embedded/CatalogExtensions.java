@@ -27,7 +27,7 @@ final class CatalogExtensions {
         String provider;synchronized(CatalogExtensions.class){provider=trackOrigins.get(id);}
         if(provider==null)return "";
         for(int i=0;i<Math.min(3,enabled.length());i++){
-            if(provider.equals(endpoint(enabled.optString(i))))return HostedCatalogFallback.resolveExtension(provider,id);
+            if(provider.equals(endpoint(enabled.optString(i))))return CatalogExtensionClient.resolveExtension(provider,id);
         }
         return "";
     }
@@ -72,7 +72,7 @@ final class CatalogExtensions {
         String url=endpoint(input);if(url.isEmpty())return "Invalid HTTPS URL";
         CatalogManifest.invalidate(url);
         String original="{\"tracks\":[]}";
-        String result=HostedCatalogFallback.searchWithin("music",url,original,System.nanoTime()+TimeUnit.SECONDS.toNanos(12));
+        String result=CatalogExtensionClient.searchWithin("music",url,original,System.nanoTime()+TimeUnit.SECONDS.toNanos(12));
         if(Thread.currentThread().isInterrupted())return "Cancelled";
         if(!Objects.equals(result,original))try{
             JSONArray rows=new JSONObject(result).optJSONArray("tracks");
@@ -98,7 +98,7 @@ final class CatalogExtensions {
             if(url.isEmpty()||!seen.add(url)||!available(url))continue;
             if(attempts>=2||System.nanoTime()>=deadline)break;
             attempts++;
-            String result=HostedCatalogFallback.searchWithin(query,url,original,deadline);
+            String result=CatalogExtensionClient.searchWithin(query,url,original,deadline);
             if(Thread.currentThread().isInterrupted())return original;
             if(!Objects.equals(result,original))try{
                 JSONObject response=new JSONObject(result);

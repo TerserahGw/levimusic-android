@@ -1,6 +1,7 @@
 #include "ImmersiveTransition.hpp"
 #include "NewEnvironments.hpp"
 #include "Profiles.hpp"
+#include "StreamPolicy.hpp"
 #include "ContextMix.hpp"
 #include "Moments.hpp"
 // Aurelis Lyra for LeviLauncher Android: Embedded-only music and lyrics.
@@ -53,11 +54,6 @@
 #include <string>
 #include <string_view>
 #include <thread>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <sys/time.h>
-#include <unistd.h>
 #include <cerrno>
 #include <cctype>
 #include <utility>
@@ -595,8 +591,7 @@ std::string getHttp(JNIEnv* env, const std::string& url,
             jmethodID readTimeout = env->GetMethodID(connClass, "setReadTimeout", "(I)V");
             jmethodID input = env->GetMethodID(connClass, "getInputStream", "()Ljava/io/InputStream;");
             if (connectTimeout) env->CallVoidMethod(conn, connectTimeout, 8000);
-            if (readTimeout) env->CallVoidMethod(conn, readTimeout,
-                url.find("aurelis-symphony.go.altare.global")!=std::string::npos?30000:8000);
+            if (readTimeout) env->CallVoidMethod(conn, readTimeout, 8000);
             if(!postBody.empty()&&postBody.size()<24000){
                 jclass http=env->FindClass("java/net/HttpURLConnection");
                 auto method=http?env->GetMethodID(http,"setRequestMethod","(Ljava/lang/String;)V"):nullptr;
@@ -612,7 +607,7 @@ std::string getHttp(JNIEnv* env, const std::string& url,
                 if(header)env->CallVoidMethod(conn,header,name,mime);
                 if(output){
                     jobject streamOut=env->CallObjectMethod(conn,output);
-                    if(streamOut&&!clearException(env,"Aurelis POST stream")){
+                    if(streamOut&&!clearException(env,"HTTPS POST stream")){
                         jclass outClass=env->FindClass("java/io/OutputStream");
                         auto write=outClass?env->GetMethodID(outClass,"write","([B)V"):nullptr;
                         auto close=outClass?env->GetMethodID(outClass,"close","()V"):nullptr;
@@ -627,7 +622,7 @@ std::string getHttp(JNIEnv* env, const std::string& url,
                         env->DeleteLocalRef(streamOut);
                     }
                 }
-                clearException(env,"Aurelis POST request");
+                clearException(env,"HTTPS POST request");
                 if(post)env->DeleteLocalRef(post);
                 if(name)env->DeleteLocalRef(name);
                 if(mime)env->DeleteLocalRef(mime);
@@ -859,157 +854,10 @@ std::vector<Track> searchAudius(JNIEnv* env, const std::string& query) {
 
 std::vector<Lyric> parseLrc(const std::string& raw);
 #if defined(LEVI_STANDALONE)
-// Standalone uses the owner's hosted Aurelis Symphony API by default.
-// Loopback HTTP uses a POSIX socket because Minecraft's Android network security
-// policy may reject cleartext Java URLConnection. Remote servers must use HTTPS.
-std::string decodeChunked(std::string_view data) {
-    std::string decoded;
-    size_t cursor=0;
-    while(cursor<data.size() && decoded.size()<2*1024*1024) {
-        size_t nl=data.find("\r\n",cursor);
-        if(nl==std::string_view::npos || nl-cursor>24)return {};
-        std::string lengthToken(data.substr(cursor,nl-cursor));
-        auto semicolon=lengthToken.find(';');
-        if(semicolon!=std::string::npos)lengthToken.resize(semicolon);
-        size_t n=0;
-        try{n=std::stoul(lengthToken,nullptr,16);}catch(...){return {};}
-        cursor=nl+2;
-        if(n==0)return decoded;
-        if(n>2*1024*1024-decoded.size()||n>data.size()-cursor)return {};
-        decoded.append(data.substr(cursor,n));
-        cursor+=n;
-        if(cursor+2>data.size() || data.substr(cursor,2)!="\r\n")return {};
-        cursor+=2;
-    }
-    return {};
-}
-std::string chruLoopbackGet(const std::string& url) {
-    const std::string prefix="http://";
-    if(url.rfind(prefix,0)!=0)return {};
-    size_t hostBegin=prefix.size(), slash=url.find('/',hostBegin);
-    if(slash==std::string::npos)return {};
-    std::string authority=url.substr(hostBegin,slash-hostBegin);
-    std::string host=authority,portString="8080";
-    auto colon=authority.rfind(':');
-    if(colon!=std::string::npos) {
-        host=authority.substr(0,colon);
-        portString=authority.substr(colon+1);
-    }
-    if(host!="127.0.0.1"&&host!="localhost")return {};
-    int port=0;
-    try{port=std::stoi(portString);}catch(...){return {};}
-    if(port<1||port>65535)return {};
-    int fd=::socket(AF_INET,SOCK_STREAM,0);
-    if(fd<0)return {};
-    timeval timeout{};timeout.tv_sec=5;
-    setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof(timeout));
-    setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
-    sockaddr_in address{};address.sin_family=AF_INET;
-    address.sin_port=htons(static_cast<uint16_t>(port));
-    inet_pton(AF_INET,"127.0.0.1",&address.sin_addr);
-    std::string response;
-    if(::connect(fd,reinterpret_cast<sockaddr*>(&address),sizeof(address))==0) {
-        std::string req="GET "+url.substr(slash)+" HTTP/1.1\r\nHost: localhost\r\n"
-            "User-Agent: LeviMusic/1.2.1\r\nAccept: application/json\r\n"
-            "Accept-Encoding: identity\r\nConnection: close\r\n\r\n";
-        if(::send(fd,req.data(),req.size(),MSG_NOSIGNAL)==static_cast<ssize_t>(req.size())){
-            char buffer[8192];
-            while(response.size()<2*1024*1024) {
-                ssize_t read=::recv(fd,buffer,sizeof(buffer),0);
-                if(read<=0)break;
-                response.append(buffer,static_cast<size_t>(read));
-            }
-        }
-    }
-    ::close(fd);
-    if(response.rfind("HTTP/1.1 200 ",0)!=0 && response.rfind("HTTP/1.0 200 ",0)!=0)
-        return {};
-    size_t headerEnd=response.find("\r\n\r\n");
-    if(headerEnd==std::string::npos||headerEnd>32768)return {};
-    std::string headers=response.substr(0,headerEnd);
-    std::string data=response.substr(headerEnd+4);
-    std::transform(headers.begin(),headers.end(),headers.begin(),
-                   [](unsigned char c){return static_cast<char>(std::tolower(c));});
-    if(headers.find("transfer-encoding: chunked")!=std::string::npos)
-        return decodeChunked(data);
-    return data;
-}
-std::string chruRequest(JNIEnv* env,const std::string& server,const std::string& path) {
-    std::string root=server;
-    while(!root.empty()&&root.back()=='/')root.pop_back();
-    if(root.size()>350||path.size()>2200)return {};
-    if(root.rfind("https://",0)==0)return getHttp(env,root+path);
-    if(root.rfind("http://127.0.0.1:",0)==0||
-       root=="http://127.0.0.1"||
-       root.rfind("http://localhost:",0)==0||
-       root=="http://localhost")return chruLoopbackGet(root+path);
-    return {}; // No cleartext remote URLs or SSRF to LAN hosts.
-}
-[[maybe_unused]] std::vector<Track> searchChruPipe(JNIEnv* env,const std::string& server,
-                                  const std::string& query) {
-    std::vector<Track> tracks;
-    if(query.empty())return tracks;
-    auto body=chruRequest(env,server,"/search?q="+encode(env,query)+"&service=youtube");
-    jobject root=makeJson(env,body);
-    if(!root)return tracks;
-    jobject array=optArray(env,root,"items");
-    if(array) {
-        jclass cls=env->FindClass("org/json/JSONArray");
-        jmethodID length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-        jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-        int n=length?env->CallIntMethod(array,length):0;
-        if(clearException(env,"ChruPipe search length"))n=0;
-        for(int i=0;i<std::min(n,24);i++){
-            jobject obj=item?env->CallObjectMethod(array,item,i):nullptr;
-            if(!obj||clearException(env,"ChruPipe search item"))continue;
-            if(optString(env,obj,"isLive")=="true"){env->DeleteLocalRef(obj);continue;}
-            Track tr;
-            tr.id=optString(env,obj,"url");
-            tr.title=optString(env,obj,"title");
-            tr.artist=optString(env,obj,"uploader");
-            tr.art=optString(env,obj,"thumbnailUrl");
-            if(tr.id.rfind("https://",0)==0&&!tr.title.empty())
-                tracks.push_back(std::move(tr));
-            env->DeleteLocalRef(obj);
-        }
-        if(cls)env->DeleteLocalRef(cls);
-        env->DeleteLocalRef(array);
-    }
-    env->DeleteLocalRef(root);
-    return tracks;
-}
-[[maybe_unused]] std::string streamChruPipe(JNIEnv* env,const std::string& server,
-                            const std::string& contentUrl) {
-    auto body=chruRequest(env,server,"/stream?url="+encode(env,contentUrl));
-    jobject root=makeJson(env,body);
-    if(!root)return {};
-    std::string selected;
-    jobject array=optArray(env,root,"audioStreams");
-    if(array) {
-        jclass cls=env->FindClass("org/json/JSONArray");
-        jmethodID length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-        jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-        int n=length?env->CallIntMethod(array,length):0;
-        if(clearException(env,"ChruPipe stream length"))n=0;
-        for(int i=0;i<std::min(n,30);++i){
-            jobject obj=item?env->CallObjectMethod(array,item,i):nullptr;
-            if(!obj||clearException(env,"ChruPipe audio stream"))continue;
-            auto url=optString(env,obj,"url");
-            auto format=optString(env,obj,"format");
-            if(url.rfind("https://",0)==0) {
-                if(selected.empty())selected=url;
-                // Prefer broadly compatible M4A/AAC over Opus/WebM.
-                if(format.find("M4A")!=std::string::npos ||
-                   format.find("AAC")!=std::string::npos)selected=url;
-            }
-            env->DeleteLocalRef(obj);
-        }
-        if(cls)env->DeleteLocalRef(cls);
-        env->DeleteLocalRef(array);
-    }
-    env->DeleteLocalRef(root);
-    return selected;
-}
+// Beta15: the hosted Aurelis API was removed. The embedded engine is
+// the sole online path (search/stream/lyrics/romanize/import); the
+// helpers below are local/direct only (YouTube oEmbed + playlist page
+// scrape as an import fallback when the embedded browse path fails).
 struct ImportedPlaylist {std::string name;std::vector<Track> tracks;bool partial=false;};
 bool youtubeUrl(const std::string& url){
     return url.rfind("https://www.youtube.com/",0)==0||url.rfind("https://youtube.com/",0)==0||
@@ -1042,61 +890,25 @@ Track resolveYoutubeTrack(JNIEnv* env,const std::string& url){
     }
     return track;
 }
-ImportedPlaylist importYoutubePlaylist(JNIEnv* env,const std::string& url){
-    ImportedPlaylist imported;
-    if(url.size()>512||!youtubeUrl(url))return imported;
+std::string youtubePlaylistId(const std::string& url){
+    if(url.size()>512||!youtubeUrl(url))return {};
     const auto pos=url.find("list=");
-    if(pos==std::string::npos)return imported;
+    if(pos==std::string::npos)return {};
     auto id=url.substr(pos+5);id=id.substr(0,id.find('&'));
     if(id.size()<10||id.size()>100||!std::all_of(id.begin(),id.end(),[](unsigned char c){
-        return std::isalnum(c)||c=='_'||c=='-';}))return imported;
+        return std::isalnum(c)||c=='_'||c=='-';}))return {};
+    return id;
+}
+ImportedPlaylist importYoutubePlaylist(JNIEnv* env,const std::string& url){
+    ImportedPlaylist imported;
+    const auto id=youtubePlaylistId(url);
+    if(id.empty())return imported;
     imported.name="YouTube "+id.substr(0,16);
-    const auto canonical="https://www.youtube.com/playlist?list="+id;
-    auto root=makeJson(env,getHttp(env,
-        "https://aurelis-symphony.go.altare.global/api/v1/playlists/import?url="+
-        encode(env,canonical)));
-    if(root){
-        auto info=optObject(env,root,"playlist");
-        if(info){auto name=optString(env,info,"title");
-            if(!name.empty())imported.name=name;env->DeleteLocalRef(info);}
-        auto entries=optArray(env,root,"tracks");
-        if(entries){
-            jclass cls=env->FindClass("org/json/JSONArray");
-            auto length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-            auto item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-            int count=length?env->CallIntMethod(entries,length):0;
-            if(clearException(env,"playlist length"))count=0;
-            std::set<std::string> seen;
-            for(int i=0;i<std::min(count,5000);++i){
-                auto row=item?env->CallObjectMethod(entries,item,i):nullptr;
-                if(!row||clearException(env,"playlist row"))continue;
-                auto video=optString(env,row,"id");
-                if(video.size()!=11){
-                    auto link=optString(env,row,"url");auto at=link.find("v=");
-                    if(at!=std::string::npos)video=link.substr(at+2,11);
-                    else if((at=link.find("youtu.be/"))!=std::string::npos)
-                        video=link.substr(at+9,11);
-                }
-                if(video.size()==11&&std::all_of(video.begin(),video.end(),[](unsigned char c){
-                    return std::isalnum(c)||c=='_'||c=='-';})&&seen.insert(video).second){
-                    auto title=optString(env,row,"title");
-                    if(title.empty())title=optString(env,row,"name");
-                    auto artist=optString(env,row,"artist");
-                    if(artist.empty())artist=optString(env,row,"author");
-                    auto art=optString(env,row,"artwork");
-                    if(art.empty())art=optString(env,row,"thumbnail");
-                    imported.tracks.push_back({video,title.empty()?video:title,
-                        artist.empty()?"YouTube":artist,art.empty()?
-                        "https://i.ytimg.com/vi/"+video+"/hqdefault.jpg":art});
-                }
-                env->DeleteLocalRef(row);
-            }
-            if(cls)env->DeleteLocalRef(cls);
-            env->DeleteLocalRef(entries);
-        }
-        env->DeleteLocalRef(root);
-        if(!imported.tracks.empty())return imported;
-    }
+    // Local fallback only: scrape the public playlist page. This sees
+    // just the first page of entries (no continuation), so the result
+    // is marked partial; the embedded InnerTube browse path in
+    // localPlaylist() is the primary import route and returns the
+    // full list when it works.
     auto page=getHttp(env,"https://www.youtube.com/playlist?list="+id);
     if(page.empty())return imported;
     std::set<std::string> seen;
@@ -1129,176 +941,8 @@ ImportedPlaylist importYoutubePlaylist(JNIEnv* env,const std::string& url){
         }
         at+=marker.size();
     }
+    imported.partial=!imported.tracks.empty();
     return imported;
-}
-std::vector<Track> searchAurelis(JNIEnv* env,const std::string& server,
-                                 const std::string& query,const std::string& artist={}){
-    std::vector<Track> tracks;
-    auto path=artist.empty()?"/api/v1/search?provider=youtube&q="+encode(env,query)+"&limit=24":
-        "/api/v1/recommendations?track="+encode(env,query)+"&artist="+
-        encode(env,artist)+"&limit=6";
-    auto body=chruRequest(env,server,path);
-    jobject root=makeJson(env,body);
-    if(!root)return tracks;
-    jobject array=optArray(env,root,"tracks");
-    if(array){
-        jclass cls=env->FindClass("org/json/JSONArray");
-        jmethodID length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-        jmethodID item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-        int count=length?env->CallIntMethod(array,length):0;
-        if(clearException(env,"Aurelis search length"))count=0;
-        for(int i=0;i<std::min(count,24);++i){
-            jobject obj=item?env->CallObjectMethod(array,item,i):nullptr;
-            if(!obj||clearException(env,"Aurelis search item"))continue;
-            Track tr;
-            tr.id=optString(env,obj,"id");
-            tr.title=optString(env,obj,"title");
-            tr.artist=optString(env,obj,"artist");
-            tr.art=optString(env,obj,"artwork");
-            if(tr.id.size()>=4&&tr.id.size()<=80&&
-               tr.id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos
-               &&!tr.title.empty())tracks.push_back(std::move(tr));
-            env->DeleteLocalRef(obj);
-        }
-        if(cls)env->DeleteLocalRef(cls);
-        env->DeleteLocalRef(array);
-    }
-    env->DeleteLocalRef(root);
-    return tracks;
-}
-std::string aurelisStream(JNIEnv* env,const std::string& server,const std::string& id,
-                          bool download=false){
-    if(id.empty()||id.size()>80||id.find_first_not_of(
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")!=std::string::npos)return {};
-    jobject root=makeJson(env,chruRequest(env,server,"/api/v2/playback/"+id));
-    if(!root)return {};
-    const auto relative=optString(env,root,"streamUrl");
-    const auto probe=optString(env,root,"probeUrl");
-    env->DeleteLocalRef(root);
-    if(relative.rfind("/demo/",0)!=0&&relative.rfind("/api/v2/audio/",0)!=0)return {};
-    if(relative.find('?')!=std::string::npos||relative.find('#')!=std::string::npos||
-       relative.find("..")!=std::string::npos)return {};
-    if(!download&&!probe.empty()){
-        if(probe.rfind("/api/v2/audio/",0)!=0||probe.find("..")!=std::string::npos)return {};
-        jobject status=makeJson(env,chruRequest(env,server,probe));
-        if(!status)return {};
-        bool available=optString(env,status,"ok")=="true";
-        env->DeleteLocalRef(status);
-        if(!available)return {};
-    }
-    std::string base=server;
-    while(!base.empty()&&base.back()=='/')base.pop_back();
-    return base+relative;
-}
-std::vector<Lyric> aurelisLyrics(JNIEnv* env,const std::string& server,
-                                const Track& tr,int durationMs){
-    std::string path="/api/v1/lyrics?track="+encode(env,tr.title)+
-        "&artist="+encode(env,tr.artist)+"&duration="+
-        std::to_string(std::max(0,durationMs)/1000);
-    std::vector<Lyric> output;
-    auto root=makeJson(env,chruRequest(env,server,path));
-    if(!root)return output;
-    auto result=optObject(env,root,"result");
-    auto lines=optArray(env,result,"lines");
-    if(lines){
-        jclass cls=env->FindClass("org/json/JSONArray");
-        auto size=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-        auto item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-        int n=size?env->CallIntMethod(lines,size):0;
-        if(clearException(env,"Aurelis lyric length"))n=0;
-        for(int i=0;i<std::min(n,350);++i){
-            jobject row=item?env->CallObjectMethod(lines,item,i):nullptr;
-            if(!row||clearException(env,"Aurelis lyric row"))continue;
-            std::string line=optString(env,row,"text");
-            std::string seconds=optString(env,row,"time");
-            std::vector<lm_timing::WordCue> timedWords;
-            auto timed=optArray(env,row,"words");
-            if(timed){
-                jclass wordClass=env->FindClass("org/json/JSONArray");
-                auto wordCount=wordClass?env->GetMethodID(wordClass,"length","()I"):nullptr;
-                auto wordAt=wordClass?env->GetMethodID(wordClass,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-                int count=wordCount?env->CallIntMethod(timed,wordCount):0;
-                if(clearException(env,"Aurelis timed word count"))count=0;
-                bool valid=count>0&&count<=100;
-                int previous=-1;
-                for(int w=0;valid&&w<count;++w){
-                    jobject token=wordAt?env->CallObjectMethod(timed,wordAt,w):nullptr;
-                    if(!token||clearException(env,"Aurelis timed word")){valid=false;break;}
-                    const std::string text=optString(env,token,"text");
-                    const std::string start=optString(env,token,"start");
-                    const std::string end=optString(env,token,"end");
-                    env->DeleteLocalRef(token);
-                    try{
-                        const double from=std::stod(start),to=std::stod(end);
-                        if(!std::isfinite(from)||!std::isfinite(to)||from<0||
-                           to>14400||to<=from){valid=false;break;}
-                        const int fromMs=static_cast<int>(std::round(from*1000));
-                        const int toMs=static_cast<int>(std::round(to*1000));
-                        if(text.empty()||toMs<=fromMs||fromMs<previous){valid=false;break;}
-                        timedWords.push_back({fromMs,toMs,text});
-                        previous=fromMs;
-                    }catch(...){valid=false;break;}
-                }
-                if(!valid)timedWords.clear();
-                if(wordClass)env->DeleteLocalRef(wordClass);
-                env->DeleteLocalRef(timed);
-            }
-            // Some enhanced LRC providers strip spaces around word timestamps.
-            // Rebuild Latin word boundaries from the timed words when the line
-            // itself has lost them; preserve CJK lines and already spaced text.
-            if(line.find(' ')==std::string::npos&&timedWords.size()>=3&&
-               std::all_of(line.begin(),line.end(),[](unsigned char c){return c<128;})){
-                std::string spaced;
-                int singleLetters=0;
-                for(const auto& word:timedWords){
-                    std::string part=word.text;
-                    auto first=part.find_first_not_of(" \t\r\n");
-                    if(first==part.npos)continue;
-                    auto last=part.find_last_not_of(" \t\r\n");
-                    part=part.substr(first,last-first+1);
-                    if(part.size()==1&&std::isalpha(static_cast<unsigned char>(part[0])))++singleLetters;
-                    if(!spaced.empty()&&std::string(",.!?;:)]}").find(part.front())==std::string::npos&&
-                       spaced.back()!='\''&&spaced.back()!='-')spaced+=' ';
-                    spaced+=part;
-                }
-                std::string compact;
-                for(unsigned char ch:spaced)if(!std::isspace(ch))compact+=static_cast<char>(ch);
-                if(singleLetters*2<static_cast<int>(timedWords.size())&&spaced.size()<1000&&
-                   compact==line)line=std::move(spaced);
-            }
-            try{
-                if(!line.empty()&&!seconds.empty()&&seconds!="null"){
-                    double at=std::stod(seconds);
-                    if(std::isfinite(at)&&at>=0&&at<14400&&
-                       (output.empty()||at*1000>=output.back().ms)){
-                        Lyric lyric;
-                        lyric.ms=static_cast<int>(std::round(at*1000));
-                        lyric.line=lm_lyric::normalize(line);
-                        const std::string end=optString(env,row,"endTime");
-                        if(!end.empty()&&end!="null"){
-                            double until=std::stod(end);
-                            if(std::isfinite(until)&&until>at&&until<14400)
-                                lyric.endMs=static_cast<int>(std::round(until*1000));
-                        }
-                        if(!timedWords.empty()&&timedWords.front().startMs<lyric.ms-500&&
-                           timedWords.back().endMs<60000){
-                            for(auto& word:timedWords){word.startMs+=lyric.ms;word.endMs+=lyric.ms;}
-                        }
-                        if(!timedWords.empty()&&timedWords.front().startMs>=lyric.ms-500&&
-                           (lyric.endMs<=0||timedWords.back().endMs<=lyric.endMs+500))
-                            lyric.words=std::move(timedWords);
-                        output.push_back(std::move(lyric));
-                    }
-                }
-            }catch(...){}
-            env->DeleteLocalRef(row);
-        }
-        if(cls)env->DeleteLocalRef(cls);
-        env->DeleteLocalRef(lines);
-    }
-    if(result)env->DeleteLocalRef(result);
-    env->DeleteLocalRef(root);
-    return output;
 }
 #endif
 
@@ -1624,44 +1268,6 @@ std::string jsonQuoted(std::string_view value){
         else out+=static_cast<char>(ch);
     }
     return out+'\"';
-}
-void aurelisRomanize(JNIEnv* env,const std::string& server,
-                     std::vector<Lyric>& lines,const std::string& language){
-    std::string base=server;
-    while(!base.empty()&&base.back()=='/')base.pop_back();
-    if(base.rfind("https://",0)!=0)return;
-    for(size_t first=0;first<lines.size();first+=48){
-        size_t end=std::min(lines.size(),first+48);
-        std::string body="{\"language\":"+jsonQuoted(language)+",\"texts\":[";
-        for(size_t i=first;i<end;++i){
-            if(i>first)body+=',';
-            body+=jsonQuoted(lines[i].line.substr(0,320));
-        }
-        body+="]}";
-        auto root=makeJson(env,getHttp(env,base+"/api/v2/romanize",body));
-        if(!root)continue;
-        auto list=optArray(env,root,"lines");
-        if(list){
-            jclass cls=env->FindClass("org/json/JSONArray");
-            auto size=cls?env->GetMethodID(cls,"length","()I"):nullptr;
-            auto item=cls?env->GetMethodID(cls,"optJSONObject","(I)Lorg/json/JSONObject;"):nullptr;
-            int count=size?env->CallIntMethod(list,size):0;
-            if(clearException(env,"Aurelis romanize length"))count=0;
-            for(int n=0;n<count&&first+static_cast<size_t>(n)<end;++n){
-                jobject row=item?env->CallObjectMethod(list,item,n):nullptr;
-                if(!row||clearException(env,"Aurelis romanize row"))continue;
-                auto reading=optString(env,row,"text");
-                if(optString(env,row,"complete")=="true"&&
-                   reading!=lines[first+static_cast<size_t>(n)].line&&
-                   reading.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")!=std::string::npos)
-                    lines[first+static_cast<size_t>(n)].romanized=std::move(reading);
-                env->DeleteLocalRef(row);
-            }
-            if(cls)env->DeleteLocalRef(cls);
-            env->DeleteLocalRef(list);
-        }
-        env->DeleteLocalRef(root);
-    }
 }
 #endif
 
@@ -2898,7 +2504,6 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"smartPrefetch","Smart prefetch",6,0,1,true},
     {"asyncPreparation","Async audio preparation",6,0,1,true},
     {"embeddedMedia3","Embedded Media3 (experimental)",6,0,1,true},
-    {"aurelisFallback","Aurelis API fallback",6,0,1,true},
     {"extensionEdit0","Catalog source 1 - edit HTTPS URL",6,0,1,true},
     {"extensionToggle0","Catalog source 1 - enable",6,0,1,true},
     {"extensionStream0","Catalog source 1 - allow audio fallback",6,0,1,true},
@@ -3198,7 +2803,7 @@ class LeviMusic {
     struct LyricRequest {
         Track track;int duration=0;std::string key;uint64_t serial=0;
         bool standalone=false,rebuild=false;
-        std::string server,language;
+        std::string language;
         std::vector<Lyric> original;
         int preferred=0;
     };
@@ -3241,7 +2846,6 @@ class LeviMusic {
     std::string query_="lofi", title_="Aurelis Lyra", artist_="Online Music";
     std::string info_="Tap to open your music library", lyric_, apiKey_, bridgeKey_;
 #if defined(LEVI_STANDALONE)
-    std::string chruBase_="https://aurelis-symphony.go.altare.global";
     std::string romanizationLanguage_="auto";
 #endif
     std::string coverUrl_,coverImageId_,offlineStatus_,ambientPaletteKey_,offlineActiveId_,offlineQueuedIds_;
@@ -3414,11 +3018,27 @@ class LeviMusic {
     }
     // Cached profileStats JSON for state, refreshed by the worker and on
     // profile switch so oreSnapshot never scans playlists/disk.
+    // Listening minutes for a trailing window. Recorded per-day
+    // buckets win; when they hold nothing for the window but context
+    // play events exist (sessions from before the Beta15 credit fix,
+    // or a lost listening file), estimate from event spacing so the
+    // recap is not stuck at 0 min despite recorded plays.
+    long long listeningMinutesWindow(int days)const{
+        const long long day=std::chrono::duration_cast<std::chrono::hours>(
+            std::chrono::system_clock::now().time_since_epoch()).count()/24;
+        long long ms=0;
+        for(const auto& [d,n]:listeningDays_)if(d<=day&&d>day-days)ms+=n;
+        if(ms>=60000)return ms/60000;
+        const int64_t now=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        std::vector<int64_t> stamps;
+        for(const auto& e:contextStore_.events())stamps.push_back(e.tsMs);
+        const long long estimate=
+            lyra_stream::estimateMinutesFromEvents(stamps,now,days);
+        return std::max(ms/60000,estimate);
+    }
     void refreshProfileStats(){
-        long long weekMs=0;const long long day=
-            std::chrono::duration_cast<std::chrono::hours>(
-                std::chrono::system_clock::now().time_since_epoch()).count()/24;
-        for(const auto& [d,ms]:listeningDays_)if(d<=day&&d>=day-6)weekMs+=ms;
+        const long long weekMinutes=listeningMinutesWindow(7);
         std::string topTrack,topArtist;
         std::map<std::string,long long> artists;
         auto countArtist=[&](const Track& t){
@@ -3439,7 +3059,7 @@ class LeviMusic {
         long long bestArtist=0;
         for(const auto& [artist,n]:artists)if(n>bestArtist){bestArtist=n;topArtist=artist;}
         std::string json="{\"minutes\":"+std::to_string(listeningTotal_/60000)+
-            ",\"weekMinutes\":"+std::to_string(weekMs/60000)+
+            ",\"weekMinutes\":"+std::to_string(weekMinutes)+
             ",\"topTrack\":"+jsonQuoted(topTrack)+",\"topArtist\":"+jsonQuoted(topArtist)+"}";
         std::lock_guard lock(mu_);profileStatsJson_=std::move(json);
     }
@@ -3557,10 +3177,7 @@ class LeviMusic {
         moments+="]";
         const int64_t now=std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        const long long day=now/86400000LL;
-        auto minutes=[&](long long days){long long ms=0;
-            for(const auto& [d,n]:listeningDays_)if(d<=day&&d>day-days)ms+=n;
-            return ms/60000;};
+        auto minutes=[&](int days){return listeningMinutesWindow(days);};
         auto recap=[&](int days){
             const auto r=lyra_context::recap(contextStore_,now,days,minutes(days));
             return std::string("{\"minutes\":")+std::to_string(r.minutes)+
@@ -3868,9 +3485,20 @@ class LeviMusic {
     bool settingsOpen_=false;int settingsPage_=4,settingsScroll_=0;
     int cameraResetPage_=-1;std::chrono::steady_clock::time_point cameraResetUntil_{};
     std::array<int,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> classicSettingScroll_{};
-    std::atomic<bool> embeddedEnabled_{true},aurelisFallback_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{true};
+    std::atomic<bool> embeddedEnabled_{true},engineWarmup_{true},smartPrefetch_{true},asyncPreparation_{true},embeddedMedia3_{true};
     std::atomic<bool> embeddedDsp_{false},embeddedLoading_{false},externalAudioPlaying_{false};
-    std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 2 Aurelis, 3 offline
+    std::atomic<int> standaloneSource_{0}; // 0 idle, 1 embedded, 3 offline file
+    // Beta15 stream diagnostics (webui state + Classic info line).
+    // streamPath_/streamStatus_ are mu_-guarded; the rest atomic.
+    std::atomic<long long> streamResolveMs_{-1},streamFirstSoundMs_{-1};
+    std::atomic<int> streamRetries_{0};
+    std::atomic<int> streamQualityOverride_{-1}; // temporary retry drop
+    std::string streamPath_="idle",streamStatus_;
+    void setStreamDiag(const std::string& path,const std::string& status){
+        std::lock_guard lock(mu_);
+        if(!path.empty())streamPath_=path;
+        if(!status.empty()){streamStatus_=status;info_=status;}
+    }
     std::atomic<bool> adaptivePerformance_{true},crossfade_{false},immersiveSound_{false},compactUi_{true};
     std::atomic<int> crossfadeSeconds_{5},immersiveMode_{0},hudTheme_{0},engineProfile_{1},discoveryMode_{0};
     // Open, Search, Next, Previous, Play/Pause, Stop, Repeat, Shuffle,
@@ -3993,6 +3621,10 @@ class LeviMusic {
              if(!recap.empty()){
                 if(recap.size()>56)recap.resize(56);
                 head.push_back("Weekly recap: "+recap);}}
+            if(!streamStatus_.empty()){
+                std::string stream="Stream: "+streamStatus_;
+                if(stream.size()>56)stream.resize(56);
+                head.push_back(stream);}
             head.push_back("Moment: Capture");
             for(size_t i=0;i<std::min<size_t>(classicMoments_.size(),20);++i)
                 head.push_back("Moment: "+classicMoments_[i].second+" ["+classicMoments_[i].first+"]");
@@ -4047,7 +3679,7 @@ public:
     }
     std::string oreSnapshot(bool web=false){
         if(!enabled_||(!web&&!lm_oreui::profileSupported))return "{}";
-        std::string title,artist,art,playlist,server,language,info,stats,session;
+        std::string title,artist,art,playlist,language,info,stats,session;
         lyra_keys::Bindings webKeys{};
         std::vector<Track> search,queue,songs;
         std::vector<std::string> names;
@@ -4059,7 +3691,7 @@ public:
             title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;info=info_;stats=listeningStats_;
             webKeys=keybinds_;session=webSession_;if(web)keyNavigation=std::exchange(webKeyNavigation_,-1);
 #if defined(LEVI_STANDALONE)
-            server=chruBase_;language=romanizationLanguage_;
+            language=romanizationLanguage_;
 #endif
             search=searchCache_;queue=queueTracks_;names=playlistNames_;
             playlistLoaded=libraryMode_==2;
@@ -4101,7 +3733,7 @@ public:
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
         if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::effectivePressure());
-        if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
+        if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Embedded unavailable")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+offlineQueueJson+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
         if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load())+",\"quadsPerFrame\":"+std::to_string(lyra_newenv::diagQuadsPerFrame.load())+",\"renderCacheHits\":"+std::to_string(lyra_newenv::diagCacheHitsPerFrame.load())+",\"renderCacheMisses\":"+std::to_string(lyra_newenv::diagCacheMissesPerFrame.load())+",\"renderCulled\":"+std::to_string(lyra_newenv::diagCulledPerFrame.load());
@@ -4134,6 +3766,12 @@ public:
             ",\"dedupedRequests\":"+std::to_string(dedupedRequests_.load())+
             ",\"profileCacheHits\":"+std::to_string(profileCacheHits_.load())+
             ",\"workerIdle\":"+boolean(workerIdle_.load());
+        if(web){std::string sp,ss;{std::lock_guard lock(mu_);sp=streamPath_;ss=streamStatus_;}
+            out+=",\"streamResolveMs\":"+std::to_string(streamResolveMs_.load())+
+                 ",\"streamFirstSoundMs\":"+std::to_string(streamFirstSoundMs_.load())+
+                 ",\"streamRetries\":"+std::to_string(streamRetries_.load())+
+                 ",\"streamPath\":"+jsonQuoted(sp)+
+                 ",\"streamStatus\":"+jsonQuoted(ss);}
         if(web)out+=",\"listeningStats\":"+jsonQuoted(stats)+",\"motionDiagnostics\":"+jsonQuoted(lm_world3d::motionDiagnostics())+",\"ambientDiagnostics\":"+jsonQuoted(lm_world3d::ambientDiagnostics())+",\"performanceDiagnostics\":"+jsonQuoted(lyra_perf::summary());
         // Beta10 diagnostics bridge (filled via beta10ClassicState()).
         if(web){std::string activeContext;size_t momentsCount;{std::lock_guard lock(mu_);
@@ -4187,7 +3825,7 @@ public:
             }}
             const auto presetNameKey="custom3d_name"+std::to_string(lyricPresetSlot_.load());
             out+=",\"lyricPresetName\":"+jsonQuoted(remembered(presetNameKey.c_str(),""));
-            out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language)+",\"chruServer\":"+jsonQuoted(server);
+            out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language);
             for(size_t i=0;i<webKeys.size();++i)out+=","+jsonQuoted(lyra_keys::actions[i].key)+":"+std::to_string(webKeys[i]);
         }
         out+="},\"cosmetics\":{";
@@ -4389,7 +4027,6 @@ public:
                 if(setting=="lyricPresetName"&&value.size()<=48&&value.find_first_of("\r\n=")==std::string::npos){setConfig(setting,value);return true;}
                 if((setting=="floatingLyrics"||setting=="lyricBelow"||setting=="embeddedBrowser")&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
                 if(setting=="romanizeLanguage"&&(value=="auto"||value=="ja"||value=="ko"||value=="zh")){setConfig(setting,value);return true;}
-                if(setting=="chruServer"&&value.size()<350&&(value.starts_with("https://")||value.starts_with("http://127.0.0.1:")||value.starts_with("http://localhost:"))){setConfig(setting,value);return true;}
                 const int key=lyra_keys::index(setting);
                 if(key>=0){const int v=lyra_keys::parse(value);if(v<0)return false;return assignKey(key,v,false);}
                 if(setting=="panelTop"||setting=="worldTextScript"){try{size_t n=0;int v=std::stoi(value,&n);int lo=setting=="panelTop"?12:0,hi=setting=="panelTop"?32:1;if(n==value.size()&&v>=lo&&v<=hi){setConfig(setting,value);return true;}}catch(...){}return false;}
@@ -4674,16 +4311,14 @@ public:
             // These experiments are intentionally Standard-only. Ignore stale
             // values left by an older Standalone installation.
             savedSettings_.erase("lyricBeats");
-            // Preserve the user’s immersive sound setting across Beta upgrades.
-            if(savedSettings_["chruServer"].empty()||
-               savedSettings_["chruServer"]=="http://127.0.0.1:8080")
-                savedSettings_["chruServer"]="https://aurelis-symphony.go.altare.global";
 #elif defined(LEVI_STANDALONE)
             savedSettings_.erase("useBridge");
-            if(savedSettings_["chruServer"].empty()||
-               savedSettings_["chruServer"]=="http://127.0.0.1:8080")
-                savedSettings_["chruServer"]="https://aurelis-symphony.go.altare.global";
 #endif
+            // Beta15: hosted API removed; purge its saved keys on
+            // upgrade so no stale server/fallback value can resurface
+            // (also stripped from backup export/import below).
+            savedSettings_.erase("chruServer");
+            savedSettings_.erase("aurelisFallback");
             // Preserve the old token file for rollback, but never read it.
             for(const char* key:{"useBridge","bridgeKey","embeddedEngine"}) savedSettings_.erase(key);
             loadProfiles();
@@ -4810,8 +4445,6 @@ public:
             .config("embeddedBrowser","Experimental embedded WebView (visible video)",pl::modmenu::ConfigType::Toggle,remembered("embeddedBrowser","false"))
 #endif
 #if defined(LEVI_STANDALONE)
-            .config("chruServer","Aurelis Symphony API URL (hosted default)",
-                    pl::modmenu::ConfigType::Text,remembered("chruServer","https://aurelis-symphony.go.altare.global"))
             .config("romanizeLanguage","Romanization language (auto / ja / ko / zh)",
                     pl::modmenu::ConfigType::Text,remembered("romanizeLanguage","auto"))
 #else
@@ -4833,7 +4466,6 @@ public:
             .config("asyncPreparation","Async audio preparation",pl::modmenu::ConfigType::Toggle,remembered("asyncPreparation","true"))
             .config("smartPrefetch","Smart prefetch",pl::modmenu::ConfigType::Toggle,remembered("smartPrefetch","true"))
             .config("embeddedMedia3","Experimental embedded Media3",pl::modmenu::ConfigType::Toggle,remembered("embeddedMedia3","true"))
-            .config("aurelisFallback","Aurelis API fallback",pl::modmenu::ConfigType::Toggle,remembered("aurelisFallback","true"))
             .config("performanceMode","Adaptive performance",pl::modmenu::ConfigType::Toggle,remembered("performanceMode","true"))
             .config("engineProfile","Engine profile: 0 Efficiency / 1 Balanced / 2 Performance",pl::modmenu::ConfigType::SliderInt,remembered("engineProfile","1"),"0","2")
             .config("menuRenderer","Menu renderer (0 Classic / 1 Modern)",pl::modmenu::ConfigType::SliderInt,remembered("menuRenderer",autoModernDefault_?"1":"0"),"0","1")
@@ -5195,16 +4827,165 @@ private:
         }
         return out+"]";
     }
+    // Beta15 backup extras: per-profile context (context-v1) and
+    // Moments metadata (moments-v1) travel as their serialized text,
+    // plus a list of exported moment image files (name + bytes; the
+    // images themselves stay on device to keep backups small).
+    // Old backups without these fields restore exactly as before;
+    // older builds ignore the extra fields.
+    std::string profileStoreText(const std::string& pid,const char* name,
+                                 size_t cap)const{
+        if(pid==profiles_.activeId()){
+            if(std::string(name)=="context-v1.dat")return contextStore_.serialize();
+            return momentsStore_.serialize();
+        }
+        try{
+            auto path=profileDir(pid)/name;
+            if(std::filesystem::is_regular_file(path)&&
+               std::filesystem::file_size(path)<=cap){
+                std::ifstream f(path);
+                return std::string((std::istreambuf_iterator<char>(f)),
+                                   std::istreambuf_iterator<char>());
+            }
+        }catch(...){}
+        return {};
+    }
+    std::string momentFilesJson(const std::string& pid)const{
+        std::string out="[";bool first=true;size_t shown=0;
+        try{
+            auto dir=profileDir(pid)/"moments";
+            std::error_code ec;
+            if(std::filesystem::is_directory(dir,ec)){
+                std::vector<std::pair<std::string,long long>> files;
+                for(const auto& e:std::filesystem::directory_iterator(dir,ec)){
+                    if(ec)break;
+                    if(!e.is_regular_file(ec)||e.is_symlink(ec))continue;
+                    auto name=e.path().filename().string();
+                    if(name.size()>80)continue;
+                    files.emplace_back(name,
+                        static_cast<long long>(e.file_size(ec)));
+                }
+                std::sort(files.begin(),files.end());
+                for(const auto& [name,bytes]:files){
+                    if(shown++>=200)break;
+                    if(!first)out+=',';first=false;
+                    out+="{\"name\":"+jsonQuoted(name)+
+                         ",\"bytes\":"+std::to_string(bytes)+"}";
+                }
+            }
+        }catch(...){}
+        return out+"]";
+    }
+    std::string profileExtrasJson(const std::string& pid)const{
+        return ",\"context\":"+jsonQuoted(
+                   profileStoreText(pid,"context-v1.dat",4000000))+
+               ",\"moments\":"+jsonQuoted(
+                   profileStoreText(pid,"moments-v1.dat",2000000))+
+               ",\"momentFiles\":"+momentFilesJson(pid);
+    }
+    // Merge two serialized stores line-wise: header once, existing
+    // lines first, incoming lines that are not exact duplicates
+    // appended. Context deserialize keeps the larger counts for a
+    // duplicated track and Moments deserialize keeps the first of a
+    // duplicated id, so existing data wins ties.
+    static std::string mergeStoreText(const std::string& existing,
+                                      const std::string& incoming){
+        auto lines=[](const std::string& text){
+            std::vector<std::string> out;std::istringstream in(text);
+            std::string line;
+            while(std::getline(in,line))if(!line.empty())out.push_back(line);
+            return out;};
+        auto base=lines(existing),extra=lines(incoming);
+        if(extra.empty())return existing;
+        if(base.empty())return incoming;
+        std::set<std::string> seen(base.begin(),base.end());
+        std::string out;
+        for(const auto& line:base)out+=line+'\n';
+        for(size_t i=1;i<extra.size();++i)
+            if(seen.insert(extra[i]).second)out+=extra[i]+'\n';
+        return out;
+    }
+    bool writeProfileStore(const std::string& pid,const char* name,
+                           const std::string& text){
+        try{
+            auto dir=profileDir(pid);std::filesystem::create_directories(dir);
+            auto path=dir/name,tmp=path;tmp+=".tmp";
+            std::ofstream f(tmp,std::ios::trunc);f<<text;f.flush();
+            if(!f)return false;f.close();if(!f)return false;
+            std::filesystem::rename(tmp,path);return true;
+        }catch(...){return false;}
+    }
+    // Restore context/moments extras for one profile from a backup
+    // object. Missing fields (old backups) are a no-op. Returns
+    // false only on a write failure for present, valid data.
+    bool restoreProfileExtras(JNIEnv* env,jobject item,const std::string& pid){
+        if(!item)return true;
+        bool ok=true;
+        const std::string context=optString(env,item,"context");
+        if(!context.empty()&&context.size()<=4000000&&
+           lyra_context::Store::deserialize(context)){
+            const std::string merged=mergeStoreText(
+                profileStoreText(pid,"context-v1.dat",4000000),context);
+            if(auto store=lyra_context::Store::deserialize(merged)){
+                ok=writeProfileStore(pid,"context-v1.dat",merged)&&ok;
+                if(pid==profiles_.activeId())contextStore_=std::move(*store);
+            }
+        }
+        const std::string moments=optString(env,item,"moments");
+        if(!moments.empty()&&moments.size()<=2000000&&
+           lyra_moments::Store::deserialize(moments)){
+            const std::string merged=mergeStoreText(
+                profileStoreText(pid,"moments-v1.dat",2000000),moments);
+            if(auto store=lyra_moments::Store::deserialize(merged)){
+                ok=writeProfileStore(pid,"moments-v1.dat",merged)&&ok;
+                if(pid==profiles_.activeId())momentsStore_=std::move(*store);
+            }
+        }
+        // Moment image files are listed, not embedded: report how
+        // many are missing locally so the gap is visible in logs.
+        if(auto files=optArray(env,item,"momentFiles")){
+            auto cls=env->GetObjectClass(files);
+            auto length=cls?env->GetMethodID(cls,"length","()I"):nullptr;
+            auto get=cls?env->GetMethodID(cls,"optJSONObject",
+                                         "(I)Lorg/json/JSONObject;"):nullptr;
+            const int count=length?env->CallIntMethod(files,length):0;
+            int missing=0,listed=0;
+            if(!clearException(env,"backup moment files")&&get&&
+               count>=0&&count<=200){
+                for(int i=0;i<count;++i){
+                    auto row=env->CallObjectMethod(files,get,i);
+                    if(clearException(env,"backup moment file")||!row)continue;
+                    const std::string name=optString(env,row,"name");
+                    env->DeleteLocalRef(row);
+                    if(name.empty()||name.size()>80||
+                       name.find_first_of("/\\")!=std::string::npos)continue;
+                    ++listed;
+                    std::error_code ec;
+                    if(!std::filesystem::is_regular_file(
+                           profileDir(pid)/"moments"/name,ec))++missing;
+                }
+            }
+            if(listed)__android_log_print(ANDROID_LOG_INFO,TAG,
+                "Backup moment files for %s: %d listed, %d not on device",
+                pid.c_str(),listed,missing);
+            if(cls)env->DeleteLocalRef(cls);
+            env->DeleteLocalRef(files);
+        }
+        if(pid==profiles_.activeId())refreshContextJson();
+        else profileCache_.erase(pid);
+        return ok;
+    }
     bool exportBackup(bool allProfiles=false){
         try{
             std::string out=allProfiles?"{\"format\":\"levimusic-backup-2\",\"version\":2,\"settings\":["
                                         :"{\"format\":\"levimusic-backup-1\",\"version\":1,\"settings\":[";
             {std::lock_guard lock(settingsFileMu_);bool first=true;
-             for(const auto& [k,v]:savedSettings_){if(k=="bridgeKey"||k=="apiKey")continue;if(!first)out+=',';first=false;
+             for(const auto& [k,v]:savedSettings_){if(k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback")continue;if(!first)out+=',';first=false;
                 out+="{\"k\":"+jsonQuoted(k)+",\"v\":"+jsonQuoted(v)+"}";}}
             out+="]";
             if(!allProfiles){
-                out+=",\"playlists\":"+playlistsJson(localPlaylists_,false)+"}";
+                out+=",\"playlists\":"+playlistsJson(localPlaylists_,false)+
+                     profileExtrasJson(profiles_.activeId())+"}";
             }else{
                 out+=",\"profiles\":[";
                 bool firstProfile=true;
@@ -5218,7 +4999,8 @@ private:
                         if(file)lm_library::read(file,lists,meta);
                     }
                     out+="{\"id\":"+jsonQuoted(pr.id)+",\"name\":"+jsonQuoted(pr.name)+
-                         ",\"color\":"+std::to_string(pr.color)+",\"playlists\":"+playlistsJson(lists,true)+"}";
+                         ",\"color\":"+std::to_string(pr.color)+",\"playlists\":"+playlistsJson(lists,true)+
+                         profileExtrasJson(pr.id)+"}";
                 }
                 out+="]}";
             }
@@ -5301,12 +5083,23 @@ private:
                         if(clearException(env,"backup v2 profile")||!item)return -1;
                         std::string pid=optString(env,item,"id"),pname=optString(env,item,"name");
                         auto lists=optArray(env,item,"playlists");
-                        env->DeleteLocalRef(item);
-                        if(!lyra_profiles::isValidId(pid))continue;
+                        if(!lyra_profiles::isValidId(pid)){
+                            env->DeleteLocalRef(item);
+                            if(lists)env->DeleteLocalRef(lists);
+                            continue;
+                        }
                         if(!profiles_.find(pid)){
-                            if(profiles_.size()>=lyra_profiles::kMaxProfiles)continue;
+                            if(profiles_.size()>=lyra_profiles::kMaxProfiles){
+                                env->DeleteLocalRef(item);
+                                if(lists)env->DeleteLocalRef(lists);
+                                continue;
+                            }
                             if(!lyra_profiles::isValidName(pname))pname="Imported profile";
-                            if(profiles_.add(pid,pname,0)!=lyra_profiles::Status::Ok)continue;
+                            if(profiles_.add(pid,pname,0)!=lyra_profiles::Status::Ok){
+                                env->DeleteLocalRef(item);
+                                if(lists)env->DeleteLocalRef(lists);
+                                continue;
+                            }
                             saveProfiles();
                         }
                         if(pid==profiles_.activeId()){
@@ -5333,6 +5126,10 @@ private:
                             std::filesystem::rename(tmp,path);
                             profileCache_.erase(pid); // Beta14: files mutated off-slot
                         }
+                        // Beta15: context + Moments extras (no-op for
+                        // backups from before they were included).
+                        if(!restoreProfileExtras(env,item,pid))return -1;
+                        env->DeleteLocalRef(item);
                         if(lists)env->DeleteLocalRef(lists);
                     }
                     env->DeleteLocalRef(profs);
@@ -5349,7 +5146,7 @@ private:
                             if(clearException(env,"backup v2 setting")||!item)break;
                             std::string k=optString(env,item,"k"),v=optString(env,item,"v");
                             env->DeleteLocalRef(item);
-                            if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey")continue;
+                            if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback")continue;
                             if(k.find_first_of("\r\n=")!=std::string::npos)continue;
                             setConfig(k,v);
                         }
@@ -5396,6 +5193,9 @@ private:
                 auto previous=std::move(localPlaylists_);localPlaylists_=std::move(merged);
                 if(!saveLocalPlaylists()){localPlaylists_=std::move(previous);return -1;}
             }
+            // Beta15: context + Moments extras for the active profile
+            // (absent in old backups, which restore as before).
+            if(!restoreProfileExtras(env,root,profiles_.activeId()))return -1;
             // Settings last, through the normal validated setConfig path.
             if(auto settings=optArray(env,root,"settings")){
                 deferSettingWrites_=true;
@@ -5406,7 +5206,7 @@ private:
                         if(clearException(env,"backup setting")||!item)break;
                         std::string k=optString(env,item,"k"),v=optString(env,item,"v");
                         env->DeleteLocalRef(item);
-                        if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey")continue;
+                        if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback")continue;
                         if(k.find_first_of("\r\n=")!=std::string::npos)continue;
                         setConfig(k,v);
                     }
@@ -5526,12 +5326,11 @@ private:
             else {
 #if defined(LEVI_STANDALONE)
                 if(req.standalone&&embeddedEnabled_)found=sharedEmbeddedLyrics(scope.env,req);
-                if(req.standalone&&req.preferred==0&&found.empty()&&aurelisFallback_)found=aurelisLyrics(scope.env,req.server,req.track,req.duration);
 #endif
                 const auto wordCount=[](const std::vector<Lyric>& lyrics){
                     size_t count=0;for(const auto& line:lyrics)count+=line.words.size();return count;
                 };
-                // A line-timed Aurelis result must not hide an available QRC,
+                // A line-timed embedded result must not hide an available QRC,
                 // TTML, enhanced-LRC, or local word-timed result.
                 if((req.preferred==0&&(found.empty()||(!req.standalone&&wordCount(found)==0)))||(!req.standalone&&req.preferred!=0)){
                     auto alternative=searchLyrics(scope.env,req.track,req.duration,req.key,req.preferred);
@@ -5542,9 +5341,8 @@ private:
             auto shown=found;
             const bool requestedRomanization=romanizeLyrics_.load();
             if(requestedRomanization){
-#if defined(LEVI_STANDALONE)
-                if(req.standalone&&aurelisFallback_&&std::none_of(shown.begin(),shown.end(),[](const Lyric& l){return !l.romanized.empty();}))aurelisRomanize(scope.env,req.server,shown,req.language);
-#endif
+                // Beta15: embedded lyrics may already carry readings;
+                // fill the rest with the local ICU transliterator.
                 romanizeLyrics(scope.env,shown);
             }
             {
@@ -5590,7 +5388,7 @@ private:
             prefetchRequestedAt_=now;
             lyricPrefetchRequest_={track,0,key,0};lyricPrefetchRequest_.standalone=standalone;
 #if defined(LEVI_STANDALONE)
-            lyricPrefetchRequest_.server=chruBase_;lyricPrefetchRequest_.language=romanizationLanguage_;
+            lyricPrefetchRequest_.language=romanizationLanguage_;
 #endif
             lyricPrefetchPending_=true;}
         lyricCv_.notify_one();
@@ -5605,7 +5403,6 @@ private:
             lyricRequest_={track,duration,key,++lyricSerial_};
             lyricRequest_.standalone=standalone;
 #if defined(LEVI_STANDALONE)
-            lyricRequest_.server=chruBase_;
             lyricRequest_.language=romanizationLanguage_;
 #endif
             lyricRequest_.preferred=lyricPreferred_;lastLyricTrack_=lyricRequest_;
@@ -5948,6 +5745,7 @@ private:
             setConfig("lyricTrailFollow",preset==3?"false":"true");lyricsPreset_=preset;persistSetting(k,std::to_string(preset));return;
         }
         if(k=="cinematicAfk"||k=="cinematicDelay")return; // ignore obsolete saved settings
+        if(k=="chruServer"||k=="aurelisFallback")return; // Beta15: hosted API removed, never re-persist
         if(k.starts_with("cine")){
             const SettingRow* spec=nullptr;for(const auto& row:quickSettings)if(k==row.key){spec=&row;break;}if(!spec)return;
             int n=0;try{n=spec->toggle?int(v=="true"||v=="1"):std::clamp(std::stoi(std::string(v)),spec->low,spec->high);}catch(...){return;}
@@ -5980,8 +5778,6 @@ private:
             embeddedMedia3_=v=="true"||v=="1";
         } else if(k=="embeddedEngine") {
             (void)v; embeddedEnabled_=true;
-        } else if(k=="aurelisFallback") {
-            aurelisFallback_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="engineProfile") {
             try{engineProfile_=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
         } else if(k=="discoveryMode") {
@@ -6884,16 +6680,6 @@ private:
                 if(v=="auto"||v=="ja"||v=="ko"||v=="zh")
                     romanizationLanguage_=std::string(v);
                 lyricsRebuild_=true;
-            }else if(k=="chruServer"){
-                std::string requested(v);
-                if(requested.size()<350 &&
-                   (requested.rfind("https://",0)==0 ||
-                    requested.rfind("http://127.0.0.1:",0)==0 ||
-                    requested=="http://127.0.0.1" ||
-                    requested.rfind("http://localhost:",0)==0 ||
-                    requested=="http://localhost")) {
-                    chruBase_=std::move(requested);
-                }
             } else
 #endif
             if(k=="bridgeKey"){ (void)v; }
@@ -7025,7 +6811,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","aurelisFallback","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -7085,7 +6871,6 @@ private:
         if(k=="smartPrefetch")return smartPrefetch_;
         if(k=="embeddedMedia3")return embeddedMedia3_;
         if(k=="embeddedEngine")return embeddedEnabled_;
-        if(k=="aurelisFallback")return aurelisFallback_;
         if(k=="engineProfile")return engineProfile_;
         if(k=="discoveryMode")return discoveryMode_;
         if(k=="performanceMode")return adaptivePerformance_;
@@ -7949,7 +7734,7 @@ private:
                         else if(tab==1)id=queueTracks_[static_cast<size_t>(index)].id;
                         else if(tab==2)lyricTarget=lyrics_[static_cast<size_t>(index)].ms;
                         else if(mode==1)name=visible[static_cast<size_t>(index)];
-                        if(tab==3&&mode==1&&name!="Offline"&&!libraryReadOnly(name)&&!name.starts_with(LocalFolderPrefix)&&name!="@back"&&!name.starts_with("Profile: ")&&!name.starts_with("Switch profile: ")&&!name.starts_with("Context Mix")&&!name.starts_with("Sync import: ")&&!name.starts_with("Weekly recap")&&!name.starts_with("Moment: ")){
+                        if(tab==3&&mode==1&&name!="Offline"&&!libraryReadOnly(name)&&!name.starts_with(LocalFolderPrefix)&&name!="@back"&&!name.starts_with("Profile: ")&&!name.starts_with("Switch profile: ")&&!name.starts_with("Context Mix")&&!name.starts_with("Sync import: ")&&!name.starts_with("Weekly recap")&&!name.starts_with("Stream: ")&&!name.starts_with("Moment: ")){
                             deletePlaylist=e.x>l.rows[i].x+l.rows[i].w-35*l.s;
                             renamePlaylist=!deletePlaylist&&e.x>l.rows[i].x+l.rows[i].w-70*l.s;
                             refreshPlaylist=!deletePlaylist&&!renamePlaylist&&e.x>l.rows[i].x+l.rows[i].w-105*l.s&&hasCollectionMetadata(name);
@@ -8001,6 +7786,12 @@ private:
                                 addJob(Action::Library,"contextMix\n"+name.substr(open+1,close-open-1)+"\nplay");
                         }else if(name.starts_with("Sync import: ")){
                             addJob(Action::Library,"importSync\n\n"+name.substr(13));
+                        }else if(name.starts_with("Stream: ")){
+                            std::string status,path;{std::lock_guard lock(mu_);
+                                status=streamStatus_;path=streamPath_;}
+                            update("Stream status",status.empty()?"Idle":status,
+                                   "Path: "+path+" - retries "+
+                                   std::to_string(streamRetries_.load()));
                         }else if(name.starts_with("Weekly recap")){
                             std::string recap;{std::lock_guard lock(mu_);
                                 recap=classicRecapText_.empty()?listeningStats_:classicRecapText_;}
@@ -9551,7 +9342,7 @@ private:
                          libraryLabel(playlistNames[index],localFolder),11.8f*u,
                          withAlpha(C_TEXT,static_cast<uint8_t>(255.f*in)),58);
                     if(playlistNames[index].starts_with(LocalFolderPrefix)||playlistNames[index]=="@back")icon("chevron-right",row.x+row.w-29*u,row.y+5*u,17*u);
-                    else if(playlistNames[index]!="Offline"&&!libraryReadOnly(playlistNames[index])&&!playlistNames[index].starts_with("Profile: ")&&!playlistNames[index].starts_with("Switch profile: ")&&!playlistNames[index].starts_with("Context Mix")&&!playlistNames[index].starts_with("Sync import: ")&&!playlistNames[index].starts_with("Weekly recap")&&!playlistNames[index].starts_with("Moment: ")){
+                    else if(playlistNames[index]!="Offline"&&!libraryReadOnly(playlistNames[index])&&!playlistNames[index].starts_with("Profile: ")&&!playlistNames[index].starts_with("Switch profile: ")&&!playlistNames[index].starts_with("Context Mix")&&!playlistNames[index].starts_with("Sync import: ")&&!playlistNames[index].starts_with("Weekly recap")&&!playlistNames[index].starts_with("Stream: ")&&!playlistNames[index].starts_with("Moment: ")){
                         if(hasCollectionMetadata(playlistNames[index]))text(row.x+row.w-103*u,row.y+18*u,"SYNC",8.f*u,C_MINT,5);
                         icon("pencil",row.x+row.w-68*u,row.y+5*u,17*u);icon("trash-2",row.x+row.w-29*u,row.y+5*u,17*u);}
                 }
@@ -9593,15 +9384,48 @@ private:
         JNIEnv* env=scope.env;
         lm_embedded::Engine embedded(env,enabled_);
         HybridPlayer player(embedded);
+        // Beta15 stream-reliability worker state (see StreamPolicy.hpp).
+        lyra_stream::UrlCache streamUrlCache;
+        auto steadyMs=[](){return std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();};
+        int pendingAttempt=0;uint64_t streamGen=0,pendingGen=0;
+        std::chrono::steady_clock::time_point pendingSince{},streamStartAt{},pausedSince{};
+        bool firstSoundPending=false,pausedStampValid=false;
         auto localPlaylist=[&](const std::string& url){
             ImportedPlaylist result;
-            if(embeddedEnabled_){embedded.call("configureDiscovery",std::to_string(discoveryMode_.load()));auto json=embedded.call("search",canonicalSpotifyShare(url));result.tracks=parseCatalogSearch(env,json,5000);
-                if(!result.tracks.empty()){auto root=makeJson(env,json);if(root){result.name=optString(env,root,"name");result.partial=optString(env,root,"partial")=="true";env->DeleteLocalRef(root);}
-                    if(result.name.empty())result.name="Imported Playlist";return result;}}
-            if(enabled_&&aurelisFallback_&&youtubeUrl(url))return importYoutubePlaylist(env,url);return result;
+            if(embeddedEnabled_){
+                embedded.call("configureDiscovery",std::to_string(discoveryMode_.load()));
+                // Primary: embedded InnerTube/extractors. A YouTube
+                // playlist URL is also tried as an explicit VL browse
+                // id, which is the embedded catalog's playlist route.
+                std::vector<std::string> attempts{canonicalSpotifyShare(url)};
+                if(const auto list=youtubePlaylistId(url);!list.empty())
+                    attempts.push_back("@browse:VL"+list);
+                for(const auto& attempt:attempts){
+                    auto json=embedded.call("search",attempt);
+                    result.tracks=parseCatalogSearch(env,json,5000);
+                    if(result.tracks.empty())continue;
+                    auto root=makeJson(env,json);
+                    if(root){result.name=optString(env,root,"name");
+                        result.partial=optString(env,root,"partial")=="true";
+                        env->DeleteLocalRef(root);}
+                    if(result.name.empty())result.name="Imported Playlist";
+                    return result;
+                }
+            }
+            // Best local attempt without the hosted API: scrape the
+            // public playlist page (first page only, marked partial).
+            if(enabled_&&youtubeUrl(url))return importYoutubePlaylist(env,url);
+            return result;
         };
-        auto localUrls=[&](const std::string& id){
+        auto localUrls=[&](const std::string& id,bool forceFresh=false){
             std::vector<std::string> urls;if(!embeddedEnabled_)return urls;
+            // Short URL cache: seek/resume/retry reuse a fresh-enough
+            // resolve instead of paying for a new one. A re-resolve
+            // retry passes forceFresh because the cached URLs are
+            // exactly what just failed.
+            if(!forceFresh){urls=streamUrlCache.get(id,steadyMs());
+                if(!urls.empty())return urls;}
             auto body=embedded.call("resolve",id);if(body.empty())return urls;
             if(env->PushLocalFrame(16)<0){clearException(env,"stream frame");return urls;}
             auto root=makeJson(env,body);auto array=root?optArray(env,root,"urls"):nullptr;
@@ -9612,7 +9436,9 @@ private:
                     auto j=static_cast<jstring>(env->CallObjectMethod(array,get,i));
                     if(clearException(env,"stream item")||!j)continue;auto url=fromJava(env,j);env->DeleteLocalRef(j);
                     if(url.rfind("https://",0)==0&&url.size()<=16000)urls.push_back(std::move(url));}}
-            env->PopLocalFrame(nullptr);return urls;
+            env->PopLocalFrame(nullptr);
+            if(!urls.empty())streamUrlCache.put(id,urls,steadyMs());
+            return urls;
         };
         struct Recovery {Track song;std::vector<Track> queue,order;std::string playlist;int position=0,duration=0,repeat=1;bool playlistMode=false,shuffle=false;};
         Recovery saved;Track playingTrack,pendingTrack;bool recoveryPending=false,recoveryChecked=false;
@@ -9736,7 +9562,12 @@ private:
                 playerPositionStamp_=std::chrono::steady_clock::now();
             }
 #if defined(LEVI_STANDALONE)
-            update(tr.title,tr.artist,offline?"Playing local file":standaloneSource_==1?("Embedded "+(player.embedded()?player.backend():std::string("MediaPlayer"))+" streaming"):"Aurelis API fallback streaming");
+            update(tr.title,tr.artist,offline?"Playing local file":("Embedded "+(player.embedded()?player.backend():std::string("MediaPlayer"))+" streaming"));
+            streamResolveMs_=std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now()-streamStartAt).count();
+            setStreamDiag(offline?"offline-file":lyra_stream::pathName(
+                              lyra_stream::retryPath(pendingAttempt,true)),
+                          offline?"Playing offline file":"Playing (embedded)");
             lm_world3d::pinHoloCover({});
             if(offline){
                 std::string raw,art,image,paletteKey;
@@ -9809,15 +9640,58 @@ private:
             lyra_camera::finishTrackChange();
             saveRecovery(player.position(env),player.duration(env));
         };
-        auto playSelected=[&](Track requested=Track{}){
-            const int resume=std::exchange(resumePosition,0);
+        // Deferred stream retry: backoff without blocking the worker,
+        // cancelled by any newer user start (generation mismatch).
+        Track retryTrack;int retryResume=0,retryAttempt=0;
+        uint64_t retryGen=0;std::chrono::steady_clock::time_point retryAt{};
+        auto scheduleRetry=[&](const Track& tr,int resume,int attemptDone,
+                               bool hasOfflineFile,bool timedOut=false){
+            if(enabled_&&lyra_stream::canRetry(attemptDone,hasOfflineFile)){
+                const int retry=attemptDone+1;
+                const auto path=lyra_stream::retryPath(retry,hasOfflineFile);
+                const std::string text=timedOut?lyra_stream::timeoutText(retry)
+                                               :lyra_stream::statusText(path,retry);
+                streamRetries_=retry;streamStartAt=std::chrono::steady_clock::now();
+                firstSoundPending=true;
+                setStreamDiag(lyra_stream::pathName(path),text);
+                update(tr.title,tr.artist,text);
+                retryTrack=tr;retryResume=resume;retryAttempt=retry;
+                retryGen=streamGen;
+                retryAt=std::chrono::steady_clock::now()+
+                        std::chrono::milliseconds(lyra_stream::backoffMs(retry));
+                return true;
+            }
+            lyra_camera::cancelTrackChange();standaloneSource_=0;
+            setStreamDiag("failed",lyra_stream::statusText(lyra_stream::Path::GiveUp,attemptDone));
+            update(tr.title,tr.artist,lyra_stream::statusText(lyra_stream::Path::GiveUp,attemptDone));
+            return false;
+        };
+        std::function<void(Track,int,int)> playSelectedImpl=
+        [&](Track requested,int attempt,int resumeOverride){
+            const int resume=resumeOverride>=0?resumeOverride
+                                              :std::exchange(resumePosition,0);
+            if(attempt==0){
+                // New user intent cancels any deferred retry and the
+                // temporary quality drop from the previous track.
+                retryTrack={};streamRetries_=0;streamQualityOverride_=-1;
+                streamResolveMs_=-1;streamFirstSoundMs_=-1;
+                streamStartAt=std::chrono::steady_clock::now();
+                firstSoundPending=true;
+                if(lyra_stream::duplicateStart(
+                       !requested.id.empty()&&requested.id==pendingTrack.id,
+                       !pendingTrack.id.empty(),
+                       std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now()-pendingSince).count()))
+                    return;
+            }
+            ++streamGen;pendingAttempt=attempt;
             recoveryPending=false;pendingTrack={};pendingKey.clear();pendingResume=0;embeddedLoading_=false;prefetchedTrack.clear();relatedTrack.clear();autoNextQueued=false;
             Track tr;int vol;std::string key;
             {
                 std::lock_guard lock(mu_);
                 if(requested.id.empty()){if(selected_<0||selected_>=static_cast<int>(results_.size()))return;tr=results_[static_cast<size_t>(selected_)];}else tr=std::move(requested);
                 if(catalogEntity(tr.id))return;
-                if(tr.id!=reconnectId||resume==0){reconnectId=tr.id;reconnectAttempts=0;lastGoodPosition=0;lastGoodDuration=0;}
+                if(attempt==0&&(tr.id!=reconnectId||resume==0)){reconnectId=tr.id;reconnectAttempts=0;lastGoodPosition=0;lastGoodDuration=0;}
                 if(!standalonePlaylistQueue_&&!standaloneQueueSelection_){
                     queueTracks_.clear();queueTracks_.push_back(tr);
                 }
@@ -9841,44 +9715,77 @@ private:
             const auto offlinePath=cachedAudioPath(profileMusicDir(),tr);
             const bool offline=localTrack(tr)||!offlinePath.empty();
 #if defined(LEVI_STANDALONE)
-            std::string server;
-            {std::lock_guard lock(mu_);server=chruBase_;}
             std::string mediaUrl;
             bool ok=false;standaloneSource_=0;
+            const bool hasOfflineFile=!offlinePath.empty();
+            const auto attemptPath=offline?lyra_stream::Path::OfflineFile
+                                          :lyra_stream::retryPath(attempt,hasOfflineFile);
+            const int effectiveQuality=attemptPath==lyra_stream::Path::LowerQuality
+                ?lyra_stream::droppedQuality(audioQuality_.load())
+                :streamQualityOverride_>=0?streamQualityOverride_.load()
+                                          :audioQuality_.load();
+            if(attemptPath==lyra_stream::Path::LowerQuality)
+                streamQualityOverride_=effectiveQuality;
+            setStreamDiag(lyra_stream::pathName(attemptPath),
+                          attempt==0?lyra_stream::statusText(attemptPath,0)
+                                    :lyra_stream::statusText(attemptPath,attempt));
+            auto markPending=[&](int source){
+                pendingTrack=tr;pendingResume=resume;pendingKey=key;
+                pendingGen=streamGen;pendingSince=std::chrono::steady_clock::now();
+                standaloneSource_=source;embeddedLoading_=true;};
             if(offline){
                 auto path=offlinePath;
-                if(path.empty()){lyra_camera::cancelTrackChange();player.release(env);update(tr.title,tr.artist,"Local music file unavailable");return;}
+                if(path.empty()){lyra_camera::cancelTrackChange();player.release(env);
+                    setStreamDiag("failed","Local music file unavailable");
+                    update(tr.title,tr.artist,"Local music file unavailable");return;}
                 mediaUrl=path.string();
                 if(embeddedEnabled_&&asyncPreparation_&&embeddedMedia3_){
                     try{auto activity=lm_web_activity::resolve(env);if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}catch(...){}clearException(env,"local media context");
-                    player.tuning(audioQuality_,bandsCsv());
+                    player.tuning(effectiveQuality,bandsCsv());
                     if(player.startEmbedded(env,tr.id,vol,resume,true,crossfade_&&resume==0,crossfadeSeconds_,normalization_,spectrumNeeded(),mediaUrl)){
-                        pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=3;embeddedLoading_=true;return;
+                        markPending(3);return;
                     }
                 }
                 ok=player.startUrl(env,mediaUrl,vol,true);if(ok)standaloneSource_=3;
-            }else{
-                if(embeddedEnabled_&&enabled_){
+            }else if(embeddedEnabled_&&enabled_){
+                if(attemptPath==lyra_stream::Path::Reresolve){
+                    // Fresh resolve only; cached URLs just failed.
+                    streamUrlCache.invalidate(tr.id);
+                    for(const auto& url:localUrls(tr.id,true)){
+                        if(!enabled_)break;
+                        if(player.startUrl(env,url,vol,true)){ok=true;standaloneSource_=1;break;}
+                    }
+                }else{
                     if(asyncPreparation_&&embeddedMedia3_){
                         // The existing Activity resolver is used only for the optional Media3 path.
                         try{auto activity=lm_web_activity::resolve(env);
                             if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}
                         catch(...){}clearException(env,"embedded host context");
                     }
-                    update(tr.title,tr.artist,"Embedded engine: preparing audio...");
-                    if(asyncPreparation_)player.tuning(audioQuality_,bandsCsv());
+                    update(tr.title,tr.artist,attempt==0?"Embedded engine: preparing audio..."
+                        :lyra_stream::statusText(attemptPath,attempt));
+                    if(asyncPreparation_)player.tuning(effectiveQuality,bandsCsv());
                     if(asyncPreparation_&&player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,spectrumNeeded(),{},enabledCatalogExtensions())){
-                        pendingTrack=tr;pendingResume=resume;pendingKey=key;standaloneSource_=1;embeddedLoading_=true;return;
+                        markPending(1);return;
                     }
-                    // Compatibility fallback: same resolver and blocking platform player as 1.7.3.
+                    // Compatibility fallback: embedded resolve (short
+                    // URL cache) + blocking platform player.
                     for(const auto& url:localUrls(tr.id)){if(!enabled_)break;if(player.startUrl(env,url,vol,true)){ok=true;standaloneSource_=1;break;}}
                 }
-                if(!ok&&enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");
-                    mediaUrl=aurelisStream(env,server,tr.id);
-                    if(!mediaUrl.empty()&&player.startUrl(env,mediaUrl,vol,true)){ok=true;standaloneSource_=2;}
-                }
             }
-            if(!ok){lyra_camera::cancelTrackChange();player.release(env);update(tr.title,tr.artist,offline?"Local audio unavailable":"Audio unavailable - check engine/network and retry");return;}
+            if(!ok){
+                player.release(env);
+                if(offline){
+                    lyra_camera::cancelTrackChange();
+                    setStreamDiag("failed","Local audio unavailable");
+                    update(tr.title,tr.artist,"Local audio unavailable");
+                }else{
+                    // Retry ladder: re-resolve -> quality drop ->
+                    // offline file -> give up (StreamPolicy).
+                    scheduleRetry(tr,resume,attempt,hasOfflineFile);
+                }
+                return;
+            }
 #else
             update(tr.title,tr.artist,"Opening Audius stream...");
             std::string base=std::string(API)+"/tracks/"+encode(env,tr.id)+"/stream?app_name="+APP_NAME;
@@ -9895,6 +9802,8 @@ private:
 #endif
             finalizeTrack(tr,resume,key,offline);
         };
+        auto playSelected=[&](Track requested=Track{}){
+            playSelectedImpl(std::move(requested),0,-1);};
         bool standaloneWasPlaying=false;
         bool sawWorld=false,lastInWorld=false,pausedForWorld=false;
         std::string pendingDiscoveryTicket,pendingDiscoveryQuery,lastHintRequest,collectionPlay;
@@ -10168,7 +10077,6 @@ private:
                         lyricRequest_.original=lyricsSource_;
                         lyricRequest_.rebuild=true;
                         lyricRequest_.standalone=true;
-                        lyricRequest_.server=chruBase_;
                         lyricRequest_.language=romanizationLanguage_;
                         lyricRequest_.serial=++lyricSerial_;
                         lyricPending_=true;
@@ -10220,17 +10128,47 @@ private:
                 else{lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=2;lyra_music_signal::shared.clear();}
             }else if(!useBridge_.load()){lyra_music_signal::shared.clear();lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=lm_world3d::experimentalBeats.load()?2:0;}
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
-            if(!pendingTrack.id.empty()&&(player.ready()||player.failed())){
-                Track tr=std::move(pendingTrack);pendingTrack={};embeddedLoading_=false;
-                const auto file=cachedAudioPath(profileMusicDir(),tr);const bool offline=localTrack(tr)||!file.empty();
-                if(player.ready()){finalizeTrack(tr,pendingResume,pendingKey,offline);}
-                else{
-                    player.release(env);std::string server;int v;{std::lock_guard lock(mu_);server=chruBase_;v=volume_;}
-                    bool ok=false;if(offline){if(!file.empty())ok=player.startUrl(env,file.string(),v,true);}
-                    else if(enabled_&&aurelisFallback_){update(tr.title,tr.artist,"Checking Aurelis fallback...");auto url=aurelisStream(env,server,tr.id);ok=!url.empty()&&player.startUrl(env,url,v,true);}
-                    if(ok){standaloneSource_=offline?3:2;finalizeTrack(tr,pendingResume,pendingKey,offline);}else{lyra_camera::cancelTrackChange();standaloneSource_=0;update(tr.title,tr.artist,"Embedded playback failed - retry");}
+            // Deferred retry due (cancelled if a newer start won).
+            if(!retryTrack.id.empty()&&std::chrono::steady_clock::now()>=retryAt){
+                Track tr=std::move(retryTrack);retryTrack={};
+                if(retryGen==streamGen&&enabled_)
+                    playSelectedImpl(tr,retryAttempt,retryResume);
+            }
+            if(firstSoundPending&&player.isPlaying(env)){
+                streamFirstSoundMs_=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now()-streamStartAt).count();
+                firstSoundPending=false;
+            }
+            if(!pendingTrack.id.empty()&&pendingGen==streamGen){
+                const auto pendingMs=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now()-pendingSince).count();
+                const bool timedOut=!player.ready()&&
+                    lyra_stream::pendingTimedOut(pendingMs,pendingAttempt);
+                if(player.ready()||player.failed()||timedOut){
+                    Track tr=std::move(pendingTrack);pendingTrack={};embeddedLoading_=false;
+                    const auto file=cachedAudioPath(profileMusicDir(),tr);
+                    const bool offline=localTrack(tr)||!file.empty();
+                    const int resume=pendingResume;const std::string key=pendingKey;
+                    pendingResume=0;pendingKey.clear();
+                    if(player.ready()&&!timedOut){
+                        finalizeTrack(tr,resume,key,offline);
+                    }else{
+                        player.release(env);
+                        int v;{std::lock_guard lock(mu_);v=volume_;}
+                        bool ok=false;
+                        if(offline&&!file.empty())
+                            ok=player.startUrl(env,file.string(),v,true);
+                        if(ok){standaloneSource_=3;finalizeTrack(tr,resume,key,offline);}
+                        else if(offline){
+                            lyra_camera::cancelTrackChange();standaloneSource_=0;
+                            setStreamDiag("failed","Local audio unavailable");
+                            update(tr.title,tr.artist,"Local audio unavailable");
+                        }else{
+                            scheduleRetry(tr,resume,pendingAttempt,
+                                          !file.empty(),timedOut);
+                        }
+                    }
                 }
-                pendingResume=0;pendingKey.clear();
             }
             if(!relatedTrack.empty()){
                 auto data=embedded.call("playback","{\"cmd\":\"relatedResult\",\"id\":"+jsonQuoted(relatedTrack)+"}");
@@ -10248,6 +10186,26 @@ private:
                         for(auto& item:next)queueTracks_.push_back(std::move(item));
                     }
                     relatedTrack.clear();
+                }
+            }
+            int coalescedSkips=0;
+            if(hasJob){
+                // Rapid-skip coalescing: queued transport jobs collapse
+                // to the latest intent so a burst of Next/Seek/Select
+                // taps cannot pile up stream starts. Extra Next/
+                // Previous taps still count as extra skips.
+                std::lock_guard lock(mu_);
+                if((job.action==Action::Next||job.action==Action::Previous)&&
+                   job.query!="auto-fade"){
+                    while(!jobs_.empty()&&jobs_.front().action==job.action&&
+                          jobs_.front().query!="auto-fade"){
+                        jobs_.pop_front();++coalescedSkips;}
+                }else if(job.action==Action::Seek){
+                    while(!jobs_.empty()&&jobs_.front().action==Action::Seek){
+                        job.positionMs=jobs_.front().positionMs;jobs_.pop_front();}
+                }else if(job.action==Action::Select){
+                    while(!jobs_.empty()&&jobs_.front().action==Action::Select){
+                        job.query=jobs_.front().query;jobs_.pop_front();}
                 }
             }
             if(hasJob){
@@ -10273,10 +10231,9 @@ private:
                             std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){searchCache_=std::move(found);if(rightTab_==0)results_=searchCache_;catalogBusy_=false;catalogMore_=false;}
                             pendingDiscoveryTicket.clear();break;
                         }
-                        std::string server;{std::lock_guard lock(mu_);if(aurelisFallback_)server=chruBase_;}
                         std::string discoveryInput=job.query;{std::lock_guard lock(mu_);if(job.positionMs==searchEpoch_&&!collectionRefreshName_.empty()&&job.query.starts_with("@browse:"))discoveryInput="@refresh:"+job.query;}
                         const auto extensions=enabledCatalogExtensions(false);
-                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(discoveryInput))+",\"mode\":"+std::to_string(discoveryMode_.load())+",\"server\":"+jsonQuoted(server)+",\"extensions\":"+extensions+"}";
+                        auto request="{\"query\":"+jsonQuoted(canonicalSpotifyShare(discoveryInput))+",\"mode\":"+std::to_string(discoveryMode_.load())+",\"extensions\":"+extensions+"}";
                         pendingDiscoveryTicket=embedded.call("startDiscovery",request);
                         if(pendingDiscoveryTicket.empty()){std::lock_guard lock(mu_);if(searchEpoch_==job.positionMs){catalogError_="Discovery unavailable";catalogBusy_=false;catalogMore_=false;if(pendingCollectionSaveEpoch_==searchEpoch_){pendingCollectionSaveEpoch_=-1;info_="Collection save failed: discovery unavailable";}}}
                         break;
@@ -10792,7 +10749,7 @@ private:
                         break;
                     }
                     case Action::OfflineSave:{
-                        Track track;std::string server,language;int duration=0;
+                        Track track;std::string language;int duration=0;
                         if(offlineBusy_||downloadPaused){auto t=findManagedTrack(job.query);enqueueDownloads(std::vector<Track>{t});break;}
                         if(downloadActive.id==job.query)track=downloadActive;
                         {std::lock_guard lock(mu_);
@@ -10800,7 +10757,7 @@ private:
                                 auto found=std::find_if(list->begin(),list->end(),[&](const Track& item){return item.id==job.query;});
                                 if(found!=list->end()){track=*found;break;}
                             }
-                            server=chruBase_;language=romanizationLanguage_;if(track.id==playingTrack.id)duration=total_;
+                            language=romanizationLanguage_;if(track.id==playingTrack.id)duration=total_;
                         }
                         if(track.id.empty()||catalogEntity(track.id)||localTrack(track)||track.id.size()>80){
                             downloadActive={};std::lock_guard lock(mu_);offlineStatus_="Choose an online track";break;
@@ -10816,14 +10773,17 @@ private:
                                 offlineBusy_=true;std::lock_guard lock(mu_);offlineStatus_=answer=="ok"?"Starting offline download":"Another offline download is running";break;
                             }
                         }
-                        if(!aurelisFallback_){downloadActive={};downloadRetry=0;std::lock_guard lock(mu_);offlineStatus_="Embedded download unavailable";break;}
-                        // Retain legacy Aurelis route for users who disable Embedded.
-                        auto source=aurelisStream(env,server,track.id,true);
-                        auto saved=downloadAudio(env,source,folder,track.id);
+                        // Embedded offline worker unavailable: fall back
+                        // to a direct embedded resolve + download.
+                        std::filesystem::path saved;
+                        for(const auto& source:localUrls(track.id,true)){
+                            saved=downloadAudio(env,source,folder,track.id);
+                            if(!saved.empty())break;
+                        }
                         if(saved.empty()){downloadActive={};downloadRetry=0;std::lock_guard lock(mu_);offlineStatus_="Offline save failed";break;}
                         try{std::ofstream meta(folder/(track.id+".meta"),std::ios::trunc);
                             meta<<std::quoted(track.title)<<' '<<std::quoted(track.artist)<<' '<<std::quoted(track.art)<<'\n';}catch(...){}
-                        auto lyrics=aurelisLyrics(env,server,track,duration);if(lyrics.empty())lyrics=searchLyrics(env,track);
+                        auto lyrics=searchLyrics(env,track,duration);
                         if(!lyrics.empty()){std::ofstream lrc(folder/(track.id+".lrc"),std::ios::trunc);
                             for(const auto& line:lyrics)lrc<<lm_timing::enhancedLrcLine(line.ms,lm_lyric::normalize(line.line),line.words)<<'\n';}
                         downloadActive={};downloadRetry=0;{std::lock_guard lock(mu_);offlineStatus_="Saved to Offline: "+track.title;}
@@ -10842,12 +10802,36 @@ private:
                             resumePosition=saved.position;playSelected();
                         }else if(player.embedded()&&player.ended()){
                             if(!playingTrack.id.empty())playSelected(playingTrack);else playSelected();
-                        }else if(player.embedded()){
-                            player.toggle(env);
                         }else if(player.isPlaying(env)){
-                            player.toggle(env);{std::lock_guard lock(mu_);playing_=false;}
-                        }else if(player.position(env)>0){
-                            player.toggle(env);{std::lock_guard lock(mu_);playing_=true;}
+                            player.toggle(env);
+                            pausedSince=std::chrono::steady_clock::now();
+                            pausedStampValid=true;
+                            {std::lock_guard lock(mu_);playing_=false;}
+                            setStreamDiag("","Paused");
+                        }else if(player.embedded()||player.position(env)>0){
+                            const auto pausedMs=pausedStampValid?
+                                std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::steady_clock::now()-pausedSince).count():0;
+                            if(lyra_stream::longPause(pausedMs)&&
+                               !lyra_stream::reuseAfterPause(player.loadedPaused(),
+                                   player.failed(),player.ended())&&
+                               !playingTrack.id.empty()){
+                                // Stream died during a long pause:
+                                // re-resolve at the paused position
+                                // (URL cache makes this cheap when fresh).
+                                resumePosition=std::max(1,lastGoodPosition);
+                                setStreamDiag("re-resolve",
+                                    "Resuming after long pause - re-resolving");
+                                playSelected(playingTrack);
+                            }else{
+                                // Reuse the loaded stream, even after a
+                                // long pause; no re-resolve needed.
+                                player.toggle(env);
+                                {std::lock_guard lock(mu_);playing_=true;}
+                                if(lyra_stream::longPause(pausedMs))
+                                    setStreamDiag("","Resumed (stream reused)");
+                            }
+                            pausedStampValid=false;
                         }else playSelected();
                         break;
                     case Action::RepeatCycle:{
@@ -10881,11 +10865,13 @@ private:
                         {
                             std::lock_guard lock(mu_);
                             if(standalonePlaylistQueue_&&queueTracks_.size()>1){
-                                if(job.action==Action::Next)std::rotate(queueTracks_.begin(),queueTracks_.begin()+1,queueTracks_.end());
-                                else std::rotate(queueTracks_.begin(),queueTracks_.end()-1,queueTracks_.end());
+                                const int steps=int((1+coalescedSkips)%int(queueTracks_.size()));
+                                if(job.action==Action::Next)std::rotate(queueTracks_.begin(),queueTracks_.begin()+steps,queueTracks_.end());
+                                else std::rotate(queueTracks_.begin(),queueTracks_.end()-steps,queueTracks_.end());
                                 target=queueTracks_.front();standaloneQueueSelection_=true;
                             }else if(job.action==Action::Next&&queueTracks_.size()>1){
-                                queueTracks_.erase(queueTracks_.begin());target=queueTracks_.front();standaloneQueueSelection_=true;
+                                const int drop=std::min<int>(1+coalescedSkips,int(queueTracks_.size())-1);
+                                queueTracks_.erase(queueTracks_.begin(),queueTracks_.begin()+drop);target=queueTracks_.front();standaloneQueueSelection_=true;
                             }else if(job.action==Action::Previous&&!playingTrack.id.empty()){
                                 auto recent=localPlaylists_.find("Recently Played");
                                 if(recent!=localPlaylists_.end())for(const auto& t:recent->second)if(t.id!=playingTrack.id&&!catalogEntity(t.id)){target=t;break;}
@@ -10898,6 +10884,8 @@ private:
                     case Action::Stop:
                         lyra_camera::cancelTrackChange();
                         recoveryPending=false;playingTrack={};pendingTrack={};relatedTrack.clear();prefetchedTrack.clear();embeddedLoading_=false;
+                        retryTrack={};++streamGen;streamRetries_=0;streamQualityOverride_=-1;
+                        setStreamDiag("idle","Stopped");
                         try{std::filesystem::remove(recoveryPath);}catch(...){}
                         player.release(env);
                         {std::lock_guard lock(mu_);
@@ -10909,7 +10897,8 @@ private:
                         player.setVolume(env,v);break;
                     }
                     case Action::Seek:
-                        if(job.positionMs>=0){lyra_camera::cancelTrackChange();lyra_camera::notifySeek();player.seek(env,job.positionMs);autoNextQueued=false;}
+                        if(job.positionMs>=0){lyra_camera::cancelTrackChange();lyra_camera::notifySeek();player.seek(env,job.positionMs);autoNextQueued=false;
+                            if(pausedStampValid)setStreamDiag("","Seek (stream reused)");}
                         break;
                     case Action::OpenBrowser:
 #if defined(LEVI_STANDALONE)
@@ -11284,7 +11273,10 @@ private:
             if(player.embedded()&&pendingTrack.id.empty()&&playing&&dur>0){
                 std::string next;Track nextTrack;bool repeatOne=false;{std::lock_guard lock(mu_);repeatOne=repeatMode_==2;if(queueTracks_.size()>1){nextTrack=queueTracks_[1];next=nextTrack.id;}}
                 if(!repeatOne&&dur-pos<=90000&&dur-pos>10000)prefetchNextLyrics(nextTrack,"",true); // Beta7: 60s->90s
-                if((smartPrefetch_||crossfade_)&&engineProfile_!=0&&!repeatOne&&next.size()==11&&next!=prefetchedTrack&&dur-pos<=std::max(engineProfile_==2?45000:35000,crossfade_?crossfadeSeconds_.load()*1000+25000:0)){prefetchedTrack=next;player.prefetch(next);}
+                if(!repeatOne&&next.size()==11&&next!=prefetchedTrack&&
+                   lyra_stream::shouldPrefetch(dur-pos,dur,engineProfile_.load(),
+                       crossfade_.load(),crossfadeSeconds_.load(),smartPrefetch_.load())){
+                    prefetchedTrack=next;player.prefetch(next);}
                 if(crossfade_&&!sleepEndOfTrack_.load()&&!(sleepEndOfPlaylist_.load()&&sleepTracksLeft_.load()<=1)&&!autoNextQueued&&!repeatOne&&next.size()==11&&dur-pos<=crossfadeSeconds_*1000&&dur-pos>0){autoNextQueued=true;addJob(Action::Next,"auto-fade");}
             }
             if(playing&&dur>0){lastGoodPosition=pos;lastGoodDuration=dur;}
@@ -11292,11 +11284,17 @@ private:
                 player.release(env);playing=false;pos=lastGoodPosition;dur=lastGoodDuration;standaloneSource_=0;
                 if(!playingTrack.id.empty()&&dur>0){
                     saveRecovery(pos,dur);
-                    if(reconnectAttempts<2&&enabled_&&lastInWorld){
+                    if(enabled_&&lastInWorld&&
+                       lyra_stream::canRetry(reconnectAttempts,
+                           !cachedAudioPath(profileMusicDir(),playingTrack).empty())){
+                        {std::lock_guard lock(mu_);standaloneQueueSelection_=true;}
+                        reconnectId=playingTrack.id;
+                        scheduleRetry(playingTrack,std::max(1,pos),reconnectAttempts,
+                            !cachedAudioPath(profileMusicDir(),playingTrack).empty());
                         ++reconnectAttempts;
-                        {std::lock_guard lock(mu_);auto it=std::find_if(results_.begin(),results_.end(),[&](const Track& t){return t.id==playingTrack.id;});if(it==results_.end()){results_.push_back(playingTrack);selected_=int(results_.size()-1);}else selected_=int(it-results_.begin());standaloneQueueSelection_=true;}
-                        resumePosition=std::max(1,pos);reconnectId=playingTrack.id;update(playingTrack.title,playingTrack.artist,"Reconnecting playback…");playSelected();
-                    }else {recoveryChecked=true;loadRecovery();update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
+                    }else {recoveryChecked=true;loadRecovery();
+                        setStreamDiag("failed","Playback interrupted - press Play to resume");
+                        update(playingTrack.title,playingTrack.artist,"Playback interrupted - press Play to resume");}
                 }
             }
             if(player.embedded()){player.effects(desiredEnvironment,normalization_,spectrumNeeded());
@@ -11308,11 +11306,21 @@ private:
                 std::array<int,10> bandsNow{};for(int i=0;i<10;++i)bandsNow[size_t(i)]=eqBands_[size_t(i)].load();
                 if(bandsNow!=lastTuningBands||lastBandsCsv.empty()){
                     lastTuningBands=bandsNow;lastBandsCsv=bandsCsv();}
-                player.tuning(audioQuality_,lastBandsCsv);}
+                player.tuning(streamQualityOverride_>=0?streamQualityOverride_.load():audioQuality_.load(),lastBandsCsv);}
             if(recoveryPending){pos=saved.position;dur=saved.duration;}
             const auto recoveryNow=std::chrono::steady_clock::now();
-            {bool count=playing&&!recoveryPending&&pendingTrack.id.empty();if(count&&countedPlaying){auto ms=std::clamp<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(recoveryNow-listeningTick).count(),0,1000);listeningDays_[dayNow()]+=ms;listeningTotal_+=ms;}
-                if(recoveryNow-listeningFlush>=std::chrono::seconds(30)||(countedPlaying&&!count)){listeningFlush=recoveryNow;reportListening(true);}
+            {bool count=playing&&!recoveryPending&&pendingTrack.id.empty();
+                // Beta15: credit tolerates worker stalls (blocking
+                // embedded calls). The old 1s cap dropped listening
+                // time on every long tick, which could pin the weekly
+                // recap at 0 min despite recorded plays.
+                const auto credit=lyra_stream::listeningCreditMs(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        recoveryNow-listeningTick).count(),countedPlaying,count);
+                if(credit>0){listeningDays_[dayNow()]+=credit;listeningTotal_+=credit;}
+                if(recoveryNow-listeningFlush>=std::chrono::seconds(15)||(countedPlaying&&!count)){
+                    listeningFlush=recoveryNow;reportListening(true);
+                    refreshProfileStats();refreshContextJson();}
                 countedPlaying=count;listeningTick=recoveryNow;}
 
             if(!recoveryPending&&pendingTrack.id.empty()&&dur>0&&(recoveryNow-lastRecoverySave>std::chrono::seconds(5)||playing!=standaloneWasPlaying)){

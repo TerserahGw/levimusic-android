@@ -5,5 +5,5 @@ assert "downloadPauseRequested" in native, "pause must stop the active transfer"
 assert 'offlineStatus_="Paused: "+downloadActive.title' in native
 assert 'offlineStatus_="Download cancelled"' in native
 assert "offlineActiveId_" in native and "offlineQueuedIds_" in native
-assert "crossfadeSeconds_.load()*1000+25000" in native, "earlier prefetch"
+assert "shouldPrefetch" in native, "earlier prefetch (Beta15 StreamPolicy)"
 print("Beta2 download control native boundaries passed")

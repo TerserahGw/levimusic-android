@@ -315,9 +315,12 @@ public final class LocalEngine {
             tracks.put(SpotifyConverter.track(link).json());return reply(tracks,"");
         }catch(Exception|LinkageError e){failed("Spotify conversion",e);try{return new JSONObject().put("ok",false).put("tracks",new JSONArray()).put("error","Spotify public metadata or reliable YouTube match unavailable").toString();}catch(Exception ignored){return "";}}
     }
-    private static void cancelSearchThread(Thread thread){
+    private static void cancelSearchThread(Thread thread){cancelThread(thread);}
+    /** Abort the in-flight HTTP call owned by one worker thread (rapid
+     * skip / superseded prefetch) without touching other workers. */
+    static void cancelThread(Thread thread){
         if(thread==null)return;okhttp3.Call call=calls.get(thread);if(call!=null)call.cancel();
-        InnerTubeClient c=musicClient;if(c!=null)c.cancelThread(thread);HostedCatalogFallback.cancelThread(thread);
+        InnerTubeClient c=musicClient;if(c!=null)c.cancelThread(thread);CatalogExtensionClient.cancelThread(thread);
     }
     private static JSONArray fallbackHints(String query)throws Exception{
         if(cancelled||Thread.currentThread().isInterrupted())return new JSONArray();
@@ -344,7 +347,7 @@ public final class LocalEngine {
         }
         try{return CatalogExplorer.empty(more?"Continuation unavailable; refresh to retry":"Catalog unavailable or no results");}catch(Exception ignored){return "";}
     }
-    private static String discoverySearch(String input,int mode,String server,JSONArray extensions)throws Exception{
+    private static String discoverySearch(String input,int mode,JSONArray extensions)throws Exception{
         configureDiscovery(Integer.toString(mode));
         if(input.startsWith("@refresh:@browse:")){
             input=input.substring(9);CatalogExplorer x=explorer;if(x!=null)x.invalidate(input);
@@ -356,8 +359,8 @@ public final class LocalEngine {
         if(rows!=null&&rows.length()>0)return CatalogExtensions.report(raw,extensions);
         if(SpotifyLink.parse(input)!=null)return raw;
         String extended=CatalogExtensions.search(input,extensions,raw);
-        if(!Objects.equals(extended,raw)||cancelled||Thread.currentThread().isInterrupted()||server.isEmpty())return CatalogExtensions.report(extended,extensions);
-        return CatalogExtensions.report(HostedCatalogFallback.search(input,server,raw),extensions);
+        // Only user-enabled catalog extensions run as a fallback (Beta15).
+        return CatalogExtensions.report(extended,extensions);
     }
     // NewPipe discovery is serialized separately from stream resolution and caption retrieval.
     private static final Object SEARCH_LOCK=new Object();
@@ -423,7 +426,12 @@ public final class LocalEngine {
     }
     private static volatile int playbackQuality;
     static void quality(int value){playbackQuality=Math.max(0,Math.min(3,value));}
-    public static synchronized String resolve(String video){
+    public static synchronized String resolve(String video){return resolve(video,-1);}
+    /** modeOverride >= 0 ranks candidates at that quality instead of the
+     * user's setting (temporary quality drop during recovery); the
+     * setting itself is unchanged. Synchronized: NewPipe extraction is
+     * serialized, callers dedupe via the stream cache in AsyncPlayback. */
+    static synchronized String resolve(String video,int modeOverride){
         if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
         begin();try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
@@ -432,7 +440,7 @@ public final class LocalEngine {
                 append(info.getRelatedItems(),related,known,24,true);related=rankedRelated(info,related);remember("related:"+video,reply(related,""),related.length());
             }catch(Exception ignored){}
             List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
-            final int mode=playbackQuality;
+            final int mode=modeOverride<0?playbackQuality:StreamReliability.clampQuality(modeOverride);
             List<StreamCandidatePolicy.Candidate> candidates=new ArrayList<>();
             for(AudioStream stream:streams){
                 if(stream==null)continue;

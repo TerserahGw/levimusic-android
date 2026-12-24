@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta14 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta15 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta14 Ringan: optimization only, no feature or quality reduction. Render caches with bit-identical output, early culls, Library search/sort index, cover cache reuse, request dedupe, profile switch cache, full idle stop. See docs/1.9.8-BETA14.md."
+  "changelog": "1.9.8 Beta15 Fix & Stream: profile avatar/sheet/footer fixes, Aurelis API removed (embedded-only online path), stream retry/timeout/URL cache/early prefetch with diagnostics, backup includes context+moments, weekly recap recording fix, optimization without quality loss. See docs/1.9.8-BETA15.md."
 }
