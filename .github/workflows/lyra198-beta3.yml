@@ -1,8 +1,6 @@
 # 1.9.8 Beta3: Living World (auto-theme, living beat, sleep timer, backup).
 name: Aurelis Lyra 1.9.8 Beta3 dual package
 on:
-  push:
-    branches: ['1.9.8']
   workflow_dispatch:
 permissions:
   contents: read
