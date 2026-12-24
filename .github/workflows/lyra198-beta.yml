@@ -61,6 +61,8 @@ jobs:
           python3 tests/beta13_letterbox_smoke.py
           python3 tests/beta14_ui_smoke.py
           python3 tests/beta14_native_smoke.py
+          python3 tests/beta15_fix_stream_smoke.py
+          node tests/beta15_ui_smoke.js
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/context_mix_smoke.cpp -o /tmp/lyra-context-mix && /tmp/lyra-context-mix
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/moments_smoke.cpp -o /tmp/lyra-moments && /tmp/lyra-moments
           g++ -std=c++20 -Wall -Wextra -Werror tests/beta10_environments_smoke.cpp -o /tmp/lyra-beta10-env && /tmp/lyra-beta10-env
@@ -71,6 +73,7 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/default_settings_smoke.cpp -o /tmp/lyra-defaults && /tmp/lyra-defaults
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/beta14_render_smoke.cpp -o /tmp/lyra-beta14-render && /tmp/lyra-beta14-render
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/profiles_smoke.cpp -o /tmp/lyra-profiles && /tmp/lyra-profiles
+          g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/stream_policy_smoke.cpp -o /tmp/lyra-stream-policy && /tmp/lyra-stream-policy
       - name: Verify Universal Keybind 2.0 schema and migration
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/universal_keybind_smoke.cpp -o /tmp/lyra-keybind && /tmp/lyra-keybind
       - name: Verify Modern key mapping and native registry parity
