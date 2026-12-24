@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: lyra198-beta1-${{ github.ref }}
+  group: lyra198-beta9-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build-artifacts:
