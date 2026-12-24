@@ -1,8 +1,6 @@
 # 1.9.8 Beta8: profiles, Account + experimental InnerTube sync, Cinematic AFK default on.
 name: Aurelis Lyra 1.9.8 Beta8 dual package
 on:
-  push:
-    branches: ['1.9.8']
   workflow_dispatch:
 permissions:
   contents: read
