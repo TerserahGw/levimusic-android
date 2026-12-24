@@ -34,6 +34,17 @@ final class StreamReliability {
     static final long LONG_PAUSE_MS=120_000L;
     static final long STALL_AFTER_LONG_PAUSE_MS=6_000L;
     static final long PREFETCH_THROTTLE_MS=5_000L;
+    /** Beta16 join-prefetch: when play joins an in-flight prefetch for
+     * the same track, wait briefly and recheck the stream cache before
+     * paying for a duplicate resolve (the prefetch result may land
+     * just after the first cache check). Bounded so a stuck/cancelled
+     * prefetch never delays play for long. */
+    static final long JOIN_PREFETCH_WAIT_MS=2_500L;
+    static boolean joinPrefetchRecheck(long waitedMs,boolean prefetchDone,
+                                       boolean cachedFresh){
+        return !cachedFresh&&!prefetchDone&&waitedMs>=0
+            &&waitedMs<JOIN_PREFETCH_WAIT_MS;
+    }
 
     static int clampQuality(int mode){return Math.max(0,Math.min(3,mode));}
     /** One step down: max->balanced, auto/balanced->low, low stays low. */

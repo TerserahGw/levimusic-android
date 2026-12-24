@@ -183,4 +183,55 @@ public class DiscoveryTest {
         assertEquals("",InnerTubeCatalog.entityKind("UCabcdefgh~https://bad"));
         assertEquals("",InnerTubeCatalog.entityKind("UCabcdefgh~x y"));
     }
+
+    @Test public void explicitQueryResetsCooldownAndTriesBothProviders()throws Exception{
+        java.util.List<String> order=new java.util.ArrayList<>();
+        MusicSource provider=new MusicSource(){
+            public String name(){return "ytmusic";}
+            public InnerTubeCatalog.Page search(String q,String c)throws Exception{
+                order.add("ytmusic");
+                throw new java.io.IOException("Catalog HTTP 403");
+            }
+            public InnerTubeCatalog.Page radio(String id){return new InnerTubeCatalog.Page(new JSONArray(),"");}
+        };
+        MusicSourceManager manager=new MusicSourceManager(provider,(q,more)->{
+            order.add("newpipe");
+            return new JSONObject().put("tracks",new JSONArray()).put("hasMore",false).toString();
+        });
+        JSONObject first=new JSONObject(manager.search("one",false));
+        assertEquals(java.util.Arrays.asList("ytmusic","newpipe"),order);
+        assertEquals(0,first.getJSONArray("tracks").length());
+        assertFalse(first.getBoolean("ok"));
+        // Real provider errors surface instead of a bare empty result.
+        assertTrue(first.getString("error").contains("403"));
+        assertTrue(first.getString("error").contains("NewPipe"));
+        // Beta16: a new explicit query resets the failure cooldown, so
+        // InnerTube is tried again immediately (Beta15 skipped it).
+        order.clear();
+        JSONObject second=new JSONObject(manager.search("two",false));
+        assertEquals(java.util.Arrays.asList("ytmusic","newpipe"),order);
+        assertTrue(second.getString("error").contains("403"));
+    }
+    @Test public void videoPreferenceTriesFallbackThenPrimary()throws Exception{
+        java.util.List<String> order=new java.util.ArrayList<>();
+        MusicSource provider=new MusicSource(){
+            public String name(){return "ytmusic";}
+            public InnerTubeCatalog.Page search(String q,String c)throws Exception{
+                order.add("ytmusic");
+                return new InnerTubeCatalog.Page(
+                    new JSONArray().put(new JSONObject().put("id","abcdefghijk")),"");
+            }
+            public InnerTubeCatalog.Page radio(String id){return new InnerTubeCatalog.Page(new JSONArray(),"");}
+        };
+        MusicSourceManager manager=new MusicSourceManager(provider,(q,more)->{
+            order.add("newpipe");
+            throw new java.io.IOException("extractor blocked");
+        });
+        manager.mode(2);
+        JSONObject result=new JSONObject(manager.search("song",false));
+        assertEquals(java.util.Arrays.asList("newpipe","ytmusic"),order);
+        assertEquals("ytmusic",result.getString("source"));
+        assertEquals(1,result.getJSONArray("tracks").length());
+        assertEquals("",result.getString("error"));
+    }
 }

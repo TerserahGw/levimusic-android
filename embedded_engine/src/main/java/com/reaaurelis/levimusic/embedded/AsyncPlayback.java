@@ -217,6 +217,7 @@ final class AsyncPlayback {
         // A prefetch already resolving this same track is joined: it
         // lands in the stream cache and the task below hits it (dedupe).
         boolean joinPrefetch=next.equals(prefetchId)&&prefetchTask!=null&&!prefetchTask.isDone();
+        final Future<?> joinedPrefetch=joinPrefetch?prefetchTask:null;
         cancelResolverCall("pending:");cancelResolverCall("recovery:");
         if(!joinPrefetch)clearPrefetch(true);
         resolver.purge();
@@ -247,6 +248,24 @@ final class AsyncPlayback {
             }else if(!closed&&!Thread.currentThread().isInterrupted()){
                 StreamReliability.StreamUrlCache.Entry cached=
                     streamCache.get(next,requestedQuality,SystemClock.elapsedRealtime());
+                if(cached==null&&joinedPrefetch!=null){
+                    // Beta16: joined prefetch may land just after the
+                    // first cache check; wait briefly and recheck
+                    // instead of resolving the same track twice.
+                    long waitStart=SystemClock.elapsedRealtime();
+                    while(StreamReliability.joinPrefetchRecheck(
+                            SystemClock.elapsedRealtime()-waitStart,
+                            joinedPrefetch.isDone(),false)
+                            &&!closed&&!Thread.currentThread().isInterrupted()){
+                        try{Thread.sleep(50);}catch(InterruptedException e){
+                            Thread.currentThread().interrupt();break;}
+                        cached=streamCache.get(next,requestedQuality,
+                            SystemClock.elapsedRealtime());
+                        if(cached!=null)break;
+                    }
+                    if(cached==null)cached=streamCache.get(next,requestedQuality,
+                        SystemClock.elapsedRealtime());
+                }
                 if(cached!=null){reply=cached.reply;cacheHit=true;
                     path="prefetch".equals(cached.origin)?"prefetch":"cache";}
                 else{
@@ -412,10 +431,9 @@ final class AsyncPlayback {
             sameInflight,streamCache.fresh(next,quality,now),
             next.equals(prefetchId)?prefetchAttemptAt:0,now);
         if(decision==StreamReliability.Prefetch.THROTTLED)return;
-        prefetchId=next;
         warmLyrics(j,next,now);
         if(decision!=StreamReliability.Prefetch.START)return;
-        if(snapshot.contains("\"state\":\"loading\""))return; // never compete with current resolve
+        if(snapshot.contains("\"state\":\"loading\""))return; // never compete with current resolve; do not claim prefetchId without a matching task
         clearPrefetch(true);prefetchId=next;prefetchAttemptAt=now;
         final int requestedQuality=quality;
         try{prefetchTask=resolver.submit(()->{
@@ -468,6 +486,7 @@ final class AsyncPlayback {
         String c=j.optString("cmd");
         if(c.equals("start")){start(j);return;}
         if(c.equals("prefetch")){prefetch(j);return;}
+        if(c.equals("invalidate")){streamCache.invalidate(j.optString("id"));return;}
         if(c.equals("related")){requestRelated(j.optString("id"),j.optBoolean("force"));return;}
         if(c.equals("stop")){stop();return;}
         if(c.equals("tuning")){int q=Math.max(0,Math.min(3,j.optInt("quality")));synchronized(this){if(q!=quality){quality=q;LocalEngine.quality(q);clearPrefetch(true);}}}

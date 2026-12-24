@@ -87,4 +87,25 @@ public class StreamReliabilityTest {
         assertEquals(StreamReliability.STALL_MS,StreamReliability.stallThresholdMs(false));
         assertEquals(StreamReliability.STALL_AFTER_LONG_PAUSE_MS,StreamReliability.stallThresholdMs(true));
     }
+
+    @Test public void cacheNeverStoresOrServesEmptyReplies(){
+        StreamReliability.StreamUrlCache cache=new StreamReliability.StreamUrlCache();
+        for(String bad:new String[]{null,"","not json","{\"urls\":[]}",
+                "{\"urls\":[\"\"]}","{\"urls\":[\"http://example.org/a\"]}",
+                "{\"error\":\"network\"}",
+                "{\"urls\":[\"https://example.org/a?expire=1\"]}"})
+            assertFalse(String.valueOf(bad),cache.put("abcdefghijk",2,bad,"resolve",0));
+        assertEquals(0,cache.size());
+        assertNull(cache.get("abcdefghijk",2,1));
+        assertFalse(cache.fresh("abcdefghijk",2,1));
+    }
+    @Test public void joinPrefetchRecheckIsBounded(){
+        assertTrue(StreamReliability.joinPrefetchRecheck(0,false,false));
+        assertTrue(StreamReliability.joinPrefetchRecheck(
+            StreamReliability.JOIN_PREFETCH_WAIT_MS-1,false,false));
+        assertFalse(StreamReliability.joinPrefetchRecheck(
+            StreamReliability.JOIN_PREFETCH_WAIT_MS,false,false));
+        assertFalse(StreamReliability.joinPrefetchRecheck(0,true,false));
+        assertFalse(StreamReliability.joinPrefetchRecheck(0,false,true));
+    }
 }

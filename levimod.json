@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta15 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Beta16 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Beta15 Fix & Stream: profile avatar/sheet/footer fixes, Aurelis API removed (embedded-only online path), stream retry/timeout/URL cache/early prefetch with diagnostics, backup includes context+moments, weekly recap recording fix, optimization without quality loss. See docs/1.9.8-BETA15.md."
+  "changelog": "1.9.8 Beta16 hotfix: embedded search resilience (both InnerTube and NewPipe tried, cooldown reset on explicit query, direct/typed alternates, real errors surfaced; Aurelis API stays removed), native stream timeouts above Java resolve/prepare deadlines, empty stream replies never cached, join-prefetch cache recheck, async re-resolve retry, stale discovery no longer leaves search busy. See docs/1.9.8-BETA16.md."
 }

@@ -7,8 +7,8 @@ fail = []
 def check(cond, msg):
     if not cond: fail.append(msg)
 
-check(read("BETA_ITERATION").strip() == "15", "BETA_ITERATION != 15")
-check("Beta15" in read("levimod.json"), "levimod not Beta15")
+check(int(read("BETA_ITERATION").strip()) >= 15, "BETA_ITERATION < 15")
+check("Beta15" in read("docs/1.9.8-BETA15.md"), "Beta15 doc missing")
 
 # Aurelis API (hosted) removed; brand/package names may remain.
 for p in ["src/LeviMusic.cpp", "webui/index.html"]:

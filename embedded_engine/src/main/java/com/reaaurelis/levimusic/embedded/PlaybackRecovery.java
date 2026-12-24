@@ -37,7 +37,7 @@ final class PlaybackRecovery {
     }
     // Bounds resolver queue + network time independently of decoder preparation.
     // The resolver's own HTTP deadline is 20s, so waiting longer cannot succeed.
-    static long resolveDeadline(long now){return now+22000;}
+    static long resolveDeadline(long now){return now+35000;}
     static boolean resolveExpired(long deadline,long now){return deadline>0&&now>=deadline;}
     static boolean resolveAcceptable(long deadline,long now){return deadline>0&&now<deadline;}
     // Bounds trying every candidate URL for one resolve result.

@@ -9643,7 +9643,7 @@ private:
         // Deferred stream retry: backoff without blocking the worker,
         // cancelled by any newer user start (generation mismatch).
         Track retryTrack;int retryResume=0,retryAttempt=0;
-        uint64_t retryGen=0;std::chrono::steady_clock::time_point retryAt{};
+        uint64_t retryGen=0;std::chrono::steady_clock::time_point retryAt{},retryDeferUntil{};
         auto scheduleRetry=[&](const Track& tr,int resume,int attemptDone,
                                bool hasOfflineFile,bool timedOut=false){
             if(enabled_&&lyra_stream::canRetry(attemptDone,hasOfflineFile)){
@@ -9659,6 +9659,9 @@ private:
                 retryGen=streamGen;
                 retryAt=std::chrono::steady_clock::now()+
                         std::chrono::milliseconds(lyra_stream::backoffMs(retry));
+                // Beta16: bounded window where a blocking retry-1
+                // resolve yields to a pending discovery poll.
+                retryDeferUntil=retryAt+std::chrono::seconds(8);
                 return true;
             }
             lyra_camera::cancelTrackChange();standaloneSource_=0;
@@ -9750,7 +9753,26 @@ private:
             }else if(embeddedEnabled_&&enabled_){
                 if(attemptPath==lyra_stream::Path::Reresolve){
                     // Fresh resolve only; cached URLs just failed.
+                    // Beta16: resolve on the embedded async path (Java
+                    // resolver thread, stream cache invalidated first)
+                    // instead of blocking this worker in localUrls(),
+                    // which stalled discovery polling for the whole
+                    // resolve. The blocking route remains only as the
+                    // compatibility fallback when async is unavailable.
                     streamUrlCache.invalidate(tr.id);
+                    if(asyncPreparation_){
+                        embedded.call("playback","{\"cmd\":\"invalidate\",\"id\":"+jsonQuoted(tr.id)+"}");
+                        if(asyncPreparation_&&embeddedMedia3_){
+                            try{auto activity=lm_web_activity::resolve(env);
+                                if(activity){embedded.setContext(activity);env->DeleteLocalRef(activity);}}
+                            catch(...){}clearException(env,"embedded host context");
+                        }
+                        update(tr.title,tr.artist,lyra_stream::statusText(attemptPath,attempt));
+                        player.tuning(effectiveQuality,bandsCsv());
+                        if(player.startEmbedded(env,tr.id,vol,resume,embeddedMedia3_,crossfade_&&resume==0,crossfadeSeconds_,normalization_,spectrumNeeded(),{},enabledCatalogExtensions())){
+                            markPending(1);return;
+                        }
+                    }
                     for(const auto& url:localUrls(tr.id,true)){
                         if(!enabled_)break;
                         if(player.startUrl(env,url,vol,true)){ok=true;standaloneSource_=1;break;}
@@ -9809,12 +9831,31 @@ private:
         std::string pendingDiscoveryTicket,pendingDiscoveryQuery,lastHintRequest,collectionPlay;
         int pendingDiscoveryEpoch=-1,collectionEpoch=-1,collectionPages=0;
         auto hintAt=std::chrono::steady_clock::now();
+        // Beta16: a stale discovery finish (ticket/epoch mismatch or a
+        // malformed envelope) clears catalogBusy_ when no newer search
+        // owns it; previously it returned early and the busy flag (and
+        // "Searching...") could stick forever. A newer pending search
+        // (live ticket or queued Search job for the current epoch)
+        // keeps the flag.
+        auto clearBusyIfStale=[&](){
+            std::lock_guard lock(mu_);
+            const bool newerPending=!pendingDiscoveryTicket.empty()||
+                std::any_of(jobs_.begin(),jobs_.end(),[&](const Job& j){
+                    return j.action==Action::Search&&j.positionMs==searchEpoch_;});
+            if(lyra_stream::staleDiscoveryClearsBusy(true,newerPending))
+                catalogBusy_=false;
+        };
         auto finishDiscovery=[&](const std::string& raw){
-            auto envelope=makeJson(env,raw);if(!envelope)return;
+            auto envelope=makeJson(env,raw);
+            if(!envelope){pendingDiscoveryTicket.clear();clearBusyIfStale();return;}
             const auto ticket=optString(env,envelope,"ticket"),body=optString(env,envelope,"result");env->DeleteLocalRef(envelope);
-            if(ticket!=pendingDiscoveryTicket)return;
+            if(ticket!=pendingDiscoveryTicket){clearBusyIfStale();return;}
             pendingDiscoveryTicket.clear();
-            {std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;}
+            {std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_){
+                const bool newerPending=std::any_of(jobs_.begin(),jobs_.end(),[&](const Job& j){
+                    return j.action==Action::Search&&j.positionMs==searchEpoch_;});
+                if(lyra_stream::staleDiscoveryClearsBusy(true,newerPending))catalogBusy_=false;
+                return;}}
             auto root=makeJson(env,body);
             auto source=root?optString(env,root,"source"):"",heading=root?optString(env,root,"name"):"",subtitle=root?optString(env,root,"subtitle"):"",art=root?optString(env,root,"art"):"",error=root?optString(env,root,"error"):"";
             std::map<std::string,std::string> health;
@@ -9840,7 +9881,11 @@ private:
             bool plain=!query.starts_with("@")&&!query.starts_with("https://")&&!query.starts_with("http://")&&!query.starts_with("spotify:");
             if(plain){auto local=offlineTracks(profileMusicDir(),query);local.insert(local.end(),found.begin(),found.end());found=std::move(local);}
             if(found.empty()&&error.empty())error="No results or catalog unavailable";
-            std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_)return;
+            std::lock_guard lock(mu_);if(pendingDiscoveryEpoch!=searchEpoch_){
+                const bool newerPending=std::any_of(jobs_.begin(),jobs_.end(),[&](const Job& j){
+                    return j.action==Action::Search&&j.positionMs==searchEpoch_;});
+                if(lyra_stream::staleDiscoveryClearsBusy(true,newerPending))catalogBusy_=false;
+                return;}
             for(auto& [url,status]:health)extensionHealth_[url]=std::move(status);
             while(extensionHealth_.size()>24)extensionHealth_.erase(extensionHealth_.begin());
             for(auto& t:found){auto it=coverImages_.find(t.art);if(it!=coverImages_.end()){t.imageId=it->second;++coverCacheHits_;}}
@@ -10130,9 +10175,21 @@ private:
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
             // Deferred retry due (cancelled if a newer start won).
             if(!retryTrack.id.empty()&&std::chrono::steady_clock::now()>=retryAt){
-                Track tr=std::move(retryTrack);retryTrack={};
-                if(retryGen==streamGen&&enabled_)
-                    playSelectedImpl(tr,retryAttempt,retryResume);
+                // Beta16: retry attempt 1 normally resolves async and
+                // never blocks this worker. Only the blocking
+                // compatibility fallback (async preparation off) can
+                // stall discovery polling, so it yields to a pending
+                // discovery result for a bounded window first.
+                if(retryAttempt==1&&!asyncPreparation_&&
+                   !pendingDiscoveryTicket.empty()&&
+                   std::chrono::steady_clock::now()<retryDeferUntil){
+                    retryAt=std::chrono::steady_clock::now()+
+                            std::chrono::milliseconds(400);
+                }else{
+                    Track tr=std::move(retryTrack);retryTrack={};
+                    if(retryGen==streamGen&&enabled_)
+                        playSelectedImpl(tr,retryAttempt,retryResume);
+                }
             }
             if(firstSoundPending&&player.isPlaying(env)){
                 streamFirstSoundMs_=std::chrono::duration_cast<std::chrono::milliseconds>(

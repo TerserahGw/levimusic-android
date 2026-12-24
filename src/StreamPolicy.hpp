@@ -1,6 +1,6 @@
 #pragma once
 
-// Pure stream-reliability policy for Levi Music (Beta15).
+// Pure stream-reliability policy for Levi Music (Beta15, Beta16 hotfix).
 //
 // Header-only, no I/O, no JNI: the worker in LeviMusic.cpp owns the
 // embedded engine / MediaPlayer calls and asks this header what to do
@@ -78,17 +78,37 @@ inline constexpr int backoffMs(int retry) {
 }
 
 // How long a pending start (attempt 0 = initial) may stay in the
-// loading state before it counts as failed. Retries get less time:
-// the engine is already warm by then.
+// loading state before it counts as failed.
+//
+// Beta16: these must stay ABOVE the embedded Java deadlines for one
+// generation (PlaybackRecovery resolve 35s + prepare 20s = 55s, plus
+// its bounded recoveries). Beta15 used 20s/12s, which cancelled valid
+// cold resolves on device before Java could succeed or report its own
+// error -- a previous-track play then failed even though the embedded
+// path was still working. Attempt 0 gets 62s, retries 58s (the engine
+// is warm but the same Java deadlines apply); the offline-file attempt
+// is local, so 30s is ample.
+inline constexpr std::int64_t kJavaResolveDeadlineMs = 35000;
+inline constexpr std::int64_t kJavaPrepareDeadlineMs = 20000;
 inline constexpr std::int64_t timeoutMs(int attempt) {
-    if (attempt <= 0) return 20000;
-    if (attempt == 1) return 12000;
-    if (attempt == 2) return 12000;
-    return 8000;
+    if (attempt <= 0) return 62000;
+    if (attempt == 1) return 58000;
+    if (attempt == 2) return 58000;
+    return 30000;
 }
 
 inline constexpr bool pendingTimedOut(std::int64_t elapsedMs, int attempt) {
     return elapsedMs >= timeoutMs(attempt);
+}
+
+// Beta16: a discovery result that arrives stale (ticket/epoch no
+// longer current) must not leave catalogBusy stuck on. It clears the
+// busy flag only when no newer search is pending (queued job or live
+// ticket); when a newer search owns the flag, the stale result is
+// dropped without touching it.
+inline constexpr bool staleDiscoveryClearsBusy(bool stale,
+                                               bool newerPending) {
+    return stale && !newerPending;
 }
 
 // Temporary quality for the LowerQuality retry. Quality scale is the
@@ -230,12 +250,25 @@ inline long long estimateMinutesFromEvents(
 // Short-lived cache of resolved stream URLs per track id (LRU,
 // bounded). URLs are signed/expiring, hence the short TTL; a stale
 // entry is treated as absent so callers re-resolve.
+//
+// Beta16: empty / no-URL replies are never stored or served. A failed
+// resolve must not poison the cache so the next play "hits" an empty
+// entry and fails instantly without re-resolving; putting an empty
+// reply also drops any older entry for that id.
 class UrlCache {
 public:
+    static bool usableUrl(const std::string& url) {
+        return url.rfind("https://", 0) == 0 && url.size() <= 16000;
+    }
+
     void put(const std::string& id, std::vector<std::string> urls,
              std::int64_t nowMs) {
-        if (id.empty() || urls.empty()) return;
+        if (id.empty()) return;
+        std::erase_if(urls, [](const std::string& url) {
+            return !usableUrl(url);
+        });
         erase(id);
+        if (urls.empty()) return;
         entries_.push_back(Entry{id, std::move(urls), nowMs});
         prune(nowMs);
         while (entries_.size() > kUrlCacheCapacity) {
@@ -249,6 +282,15 @@ public:
         prune(nowMs);
         for (std::size_t i = 0; i < entries_.size(); ++i) {
             if (entries_[i].id == id) {
+                // Never serve an empty/no-URL entry, however it got in.
+                std::erase_if(entries_[i].urls, [](const std::string& url) {
+                    return !usableUrl(url);
+                });
+                if (entries_[i].urls.empty()) {
+                    entries_.erase(entries_.begin() +
+                                   static_cast<std::ptrdiff_t>(i));
+                    return {};
+                }
                 Entry hit = entries_[i];
                 entries_.erase(entries_.begin() +
                                static_cast<std::ptrdiff_t>(i));

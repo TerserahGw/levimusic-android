@@ -52,12 +52,31 @@ void testRetryLadder() {
 }
 
 void testTimeout() {
-    CHECK(timeoutMs(0) == 20000);
-    CHECK(timeoutMs(1) == 12000);
-    CHECK(!pendingTimedOut(19999, 0));
-    CHECK(pendingTimedOut(20000, 0));
+    // Beta16: native pending timeouts must stay above the embedded
+    // Java deadlines (resolve 22s + prepare 20s); Beta15's 20s/12s
+    // cancelled valid cold resolves.
+    CHECK(timeoutMs(0) >= 45000);
+    CHECK(timeoutMs(1) >= 30000);
+    CHECK(timeoutMs(2) >= 30000);
+    CHECK(timeoutMs(0) > kJavaResolveDeadlineMs + kJavaPrepareDeadlineMs);
+    CHECK(timeoutMs(1) > kJavaResolveDeadlineMs + kJavaPrepareDeadlineMs);
+    CHECK(timeoutMs(2) > kJavaResolveDeadlineMs + kJavaPrepareDeadlineMs);
+    CHECK(!pendingTimedOut(20000, 0));   // Beta15 timeout: still valid
+    CHECK(!pendingTimedOut(42000, 0));   // Java resolve+prepare budget
+    CHECK(!pendingTimedOut(12000, 1));   // Beta15 retry timeout
+    CHECK(pendingTimedOut(timeoutMs(0), 0));
     CHECK(pendingTimedOut(60000, 2));
     CHECK(!pendingTimedOut(0, 0));
+}
+
+void testStaleDiscoveryBusy() {
+    // Stale finish with nothing newer pending clears the busy flag.
+    CHECK(staleDiscoveryClearsBusy(true, false));
+    // A newer pending search owns the flag; stale result must not clear.
+    CHECK(!staleDiscoveryClearsBusy(true, true));
+    // A current (non-stale) finish never uses the stale path.
+    CHECK(!staleDiscoveryClearsBusy(false, false));
+    CHECK(!staleDiscoveryClearsBusy(false, true));
 }
 
 void testPrefetch() {
@@ -136,6 +155,17 @@ void testUrlCache() {
     cache.put("", {"https://x"}, 0);
     cache.put("b", {}, 0);
     CHECK(cache.size() == 0);
+    // Beta16: empty / no-URL replies are never stored or served, and
+    // putting one drops any older entry for that id.
+    cache.put("empty", {"", "http://insecure.example/a"}, 0);
+    CHECK(cache.get("empty", 1).empty());
+    CHECK(cache.size() == 0);
+    cache.put("mixed", {"", "https://x/ok"}, 0);
+    CHECK(cache.get("mixed", 1).size() == 1);
+    CHECK(cache.get("mixed", 1).front() == "https://x/ok");
+    cache.put("mixed", {}, 2);
+    CHECK(cache.get("mixed", 3).empty());
+    CHECK(cache.size() == 0);
     // Replace same id.
     cache.put("b", {"https://x/old"}, 0);
     cache.put("b", {"https://x/new"}, 10);
@@ -163,6 +193,7 @@ void testUrlCache() {
 int main() {
     testRetryLadder();
     testTimeout();
+    testStaleDiscoveryBusy();
     testPrefetch();
     testSkipAndPause();
     testListeningCredit();

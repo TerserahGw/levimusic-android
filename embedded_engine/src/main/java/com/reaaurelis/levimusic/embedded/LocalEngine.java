@@ -81,6 +81,7 @@ public final class LocalEngine {
             JSONObject j=new JSONObject(input);String cmd=j.optString("cmd");AsyncPlayback a=audio;
             if(cmd.equals("status"))return a==null?"{\"state\":\"idle\"}":a.status();
             if(cmd.equals("relatedResult"))return a==null?"":a.related(j.optString("id"));
+            if(cmd.equals("invalidate")&&a==null)return "ok"; // empty cache: nothing to drop
             if(a==null){if(!cmd.equals("start")&&!cmd.equals("warm")&&!cmd.equals("related")&&!cmd.equals("tuning"))return "";
                 synchronized(LocalEngine.class){if(audio==null){audio=new AsyncPlayback();audio.context(hostContext);}a=audio;}}
             if(cmd.equals("start")&&j.optBoolean("media3")&&hostContext==null){try{Object app=Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null);if(app instanceof android.content.Context)setContext((android.content.Context)app);}catch(Exception|LinkageError ignored){}}
@@ -148,7 +149,9 @@ public final class LocalEngine {
             String victim=null;for(String key:pipeSessions.keySet())if(!key.equals(input)){victim=key;break;}
             if(victim==null)break;total-=pipeSessions.remove(victim).tracks.length();
         }}
-        return new JSONObject().put("ok",true).put("tracks",x.tracks).put("name",x.title).put("source","newpipe").put("hasMore",x.next!=null).toString();
+        JSONObject out=new JSONObject().put("ok",x.tracks.length()>0).put("tracks",x.tracks).put("name",x.title).put("source","newpipe").put("hasMore",x.next!=null);
+        if(x.tracks.length()==0)out.put("error","NewPipe: no rows");
+        return out.toString();
     }
     private static final String HOST="https://www.youtube.com/watch?v=";
     private LocalEngine(){}
@@ -233,6 +236,12 @@ public final class LocalEngine {
         Log.w(TAG,operation+" failed: "+e.getClass().getSimpleName());
         return "";
     }
+    /** Beta16: search failures return a real error in the result instead
+     * of a bare empty string the UI can only show as "no results". */
+    private static String failedJson(String operation,Throwable e){
+        failed(operation,e);
+        return SearchFallback.emptyResult(SearchFallback.describe(operation,e));
+    }
     static synchronized StreamInfo captionInfo(String url)throws Exception{
         if(cancelled||!initialize())throw new IOException("Closed");
         begin();try{return StreamInfo.getInfo(ServiceList.YouTube,url);}finally{deadline.remove();}
@@ -302,7 +311,8 @@ public final class LocalEngine {
             MusicSourceManager manager=discovery;
             if(manager==null)return youtubeSearch(input);
             boolean more=input.startsWith("@more:");String query=more?input.substring(6):input;
-            try{return manager.search(query,more);}catch(Exception|LinkageError e){return failed("Discovery",e);}
+            try{return SearchFallback.ensureError(manager.search(query,more),"Discovery unavailable");}
+            catch(Exception|LinkageError e){return failedJson("Discovery",e);}
         }
         try{
             JSONArray tracks=new JSONArray();
@@ -331,22 +341,46 @@ public final class LocalEngine {
         }finally{deadline.remove();}
     }
     private static String typedSearch(String query,boolean more){
+        return typedSearch(query,more,false);
+    }
+    /** Typed search tries BOTH providers (InnerTube explorer and
+     * NewPipe) before returning empty; `flipped` retries in alternate
+     * provider order. Errors from both providers are surfaced. */
+    private static String typedSearch(String query,boolean more,boolean flipped){
         if(cancelled||Thread.currentThread().isInterrupted())return "";
         String previous; synchronized(typedProviders){previous=typedProviders.get(query);}
         MusicSourceManager m=discovery;boolean preferPipe=query.startsWith("@cat:videos:")||(m!=null&&m.preference()==2);
-        String[] order=more?(previous==null?new String[0]:new String[]{previous}):preferPipe?new String[]{"newpipe","ytmusic"}:new String[]{"ytmusic","newpipe"};
+        java.util.List<String> order=SearchFallback.providerOrder(preferPipe,flipped,previous,more);
+        String errors="";
         for(String provider:order){
             try{
                 String raw=provider.equals("newpipe")?newPipeTextSearch(query,more):explorer==null?"":explorer.query(query,more);
                 if(cancelled||Thread.currentThread().isInterrupted())return "";
-                if(raw==null||raw.isEmpty())continue;JSONObject result=new JSONObject(raw);JSONArray rows=result.optJSONArray("tracks");
-                if(rows==null||rows.length()==0)continue;
-                synchronized(typedProviders){typedProviders.put(query,provider);while(typedProviders.size()>12)typedProviders.remove(typedProviders.keySet().iterator().next());}
-                return raw;
-            }catch(Exception|LinkageError ignored){}
+                if(SearchFallback.hasRows(raw)){
+                    synchronized(typedProviders){typedProviders.put(query,provider);while(typedProviders.size()>12)typedProviders.remove(typedProviders.keySet().iterator().next());}
+                    return raw;
+                }
+                String label=provider.equals("newpipe")?"NewPipe":"InnerTube";
+                String error=SearchFallback.errorOf(raw);
+                errors=SearchFallback.combine(errors,error.isEmpty()?label+": no rows":error);
+            }catch(Exception|LinkageError e){
+                if(cancelled||Thread.currentThread().isInterrupted())return "";
+                errors=SearchFallback.combine(errors,
+                    SearchFallback.describe(provider.equals("newpipe")?"NewPipe":"InnerTube",e));
+            }
         }
-        try{return CatalogExplorer.empty(more?"Continuation unavailable; refresh to retry":"Catalog unavailable or no results");}catch(Exception ignored){return "";}
+        return SearchFallback.emptyResult(SearchFallback.combine(errors,
+            more?"Continuation unavailable; refresh to retry":"Catalog unavailable or no results"));
     }
+    /** Beta16 embedded search resilience. The hosted fallback is gone
+     * and must not come back; instead an empty embedded result retries
+     * the other embedded routes before giving up:
+     *  - plain query: manager (InnerTube+NewPipe, cooldown reset) ->
+     *    direct youtubeSearch/NewPipe -> typed alternate (@cat:songs
+     *    or @cat:videos, both providers) -> user catalog extensions.
+     *  - typed query: both providers, then alternate provider order,
+     *    then the alternate category (songs <-> videos).
+     * A still-empty result carries the real provider errors. */
     private static String discoverySearch(String input,int mode,JSONArray extensions)throws Exception{
         configureDiscovery(Integer.toString(mode));
         if(input.startsWith("@refresh:@browse:")){
@@ -354,13 +388,52 @@ public final class LocalEngine {
             synchronized(typedProviders){typedProviders.remove(input);}
         }
         String raw=search(input);
-        if(cancelled||Thread.currentThread().isInterrupted()||input.startsWith("@"))return raw;
-        JSONObject result=raw==null||raw.isEmpty()?new JSONObject():new JSONObject(raw);JSONArray rows=result.optJSONArray("tracks");
-        if(rows!=null&&rows.length()>0)return CatalogExtensions.report(raw,extensions);
-        if(SpotifyLink.parse(input)!=null)return raw;
-        String extended=CatalogExtensions.search(input,extensions,raw);
+        if(cancelled||Thread.currentThread().isInterrupted())return raw;
+        if(SearchFallback.hasRows(raw)){
+            return input.startsWith("@")?raw:CatalogExtensions.report(raw,extensions);
+        }
+        String errors=SearchFallback.errorOf(raw);
+        boolean more=input.startsWith("@more:");
+        if(input.startsWith("@")){
+            if(more)return SearchFallback.ensureError(raw,"Continuation unavailable; refresh to retry");
+            // Alternate provider order, then alternate typed category.
+            String flipped=typedSearch(input,false,true);
+            if(cancelled||Thread.currentThread().isInterrupted())return flipped;
+            if(SearchFallback.hasRows(flipped))return flipped;
+            errors=SearchFallback.combine(errors,SearchFallback.errorOf(flipped));
+            String alternate=SearchFallback.typedCategoryAlternate(input);
+            if(!alternate.isEmpty()){
+                String alt=typedSearch(alternate,false,false);
+                if(cancelled||Thread.currentThread().isInterrupted())return alt;
+                if(SearchFallback.hasRows(alt))return alt;
+                errors=SearchFallback.combine(errors,SearchFallback.errorOf(alt));
+            }
+            return SearchFallback.emptyResult(errors);
+        }
+        if(SpotifyLink.parse(input)!=null)
+            return SearchFallback.ensureError(raw,"Spotify conversion unavailable");
+        if(input.startsWith("https://")||input.startsWith("http://"))
+            return SearchFallback.ensureError(raw,"Catalog unavailable or no results");
+        // Plain query: direct NewPipe route bypasses the manager
+        // session/cooldown entirely.
+        String direct=youtubeSearch(input);
+        if(cancelled||Thread.currentThread().isInterrupted())return direct;
+        if(SearchFallback.hasRows(direct))return CatalogExtensions.report(direct,extensions);
+        errors=SearchFallback.combine(errors,SearchFallback.errorOf(direct));
+        // Typed alternate: different InnerTube filter + NewPipe filter.
+        String typedQuery=SearchFallback.typedAlternate(input,mode);
+        if(!typedQuery.isEmpty()){
+            String typed=typedSearch(typedQuery,false,false);
+            if(cancelled||Thread.currentThread().isInterrupted())return typed;
+            if(SearchFallback.hasRows(typed))return CatalogExtensions.report(typed,extensions);
+            errors=SearchFallback.combine(errors,SearchFallback.errorOf(typed));
+        }
+        String extended=CatalogExtensions.search(input,extensions,
+            SearchFallback.emptyResult(errors));
+        if(SearchFallback.hasRows(extended))
+            return CatalogExtensions.report(extended,extensions);
         // Only user-enabled catalog extensions run as a fallback (Beta15).
-        return CatalogExtensions.report(extended,extensions);
+        return CatalogExtensions.report(SearchFallback.emptyResult(errors),extensions);
     }
     // NewPipe discovery is serialized separately from stream resolution and caption retrieval.
     private static final Object SEARCH_LOCK=new Object();
@@ -372,7 +445,7 @@ public final class LocalEngine {
     }
     private static String youtubeSearch(String input){
         if(cancelled||!initialize()||input==null||input.trim().isEmpty()||input.length()>2048)return "";
-        if(cancelled)return "";input=input.trim();String cacheKey="search:"+input;String cached=cached(cacheKey);if(cached!=null)return cached;
+        if(cancelled)return "";input=input.trim();String cacheKey="search:"+input;String cached=cached(cacheKey);if(cached!=null&&SearchFallback.hasRows(cached))return cached;
         begin();try{
             if(input.startsWith("@more:"))return newPipeTextSearch(input.substring(6),true);
             // Text search owns continuation state; direct URLs do not reset it.
@@ -391,17 +464,23 @@ public final class LocalEngine {
                     try{page=p.getPage(page.getNextPage());}catch(Exception e){if(cancelled||found.length()==0)throw e;return new JSONObject().put("ok",true).put("tracks",found).put("name",clean(p.getName(),120)).put("partial",true).toString();}
                 }
                 if(partial)return new JSONObject().put("ok",true).put("tracks",found).put("name",clean(p.getName(),120)).put("partial",true).toString();
+                if(found.length()==0)return SearchFallback.emptyResult("NewPipe: playlist returned no rows");
                 return remember(cacheKey,reply(found,p.getName()),found.length());
             }
             if(!video.isEmpty()){
                 StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
                 JSONObject t=track(video,info.getName(),info.getUploaderName());if(t!=null)found.put(t);
             }else{
-                if(input.startsWith("https://")||input.startsWith("http://"))return "";
-                return newPipeTextSearch(input,false);
+                if(input.startsWith("https://")||input.startsWith("http://"))
+                    return SearchFallback.emptyResult("Unsupported catalog URL");
+                return SearchFallback.ensureError(newPipeTextSearch(input,false),"NewPipe: no rows");
             }
+            if(found.length()==0)return SearchFallback.emptyResult("NewPipe: video returned no rows");
             return remember(cacheKey,reply(found,""),found.length());
-        }catch(Exception|LinkageError e){return failed("Catalog",e);}finally{deadline.remove();}
+        }catch(Exception|LinkageError e){
+            if(cancelled||Thread.currentThread().isInterrupted())return "";
+            return failedJson("NewPipe",e);
+        }finally{deadline.remove();}
     }
     private static String fold(String s){return java.text.Normalizer.normalize(s==null?"":s,java.text.Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);}
     private static int script(String s){int[] c=new int[5];for(int cp:s.codePoints().toArray()){Character.UnicodeScript u=Character.UnicodeScript.of(cp);if(u==Character.UnicodeScript.HIRAGANA||u==Character.UnicodeScript.KATAKANA)c[1]+=3;else if(u==Character.UnicodeScript.HAN)c[1]++;else if(u==Character.UnicodeScript.HANGUL)c[2]+=3;else if(u==Character.UnicodeScript.DEVANAGARI||u==Character.UnicodeScript.BENGALI)c[3]+=3;else if(u==Character.UnicodeScript.LATIN)c[0]++;else if(u==Character.UnicodeScript.ARABIC||u==Character.UnicodeScript.CYRILLIC)c[4]+=3;}int best=0;for(int i=1;i<c.length;i++)if(c[i]>c[best])best=i;return c[best]==0?-1:best;}
