@@ -62,7 +62,7 @@ assert(!html.includes('presetNames.forEach')&&!html.includes("type:'presets'"),'
 assert(html.includes("panel.appendChild(envControl('ambientComposition'))"),'preset dropdown must remain in the right panel');
 assert(html.includes('allSettings.set("ambientComposition"'),'ambientComposition descriptor must remain');
 
-// Beta6 six + Beta10 three new environment effects, full 7-key settings each.
+// Beta6 six + Beta10 three new environment effects, full 8-key settings each (Beta11 adds ColorReact).
 for(const name of ['Sakura Grove','Ocean Depths','Ember Volcano','Crystal Cave','Snowfall','Rainstorm','Deep Dark Sculk','End Void','Mangrove Fireflies']){
   assert(html.includes(name),'missing new environment visual: '+name);
 }
@@ -75,10 +75,11 @@ for(const name of ['Sakura Grove','Ocean Depths','Ember Volcano','Crystal Cave',
   assert(data&&cat&&set,'newEnvs data/catalog/settings generation missing');
   vm.runInNewContext(rows+'\n'+cat+'\n'+set,{allSettings,environmentCatalog});
   assert.strictEqual(environmentCatalog.length,9);
-  assert.strictEqual(allSettings.size,63);
+  assert.strictEqual(allSettings.size,72);
   for(const k of allSettings.keys())assert(html.includes(k),'key string missing from html: '+k);
   for(const item of environmentCatalog){
-    assert.strictEqual(item.keys.length,7,item.id);
+    assert.strictEqual(item.keys.length,8,item.id);
+    assert(item.keys[7].endsWith('ColorReact'),item.id+' ColorReact key');
     assert.strictEqual(item.enabled,item.keys[0]);
     assert.strictEqual(item.reactive,item.keys[6]);
     assert.strictEqual(item.colors.length,3,item.id);
@@ -98,6 +99,8 @@ for(const name of ['Sakura Grove','Ocean Depths','Ember Volcano','Crystal Cave',
     assert.strictEqual(spec(pre+'Color')[3].length,6,pre+'Color options');
     assert.strictEqual(spec(pre+'Extra')[2],true,pre+'Extra default');
     assert.strictEqual(spec(pre+'Reactive')[2],true,pre+'Reactive default');
+    // Beta11: Color reaction slider, default 100, range 0..200 (slider shows 100 when unset).
+    assert.deepStrictEqual(spec(pre+'ColorReact'),[pre+'ColorReact','Color reaction (%)',100,200,0],pre+'ColorReact spec');
   }
 }
 assert(html.includes('allSettings.set("ambientCaveEnv",["ambientCaveEnv","Cave environment",0,["None","Ember Volcano","Crystal Cave","Deep Dark Sculk"]])'),'ambientCaveEnv descriptor missing');
@@ -110,3 +113,11 @@ console.log('Beta6 studio layout + new environments passed');
 assert(html.includes('.studio-env-card{content-visibility:auto;contain-intrinsic-size:auto 80px}'),'offscreen env cards defer paint without changing card height');
 assert(html.includes('.quality-light .env-art *{animation:none!important}'),'light tier pauses env preview animation');
 console.log('Beta7 cosmetic deferral passed');
+
+// Beta11: representative color-reaction preview (simulated beat, hue driven by --cr) + label + live slider.
+for(const token of ['env-react-preview','env-beat','hue-rotate(calc(var(--cr,100)*.45deg))','COLOR REACTION ','cr-label',"key.endsWith('ColorReact')",'a.style.setProperty(\'--cr\',x)']){
+  assert(html.includes(token),'missing color-reaction preview token: '+token);
+}
+assert(html.includes("art.classList.toggle('beat',envReactive(item)&&cr>0)"),'beat preview must require reactive + ColorReact>0');
+assert(html.includes('.lm-no-motion .env-art *{animation:none!important}'),'reduced-motion must stop beat preview');
+console.log('Beta11 color-reaction studio preview passed');

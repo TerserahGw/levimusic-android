@@ -2601,6 +2601,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envSakuraColor","Sakura Grove Petal color",17,0,5,false},
     {"envSakuraExtra","Sakura Grove Ground petals",17,0,1,true},
     {"envSakuraReactive","Sakura Grove Music reactive",17,0,1,true},
+    {"envSakuraColorReact","Sakura Grove Color reaction (%)",17,0,200,false},
     {"envOceanEnabled","Ocean Depths",17,0,1,true},
     {"envOceanDensity","Ocean Depths Bubble density (%)",17,0,200,false},
     {"envOceanSize","Ocean Depths Caustic intensity (%)",17,25,250,false},
@@ -2608,6 +2609,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envOceanColor","Ocean Depths Water color",17,0,5,false},
     {"envOceanExtra","Ocean Depths Blue tint",17,0,1,true},
     {"envOceanReactive","Ocean Depths Music reactive",17,0,1,true},
+    {"envOceanColorReact","Ocean Depths Color reaction (%)",17,0,200,false},
     {"envEmberEnabled","Ember Volcano",17,0,1,true},
     {"envEmberDensity","Ember Volcano Ember density (%)",17,0,200,false},
     {"envEmberSize","Ember Volcano Ground glow (%)",17,25,250,false},
@@ -2615,6 +2617,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envEmberColor","Ember Volcano Ember color",17,0,5,false},
     {"envEmberExtra","Ember Volcano Drifting ash",17,0,1,true},
     {"envEmberReactive","Ember Volcano Bass reactive",17,0,1,true},
+    {"envEmberColorReact","Ember Volcano Color reaction (%)",17,0,200,false},
     {"envCrystalEnabled","Crystal Cave",17,0,1,true},
     {"envCrystalDensity","Crystal Cave Crystal count (%)",17,0,200,false},
     {"envCrystalSize","Crystal Cave Glint intensity (%)",17,25,250,false},
@@ -2622,6 +2625,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envCrystalColor","Crystal Cave Crystal color",17,0,5,false},
     {"envCrystalExtra","Crystal Cave Light drips",17,0,1,true},
     {"envCrystalReactive","Crystal Cave Music reactive",17,0,1,true},
+    {"envCrystalColorReact","Crystal Cave Color reaction (%)",17,0,200,false},
     {"envSnowEnabled","Snowfall",17,0,1,true},
     {"envSnowDensity","Snowfall Snow density (%)",17,0,200,false},
     {"envSnowSize","Snowfall Flake size (%)",17,25,250,false},
@@ -2629,6 +2633,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envSnowColor","Snowfall Snow color",17,0,5,false},
     {"envSnowExtra","Snowfall Frost vignette",17,0,1,true},
     {"envSnowReactive","Snowfall Music reactive",17,0,1,true},
+    {"envSnowColorReact","Snowfall Color reaction (%)",17,0,200,false},
     {"envRainEnabled","Rainstorm",17,0,1,true},
     {"envRainDensity","Rainstorm Rain intensity (%)",17,0,200,false},
     {"envRainSize","Rainstorm Rain angle (%)",17,25,250,false},
@@ -2636,6 +2641,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envRainColor","Rainstorm Rain color",17,0,5,false},
     {"envRainExtra","Rainstorm Lightning",17,0,1,true},
     {"envRainReactive","Rainstorm Onset reactive",17,0,1,true},
+    {"envRainColorReact","Rainstorm Color reaction (%)",17,0,200,false},
     {"envSculkEnabled","Deep Dark Sculk",17,0,1,true},
     {"envSculkDensity","Deep Dark Sculk Soul density (%)",17,0,200,false},
     {"envSculkSize","Deep Dark Sculk Sensor glow (%)",17,25,250,false},
@@ -2643,6 +2649,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envSculkColor","Deep Dark Sculk Soul color",17,0,5,false},
     {"envSculkExtra","Deep Dark Sculk Dark fog",17,0,1,true},
     {"envSculkReactive","Deep Dark Sculk Bass reactive",17,0,1,true},
+    {"envSculkColorReact","Deep Dark Sculk Color reaction (%)",17,0,200,false},
     {"envVoidEnabled","End Void",17,0,1,true},
     {"envVoidDensity","End Void Chorus density (%)",17,0,200,false},
     {"envVoidSize","End Void Star size (%)",17,25,250,false},
@@ -2650,6 +2657,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envVoidColor","End Void Chorus color",17,0,5,false},
     {"envVoidExtra","End Void Void fog",17,0,1,true},
     {"envVoidReactive","End Void Music reactive",17,0,1,true},
+    {"envVoidColorReact","End Void Color reaction (%)",17,0,200,false},
     {"envFireflyEnabled","Mangrove Fireflies",17,0,1,true},
     {"envFireflyDensity","Mangrove Fireflies Firefly density (%)",17,0,200,false},
     {"envFireflySize","Mangrove Fireflies Glow size (%)",17,25,250,false},
@@ -2657,6 +2665,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"envFireflyColor","Mangrove Fireflies Firefly color",17,0,5,false},
     {"envFireflyExtra","Mangrove Fireflies Swamp fog",17,0,1,true},
     {"envFireflyReactive","Mangrove Fireflies Melody reactive",17,0,1,true},
+    {"envFireflyColorReact","Mangrove Fireflies Color reaction (%)",17,0,200,false},
     {"ambientCaveEnv","Cave auto environment (0 None, 1 Ember, 2 Crystal, 3 Sculk)",17,0,3,false},
     {"ambientWaterEnv","Underwater auto environment (0 None, 1 Ocean)",17,0,1,false},
     {"ambientNightEnv","Night auto environment (0 None, 1 Fireflies)",17,0,1,false},
@@ -4010,6 +4019,7 @@ public:
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==2?"Aurelis API":standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Aurelis API")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+offlineQueueJson+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
+        if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load());
         if(web){out+=",\"activeProfile\":"+jsonQuoted(profiles_.activeId())+",\"profiles\":[";
             bool first=true;for(const auto& pr:profiles_.profiles()){if(!first)out+=',';first=false;
                 out+="{\"id\":"+jsonQuoted(pr.id)+",\"name\":"+jsonQuoted(pr.name)+",\"color\":"+std::to_string(pr.color)+
