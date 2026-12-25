@@ -1,14 +1,13 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta4 (BETA_ITERATION=4, display 1.9.9-Beta4,
-# versionCode stays 10909): no flat lyric backplate, domain floor
-# vertical follow, per-quality domain radius + perimeter crowd ladders.
+# Current iteration: Beta5 (BETA_ITERATION=5, display 1.9.9-Beta5,
+# versionCode stays 10909): eye-offset calibration, footing/baseY,
+# Cosmetic Studio no-reload + session persistence.
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. Webui budget
-# guard below is 302000 (292000 -> 302000 for 1.9.9 Beta1 Special
-# Environment studio; Beta2 actual ~301949; Beta3 actual 301977; Beta4
-# adds no WebUI so the budget does not move), matching
-# tests/SettingsSliderSmoke.js (tests must be raised together). Beta4
-# guards run below: tests/beta199_special_smoke.py (metadata Beta4, no
+# guard below is 304000 (292000 -> 302000 Beta1; 302000 -> 304000
+# Beta5 menu fixes, actual 303834), matching
+# tests/SettingsSliderSmoke.js (tests must be raised together). Beta5
+# guards run below: tests/beta199_special_smoke.py (metadata Beta5, no
 # backplate in WorldLyrics3D, floor/vertical-follow constants,
 # radius/crowd ladders increasing per tier, 88% budget arithmetic),
 # tests/beta199_special_ui_smoke.js, tests/special_environment_smoke.cpp
@@ -380,7 +379,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 302000, f"Modern UI size {html_bytes} exceeds 302000-byte budget"
+          assert html_bytes < 304000, f"Modern UI size {html_bytes} exceeds 304000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
