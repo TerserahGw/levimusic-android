@@ -1,8 +1,15 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Webui budget guard below is 302000 (292000 -> 302000 for 1.9.9 Beta1
-# Special Environment studio; Beta2 controls fit within it, actual ~301949),
-# matching tests/SettingsSliderSmoke.js (tests must be raised together). Packages: Aurelis-Lyra-1.9.9-Beta<N>-arm64-v8a.
+# Current iteration: Beta3 "Domain" (BETA_ITERATION=3, display 1.9.9-Beta3,
+# versionCode stays 10909). Concurrency group lyra199-beta-<ref> is unique
+# to 1.9.9. Webui budget guard below is 302000 (292000 -> 302000 for 1.9.9
+# Beta1 Special Environment studio; Beta2 actual ~301949; Beta3 domain
+# controls must fit within it), matching tests/SettingsSliderSmoke.js
+# (tests must be raised together). Beta3 guards run below:
+# tests/beta199_special_smoke.py, tests/beta199_special_ui_smoke.js,
+# tests/special_environment_smoke.cpp (88% budget 264/792/1408/3168),
+# tests/launcher_config_budget.py, tests/default_settings_smoke.cpp.
+# Packages: Aurelis-Lyra-1.9.9-Beta<N>-arm64-v8a.
 name: Aurelis Lyra 1.9.9 Beta dual package
 on:
   push:
