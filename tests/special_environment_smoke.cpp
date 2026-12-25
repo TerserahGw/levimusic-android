@@ -1,7 +1,12 @@
-// Aurelis Lyra 1.9.9 Beta1 Special Environment smoke test (standalone).
+// Aurelis Lyra 1.9.9 Beta2 Special Environment smoke test (standalone).
+// Beta2: world-locked/follow/orbit anchor, lyric+instrument protection,
+// alpha cap, per-quality budget for all 30 scenes, Phase2 staging
+// (intro/verse/chorus/bridge/outro), chorus moment, special-to-special
+// transition glide, and the 9 global settings' render effect.
 // Build: g++ -std=c++20 -Wall -Wextra -Werror -O2
 //   //   tests/special_environment_smoke.cpp -o /tmp/special_environment_smoke
 #include "../src/SpecialScenes.hpp"
+#include "../src/AmbientEnvironment.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -43,7 +48,8 @@ static int emittedQuads(int index, int tier, Variant variant = Variant::Normal,
       });
   assert(r.emitted == count);
   assert(r.emitted <= r.budget);
-  assert(r.budget <= lp::quadCap(tier));
+  assert(r.budget == lp::sceneQuadBudget(tier));  // 70% of ambient cap
+  assert(r.budget == lp::quadCap(tier) * 7 / 10);
   if (maxDist) *maxDist = far;
   return count;
 }
@@ -354,6 +360,225 @@ int main() {
     for (const Color& col : pal)
       for (float ch : col) assert(ch >= 0.f && ch <= 1.f);
     if (c > 0) assert(pal != paletteFor(8, 0));
+  }
+
+  // ---- Beta2: global settings defaults + clamping -------------------------
+  {
+    const GlobalSettings g;
+    assert(g.anchorMode == 0 && g.followDistance == 18 && g.festivity == 100 &&
+           g.glowLuxury == 100 && g.intro == 1 && g.chorusMoment == 1 &&
+           g.floorReflection == 1 && g.coverColor == 1 && g.animSpeed == 100);
+    const GlobalSettings hi = clampGlobal({9, 999, 999, 999, 7, -3, 2, 5, 999});
+    assert(hi.anchorMode == 2 && hi.followDistance == 48 &&
+           hi.festivity == 200 && hi.glowLuxury == 200 && hi.intro == 1 &&
+           hi.chorusMoment == 1 && hi.floorReflection == 1 &&
+           hi.coverColor == 1 && hi.animSpeed == 200);
+    const GlobalSettings lo = clampGlobal({-1, 0, -5, -5, 0, 0, 0, 0, 0});
+    assert(lo.anchorMode == 0 && lo.followDistance == 6 && lo.festivity == 0 &&
+           lo.glowLuxury == 0 && lo.intro == 0 && lo.chorusMoment == 0 &&
+           lo.floorReflection == 0 && lo.coverColor == 0 && lo.animSpeed == 25);
+  }
+
+  // ---- Beta2: Phase2 intro/verse/chorus/bridge/outro ----------------------
+  assert(phase2For(0.02f, 0.2f, true) == Phase2::Intro);
+  assert(phase2For(0.25f, 0.3f, true) == Phase2::Verse);
+  assert(phase2For(0.50f, 0.9f, true) == Phase2::Chorus);
+  assert(phase2For(0.50f, 0.5f, true) == Phase2::Chorus);  // preview-like
+  assert(phase2For(0.64f, 0.4f, true) == Phase2::Bridge);  // energy dip
+  assert(phase2For(0.95f, 0.9f, true) == Phase2::Outro);
+  assert(phase2For(0.50f, 0.9f, false) == Phase2::Intro);  // not playing
+  assert(phase2Scale(Phase2::Chorus) > phase2Scale(Phase2::Bridge));
+  assert(phase2Scale(Phase2::Bridge) > phase2Scale(Phase2::Verse));
+  assert(phase2Scale(Phase2::Verse) > phase2Scale(Phase2::Outro));
+  assert(phase2Scale(Phase2::Outro) > phase2Scale(Phase2::Intro));
+  assert(std::string(phase2Name(Phase2::Bridge)) == "bridge");
+
+  // ---- Beta2: lyric + instrument protection curves ------------------------
+  // (WorldLyrics3D feeds lyric AND instrument-panel cues through these.)
+  using namespace lyra_ambient;
+  assert(std::abs(specialLyricClearance(0.f, 1.f) - 0.18f) < 1e-6f);  // floor
+  assert(specialLyricClearance(0.f, 1.f) < lyricClearance(0.f, 1.f));
+  assert(specialLyricClearance(10.f, 1.f) == 1.f);
+  assert(specialLyricClearance(0.f, 1.f, 0.f) == 1.f);  // no lyric, no dim
+  assert(specialLyricClearance(0.7f, 1.f) == specialLyricClearance(0.f, 1.f));
+  assert(specialLyricClearance(1.2f, 1.f) > specialLyricClearance(0.f, 1.f));
+  assert(specialLyricClearance(2.f, 1.f) > specialLyricClearance(1.2f, 1.f));
+  assert(std::abs(specialCenterDim(0.f, 0.f) - 0.22f) < 1e-6f);
+  assert(specialCenterDim(2.f, 0.f) == 1.f);
+  assert(specialCenterDim(0.3f, 0.f) > specialCenterDim(0.f, 0.f));
+  assert(specialNearPlaneFade(0.f, 2.8f, 0.f) == 1.f);   // no overlap
+  assert(std::abs(specialNearPlaneFade(0.f, 2.8f, 1.f) - 0.15f) < 1e-6f);
+  assert(specialNearPlaneFade(2.8f, 2.8f, 1.f) == 1.f);  // at lyric plane
+  assert(specialNearPlaneFade(6.f, 2.8f, 1.f) == 1.f);   // behind lyrics
+  const float nearHalf = specialNearPlaneFade(0.f, 2.8f, 0.5f);
+  assert(nearHalf > 0.15f && nearHalf < 1.f);
+
+  // ---- Beta2: anchor locked / camera-free / follow / orbit ----------------
+  auto anchorInput = [](int index, Vec player, Vec fwd, int mode) {
+    AnchorState::Input in;
+    in.index = index;
+    in.player = player;
+    in.forward = fwd;
+    in.dt = 0.1f;
+    in.progress = 0.5f;
+    in.energy = 0.9f;
+    in.global.anchorMode = mode;
+    return in;
+  };
+  {  // World-locked (default): camera turn/pitch + small move never drag it.
+    AnchorState a;
+    const auto first = a.update(anchorInput(8, {0, 0, 0}, {0, 0, 1}, 0));
+    assert(first.playerDistance > 2.8f + 6.f);  // outside lyric plane
+    AnchorState::Output out = first;
+    for (int i = 0; i < 30; ++i)  // turn 90 deg, look up, strafe a little
+      out = a.update(anchorInput(8, {3, 1, 2}, {1, 5, 0}, 0));
+    assert(lp::length(out.pos - first.pos) < 1e-4f);  // camera-free lock
+    assert(std::abs(out.fwd.y) < 1e-6f);              // horizontalised
+    // Leaving the 18-block leash glides the lock, never snaps.
+    for (int i = 0; i < 5; ++i)
+      out = a.update(anchorInput(8, {40, 0, 0}, {0, 0, 1}, 0));
+    assert(out.pos.x > first.pos.x + 0.5f && out.pos.x < 40.f);
+    assert(out.dip >= 0.55f && out.dip <= 1.f);
+  }
+  {  // Follow: lagged chase ends ahead of the player's new facing.
+    AnchorState a;
+    a.update(anchorInput(8, {0, 0, 0}, {0, 0, 1}, 1));
+    AnchorState::Output out;
+    for (int i = 0; i < 100; ++i)
+      out = a.update(anchorInput(8, {10, 0, 10}, {1, 0, 0}, 1));
+    assert(out.pos.x > 10.f + 6.f);                    // ahead in +x
+    assert(std::abs(out.pos.z - 10.f) < 4.f);          // lateral only
+    assert(out.playerDistance > 2.8f + 6.f);
+  }
+  {  // Orbit: circles the player at a roughly constant ring distance.
+    AnchorState a;
+    const auto first = a.update(anchorInput(8, {0, 0, 0}, {0, 0, 1}, 2));
+    AnchorState::Output out = first;
+    for (int i = 0; i < 50; ++i)
+      out = a.update(anchorInput(8, {0, 0, 0}, {0, 0, 1}, 2));
+    assert(lp::length(out.pos - first.pos) > 1.f);     // actually moved
+    assert(std::abs(out.playerDistance - first.playerDistance) < 2.5f);
+    assert(std::abs(lp::length(out.fwd) - 1.f) < 1e-3f);
+  }
+  {  // Paused: anchor, intro and chorus all freeze.
+    AnchorState a;
+    auto in = anchorInput(8, {0, 0, 0}, {0, 0, 1}, 0);
+    in.dt = 0.016f;
+    const auto first = a.update(in);
+    assert(first.intro < 0.1f);                        // intro reveal starts
+    in.playing = false;
+    in.player = {20, 5, 20};
+    const auto held = a.update(in);
+    assert(lp::length(held.pos - first.pos) < 1e-6f);
+    assert(held.intro == first.intro && held.chorus == first.chorus);
+    // Intro completes; intro setting off means full reveal immediately.
+    in.playing = true;
+    in.player = {0, 0, 0};
+    AnchorState::Output out;
+    for (int i = 0; i < 200; ++i) out = a.update(in);  // 3.2 s > 2.6 s reveal
+    assert(out.intro == 1.f);
+    AnchorState b;
+    auto inB = anchorInput(8, {0, 0, 0}, {0, 0, 1}, 0);
+    inB.global.intro = 0;
+    assert(b.update(inB).intro == 1.f);
+  }
+  {  // Chorus moment: entry edge only, decays, gated by the setting.
+    auto runChorus = [&](int chorusMoment) {
+      AnchorState a;
+      auto in = anchorInput(8, {0, 0, 0}, {0, 0, 1}, 0);
+      in.global.chorusMoment = chorusMoment;
+      in.progress = 0.25f; in.energy = 0.3f;           // verse
+      AnchorState::Output out;
+      for (int i = 0; i < 25; ++i) out = a.update(in);
+      assert(out.phase == Phase2::Verse && out.chorus == 0.f);
+      in.progress = 0.5f; in.energy = 0.9f;            // enter chorus
+      out = a.update(in);
+      assert(out.phase == Phase2::Chorus);
+      const float peak = out.chorus;
+      for (int i = 0; i < 10; ++i) out = a.update(in);
+      assert(peak == 0.f || out.chorus < peak);          // decays in chorus
+      return peak;
+    };
+    assert(runChorus(1) > 0.8f);
+    assert(runChorus(0) == 0.f);
+  }
+  {  // Special-to-special: glide from the old anchor with an alpha dip.
+    AnchorState a;
+    AnchorState::Output out;
+    for (int i = 0; i < 30; ++i)
+      out = a.update(anchorInput(8, {0, 0, 0}, {0, 0, 1}, 0));
+    const Vec oldPos = out.pos;
+    auto in = anchorInput(24, {0, 0, 0}, {0, 0, 1}, 0);
+    in.dt = 0.016f;
+    out = a.update(in);                                // first transition frame
+    assert(out.dip < 0.65f);                           // re-anchor dip
+    assert(lp::length(out.pos - oldPos) < 1.5f);       // glides, no snap
+    assert(out.intro < 0.1f);                          // intro restarts
+    for (int i = 0; i < 120; ++i) out = a.update(in);  // dip tau 1.1 s
+    assert(out.dip > 0.95f);                           // dip recovered
+    assert(out.playerDistance > 2.8f + 6.f);
+  }
+
+  // ---- Beta2: alpha cap + budget per quality, all 30 scenes ---------------
+  {
+    auto render = [](int index, int tier, GlobalSettings g,
+                     EnvSettings set, bool cover = false) {
+      SceneParams p;
+      p.index = index; p.tier = tier; p.time = 3.7f; p.beat = 0.8f;
+      p.energy = 0.9f; p.progress = 0.5f; p.settings = set; p.global = g;
+      p.eye = {0, 1.6f, 0}; p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+      p.hasCover = cover; p.coverAccent = {1, 0, 0};
+      double sum = 0;
+      const SceneReport r = renderScene(
+          p, [&](const std::array<Vec, 4>&, Color c,
+                 const std::array<float, 4>& alpha) {
+            for (float ch : c) sum += ch;
+            for (float a : alpha) { sum += a; assert(a <= 1.f); }
+          });
+      assert(r.emitted <= r.budget);
+      assert(r.budget == lp::sceneQuadBudget(tier));
+      assert(r.phase == Phase2::Chorus);
+      return std::pair<SceneReport, double>(r, sum);
+    };
+    // Alpha cap: 0.82 * intensity (stateless: intro fully revealed).
+    EnvSettings set = defaultSettings(8);
+    set.intensity = 100;
+    assert(std::abs(render(8, 2, {}, set).first.sceneAlpha - 0.82f) < 1e-4f);
+    set.intensity = 50;
+    assert(std::abs(render(8, 2, {}, set).first.sceneAlpha - 0.41f) < 1e-4f);
+    set.intensity = 200;
+    assert(render(8, 2, {}, set).first.sceneAlpha <= 1.f);
+    // Every scene x quality respects budget even with luxury maxed.
+    GlobalSettings maxed;
+    maxed.festivity = 200; maxed.glowLuxury = 200; maxed.animSpeed = 200;
+    for (int i = 0; i < kCount; ++i)
+      for (int tier = 0; tier < 4; ++tier) {
+        const auto r = render(i, tier, maxed, defaultSettings(i)).first;
+        assert(r.emitted >= 18 && r.emitted <= lp::sceneQuadBudget(tier));
+        assert(r.sceneAlpha <=
+               std::min(1.f, 0.82f * float(defaultSettings(i).intensity) / 100.f) + 1e-4f);
+      }
+    // Crossfade sharing: two half budgets never exceed the full budget.
+    for (int tier = 0; tier < 4; ++tier)
+      assert(2 * (lp::sceneQuadBudget(tier) / 2) <= lp::sceneQuadBudget(tier));
+    // Global settings actually change the render (Ultra, Opera Stage).
+    const EnvSettings opera = defaultSettings(8);
+    GlobalSettings g;
+    const int base = render(8, 3, g, opera).first.emitted;
+    g.festivity = 0;
+    assert(render(8, 3, g, opera).first.emitted < base);
+    g = {}; g.floorReflection = 0;
+    assert(render(8, 3, g, opera).first.emitted < base);
+    g = {}; g.glowLuxury = 0;
+    assert(render(8, 3, g, opera).first.emitted < base);
+    g = {}; g.coverColor = 0;
+    const double coverOff = render(8, 3, g, opera, true).second;
+    g.coverColor = 1;
+    assert(std::abs(render(8, 3, g, opera, true).second - coverOff) > 1.0);
+    g = {}; g.animSpeed = 25;
+    const double slow = render(8, 3, g, opera).second;
+    g.animSpeed = 200;
+    assert(std::abs(render(8, 3, g, opera).second - slow) > 0.5);
   }
 
   std::printf("special_environment_smoke: ALL PASS "

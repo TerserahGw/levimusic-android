@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta1 Special Environment integration guards.
+"""1.9.9 Beta2 Special Environment integration guards.
 
-Pins metadata, the fixed 30-song catalog, the 212 internal setting keys,
+Pins metadata, the fixed 30-song catalog, the 221 internal setting keys
+(master + preview + 30x7 per-env + 9 Beta2 globals), anchor/lyric-
+protection wiring,
 force-off-others render wiring, toast/state/backup/reset/context hooks
 and the raised WebUI budget so the integration cannot silently regress.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
@@ -27,21 +29,23 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta1 ---
+# --- Metadata 1.9.9 Beta2 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "1", "BETA_ITERATION != 1")
+check(read("BETA_ITERATION").strip() == "2", "BETA_ITERATION != 2")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta1" in a for a in labels), "levimod label not Beta1")
-check("Beta1" in levimod["changelog"] and "Special Environment" in levimod["changelog"],
-      "levimod changelog missing Beta1 Special Environment")
+check(any("1.9.9-Beta2" in a for a in labels), "levimod label not Beta2")
+check("Beta2" in levimod["changelog"] and "anchor" in levimod["changelog"]
+      and "lyric protection" in levimod["changelog"],
+      "levimod changelog missing Beta2 anchor/lyric protection")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
-check("1.9.9 Beta1" in read("README.md"), "README missing 1.9.9 Beta1")
+check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
+check("1.9.9 Beta2" in read("README.md"), "README missing 1.9.9 Beta2")
 
 # --- Catalog: exactly 30 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -58,7 +62,7 @@ for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
 check(len(web.encode("utf-8")) < 302000, "webui over 302000 budget")
 
-# --- Keys: master + preview + 30x7 internal, never launcher configs ---
+# --- Keys: master + preview + 30x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
 world = read("src/WorldLyrics3D.hpp")
 for token in ('"specialEnvEnabled"', '"specialEnvPreview"',
@@ -70,7 +74,7 @@ start = native.index("bool ok=pl::modmenu::ModuleBuilder")
 block = native[start:native.index("}).registerModule();", start)]
 launcher_keys = re.findall(r'\.config\("([^"]+)"', block)
 check(len(launcher_keys) == 108, f"launcher configs {len(launcher_keys)} != 108")
-check(not any(k.startswith("specialEnv") or re.match(r"sp\d", k)
+check(not any(k.startswith("special") or re.match(r"sp\d", k)
               for k in launcher_keys), "special keys leaked into launcher registry")
 check('{"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true}' in native,
       "Classic master row missing")
@@ -85,8 +89,13 @@ for token in ('#include "SpecialScenes.hpp"', "specialOnSong", "specialSetMaster
               "specialRenderWanted", "specialPreviewWanted",
               "lyra_newenv::fadeStep(e,false,dt)"):
     check(token in world, f"WorldLyrics3D missing {token}")
-check("ctrl.shown>=0" in world and "return;" in world.split("ctrl.shown>=0", 1)[1][:4000],
-      "special-only early return missing")
+# Beta2: shown scene renders then returns before the normal ambient pass
+# (leaving-only falls through with the shared budget for restore crossfade).
+shown_block = world.split("if(ctrl.shown>=0){", 1)[1][:3000]
+check("renderMesh(ctx,tess,&material,texture);nativeTrace26703(47" in shown_block
+      and "return;" in shown_block, "special-only early return missing")
+check("Leaving only: normal pass continues" in world,
+      "leaving-only shared-budget fallthrough missing")
 # Preview/stopped bypasses.
 check("!specialRenderWanted.load()){f.count=0" in world, "alpha bypass missing")
 check("ambientEnvironment.load()||specialPreviewWanted.load()" in world,
@@ -104,7 +113,51 @@ context = read("src/ContextMix.hpp")
 check("Special = 6" in context and "kContextCount = 7" in context,
       "ContextMix special tag missing")
 
-# --- Budgets raised explicitly everywhere they guard the webui ---
+
+# --- Beta2 globals: defaults/reset/native/webui/router/state/backup ---
+GLOBALS = {  # key: stored default (numeric; toggles are 1/0)
+    "specialAnchorMode": "0", "specialFollowDistance": "18",
+    "specialFestivity": "100", "specialGlowLuxury": "100",
+    "specialIntro": "1", "specialChorusMoment": "1",
+    "specialFloorReflection": "1", "specialCoverColor": "1",
+    "specialAnimSpeed": "100",
+}
+defaults = read("src/DefaultSettings.hpp")
+reset = read("src/SettingsReset.hpp")
+for key, val in GLOBALS.items():
+    # specialGlobalProfile (seed) + seedFresh + ordinary reset profile.
+    check(defaults.count(f'{{"{key}","{val}"}}') == 2,
+          f"{key} default {val} not in both DefaultSettings profiles")
+    check(f'{{"{key}","{val}"}}' in reset, f"{key} missing from reset profile")
+    check(f'"{key}"' in world, f"{key} missing from WorldLyrics3D router")
+    check(f"'{key}'" in web, f"{key} missing from webui")
+check("seedSpecialGlobals(settings)" in defaults, "seedSpecialGlobals not called")
+check("specialSetGlobalSetting" in world and "specialIsGlobalKey" in world,
+      "WorldLyrics3D global setter/predicate missing")
+check("params.global=specialGlobalSettings()" in world,
+      "render does not consume global settings")
+# Router/state/reset/backup must carry the globals end to end: the webui
+# sends command('setting') and reads state.settings, so LeviMusic.cpp has
+# to accept, apply, persist, emit, reset and back them up (via settings[]).
+for token in ("specialIsGlobalKey", "specialSetGlobalSetting"):
+    check(token in native,
+          f"LeviMusic.cpp never calls {token}: Beta2 globals not routed")
+# Anchor slots + lyric/instrument protection + outline/backplate wiring.
+for token in ("spAnchorShown", "spAnchorLeaving", "specialLyricClearance",
+              "specialCenterDim", "specialNearPlaneFade",
+              "outlineStrength", "specialShown"):
+    check(token in world, f"WorldLyrics3D Beta2 wiring missing {token}")
+for token in ("Phase2", "phase2For", "AnchorState", "clampGlobal",
+              "buildLuxury", "chorusBurst", "titleGlyphs"):
+    check(token in scenes, f"SpecialScenes Beta2 missing {token}")
+# Docs must describe the shipped keys/defaults and the unchanged budget.
+doc = read("docs/1.9.9-BETA2.md")
+for key in GLOBALS:
+    check(key in doc, f"docs/1.9.9-BETA2.md missing {key}")
+check("302000" in doc and "312000" not in doc,
+      "docs budget must stay 302000 (actual 301949), not 312000")
+
+# --- Budget stays 302000 everywhere it guards the webui (Beta2) ---
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
              "tests/beta11_ui_smoke.py", "tests/beta12_ultra_smoke.py",
@@ -119,4 +172,5 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print("beta199_special_smoke OK (30 catalog, 212 internal keys, budget 302000)")
+print(f"beta199_special_smoke OK (30 catalog, 221 internal keys, "
+      f"webui {len(web.encode())}/302000)")

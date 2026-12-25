@@ -401,6 +401,30 @@ struct Builder {
             {kw * .5f, h * .2f, size * .08f}, Color{0.05f, 0.05f, 0.07f},
             alpha);
     }
+    // Beta2 luxury: second (upper) key layer set back + raised, gold
+    // fallboard strip and lid prop stick. Cheap boxes, tier-gated count.
+    {
+      const int upper = segmentsFor(tier, 5, 8, 11, 14);
+      const float uw = w * .80f / float(upper);
+      for (int i = 0; i < upper; ++i) {
+        const float x = -w * .40f + uw * (float(i) + .5f);
+        const float glow =
+            keyGlow * (0.3f + 0.7f * hash01(uint32_t(i * 53 + 7)));
+        box(t, {x, keyY + h * .34f, keyZ + size * .055f},
+            {uw * .82f, h * .13f, size * .085f},
+            blendColor(Color{0.90f, 0.88f, 0.82f}, trim,
+                       std::clamp(glow, 0.f, 1.f)),
+            alpha, glow > 0.05f);
+      }
+      const Color gold{1.f, .78f, .30f};
+      box(t, {0, keyY + h * .52f, keyZ + size * .10f},
+          {w * .88f, h * .10f, size * .02f}, gold, alpha, true);
+      // Lid prop stick from soundboard to raised lid.
+      Transform prop = t.translated({w * .18f, bodyY + h * .6f, d * .05f});
+      prop.roll = -lidOpen * .55f;
+      box(prop, {0, size * .16f, 0}, {size * .025f, size * .34f, size * .025f},
+          gold, alpha, true);
+    }
     // Music desk + three legs + pedal lyre.
     box(t, {0, bodyY + h * .9f, -d * .34f}, {w * .5f, size * .2f, h * .1f},
         trim, alpha);
@@ -410,6 +434,11 @@ struct Builder {
       box(t, leg, {size * .07f, legH, size * .07f}, body, alpha);
     box(t, {0, legH * .32f, -d * .18f}, {size * .16f, legH * .6f, size * .05f},
         trim, alpha);
+    // Three brass pedals on the lyre base.
+    for (int i = -1; i <= 1; ++i)
+      box(t, {float(i) * size * .055f, legH * .10f, -d * .22f},
+          {size * .035f, size * .02f, size * .09f},
+          Color{1.f, .78f, .30f}, alpha, true);
   }
 
   static float hash01(uint32_t x) {

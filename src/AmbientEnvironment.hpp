@@ -134,6 +134,27 @@ template<class V> struct RibbonAnchor{
 };
 inline float softView(float z,float x,float y){return fade((z+.8f)/2.f)*fade((std::max(z,1.f)*2.8f-std::abs(x))/3.f)*fade((std::max(z,1.f)*2.1f-std::abs(y))/3.f);}
 inline float lyricClearance(float d,float r,float alpha=1.f){return 1.f-.77f*std::clamp(alpha,0.f,1.f)*(1.f-fade((d-r*.55f)/std::max(.035f,r)));}
+// 1.9.9 Beta2: Special Environment lyric protection, deliberately stronger
+// than lyricClearance(): wider protected radius and a hard alpha floor of
+// ~0.18 inside the lyric area so a luxury scene can never wash out text.
+inline float specialLyricClearance(float d,float r,float alpha=1.f){
+ const float a=std::clamp(alpha,0.f,1.f);
+ const float inside=1.f-fade((d-r*.72f)/std::max(.04f,r*1.35f));
+ return std::clamp(1.f-.82f*a*inside,.18f,1.f);
+}
+// Screen-centre dimming for special scenes (x/y are view-space ratios):
+// geometry crossing the clean centre is pulled toward the same floor.
+inline float specialCenterDim(float x,float y){
+ const float d=std::sqrt(x*x+y*y);
+ return .22f+.78f*fade((d-.16f)/.42f);
+}
+// Geometry closer to the camera than the lyric plane fades out when it
+// overlaps the lyric screen area (overlap 0..1 from the cue test).
+inline float specialNearPlaneFade(float depth,float lyricDistance,float overlap){
+ if(overlap<=0.f||lyricDistance<=0.f)return 1.f;
+ const float near=fade((depth-lyricDistance*.55f)/std::max(.3f,lyricDistance*.45f));
+ return std::clamp(1.f-overlap*(1.f-near)*.85f,.15f,1.f);
+}
 inline float visibility(float current,bool playing,float dt){return std::clamp(current+(playing?1.f:-1.f)*std::clamp(dt,0.f,.2f)/(playing?.55f:.75f),0.f,1.f);}
 // Bounded neighborhood for a stopped HUD/world cue; no full-song retention.
 inline std::array<size_t,2> fadeCueWindow(size_t count,size_t next){next=std::min(count,next);return {next>4?next-4:0,std::min(count,next+2)};}

@@ -224,6 +224,62 @@ inline std::atomic<bool> specialRenderWanted{false}; // shown, leaving or previe
 inline std::atomic<bool> specialPreviewWanted{false};
 inline std::atomic<int> specialDiagIndex{-1},specialDiagQuads{0},specialDiagPhase{0};
 inline std::atomic<bool> specialDiagHeld{false};
+// 1.9.9 Beta2 global special settings (contract defaults; router feeds
+// these via specialSetGlobalSetting, reset/defaults live in
+// DefaultSettings.hpp + SettingsReset.hpp ordinary profile).
+inline std::atomic<int> specialAnchorMode{0},specialFollowDistance{18},
+    specialFestivity{100},specialGlowLuxury{100},specialIntro{1},
+    specialChorusMoment{1},specialFloorReflection{1},specialCoverColor{1},
+    specialAnimSpeed{100};
+inline lyra_special::GlobalSettings specialGlobalSettings(){
+ lyra_special::GlobalSettings g;
+ g.anchorMode=specialAnchorMode.load();g.followDistance=specialFollowDistance.load();
+ g.festivity=specialFestivity.load();g.glowLuxury=specialGlowLuxury.load();
+ g.intro=specialIntro.load();g.chorusMoment=specialChorusMoment.load();
+ g.floorReflection=specialFloorReflection.load();g.coverColor=specialCoverColor.load();
+ g.animSpeed=specialAnimSpeed.load();
+ return lyra_special::clampGlobal(g);
+}
+// Returns canonical stored value, or empty string for an unknown key.
+inline std::string specialSetGlobalSetting(std::string_view key,std::string_view value){
+ int n=0;if(value=="true")n=1;else if(value=="false")n=0;else try{size_t used=0;n=std::stoi(std::string(value),&used);
+  if(used!=value.size())return {};}catch(...){return {};}
+ std::atomic<int>* slot=nullptr;
+ if(key=="specialAnchorMode")slot=&specialAnchorMode;
+ else if(key=="specialFollowDistance")slot=&specialFollowDistance;
+ else if(key=="specialFestivity")slot=&specialFestivity;
+ else if(key=="specialGlowLuxury")slot=&specialGlowLuxury;
+ else if(key=="specialIntro")slot=&specialIntro;
+ else if(key=="specialChorusMoment")slot=&specialChorusMoment;
+ else if(key=="specialFloorReflection")slot=&specialFloorReflection;
+ else if(key=="specialCoverColor")slot=&specialCoverColor;
+ else if(key=="specialAnimSpeed")slot=&specialAnimSpeed;
+ else return {};
+ *slot=n;
+ const auto g=specialGlobalSettings(); // clamp + write back canonical
+ specialAnchorMode=g.anchorMode;specialFollowDistance=g.followDistance;
+ specialFestivity=g.festivity;specialGlowLuxury=g.glowLuxury;
+ specialIntro=g.intro;specialChorusMoment=g.chorusMoment;
+ specialFloorReflection=g.floorReflection;specialCoverColor=g.coverColor;
+ specialAnimSpeed=g.animSpeed;
+ return std::to_string(slot->load());
+}
+inline bool specialIsGlobalKey(std::string_view key){
+ return key=="specialAnchorMode"||key=="specialFollowDistance"||
+  key=="specialFestivity"||key=="specialGlowLuxury"||key=="specialIntro"||
+  key=="specialChorusMoment"||key=="specialFloorReflection"||
+  key=="specialCoverColor"||key=="specialAnimSpeed";
+}
+// Beta2 diagnostics: resolved material, alphas, anchor, chorus.
+inline std::atomic<int> specialDiagMaterial{-1}; // index into candidate names
+inline std::atomic<int> specialDiagSceneAlpha{0},specialDiagLyricAlpha{0};
+inline std::atomic<int> specialDiagAnchorDist{0},specialDiagChorus{0};
+inline std::atomic<float> specialDiagAnchorX{0.f},specialDiagAnchorY{0.f},specialDiagAnchorZ{0.f};
+inline const char* specialMaterialName(int i){
+ static constexpr const char* names[]={"name_tag_depth_tested",
+  "name_tag_depth_tested_with_backface","selection_box"};
+ return i>=0&&i<3?names[i]:"unresolved";
+}
 inline void specialPublishWantedLocked(){
  const auto& c=specialState.controller;
  specialRenderWanted=c.forceOffOthers||c.leaving>=0||c.preview>=0;
@@ -276,7 +332,8 @@ inline void specialOnSong(const std::string& title,const std::string& artist,
 struct SpecialSnapshot{
  bool active=false,held=false,preview=false,master=true,playing=false;
  int index=-1,matched=-1,phase=0,quads=0;
- std::string envName,song,artist;
+ int sceneAlphaPct=0,lyricAlphaPct=0,anchorDist=0,chorusPct=0;
+ std::string envName,song,artist,material;
 };
 inline SpecialSnapshot specialSnapshot(){
  SpecialSnapshot out;
@@ -291,6 +348,11 @@ inline SpecialSnapshot specialSnapshot(){
   if(out.active)out.envName=std::string(lyra_special::kCatalog[size_t(out.index)].environment);
  }
  out.phase=specialDiagPhase.load();out.quads=specialDiagQuads.load();
+ out.sceneAlphaPct=specialDiagSceneAlpha.load();
+ out.lyricAlphaPct=specialDiagLyricAlpha.load();
+ out.anchorDist=specialDiagAnchorDist.load();
+ out.chorusPct=specialDiagChorus.load();
+ out.material=specialMaterialName(specialDiagMaterial.load());
  return out;
 }
 inline std::vector<lyra_special::ToastEvent> specialTakeToasts(){
@@ -545,7 +607,10 @@ inline std::string ambientDiagnostics(){
  const auto special=specialSnapshot();
  const std::string specialLine=std::string(" | Special: ")+
   (special.active?special.envName+(special.preview?" (preview)":special.held?" (held)":" (active)")+
-   " phase "+std::to_string(special.phase)+" "+std::to_string(special.quads)+" quads"
+   " phase "+std::string(lyra_special::phase2Name(lyra_special::Phase2(std::clamp(special.phase,0,4))))+
+   " "+std::to_string(special.quads)+" quads mat "+special.material+
+   " sceneA "+std::to_string(special.sceneAlphaPct)+"% lyricA "+std::to_string(special.lyricAlphaPct)+
+   "% anchor "+std::to_string(special.anchorDist)+"m chorus "+std::to_string(special.chorusPct)+"%"
    :special.master?"idle":"off");
  if(!ambientEnvironment.load()&&!special.active)return "Environment: disabled"+specialLine;
  const auto s=lm_immersive::snapshot();
@@ -773,7 +838,7 @@ inline void resolveMaterial26703(int64_t now){
             nativeTrace26703(trace+6,"material delete returned");
         }
         material=std::move(result);
-        if(material){nativeTrace26703(trace+7,"material resolved");break;}
+        if(material){specialDiagMaterial=int(candidate);nativeTrace26703(trace+7,"material resolved");break;}
     }
 }
 inline void resolveMaterial(int64_t now){
@@ -785,10 +850,12 @@ inline void resolveMaterial(int64_t now){
     if(!valid(table)||!table[2])return;
     using Fn=MaterialPtr(*)(void*,const HashedString*);
     auto fn=reinterpret_cast<Fn>(table[2]);
+    int materialIndex=0;
     for(const char* name:{"name_tag_depth_tested","name_tag_depth_tested_with_backface","selection_box"}){
         HashedString key(name);
         material=fn(materialGroup,&key);
-        if(material)break;
+        if(material){specialDiagMaterial=materialIndex;break;}
+        ++materialIndex;
     }
 }
 using Rows=std::array<std::string_view,7>;
@@ -1605,7 +1672,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const Vec3 cam=read<Vec3>(rp,profile->camera);
  if(!std::isfinite(cam.x)||!std::isfinite(cam.y)||!std::isfinite(cam.z)||magnitude2(cam-view.position)>1024.f)return;
  resolveMaterial(now);if(!material)return;
- struct Field{lyra_ground::Pulses groundPulses{};lyra_ground::Anchor<Vec3> groundAnchor{};std::array<float,4> groundLayerFade{};float groundGlowFade=0;int lastGroundMode=-1;lyra_living::EnvironmentLatch livingEnvironment{};lyra_living::Profile livingProfile{};lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f,trailPhase=0.f,trailMix=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,760> p{};std::array<lyra_ambient::Particle,1440> newEnvP{};float lightningAge=9.f,lightningWait=3.f,intensitySmooth=-1.f;std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<float,6> nebulaVisibility{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{},lastSkyTarget{};std::array<float,12> bands{};};
+ struct Field{lyra_ground::Pulses groundPulses{};lyra_ground::Anchor<Vec3> groundAnchor{};std::array<float,4> groundLayerFade{};float groundGlowFade=0;int lastGroundMode=-1;lyra_living::EnvironmentLatch livingEnvironment{};lyra_living::Profile livingProfile{};lyra_music_signal::Sample lastMusic{};lyra_atmosphere::TrackTransition trackTransition{};lyra_atmosphere::ShotBlend shotBlend{};lyra_atmosphere::TravelDetail travelDetail{};lyra_atmosphere::Director atmosphere;float atmosphereBuild=0.f,groundClock=0.f,trailPhase=0.f,trailMix=0.f;int atmospherePosition=-1;lyra_atmosphere::Waves beatWaves;lyra_music::Response reactive;lyra_music::SceneDirector musicDirector;std::array<lyra_ambient::Particle,760> p{};std::array<lyra_ambient::Particle,1440> newEnvP{};float lightningAge=9.f,lightningWait=3.f,intensitySmooth=-1.f;std::array<lm_lyrics_fx::Color,3> colors{};lyra_sky::Transition palette{};lyra_sky::Palette rawPalette=lyra_sky::fallback,gradedPalette=lyra_sky::fallback;std::array<int,4> paletteSettings{-1,-1,-1,-1};std::array<lyra_sky::Palette,7> effectPalettes{};lyra_sky::Palette particlePalette{};std::array<float,5> celestialFade{},celestialCount{},celestialClock{};std::array<float,6> nebulaVisibility{};std::array<lyra_sky::Placement,5> placement{};float cineAmbientGain=1.f,skyGain=1.f,waveTime=0.f,skyHeight=1.f,auroraBase=18.f;float beat=0,mid=0,groundBeat=0,detailBlend=0,countBlend=0,flightShape=0,autoDwell=0;int pendingAuto=7;lyra_ambient::FramePressure framePressure;lyra_ambient::SpatialMotion<Vec3> motion;lyra_ambient::RibbonAnchor<Vec3> ribbon;lyra_ambient::AuroraFollow<Vec3> auroraFollow;lyra_ambient::GroundGate gate;lm_native_flight::GlideLatch glideLatch;lyra_sky::AtmosphereDirector director;lyra_sky::GroundFollow groundFollow;uintptr_t world=0,player=0,renderer=0;uint64_t epoch=0;int64_t last=0,poseTime=0;Vec3 prev{},lastPose{},velocity{},targetVelocity{};float t=0,frame=16.7f,alpha=0,energy=0,bass=0,treble=0,onset=0,recovery=0,groundAlpha=1;int count=0,tier=0,style=7,autoStyle=7;float styleFade=1.f,radius=0,height=0,auroraField=0,vocalGain=1.f;lyra_cine_lyrics::SeasonFade seasonFade;Vec3 fieldCenter{},lastSkyTarget{};std::array<float,12> bands{};lyra_special::AnchorState spAnchorShown{},spAnchorLeaving{};int spAnchorShownIdx=-2,spAnchorLeavingIdx=-2;};
  static thread_local Field f;
  const uint64_t ep=ambientEpoch.load();
  const bool stabilize=ambientEnvironmentStable.load()!=0;
@@ -1858,14 +1925,61 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    else if(environment.enclosed||
            environment.terrain.kind==lyra_terrain::Kind::Cave)
     variant=lyra_special::Variant::Cave;
+   // Beta2 anchor slots: shown/leaving each own a world-locked anchor.
+   // On special-to-special transition the leaving scene keeps its anchor
+   // and the new scene glides from the old anchor (crossfade + re-anchor).
+   if(reset){f.spAnchorShown.reset();f.spAnchorLeaving.reset();
+    f.spAnchorShownIdx=f.spAnchorLeavingIdx=-2;}
+   if(ctrl.shown!=f.spAnchorShownIdx){
+    if(f.spAnchorShownIdx>=0&&ctrl.leaving==f.spAnchorShownIdx){
+     f.spAnchorLeaving=f.spAnchorShown;f.spAnchorLeavingIdx=ctrl.leaving;
+    }
+    if(ctrl.shown>=0&&f.spAnchorShown.ready){
+     // keep old anchor pose as glide start; index change re-anchors
+    }else if(ctrl.shown<0){f.spAnchorShown.reset();}
+    f.spAnchorShownIdx=ctrl.shown;
+   }
+   if(ctrl.leaving!=f.spAnchorLeavingIdx){
+    if(ctrl.leaving<0)f.spAnchorLeaving.reset();
+    f.spAnchorLeavingIdx=ctrl.leaving;
+   }
+   const float spLyricDistance=float(lyricDistanceTenths.load())*.1f;
+   // Beta2 lyric+instrument protection in emitSpecial: stronger than the
+   // ambient protect() -- wider radius, ~0.18 alpha floor in the lyric
+   // area, screen-centre dim, near-plane fade for geometry closer than
+   // the lyric plane overlapping a cue. Cues include instrument panels.
+   auto protectSpecial=[&](Vec3 p){
+    const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);
+    if(z<.5f)return .18f;
+    const float x=dot(rel,basis.right)/z,y=dot(rel,basis.up)/z;
+    float gain=lyra_ambient::specialCenterDim(x,y);
+    float overlap=0.f;
+    for(size_t i=0;i<nCues;++i){const auto& c=cues[i];
+     const float dx=x-c.x,dy=y-c.y;
+     const float d=std::sqrt(dx*dx+dy*dy);
+     gain=std::min(gain,lyra_ambient::specialLyricClearance(d,c.r,c.alpha));
+     overlap=std::max(overlap,c.alpha*(1.f-lyra_ambient::fade((d-c.r)/std::max(.04f,c.r))));
+    }
+    gain*=lyra_ambient::specialNearPlaneFade(z,spLyricDistance,overlap);
+    // Bright-scene guard: when lyrics are clearly visible the whole
+    // scene sits a step darker (dark outline side lives in lyric pass).
+    if(visibleCue>.05f)gain*=.92f;
+    return std::clamp(gain,.15f,1.f);
+   };
    lyra_lowpoly::EmitFn emitSpecial=
     [&](const std::array<lyra_lowpoly::Vec,4>& p,lyra_lowpoly::Color rgb,
         const std::array<float,4>& alpha){
+     // Per-corner gain: large quads crossing the lyric area fade across
+     // their surface instead of only by centroid.
+     std::array<float,4> guarded{};
+     for(size_t i=0;i<4;++i)
+      guarded[i]=alpha[i]*protectSpecial({p[i].x,p[i].y,p[i].z});
      emitGradient({p[0].x,p[0].y,p[0].z},{p[1].x,p[1].y,p[1].z},
                   {p[2].x,p[2].y,p[2].z},{p[3].x,p[3].y,p[3].z},
-                  {rgb[0],rgb[1],rgb[2]},alpha,rgb,false,true);
+                  {rgb[0],rgb[1],rgb[2]},guarded,rgb,false,true);
     };
-   auto renderSpecial=[&](int index,float fade){
+   lyra_special::SceneReport spReport;
+   auto renderSpecial=[&](int index,float fade,lyra_special::AnchorState& anchorState){
     if(index<0||fade<=.004f)return 0;
     lyra_special::SceneParams params;
     params.index=index;params.time=f.t;
@@ -1878,12 +1992,33 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     params.forward={basis.forward.x,basis.forward.y,basis.forward.z};
     params.variant=variant;
     params.budgetOverride=both?sceneBudget/2:sceneBudget;
-    return lyra_special::renderScene(params,emitSpecial).emitted;
+    params.global=specialGlobalSettings();
+    params.anchorState=&anchorState;
+    params.dt=dt;params.playing=spPlaying;params.preview=preview;
+    params.worldReset=reset;
+    params.progress=preview?.5f:spProgress;
+    params.bass=f.bass;params.mid=f.mid;params.treble=f.treble;
+    params.lyricDistance=spLyricDistance;
+    {const float bpm=audioBpm.load();const int64_t pulseAt=beatPulseTime.load();
+     if(bpm>30.f&&bpm<240.f&&pulseAt>0&&now>=pulseAt){
+      const float period=60000.f/bpm;
+      params.beatPhase=std::fmod(float(now-pulseAt),period)/period;
+     }}
+    {const auto cover=lm_lyrics_fx::fromArgb(lyricCoverColors[2].load());
+     params.coverAccent={cover[0],cover[1],cover[2]};params.hasCover=true;}
+    spReport=lyra_special::renderScene(params,emitSpecial);
+    return spReport.emitted;
    };
-   int emitted=renderSpecial(ctrl.leaving,ctrl.leavingFade);
-   emitted+=renderSpecial(ctrl.shown,ctrl.shownFade);
+   int emitted=renderSpecial(ctrl.leaving,ctrl.leavingFade,f.spAnchorLeaving);
+   emitted+=renderSpecial(ctrl.shown,ctrl.shownFade,f.spAnchorShown);
    specialDiagIndex=ctrl.shown>=0?ctrl.shown:ctrl.leaving;
-   specialDiagQuads=emitted;specialDiagPhase=int(ctrl.phase);
+   specialDiagQuads=emitted;specialDiagPhase=int(spReport.phase);
+   specialDiagSceneAlpha=int(spReport.sceneAlpha*100.f+.5f);
+   specialDiagLyricAlpha=int(visibleCue*100.f+.5f);
+   specialDiagAnchorDist=int(spReport.playerDistance+.5f);
+   specialDiagAnchorX=spReport.anchorPos.x;specialDiagAnchorY=spReport.anchorPos.y;
+   specialDiagAnchorZ=spReport.anchorPos.z;
+   specialDiagChorus=int(spReport.chorus*100.f+.5f);
    specialDiagHeld=ctrl.shown>=0&&!preview&&!spPlaying&&spMatched>=0;
    if(ctrl.shown>=0){
     // Older environments: ease their fades/reactions down while
@@ -4603,7 +4738,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     size_t count=0;
     int currentPart=-1;
     const int typography=lyricTypography.load();
-    const float outlineStrength=float(lyricOutlineStrength.load())*.01f;
+    // Beta2: while a special scene is shown, lyric outline/backplate get
+    // stronger (dark outline against bright luxury scenes). Minimal HUD
+    // is a separate pass and untouched (no glow added there).
+    const bool specialShown=specialRenderWanted.load();
+    const float outlineStrength=std::min(1.3f,float(lyricOutlineStrength.load())*.01f+(specialShown?.35f:0.f));
     for(auto& panel:scene.panels){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
@@ -4711,7 +4850,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         else panel.frameGroups.fill(lm_lyrics_animation::GroupMotion{});
         panel.detailTier=lm_flight::detailTier(panel.detailTier,scene.frameMs,cinematicLyrics?cineControls.depth:std::sqrt(magnitude2(panel.visualAnchor-cam)));
         const bool active=sungNow;
-        panel.outlineStride=(active||ultraLyric)?1U:(panel.detailTier==2?3U:panel.detailTier==1?2U:1U);
+        panel.outlineStride=(active||ultraLyric||specialRenderWanted.load())?1U:(panel.detailTier==2?3U:panel.detailTier==1?2U:1U);
         size_t visible=0;
         auto visiblePixel=[&](const Pixel& pixel){
             return panel.frameWordAlpha[pixel.word]>0.f&&panel.frameGroups[std::min<unsigned>(pixel.group,63)].alpha>0.f;
@@ -5139,6 +5278,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto gradientEnd=fxMode==2?lm_lyrics_fx::mix(lyricTint(panel.partIndex+1,1),lm_lyrics_fx::colorChoice(3),.55f):colorB;
         const float wordAlpha=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
         const float gradientWidth=cinematicLyrics?std::max(1.f,panel.cineGlyphWidth):panel.width/std::max(baseScale/ordinaryFactor,.0001f);
+        if(specialShown&&!panel.reading&&alpha>.02f){
+            // Dark lyric backplate behind the glyphs (one quad/panel).
+            const Vec3 plateCenter=anchor-cam+up*lift-drawFacing*.008f;
+            const float halfW=panel.width*.56f+scale*3.f;
+            const float halfH=std::max(scale*6.5f,panel.width*.14f);
+            setLyricColor(.02f,.03f,.06f,std::clamp(alpha*.34f,0.f,1.f));
+            const Vec3 bl=plateCenter-right*halfW-up*halfH,br=plateCenter+right*halfW-up*halfH;
+            const Vec3 tr=plateCenter+right*halfW+up*halfH,tl=plateCenter-right*halfW+up*halfH;
+            for(auto vertex:{bl,br,tr,tl})tessVertex(tess,vertex.x,vertex.y,vertex.z);
+        }
         // Composite effects first, then outline, then untouched foreground.
         // A later pixel's oversized glow must never paint over earlier ink.
         for(int pass=0;pass<3;++pass){
@@ -5276,13 +5425,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float inv=(cinematicLyrics?.016f:.010f)*size*pulse/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
                 auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(std::max<size_t>(1,panel.visualSegments-1)));
-                if(panel.visualLayers>1){
-                    const Vec3 halo=n*2.6f;
-                    setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*.23f*instrumentGain*fxStrength,0.f,1.f));
+                if(panel.visualLayers>1||specialShown){
+                    const Vec3 halo=n*(specialShown?3.4f:2.6f);
+                    setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*(specialShown?.34f:.23f)*instrumentGain*fxStrength,0.f,1.f));
                     for(auto vertex:{a-halo,b-halo,b+halo,a+halo})tessVertex(tess,vertex.x,vertex.y,vertex.z);
                 }
                 if(cinematicLyrics)tint=lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.20f);
-                setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*.85f*instrumentGain,0.f,1.f));
+                setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*(specialShown?1.f:.85f)*instrumentGain,0.f,1.f));
                 for(auto vertex:{a-n,b-n,b+n,a+n})tessVertex(tess,vertex.x,vertex.y,vertex.z);
             }
         }

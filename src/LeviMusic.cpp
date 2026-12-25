@@ -2221,6 +2221,15 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineTrackStyle","Track transition style (0 Ambient, 1 Zoom, 2 Minimal)",25,0,2,false},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
     {"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true},
+    {"specialAnchorMode","Special anchor (0 World, 1 Follow, 2 Orbit)",17,0,2,false},
+    {"specialFollowDistance","Special follow distance",17,8,32,false},
+    {"specialFestivity","Special festivity (%)",17,0,200,false},
+    {"specialGlowLuxury","Special luxury glow (%)",17,0,200,false},
+    {"specialIntro","Special grand intro",17,0,1,true},
+    {"specialChorusMoment","Special chorus moment",17,0,1,true},
+    {"specialFloorReflection","Special floor reflection",17,0,1,true},
+    {"specialCoverColor","Special cover color",17,0,1,true},
+    {"specialAnimSpeed","Special anim speed (%)",17,25,200,false},
     {"ambientStyle","Atmosphere style",17,0,10,false},
     {"ambientComposition","Environment preset",17,0,14,false},
     {"ambientAutoTheme","Environment auto-theme (cave/water)",17,0,1,true},
@@ -4084,6 +4093,11 @@ public:
                 try{size_t n=0;int v=std::stoi(value,&n);
                     if(n==value.size()&&v>=0&&v<=lyra_special::kCount){setConfig(setting,value);return true;}}catch(...){}
                 return false;
+            }
+            if(web&&lm_world3d::specialIsGlobalKey(setting)){
+                const std::string canon=lm_world3d::specialSetGlobalSetting(setting,value);
+                if(canon.empty())return false;
+                persistSetting(setting,canon);return true;
             }
             if(web){int spField=0;const int spEnv=parseSpecialKey(setting,spField);
                 if(spEnv>=0){
@@ -6428,6 +6442,9 @@ private:
                     lm_world3d::specialSetPreview(n-1);
                     if(n>0)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
                 }}catch(...){}
+        } else if(lm_world3d::specialIsGlobalKey(k)) {
+            const std::string canon=lm_world3d::specialSetGlobalSetting(k,v);
+            if(!canon.empty())persistSetting(k,canon);
         } else if(int spField=0,spEnv=parseSpecialKey(k,spField);spEnv>=0) {
             try{const int value=std::stoi(std::string(v));
                 persistSetting(k,std::to_string(lm_world3d::specialSetSetting(spEnv,spField,value)));
@@ -7314,6 +7331,15 @@ private:
         if(k=="ambientSkyEnvironment")return lm_world3d::ambientSkyEnvironment;
         if(k=="ambientLivingWind")return lm_world3d::ambientLivingWind.load();
         if(k=="specialEnvEnabled")return specialEnvEnabled_.load();
+        if(k=="specialAnchorMode")return lm_world3d::specialAnchorMode.load();
+        if(k=="specialFollowDistance")return lm_world3d::specialFollowDistance.load();
+        if(k=="specialFestivity")return lm_world3d::specialFestivity.load();
+        if(k=="specialGlowLuxury")return lm_world3d::specialGlowLuxury.load();
+        if(k=="specialIntro")return lm_world3d::specialIntro.load();
+        if(k=="specialChorusMoment")return lm_world3d::specialChorusMoment.load();
+        if(k=="specialFloorReflection")return lm_world3d::specialFloorReflection.load();
+        if(k=="specialCoverColor")return lm_world3d::specialCoverColor.load();
+        if(k=="specialAnimSpeed")return lm_world3d::specialAnimSpeed.load();
         if(k=="specialEnvPreview"){const auto snap=lm_world3d::specialSnapshot();return snap.preview?snap.index+1:0;}
         {int spField=0;const int spEnv=parseSpecialKey(k,spField);if(spEnv>=0)return lm_world3d::specialGetSetting(spEnv,spField);}
         if(k=="ambientAutoTheme")return ambientAutoTheme_.load();

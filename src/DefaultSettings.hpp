@@ -83,6 +83,24 @@ inline constexpr const char* cameraProfile[][2]={
     {"cineTrackAmbient","65"},
     {"cineTrackStyle","0"}
 };
+// 1.9.9 Beta2 Special Environment global settings (internal contract).
+// Numeric values (toggles are 1/0) so the settings router, backup and
+// reset all share one representation. seedSpecialGlobals() is load-time
+// try_emplace: existing installs gain the defaults, stored values win.
+inline constexpr const char* specialGlobalProfile[][2]={
+    {"specialAnchorMode","0"},
+    {"specialFollowDistance","18"},
+    {"specialFestivity","100"},
+    {"specialGlowLuxury","100"},
+    {"specialIntro","1"},
+    {"specialChorusMoment","1"},
+    {"specialFloorReflection","1"},
+    {"specialCoverColor","1"},
+    {"specialAnimSpeed","100"}
+};
+inline void seedSpecialGlobals(std::map<std::string,std::string>& settings){
+    for(const auto& row:specialGlobalProfile)settings.try_emplace(row[0],row[1]);
+}
 inline void seedCamera(std::map<std::string,std::string>& settings){
     // Load-time defaults only: try_emplace never overwrites a persisted
     // value, so an explicit saved cineEnabled=false stays off, while a
@@ -90,6 +108,7 @@ inline void seedCamera(std::map<std::string,std::string>& settings){
     // must not seed the reset profile's cineEnabled=false first -- that
     // was the Beta8-Beta12 bug shadowing the later "true" seed.
     settings.try_emplace("cineEnabled","true");
+    seedSpecialGlobals(settings);
     for(const auto& row:cameraProfile)
         if(std::string(row[0])!="cineEnabled")settings.try_emplace(row[0],row[1]);
 }
@@ -305,6 +324,15 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"otherVerticalRange","8"},
         {"settingsAdvancedMode","true"},
         {"worldFont","1"},
+        {"specialAnchorMode","0"},
+        {"specialFollowDistance","18"},
+        {"specialFestivity","100"},
+        {"specialGlowLuxury","100"},
+        {"specialIntro","1"},
+        {"specialChorusMoment","1"},
+        {"specialFloorReflection","1"},
+        {"specialCoverColor","1"},
+        {"specialAnimSpeed","100"},
     };
     for(const auto& row:profile)settings.emplace(row[0],row[1]);
 }

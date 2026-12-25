@@ -146,6 +146,15 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"lyricEnvironment","true"},
     {"ambientEnvironment","true"},
     {"specialEnvEnabled","true"}, // 1.9.9; sp{i}* reset via router
+    {"specialAnchorMode","0"}, // 1.9.9 Beta2 global special settings
+    {"specialFollowDistance","18"},
+    {"specialFestivity","100"},
+    {"specialGlowLuxury","100"},
+    {"specialIntro","1"},
+    {"specialChorusMoment","1"},
+    {"specialFloorReflection","1"},
+    {"specialCoverColor","1"},
+    {"specialAnimSpeed","100"},
     {"ambientStyle","7"},
     {"ambientIntensity","100"},
     {"ambientGround","false"},
