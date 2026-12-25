@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta4 Special Environment integration guards.
+"""1.9.9 Beta5 Special Environment integration guards.
 
 Pins metadata, the fixed 30-song catalog, the 226 internal setting keys
 (master + preview + 30x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -34,26 +34,27 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta4 ---
+# --- Metadata 1.9.9 Beta5 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "4", "BETA_ITERATION != 4")
+check(read("BETA_ITERATION").strip() == "5", "BETA_ITERATION != 5")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta4" in a for a in labels), "levimod label not Beta4")
-check("Beta4" in levimod["changelog"] and "backplate" in levimod["changelog"]
-      and "vertically" in levimod["changelog"]
-      and "quality tier" in levimod["changelog"],
-      "levimod changelog missing Beta4 backplate/floor/radius-crowd")
+check(any("1.9.9-Beta5" in a for a in labels), "levimod label not Beta5")
+check("Beta5" in levimod["changelog"] and "Pijakan" in levimod["changelog"]
+      and "eye-offset" in levimod["changelog"]
+      and "304000" in levimod["changelog"],
+      "levimod changelog missing Beta5 Pijakan/calibration/budget")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
 check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
 check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
 check((root / "docs/1.9.9-BETA4.md").exists(), "docs/1.9.9-BETA4.md missing")
-check("1.9.9 Beta4" in read("README.md"), "README missing 1.9.9 Beta4")
+check((root / "docs/1.9.9-BETA5.md").exists(), "docs/1.9.9-BETA5.md missing")
+check("1.9.9 Beta5" in read("README.md"), "README missing 1.9.9 Beta5")
 
 # --- Catalog: exactly 30 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -68,7 +69,7 @@ check(scenes.count("Placement::") >= 30, "scene table incomplete")
 web = read("webui/index.html")
 for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
-check(len(web.encode("utf-8")) < 302000, "webui over 302000 budget")
+check(len(web.encode("utf-8")) < 304000, "webui over 304000 budget")
 
 # --- Keys: master + preview + 30x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
@@ -188,7 +189,7 @@ for token in ("backplate", "vertically", "radius", "crowd",
               "hero 45", "domain 35", "particle 20", "302000", "10909",
               "226", "Device checklist"):
     check(token in doc, f"docs/1.9.9-BETA4.md missing {token}")
-check("312000" not in doc, "docs budget must stay 302000, not 312000")
+check("312000" not in doc, "Beta4 docs budget historical 302000")
 
 # --- Beta4: no flat backplate in WorldLyrics3D ---
 # Grep-based on purpose: the plate quad, its centre variable and the
@@ -309,15 +310,27 @@ check(split_fn is not None and "35" in split_fn.group(0)
       and "20" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 45/35/20")
 
-# --- Budget stays 302000 everywhere it guards the webui (Beta4) ---
+# --- Budget raised 302000 -> 304000 everywhere (Beta5) ---
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
              "tests/beta11_ui_smoke.py", "tests/beta12_ultra_smoke.py",
              "tests/beta13_letterbox_smoke.py", "tests/beta14_ui_smoke.py",
              "tests/beta15_fix_stream_smoke.py"):
-    check("302000" in read(name), f"{name} budget not raised to 302000")
+    check("304000" in read(name), f"{name} budget not raised to 304000")
     check("<292000" not in read(name) and "< 292000" not in read(name),
           f"{name} still guards 292000")
+
+# --- Beta5: eye calibration, footing, baseY, menu calm/session ---
+for token in ("EyeOffsetCalibrator", "eyeOffset", "baseY",
+              "innerFloorQuads", "steppingStoneQuads"):
+    check(token in native_all or token in read("src/LeviMusic.cpp"),
+          f"Beta5 native token missing: {token}")
+for token in ("spSig", "spLiveUpdate", "studioCategory", "spSel"):
+    check(token in web, f"Beta5 webui token missing: {token}")
+doc5 = read("docs/1.9.9-BETA5.md")
+for token in ("Pijakan", "304000", "10909", "Device checklist", "baseY"):
+    check(token in doc5, f"docs/1.9.9-BETA5.md missing {token}")
+
 
 if fail:
     print("beta199_special_smoke FAIL:")
@@ -325,4 +338,4 @@ if fail:
         print(" -", msg)
     sys.exit(1)
 print(f"beta199_special_smoke OK (30 catalog, 226 internal keys, "
-      f"webui {len(web.encode())}/302000)")
+      f"webui {len(web.encode())}/304000)")

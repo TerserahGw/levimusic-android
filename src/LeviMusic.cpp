@@ -3799,6 +3799,10 @@ public:
                  ",\"heroQuads\":"+std::to_string(sp.heroQuads)+
                  ",\"domainQuads\":"+std::to_string(sp.domainQuads)+
                  ",\"particleQuads\":"+std::to_string(sp.particleQuads)+
+                 ",\"eyeOffset\":"+diagFloat(sp.eyeOffset)+
+                 ",\"eyeCalibrated\":"+std::string(boolean(sp.eyeCalibrated))+
+                 ",\"innerFloorQuads\":"+std::to_string(sp.innerFloorQuads)+
+                 ",\"steppingStoneQuads\":"+std::to_string(sp.steppingStoneQuads)+
                  ",\"toastSeq\":"+std::to_string(toastSeq)+
                  ",\"toastTitle\":"+jsonQuoted(toastTitle)+",\"toastSub\":"+jsonQuoted(toastSub)+"}";}
         if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load())+",\"quadsPerFrame\":"+std::to_string(lyra_newenv::diagQuadsPerFrame.load())+",\"renderCacheHits\":"+std::to_string(lyra_newenv::diagCacheHitsPerFrame.load())+",\"renderCacheMisses\":"+std::to_string(lyra_newenv::diagCacheMissesPerFrame.load())+",\"renderCulled\":"+std::to_string(lyra_newenv::diagCulledPerFrame.load());

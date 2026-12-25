@@ -1,13 +1,22 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta4: the 30 Special Environment scenes.
+// Aurelis Lyra 1.9.9 Beta5 "Pijakan": the 30 Special Environment scenes.
 // Beta3 split every scene into a hero model 10-14 blocks ahead and a
 // player-centred domain (floor disc, 360-degree perimeter props, sky
-// dome, particle volume, gate arch). Beta4 grounds it: the domain
-// floor sits at the player's feet (the anchor input is view.position,
-// i.e. feet, eye = feet + 1.6) and follows height fast (tau 0.15) in
-// every anchor mode, separate from horizontal anchoring; the domain
-// bearing is locked at activation and never follows camera direction;
-// grounded heroes stand on the domain floor (sky heroes stay sky).
+// dome, particle volume, gate arch). Beta4 grounded it on the wrong
+// origin: view.position is not feet (device screenshot: floor at head
+// height, so it is eye/centre). Beta5 "Pijakan" auto-calibrates the
+// eye offset for the special domain anchor ONLY (first-person camera
+// Y vs view.position Y; see EyeOffsetCalibrator) and subtracts it so
+// the domain floor lands at the player's feet under either position
+// convention; the global view.position is never changed. The floor
+// follows height fast (tau 0.15) in every anchor mode, separate from
+// horizontal anchoring; the domain bearing is locked at activation
+// and never follows camera direction. A readable inner floor disc
+// (r~3, higher alpha/contrast) sits under the player and stepping
+// stones connect the feet to the hero plinth. Every motif declares
+// SceneInfo::baseY (authored local base); grounded heroes are rooted
+// at -baseY*scale so no hero sinks into or floats above the domain
+// floor (sky heroes stay sky).
 // The domain widens per quality tier (radius 11/16/21/27) with an
 // Ultra double perimeter ring, big gradient dome, dense stars/nebula,
 // companion moon/planet, shooting stars and a concentric/radial floor
@@ -58,42 +67,50 @@ struct SceneInfo {
   std::array<Color, 4> palette;  // primary, secondary, accent, deep
   Placement placement;
   float distance;  // base anchor distance ahead (Stage/Overhead)
-  float height;    // base anchor height above player feet
+  float height;    // base anchor height above player feet (sky/hover)
   float scale;     // base scene scale
+  // Beta5 baseY contract: authored local Y of the hero model's lowest
+  // structural base (stage floor, piano ring, road plane, mirror
+  // frame, palace foot, ...), including the luxury/detail pass.
+  // Grounded heroes root at -baseY*scale (heroOffset), so the base
+  // lands exactly on the domain floor at any size/phase/breathing
+  // scale (renderScene compensates the root by the same factor).
+  // Sky heroes declare their lowest point too and stay above it.
+  float baseY;
 };
 
 // Palettes are signature looks (color setting 0); every primary differs.
 inline constexpr std::array<SceneInfo, kCount> kScenes{{
-    {Motif::MoonlightPiano, {{{.62f,.72f,1.f},{.92f,.95f,1.f},{.35f,.45f,.85f},{.10f,.12f,.28f}}}, Placement::Stage, 16, 3.2f, 1.0f},
-    {Motif::SakuraPiano, {{{1.f,.62f,.78f},{1.f,.88f,.92f},{.55f,.85f,.55f},{.30f,.16f,.22f}}}, Placement::Stage, 15, 3.0f, 1.0f},
-    {Motif::WeddingAisle, {{{1.f,.90f,.72f},{1.f,.98f,.94f},{.95f,.55f,.60f},{.42f,.30f,.22f}}}, Placement::Stage, 17, 2.6f, 1.05f},
-    {Motif::EventHorizon, {{{1.f,.58f,.18f},{1.f,.85f,.45f},{.65f,.35f,1.f},{.02f,.02f,.05f}}}, Placement::Overhead, 20, 8.0f, 1.25f},
-    {Motif::StormDeck, {{{.25f,.55f,.75f},{.85f,.92f,.95f},{.55f,.38f,.22f},{.08f,.14f,.22f}}}, Placement::Stage, 18, 2.4f, 1.15f},
-    {Motif::RisingTide, {{{.20f,.75f,.80f},{.65f,.95f,.95f},{.15f,.45f,.85f},{.04f,.18f,.30f}}}, Placement::Stage, 17, 2.2f, 1.1f},
-    {Motif::LunarOrbit, {{{.85f,.88f,.95f},{1.f,.80f,.45f},{.45f,.60f,1.f},{.08f,.10f,.24f}}}, Placement::Overhead, 18, 7.0f, 1.1f},
-    {Motif::PlanetDrift, {{{.95f,.55f,.35f},{.55f,.75f,1.f},{.90f,.85f,.65f},{.10f,.08f,.20f}}}, Placement::Overhead, 19, 7.5f, 1.15f},
-    {Motif::OperaStage, {{{.72f,.12f,.22f},{.95f,.75f,.35f},{.98f,.92f,.85f},{.20f,.05f,.10f}}}, Placement::Stage, 17, 3.4f, 1.1f},
-    {Motif::SketchWorld, {{{.96f,.96f,.94f},{.25f,.25f,.30f},{.85f,.30f,.35f},{.55f,.58f,.62f}}}, Placement::Stage, 15, 3.0f, 1.0f},
-    {Motif::NeonHighway, {{{1.f,.20f,.65f},{.15f,.85f,1.f},{.55f,.25f,1.f},{.05f,.04f,.16f}}}, Placement::Stage, 16, 2.2f, 1.1f},
-    {Motif::DiscoOrbit, {{{.80f,.85f,1.f},{1.f,.45f,.85f},{.40f,.95f,.90f},{.16f,.10f,.30f}}}, Placement::Overhead, 15, 6.5f, 1.05f},
-    {Motif::GoldenCarousel, {{{.98f,.72f,.25f},{.85f,.25f,.35f},{1.f,.92f,.70f},{.35f,.18f,.10f}}}, Placement::Stage, 16, 2.8f, 1.05f},
-    {Motif::MidnightMirror, {{{.45f,.55f,.95f},{.85f,.90f,1.f},{.65f,.40f,.95f},{.06f,.07f,.18f}}}, Placement::Surround, 0, 0.6f, 1.0f},
-    {Motif::BloomField, {{{.95f,.45f,.75f},{1.f,.80f,.35f},{.45f,.85f,.40f},{.16f,.32f,.14f}}}, Placement::Surround, 0, 0.4f, 1.05f},
-    {Motif::StarlightDance, {{{.55f,.70f,1.f},{1.f,.85f,.55f},{.95f,.65f,.85f},{.10f,.12f,.30f}}}, Placement::Stage, 15, 1.8f, 1.0f},
-    {Motif::RainyPiano, {{{.45f,.60f,.85f},{.80f,.88f,.98f},{.30f,.35f,.55f},{.12f,.15f,.26f}}}, Placement::Stage, 15, 2.8f, 1.0f},
-    {Motif::FallenKingdom, {{{.75f,.68f,.55f},{.95f,.80f,.35f},{.55f,.20f,.25f},{.22f,.20f,.18f}}}, Placement::Stage, 19, 3.0f, 1.2f},
-    {Motif::StarVault, {{{.70f,.60f,1.f},{1.f,.95f,.75f},{.35f,.65f,1.f},{.05f,.05f,.18f}}}, Placement::Surround, 0, 0.4f, 1.15f},
-    {Motif::EmberHeart, {{{.95f,.30f,.18f},{1.f,.60f,.20f},{.65f,.12f,.20f},{.16f,.04f,.06f}}}, Placement::Stage, 15, 3.6f, 1.0f},
-    {Motif::PainForge, {{{1.f,.45f,.10f},{.95f,.75f,.30f},{.45f,.45f,.52f},{.10f,.09f,.10f}}}, Placement::Stage, 15, 2.6f, 1.05f},
-    {Motif::PaperSky, {{{.98f,.95f,.88f},{.65f,.82f,1.f},{1.f,.65f,.55f},{.35f,.45f,.65f}}}, Placement::Overhead, 16, 6.0f, 1.05f},
-    {Motif::LostCity, {{{.35f,.80f,.85f},{.85f,.90f,.95f},{.25f,.35f,.55f},{.08f,.12f,.20f}}}, Placement::Stage, 18, 2.8f, 1.15f},
-    {Motif::DesertRoad, {{{.98f,.62f,.30f},{.95f,.82f,.55f},{.35f,.65f,.40f},{.40f,.22f,.14f}}}, Placement::Stage, 17, 2.2f, 1.1f},
-    {Motif::IcePalace, {{{.65f,.90f,1.f},{.92f,.98f,1.f},{.45f,.70f,1.f},{.14f,.28f,.48f}}}, Placement::Stage, 17, 3.0f, 1.15f},
-    {Motif::CoralStage, {{{1.f,.50f,.45f},{.30f,.90f,.80f},{1.f,.80f,.35f},{.05f,.25f,.35f}}}, Placement::Surround, 0, 1.6f, 1.05f},
-    {Motif::MagicCarpet, {{{.55f,.30f,.85f},{.95f,.75f,.30f},{.85f,.25f,.40f},{.16f,.10f,.34f}}}, Placement::Stage, 16, 3.4f, 1.1f},
-    {Motif::MarigoldBridge, {{{1.f,.55f,.08f},{1.f,.78f,.20f},{.85f,.25f,.45f},{.28f,.10f,.16f}}}, Placement::Stage, 17, 2.6f, 1.1f},
-    {Motif::CasitaRooms, {{{.95f,.55f,.30f},{.30f,.80f,.65f},{.95f,.80f,.35f},{.35f,.20f,.14f}}}, Placement::Stage, 16, 3.0f, 1.1f},
-    {Motif::GoldenStage, {{{1.f,.78f,.22f},{1.f,.95f,.65f},{.90f,.55f,.15f},{.32f,.20f,.06f}}}, Placement::Stage, 16, 3.2f, 1.1f},
+    {Motif::MoonlightPiano, {{{.62f,.72f,1.f},{.92f,.95f,1.f},{.35f,.45f,.85f},{.10f,.12f,.28f}}}, Placement::Stage, 16, 3.2f, 1.0f, -1.78f},
+    {Motif::SakuraPiano, {{{1.f,.62f,.78f},{1.f,.88f,.92f},{.55f,.85f,.55f},{.30f,.16f,.22f}}}, Placement::Stage, 15, 3.0f, 1.0f, -1.78f},
+    {Motif::WeddingAisle, {{{1.f,.90f,.72f},{1.f,.98f,.94f},{.95f,.55f,.60f},{.42f,.30f,.22f}}}, Placement::Stage, 17, 2.6f, 1.05f, -2.11f},
+    {Motif::EventHorizon, {{{1.f,.58f,.18f},{1.f,.85f,.45f},{.65f,.35f,1.f},{.02f,.02f,.05f}}}, Placement::Overhead, 20, 8.0f, 1.25f, -1.87f},
+    {Motif::StormDeck, {{{.25f,.55f,.75f},{.85f,.92f,.95f},{.55f,.38f,.22f},{.08f,.14f,.22f}}}, Placement::Stage, 18, 2.4f, 1.15f, -2.3f},
+    {Motif::RisingTide, {{{.20f,.75f,.80f},{.65f,.95f,.95f},{.15f,.45f,.85f},{.04f,.18f,.30f}}}, Placement::Stage, 17, 2.2f, 1.1f, -3.8f},
+    {Motif::LunarOrbit, {{{.85f,.88f,.95f},{1.f,.80f,.45f},{.45f,.60f,1.f},{.08f,.10f,.24f}}}, Placement::Overhead, 18, 7.0f, 1.1f, -2.5f},
+    {Motif::PlanetDrift, {{{.95f,.55f,.35f},{.55f,.75f,1.f},{.90f,.85f,.65f},{.10f,.08f,.20f}}}, Placement::Overhead, 19, 7.5f, 1.15f, -3.35f},
+    {Motif::OperaStage, {{{.72f,.12f,.22f},{.95f,.75f,.35f},{.98f,.92f,.85f},{.20f,.05f,.10f}}}, Placement::Stage, 17, 3.4f, 1.1f, -2.45f},
+    {Motif::SketchWorld, {{{.96f,.96f,.94f},{.25f,.25f,.30f},{.85f,.30f,.35f},{.55f,.58f,.62f}}}, Placement::Stage, 15, 3.0f, 1.0f, -2.f},
+    {Motif::NeonHighway, {{{1.f,.20f,.65f},{.15f,.85f,1.f},{.55f,.25f,1.f},{.05f,.04f,.16f}}}, Placement::Stage, 16, 2.2f, 1.1f, -2.39f},
+    {Motif::DiscoOrbit, {{{.80f,.85f,1.f},{1.f,.45f,.85f},{.40f,.95f,.90f},{.16f,.10f,.30f}}}, Placement::Overhead, 15, 6.5f, 1.05f, -2.7f},
+    {Motif::GoldenCarousel, {{{.98f,.72f,.25f},{.85f,.25f,.35f},{1.f,.92f,.70f},{.35f,.18f,.10f}}}, Placement::Stage, 16, 2.8f, 1.05f, -2.35f},
+    {Motif::MidnightMirror, {{{.45f,.55f,.95f},{.85f,.90f,1.f},{.65f,.40f,.95f},{.06f,.07f,.18f}}}, Placement::Surround, 0, 0.6f, 1.0f, -1.4f},
+    {Motif::BloomField, {{{.95f,.45f,.75f},{1.f,.80f,.35f},{.45f,.85f,.40f},{.16f,.32f,.14f}}}, Placement::Surround, 0, 0.4f, 1.05f, -0.40f},
+    {Motif::StarlightDance, {{{.55f,.70f,1.f},{1.f,.85f,.55f},{.95f,.65f,.85f},{.10f,.12f,.30f}}}, Placement::Stage, 15, 1.8f, 1.0f, -2.38f},
+    {Motif::RainyPiano, {{{.45f,.60f,.85f},{.80f,.88f,.98f},{.30f,.35f,.55f},{.12f,.15f,.26f}}}, Placement::Stage, 15, 2.8f, 1.0f, -1.85f},
+    {Motif::FallenKingdom, {{{.75f,.68f,.55f},{.95f,.80f,.35f},{.55f,.20f,.25f},{.22f,.20f,.18f}}}, Placement::Stage, 19, 3.0f, 1.2f, -2.3f},
+    {Motif::StarVault, {{{.70f,.60f,1.f},{1.f,.95f,.75f},{.35f,.65f,1.f},{.05f,.05f,.18f}}}, Placement::Surround, 0, 0.4f, 1.15f, 0.0f},
+    {Motif::EmberHeart, {{{.95f,.30f,.18f},{1.f,.60f,.20f},{.65f,.12f,.20f},{.16f,.04f,.06f}}}, Placement::Stage, 15, 3.6f, 1.0f, -2.98f},
+    {Motif::PainForge, {{{1.f,.45f,.10f},{.95f,.75f,.30f},{.45f,.45f,.52f},{.10f,.09f,.10f}}}, Placement::Stage, 15, 2.6f, 1.05f, -2.29f},
+    {Motif::PaperSky, {{{.98f,.95f,.88f},{.65f,.82f,1.f},{1.f,.65f,.55f},{.35f,.45f,.65f}}}, Placement::Overhead, 16, 6.0f, 1.05f, -3.2f},
+    {Motif::LostCity, {{{.35f,.80f,.85f},{.85f,.90f,.95f},{.25f,.35f,.55f},{.08f,.12f,.20f}}}, Placement::Stage, 18, 2.8f, 1.15f, -2.5f},
+    {Motif::DesertRoad, {{{.98f,.62f,.30f},{.95f,.82f,.55f},{.35f,.65f,.40f},{.40f,.22f,.14f}}}, Placement::Stage, 17, 2.2f, 1.1f, -2.575f},
+    {Motif::IcePalace, {{{.65f,.90f,1.f},{.92f,.98f,1.f},{.45f,.70f,1.f},{.14f,.28f,.48f}}}, Placement::Stage, 17, 3.0f, 1.15f, -2.5f},
+    {Motif::CoralStage, {{{1.f,.50f,.45f},{.30f,.90f,.80f},{1.f,.80f,.35f},{.05f,.25f,.35f}}}, Placement::Surround, 0, 1.6f, 1.05f, -1.65f},
+    {Motif::MagicCarpet, {{{.55f,.30f,.85f},{.95f,.75f,.30f},{.85f,.25f,.40f},{.16f,.10f,.34f}}}, Placement::Stage, 16, 3.4f, 1.1f, -3.9f},
+    {Motif::MarigoldBridge, {{{1.f,.55f,.08f},{1.f,.78f,.20f},{.85f,.25f,.45f},{.28f,.10f,.16f}}}, Placement::Stage, 17, 2.6f, 1.1f, -2.9f},
+    {Motif::CasitaRooms, {{{.95f,.55f,.30f},{.30f,.80f,.65f},{.95f,.80f,.35f},{.35f,.20f,.14f}}}, Placement::Stage, 16, 3.0f, 1.1f, -2.35f},
+    {Motif::GoldenStage, {{{1.f,.78f,.22f},{1.f,.95f,.65f},{.90f,.55f,.15f},{.32f,.20f,.06f}}}, Placement::Stage, 16, 3.2f, 1.1f, -2.56f},
 }};
 
 inline const SceneInfo& sceneInfo(int index) {
@@ -220,13 +237,10 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
   const bool compact = variant != Variant::Normal;
   const MotifGroup group = motifGroup(index);
   if (info.placement == Placement::Surround) {
-    // Beta4: surround heroes ring the player from the domain floor:
-    // mirror bases / bloom stems / coral roots sit at floor level,
-    // the Star Vault dome stays overhead (sky).
-    float height = info.height;
-    if (index == 13) height = 1.45f;       // mirror frame base ~ -1.4 local
-    else if (index == 14) height = 0.45f;  // bloom stems start ~ -0.4
-    else if (index == 25) height = 1.50f;  // coral roots ~ -1.4
+    // Beta5 baseY contract: surround heroes ring the player from the
+    // domain floor (mirror frame / bloom stems / coral roots / Star
+    // Vault arc feet + centre crystal all land on the floor).
+    float height = -info.baseY * info.scale;
     if (compact) height = std::min(height * 0.5f, 1.4f);
     return {0, height, 0};
   }
@@ -234,26 +248,21 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
                float(std::clamp(heroDistancePct, 50, 150)) / 100.f *
                float(envDistancePct) / 100.f;
   dist = std::clamp(dist, lyricDistance + 3.5f, 22.f);
-  // Beta4 grounded heights: hero models are authored with their base
-  // around y=-1.6 (piano legs) to y=-2.4 (stage floors) in local space,
-  // so the root height puts that base on the domain floor (y=0 at the
-  // player's feet) instead of floating 1-2 blocks above it. Sky heroes
-  // keep their Beta3 altitude; the carpet and ember heart hover.
-  float height = 2.35f * info.scale;  // stage floor base on the domain floor
+  // Beta5 baseY contract: every grounded hero roots at -baseY*scale
+  // so its authored base (piano ring, stage floor, road plane, ship
+  // hull, wave wall, bridge candles, carpet palace foot, ember halo
+  // ring, ...) lands exactly on the domain floor (y=0 at the player's
+  // feet) -- no per-motif height table to drift (Beta4 Desert Road
+  // sank -0.32*scale, Rising Tide far more). Sky heroes keep their
+  // altitude; the carpet still flies above its grounded palaces and
+  // the ember heart floats inside its floor-standing halo ring.
+  float height = -info.baseY * info.scale;
   float lateral = 0.96f;  // Beta2 1.6 * 0.6
   switch (group) {
-    case MotifGroup::Piano: height = 1.62f; lateral = 0.72f; break;
+    case MotifGroup::Piano: lateral = 0.72f; break;
     case MotifGroup::Sky: height = info.height + 2.0f; lateral = 1.32f; break;
-    case MotifGroup::Journey:
-      lateral = 0.f;
-      height = index == 26 ? info.height      // magic carpet flies
-               : index == 23 ? 2.48f          // desert ground plane
-                             : 2.32f;         // neon road plane
-      break;
-    default:
-      if (index == 4) height = 2.30f;        // ship hull on the floor
-      else if (index == 19) height = 1.85f;  // ember heart hovers low
-      break;
+    case MotifGroup::Journey: lateral = 0.f; break;
+    default: break;
   }
   if (compact) {  // cave/underwater: domain shrinks to fit, not tiny
     dist = std::min(dist, 6.5f);
@@ -266,15 +275,79 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
   return {lateral, height, dist};
 }
 // Grounded heroes stand on the domain floor (plinth + contact shadow,
-// near-zero idle float); sky heroes, the carpet and the ember heart
-// keep a visible hover.
+// near-zero idle float, baseY root compensation). Sky heroes keep a
+// visible hover; the Star Vault dome is grounded (arc feet + crystal
+// on the floor) even though it is a sky motif.
 inline bool heroGrounded(int index) {
-  return motifGroup(index) != MotifGroup::Sky && index != 26 && index != 19;
+  return motifGroup(index) != MotifGroup::Sky || index == 18;
+}
+// World Y of a hero's authored base relative to the domain floor at
+// nominal scale (0 = exactly on the floor, >0 = hovering above it).
+inline float heroBaseAboveFloor(int index) {
+  const SceneInfo& info = sceneInfo(index);
+  return heroOffset(index, Variant::Normal, 2.8f, 100, 100).y +
+         info.baseY * info.scale;
 }
 
+// Beta5 eye-offset auto-calibration (domain anchor ONLY; the global
+// view.position is never modified). Beta4 assumed view.position =
+// feet and the domain floor rendered at head height on device, so the
+// position is eye/centre. In first person the camera sits at the eye:
+//   view.position = feet  -> cameraY - positionY ~= +1.62 (eye height)
+//   view.position = eye   -> cameraY - positionY ~= 0
+//   view.position = centre-> in between
+// The offset to SUBTRACT from view.position.y to reach the feet is
+// clamp(1.62 - (cameraY - positionY), 0, 1.62), which lands the floor
+// at the feet under every convention. Only first-person-ish samples
+// calibrate (camera within 0.75 blocks horizontally of the player and
+// within 2.2 vertically); third-person / cinematic cameras are
+// ignored and the last good offset is kept. The first good sample
+// snaps (no floor glide on activation); later samples smooth with
+// tau 0.35 s so crouch/swim transients cannot yank the floor. Before
+// any sample the offset defaults to the full eye height, matching the
+// device evidence (position = eye), so a third-person start is still
+// grounded; a first-person frame corrects it immediately if the
+// convention ever differs.
+inline constexpr float kEyeHeight = 1.62f;
+struct EyeOffsetCalibrator {
+  float offset = kEyeHeight;  // subtract from view.position.y -> feet
+  bool calibrated = false;
+  static bool firstPersonish(Vec player, Vec camera) {
+    if (!std::isfinite(player.x + player.y + player.z + camera.x +
+                       camera.y + camera.z))
+      return false;
+    const float dx = camera.x - player.x, dz = camera.z - player.z;
+    return dx * dx + dz * dz <= 0.75f * 0.75f &&
+           std::abs(camera.y - player.y) <= 2.2f;
+  }
+  static float targetFor(Vec player, Vec camera) {
+    return std::clamp(kEyeHeight - (camera.y - player.y), 0.f, kEyeHeight);
+  }
+  // Instant offset for stateless callers (preview/smoke): calibrated
+  // from this frame when first-person-ish, else the eye default.
+  static float instantOffset(Vec player, Vec camera) {
+    return firstPersonish(player, camera) ? targetFor(player, camera)
+                                          : kEyeHeight;
+  }
+  bool observe(Vec player, Vec camera, float dt) {
+    if (!firstPersonish(player, camera)) return false;
+    const float target = targetFor(player, camera);
+    if (!calibrated) {
+      offset = target;
+      calibrated = true;
+    } else if (dt > 0.f) {
+      const float k = 1.f - std::exp(-std::clamp(dt, 0.f, 0.2f) / 0.35f);
+      offset = std::clamp(offset + (target - offset) * k, 0.f, kEyeHeight);
+    }
+    return true;
+  }
+  Vec feet(Vec player) const { return {player.x, player.y - offset, player.z}; }
+};
+
 // Domain-centred anchor state, owned by the caller (one per shown/leaving
-// slot). Beta4 splits vertical from horizontal: the domain floor is at
-// the player's feet (Input::player is view.position = feet) and its
+// slot). Beta5 splits vertical from horizontal: the domain floor is at
+// the player's feet (Input::player is view.position, corrected by the
+// eye-offset calibration above) and its
 // height follows the player fast (tau kVerticalTau) in EVERY mode,
 // world-locked included, so jumping/flying/stairs keep the floor under
 // the player. Horizontally per mode: world = XZ locked at activation
@@ -294,8 +367,10 @@ struct AnchorState {
   Vec lockedFwd{0, 0, 1};  // domain bearing (hero direction)
   Vec pos{};          // smoothed hero root (world)
   Vec fwd{0, 0, 1};   // smoothed hero forward (horizontal)
-  Vec prevPlayer{};
+  Vec prevPlayer{};   // previous feet position (calibrated)
+  Vec lastFeet{};     // latest calibrated feet position
   bool hasPrev = false;
+  EyeOffsetCalibrator eyeCal;  // Beta5: view.position -> feet offset
   float introAge = 0;
   float chorusPulse = 0;
   float reanchor = 0;
@@ -305,11 +380,19 @@ struct AnchorState {
   int rippleCount = 0;
   Phase2 phase = Phase2::Intro;
 
-  void reset() { *this = AnchorState{}; }
+  // World/scene reset keeps the calibration: the view.position
+  // convention does not change across worlds or songs.
+  void reset() {
+    const EyeOffsetCalibrator keep = eyeCal;
+    *this = AnchorState{};
+    eyeCal = keep;
+  }
 
   struct Input {
     int index = 0;
-    Vec player{};
+    Vec player{};              // view.position (eye/centre, calibrated)
+    Vec camera{};              // raw camera position (calibration only)
+    bool hasCamera = false;
     Vec forward{0, 0, 1};
     float dt = 0;
     bool playing = true;
@@ -327,7 +410,9 @@ struct AnchorState {
     float intro = 1;
     float chorus = 0;
     float dip = 1;
-    float playerDistance = 0;      // hero distance from player
+    float playerDistance = 0;      // hero distance from player feet
+    float eyeOffset = kEyeHeight;  // Beta5 calibrated offset (diag)
+    bool eyeCalibrated = false;
     Phase2 phase = Phase2::Intro;
     std::array<Ripple, 6> ripples{};
     int rippleCount = 0;
@@ -357,6 +442,13 @@ struct AnchorState {
         Vec{in.forward.x, 0, in.forward.z}, {0, 0, 1});
     const bool paused = !in.playing && !in.preview;
     if (in.worldReset) reset();
+    // Beta5: calibrate the eye offset from first-person samples only
+    // (third person keeps the last good offset), then anchor the
+    // whole domain on the calibrated feet. Paused frames freeze the
+    // calibration with everything else.
+    if (!paused && in.hasCamera) eyeCal.observe(in.player, in.camera, dt);
+    const Vec feet = eyeCal.feet(in.player);
+    lastFeet = feet;
     if (!ready || index != in.index) {
       const bool transition = ready && index != in.index;
       index = in.index;
@@ -365,8 +457,8 @@ struct AnchorState {
       chorusPulse = 0;
       phase = Phase2::Intro;
       if (!transition) {  // scene start: domain locks on the player
-        origin = in.player;
-        center = in.player;
+        origin = feet;
+        center = feet;
         lockedFwd = playerFwd;
         pos = desiredHero(in, g, center, lockedFwd, 0.f);
         fwd = lockedFwd;
@@ -377,32 +469,32 @@ struct AnchorState {
         reanchor = 1;
       }
       ready = true;
-      prevPlayer = in.player;
+      prevPlayer = feet;
       hasPrev = true;
     }
     if (paused) {  // pause/resume: everything freezes
-      prevPlayer = in.player;
+      prevPlayer = feet;
       return output(in, g);
     }
     introAge += dt;
-    const float jump = hasPrev ? lp::length(in.player - prevPlayer) : 0.f;
+    const float jump = hasPrev ? lp::length(feet - prevPlayer) : 0.f;
     if (jump > 24.f) {  // teleport/respawn: domain glides, never snaps
-      origin = in.player;
+      origin = feet;
       lockedFwd = playerFwd;
       reanchor = 1;
       stepAccum = 0;
     } else if (g.footsteps && hasPrev) {
-      const float moved = lp::length(Vec{in.player.x - prevPlayer.x, 0,
-                                         in.player.z - prevPlayer.z});
+      const float moved = lp::length(Vec{feet.x - prevPlayer.x, 0,
+                                         feet.z - prevPlayer.z});
       stepAccum += moved;
       while (stepAccum >= 2.3f) {  // one ripple per stride
         stepAccum -= 2.3f;
         if (rippleCount < int(ripples.size()))
-          ripples[size_t(rippleCount++)] = {in.player, 0.f};
+          ripples[size_t(rippleCount++)] = {feet, 0.0f};
         else {
           for (int i = 1; i < rippleCount; ++i)
             ripples[size_t(i - 1)] = ripples[size_t(i)];
-          ripples[size_t(rippleCount - 1)] = {in.player, 0.f};
+          ripples[size_t(rippleCount - 1)] = {feet, 0.0f};
         }
       }
     }
@@ -415,29 +507,29 @@ struct AnchorState {
         --rippleCount;
       } else ++i;
     }
-    prevPlayer = in.player;
+    prevPlayer = feet;
     hasPrev = true;
 
     const float anim = float(g.animSpeed) / 100.f;
     Vec targetCenter = origin;
     float tau = 0.9f;
     if (g.anchorMode == 1) {  // follow: XZ chases the player, bearing locked
-      origin = in.player;
-      targetCenter = in.player;
+      origin = feet;
+      targetCenter = feet;
       tau = 0.75f;
     } else if (g.anchorMode == 2) {  // orbit: hero circles the player
       orbitAngle += dt * 0.07f * anim;
       lockedFwd = Vec{std::sin(orbitAngle), 0, std::cos(orbitAngle)};
-      origin = in.player;
-      targetCenter = in.player;
+      origin = feet;
+      targetCenter = feet;
       tau = 0.55f;
     } else {  // world-locked domain: XZ glides only past the leash
-      const Vec flat{in.player.x - origin.x, 0, in.player.z - origin.z};
+      const Vec flat{feet.x - origin.x, 0, feet.z - origin.z};
       const float away = lp::length(flat);
       const float leash = float(g.followDistance);
       if (away > leash) {
         const Vec wantOrigin =
-            in.player - flat * (leash / std::max(away, 0.001f));
+            feet - flat * (leash / std::max(away, 0.001f));
         const float k = 1.f - std::exp(-dt / 1.1f);
         origin.x += (wantOrigin.x - origin.x) * k;
         origin.z += (wantOrigin.z - origin.z) * k;
@@ -451,8 +543,8 @@ struct AnchorState {
     const float kY = dt <= 0 ? 0.f : 1.f - std::exp(-dt / lp::kVerticalTau);
     center.x += (targetCenter.x - center.x) * kC;
     center.z += (targetCenter.z - center.z) * kC;
-    center.y += (in.player.y - center.y) * kY;
-    origin.y = in.player.y;
+    center.y += (feet.y - center.y) * kY;
+    origin.y = feet.y;
     const Vec heroTarget = desiredHero(in, g, center, lockedFwd,
                                        introAge * 0.045f * anim);
     const float heroTau = reanchor > 0.01f ? 0.38f : tau;
@@ -487,7 +579,10 @@ struct AnchorState {
     o.phase = phase;
     o.chorus = chorusPulse;
     o.dip = 0.55f + 0.45f * (1.f - reanchor);
-    o.playerDistance = lp::length(pos - in.player);
+    o.playerDistance = lp::length(pos - lastFeet);
+    o.eyeOffset = eyeCal.offset;
+    o.eyeCalibrated = eyeCal.calibrated;
+    (void)in;
     o.ripples = ripples;
     o.rippleCount = rippleCount;
     if (!g.intro) o.intro = 1.f;
@@ -508,8 +603,13 @@ struct SceneParams {
   float phaseScale = 1;  // Controller::phaseScaleSmooth
   int tier = 2;          // quality tier 0..3
   EnvSettings settings{};
-  Vec eye{};             // camera position (culling/sorting/billboards)
-  Vec anchor{};          // player position
+  Vec eye{};             // visual camera (culling/sorting/billboards)
+  Vec anchor{};          // player position (view.position, uncalibrated)
+  // Beta5: raw camera position for eye-offset calibration. Callers
+  // with a cinematic/visual camera pass the real camera here so the
+  // calibration never samples a moved camera; unset = use `eye`.
+  Vec camera{};
+  bool hasCamera = false;
   Vec forward{0, 0, 1};  // player facing (horizontalised inside)
   Variant variant = Variant::Normal;
   int budgetOverride = -1;  // >=0: explicit quad budget (crossfade sharing)
@@ -549,6 +649,12 @@ struct SceneReport {
   Vec domainCenter{};
   float domainRadius = 0;
   int heroQuads = 0, domainQuads = 0, particleQuads = 0;
+  // Beta5 "Pijakan" diagnostics.
+  float eyeOffset = kEyeHeight;  // calibrated offset subtracted
+  bool eyeCalibrated = false;    // a first-person sample was seen
+  float heroBaseY = 0;           // world Y of the hero authored base
+  int innerFloorQuads = 0;       // readable r~3 disc under the player
+  int steppingStoneQuads = 0;    // feet -> hero plinth stones
 };
 
 namespace detail {
@@ -581,6 +687,7 @@ struct Ctx {
   int heroTarget = 0, domainTarget = 0, particleTarget = 0;
   bool domainOn = false;
   float domainR = 0;      // floor-disc radius actually built
+  int innerFloorQuads = 0, steppingStoneQuads = 0;  // Beta5 footing
   Vec heroLocal{};        // hero offset in the domain frame
   int segD = 18;          // domain ring segments by tier
   bool deferFx = false;
@@ -844,7 +951,7 @@ struct Ctx {
   }
   // Mid depth layer: festive companions (lanterns/candles) orbiting the
   // hero, count scaled by specialFestivity + tier, bobbing on mid band.
-  void companions(int /*index*/) {
+  void companions(int companionIndex) {
     // Beta4: many varied companions in three layered shells around the
     // hero (lanterns, candles, crystal shards, orbs, paper planes,
     // star crosses, buoys, jewel boxes), each bobbing with a beat-phase
@@ -863,12 +970,15 @@ struct Ctx {
       const float lag = beatPhase >= 0.f
           ? std::sin((beatPhase - float(i) * .045f) * lp::kTau) : 0.f;
       const float x = std::cos(a) * r, z = std::sin(a) * r * .66f + .8f;
-      const float y = -1.6f + shell * 1.7f +
-                      hash(uint32_t(i * 7 + 1)) * 2.2f +
-                      std::sin(t * 1.3f + float(i) * 1.9f) *
-                          (.16f + .28f * mid) +
-                      lag * (.10f + .22f * prePulse) + chorusLift +
-                      secondary * .25f;
+      float y = -1.6f + shell * 1.7f +
+                hash(uint32_t(i * 7 + 1)) * 2.2f +
+                std::sin(t * 1.3f + float(i) * 1.9f) *
+                    (.20f + .34f * mid) +
+                lag * (.14f + .30f * prePulse) + chorusLift +
+                secondary * .25f;
+      // Beta5: companions never dip through the domain floor.
+      if (heroGrounded(companionIndex))
+        y = std::max(y, sceneInfo(companionIndex).baseY + .85f);
       const Color mat = materialMat(i, .45f + .4f * hash(uint32_t(i * 7 + 2)));
       switch (i % 8) {
         case 0: lantern(x, y, z, .30f, C(i % 2 ? 1 : 0)); break;
@@ -1274,10 +1384,115 @@ struct Ctx {
     const bool surround = sceneInfo(index).placement == Placement::Surround;
     const float compactF = std::clamp(R / 21.f, .42f, 1.30f);
     const int segHalf = std::max(6, segD / 2);
-    // Floor disc at the player's feet (domain centre y = feet) with a
-    // brighter inner disc, concentric motif rings and radial spokes.
-    // Ultra gets the full concentric/radial motif; lower tiers scale
-    // the ring/spoke counts down with the radius.
+    // Beta5 footing first (never starved by perimeter/sky): a readable
+    // inner floor disc r~3 under the player at much higher alpha and
+    // contrast than the wide domain disc, so the pijakan reads at a
+    // glance in first person. Alpha is scene-alpha based (not glow),
+    // so the 0.82*intensity cap and lyric protection are unchanged.
+    {
+      const int before = int(b.quads.size());
+      const float rIn = std::min(3.0f, R * .62f);
+      const int segIn = lp::segmentsFor(tier, 8, 10, 12, 14);
+      b.discFlat(root, {0, .045f, 0}, rIn, segIn,
+                 lp::blendColor(C(3), C(1), .48f),
+                 alpha * (.60f + .22f * beat), .30f, true);
+      if (tier >= 2)  // layered inner disc at High/Ultra only
+        b.discFlat(root, {0, .055f, 0}, rIn * .62f, segIn,
+                   lp::blendColor(C(0), C(1), .38f),
+                   alpha * (.52f + .28f * beat), .18f, true);
+      b.ringAlpha(root, {0, .065f, 0}, rIn - .17f, rIn, segIn,
+                  materialMat(index, .85f), alpha * .92f, alpha * .30f,
+                  true);
+      if (tier >= 1)
+        b.ringAlpha(root, {0, .06f, 0}, rIn * .40f, rIn * .40f + .09f,
+                    segHalf, C(1), alpha * (.55f + .35f * beat),
+                    alpha * .15f, true);
+      // Beat ring expanding across the inner disc on the beat phase.
+      const float bph = beatPhase >= 0.f ? beatPhase
+                                         : std::fmod(t * .8f, 1.f);
+      const float br = .75f + bph * std::max(.4f, rIn - .95f);
+      b.ringAlpha(root, {0, .07f, 0}, br - .06f, br + .06f, segHalf,
+                  goldMat(.9f), alpha * (1.f - bph) * (.45f + .45f * beat),
+                  alpha * .05f, true);
+      // Radial ticks + centre medallion: orientation you can stand on.
+      const int ticks = lp::segmentsFor(tier, 6, 8, 10, 12);
+      for (int i = 0; i < ticks; ++i) {
+        const float a = lp::kTau * float(i) / float(ticks);
+        const float pulse = .5f + .5f * std::sin(
+            (beatPhase >= 0.f ? beatPhase : t * .3f) * lp::kTau -
+            float(i) * .7f);
+        b.line(P(std::cos(a) * rIn * .70f, .065f, std::sin(a) * rIn * .70f),
+               P(std::cos(a) * rIn * .94f, .065f, std::sin(a) * rIn * .94f),
+               .055f, materialMat(i + 1, .8f),
+               alpha * (.35f + .55f * pulse), true);
+      }
+      b.discFlat(root, {0, .065f, 0}, .52f, segHalf,
+                 lp::blendColor(C(1), goldMat(.9f), .4f),
+                 alpha * (.55f + .30f * beat), .25f, true);
+      innerFloorQuads = int(b.quads.size()) - before;
+    }
+    // Hero plinth + contact shadow + floor reflection sheen: the hero
+    // stands on this floor, with a stepping-stone path from the player.
+    const float hx = surround ? 0.f : heroLocal.x;
+    const float hz = surround ? 0.f : heroLocal.z;
+    shadowDisc(hx, .04f, hz, (surround ? R * .45f : 4.4f * compactF), .42f);
+    {
+      // Beta5 stepping stones: a readable path from the inner floor
+      // (the player's feet) to the hero plinth -- raised, outlined,
+      // alternating left/right like footsteps, with a light wave
+      // travelling feet -> hero on the beat phase. Surround heroes
+      // get a ring of stones around the inner floor instead. Scene
+      // alpha based, inside the domain share (fill backfills less).
+      const int before = int(b.quads.size());
+      const int stoneSeg = lp::segmentsFor(tier, 6, 6, 8, 10);
+      auto stone = [&](float x, float z, float travel, int i) {
+        const float r = .60f * compactF;
+        const float y = .055f + .03f * travel;
+        b.discFlat(root, {x, y, z}, r, stoneSeg,
+                   lp::blendColor(C(3), materialMat(i, .65f), .45f),
+                   alpha * (.55f + .40f * travel), .22f, true);
+        if (tier >= 1)  // outlined stones; Low keeps the bright disc
+          b.ringAlpha(root, {x, y + .012f, z}, r - .09f, r, stoneSeg,
+                      materialMat(i, .85f),
+                      alpha * (.35f + .60f * travel), alpha * .12f, true);
+        // Bright centre mote (1 quad) instead of a centre disc.
+        const Vec c0 = P(x, y + .02f, z);
+        const Vec rr = root.right * (.16f * compactF);
+        const Vec uu = root.forward * (.16f * compactF);
+        b.quad(c0 - rr - uu, c0 + rr - uu, c0 + rr + uu, c0 - rr + uu,
+               C(1), alpha * (.35f + .60f * travel), true, true);
+      };
+      if (!surround) {
+        // Hero plinth ring the stones lead to (base on this floor).
+        ringFlatS(hx, .055f, hz, 4.55f * compactF, 4.85f * compactF,
+                  goldMat(.7f), .40f + .30f * beat, segHalf);
+        const float heroDist = std::max(1.f, std::sqrt(hx * hx + hz * hz));
+        const float px = -hz / heroDist, pz = hx / heroDist;  // lateral
+        const int stones = lp::segmentsFor(tier, 3, 4, 5, 6);
+        for (int i = 0; i < stones; ++i) {
+          const float u = .10f + .80f * float(i) / float(stones - 1);
+          const float travel = .5f + .5f * std::sin(
+              (beatPhase >= 0.f ? beatPhase : t * .3f) * lp::kTau - u * 5.f);
+          const float side = (i % 2 ? 1.f : -1.f) * .38f * compactF *
+                             (1.f - u * .45f);
+          stone(hx * u + px * side, hz * u + pz * side, travel, i);
+        }
+      } else {
+        const int stones = lp::segmentsFor(tier, 4, 6, 8, 10);
+        for (int i = 0; i < stones; ++i) {
+          const float a = lp::kTau * float(i) / float(stones);
+          const float travel = .5f + .5f * std::sin(
+              (beatPhase >= 0.f ? beatPhase : t * .3f) * lp::kTau -
+              float(i) * .8f);
+          const float r = std::min(3.0f, R * .62f) + 1.15f * compactF;
+          stone(std::cos(a) * r, std::sin(a) * r, travel, i);
+        }
+      }
+      steppingStoneQuads = int(b.quads.size()) - before;
+    }
+    // Wide floor disc at the player's feet (domain centre y = feet)
+    // with concentric motif rings and radial spokes. Ultra gets the
+    // full concentric/radial motif; lower tiers scale counts down.
     floorDisc(0, .02f, 0, R, lp::blendColor(C(3), C(0), .35f),
               .20f + .10f * bass, .04f);
     floorDisc(0, .03f, 0, R * .45f, lp::blendColor(C(3), C(1), .30f),
@@ -1334,24 +1549,6 @@ struct Ctx {
           ringFlatS(lx, .06f, lz, r * .62f - .05f, r * .62f + .05f, goldMat(),
                     (1.f - ripples[i].age / 1.6f) * .45f, segHalf);
         }
-      }
-    }
-    // Hero plinth + contact shadow + floor reflection sheen: the hero
-    // stands on this floor, with a stepping-stone path from the player.
-    const float hx = surround ? 0.f : heroLocal.x;
-    const float hz = surround ? 0.f : heroLocal.z;
-    shadowDisc(hx, .04f, hz, (surround ? R * .45f : 4.4f * compactF), .42f);
-    if (!surround) {
-      ringFlatS(hx, .055f, hz, 4.55f * compactF, 4.85f * compactF,
-                goldMat(.7f), .40f + .30f * beat, segHalf);
-      const int stones = lp::segmentsFor(tier, 3, 5, 7, 9);
-      for (int i = 0; i < stones; ++i) {
-        const float u = float(i + 1) / float(stones + 1);
-        const float travel = .5f + .5f * std::sin(
-            (beatPhase >= 0.f ? beatPhase : t * .3f) * lp::kTau - u * 5.f);
-        floorDisc(hx * u, .05f, hz * u, .55f * compactF,
-                  materialMat(i, .5f + .35f * travel),
-                  .18f + .35f * travel * (.4f + .6f * beat), .05f, 10);
       }
     }
     if (global.floorReflection) {
@@ -1772,7 +1969,7 @@ inline void buildScene(Ctx& c, int index) {
       c.tri(-1.4f, 5.9f, 0, .1f, 5.55f, 0, -1.4f, 5.2f, 0, c.C(0), 1.f, true);
       for (int i = 0; i < 5; ++i) {
         const float z = -4.f + float(i) * 2.1f;
-        const float y = -2.5f + std::sin(t * 1.8f + float(i) * 1.3f) * .35f;
+        const float y = -2.12f + std::sin(t * 1.8f + float(i) * 1.3f) * .16f;  // waves lap the hull base, never below floor
         c.ringFlat(0, y, z, 3.6f, 4.1f, c.C(0), .5f);
       }
       const float flash = std::fmod(t, 4.7f) < .14f ? 1.f : 0.f;
@@ -2443,10 +2640,12 @@ inline void buildLuxury(Ctx& c, int index) {
               1.15f, .22f, 1.5f, c.glass(), .9f, 0, 0,
               std::cos(u * lp::kPi) * .32f);
       }
-      for (int i = 0; i < 7; ++i)
-        c.cone(-5.5f + float(i) * 1.8f, -2.0f, -1.6f, .30f,
-               1.1f + c.hash(uint32_t(i)) * .9f, c.crystal(), .85f,
+      for (int i = 0; i < 7; ++i) {  // shards rooted at the palace base
+        const float shardH = 1.1f + c.hash(uint32_t(i)) * .9f;
+        c.cone(-5.5f + float(i) * 1.8f, -2.5f + shardH * .5f, -1.6f, .30f,
+               shardH, c.crystal(), .85f,
                (c.hash(uint32_t(i + 9)) - .5f) * .5f, true);
+      }
       break;
     }
     case 26: {  // Magic Carpet: tassels + glowing border following wave
@@ -2531,11 +2730,12 @@ inline void buildLuxury(Ctx& c, int index) {
         c.mote(x, 4.2f, -.5f, .11f, c.gold(), .9f);
       }
       const float sweep = std::sin(t * .9f) * 2.6f;
-      c.lineFade(-5.4f, 5.8f, -.2f, sweep, -2.1f, -.2f, .20f, c.gold(),
+      const float floorY = sceneInfo(index).baseY + .06f;  // land on base
+      c.lineFade(-5.4f, 5.8f, -.2f, sweep, floorY, -.2f, .20f, c.gold(),
                  .5f + .3f * beat, .04f);
-      c.lineFade(5.4f, 5.8f, -.2f, -sweep, -2.1f, -.2f, .20f, c.silver(),
+      c.lineFade(5.4f, 5.8f, -.2f, -sweep, floorY, -.2f, .20f, c.silver(),
                  .5f + .3f * beat, .04f);
-      c.lineFade(0, 6.4f, .6f, 0, -2.1f, -.2f, .26f, c.C(1),
+      c.lineFade(0, 6.4f, .6f, 0, floorY, -.2f, .26f, c.C(1),
                  .38f + .25f * beat, .03f);
       break;
     }
@@ -2632,7 +2832,7 @@ inline void buildLuxury(Ctx& c, int index) {
         c.outlineLocal(pts, .05f, c.silverMat(.9f), .55f + .3f * beat);
         for (const Vec& v : pts) c.mote(v.x, v.y, v.z, .15f, c.C(1), .95f);
       }
-      c.latheAt(0, -1.2f, 0,
+      c.latheAt(0, 0.02f, 0,  // centre crystal stands on the floor (baseY=0)
                 {{.2f,0},{.85f,1.4f},{.5f,2.8f},{.05f,4.2f}}, c.segS,
                 c.crystalMat(), .9f, true);
       break;
@@ -2706,10 +2906,16 @@ inline void buildHeroDetail(Ctx& c, int index) {
   // Layered halo rings at three tilts/radii, rotating on beat phase.
   const float haloRot = (c.beatPhase >= 0.f ? c.beatPhase : t * .1f) *
                         lp::kTau;
+  const float baseY = sceneInfo(index).baseY;
   for (int layer = 0; layer < 3; ++layer) {
-    const float r = 4.3f + float(layer) * .85f + c.secondary * .18f;
-    c.b.ring(c.at(0, -.6f + float(layer) * 1.5f + c.chorus * .5f, .4f, 0,
-                  .30f + .16f * float(layer),
+    const float r = 4.3f + float(layer) * .85f + c.secondary * .18f +
+                    .16f * beat * (1.f - float(layer) * .25f);
+    const float tilt = .30f + .16f * float(layer);
+    float haloY = -.6f + float(layer) * 1.5f + c.chorus * .5f;
+    // Beta5: tilted halo rings stay above the domain floor.
+    if (grounded)
+      haloY = std::max(haloY, baseY + r * std::sin(tilt) + .12f);
+    c.b.ring(c.at(0, haloY, .4f, 0, tilt,
                   haloRot * .12f + float(layer) * .5f),
              {}, r - .09f, r + .09f, std::max(10, c.seg / 2),
              c.materialMat(layer + index, .65f),
@@ -2724,46 +2930,113 @@ inline void buildHeroDetail(Ctx& c, int index) {
     const float lag = c.beatPhase >= 0.f
         ? .5f + .5f * std::sin((c.beatPhase - float(i) * .04f) * lp::kTau)
         : .5f;
-    c.lineFade(std::cos(a) * 3.4f, .8f + std::sin(a) * 2.6f, .6f,
+    const float spokeFloor = grounded ? baseY + .18f : -1e3f;
+    c.lineFade(std::cos(a) * 3.4f,
+               std::max(spokeFloor, .8f + std::sin(a) * 2.6f), .6f,
                std::cos(a) * (4.6f + lag * .8f),
-               .8f + std::sin(a) * (3.4f + lag * .6f), .6f, .06f,
+               std::max(spokeFloor,
+                        .8f + std::sin(a) * (3.4f + lag * .6f)),
+               .6f, .06f,
                c.materialMat(i, .6f + .3f * lag),
                (.25f + .55f * lag) * c.luxury, 0.f);
   }
   // Group secondary: piano key-light waves / sky orbit rings / stage
   // footlight row / surround segment ring / journey trail arcs.
   switch (motifGroup(index)) {
-    case MotifGroup::Piano:
+    case MotifGroup::Piano: {
       for (int i = 0; i < 3; ++i) {
         const float ph = std::fmod(t * .45f + float(i) / 3.f, 1.f);
-        c.ringFlat(0, -1.55f + ph * 1.6f, 0, 2.2f + ph * 3.4f,
+        c.ringFlat(0, baseY + .25f + ph * 1.6f, 0, 2.2f + ph * 3.4f,
                    2.38f + ph * 3.4f, c.materialMat(i, .75f),
-                   (1.f - ph) * (.30f + .45f * beat) * c.luxury);
+                   (1.f - ph) * (.38f + .55f * beat) * c.luxury);
+      }
+      // Key-light pillars flanking the piano, lagged on the beat phase.
+      const int pillars = lp::segmentsFor(c.tier, 2, 4, 6, 8);
+      for (int i = 0; i < pillars; ++i) {
+        const float side = i % 2 ? 1.f : -1.f;
+        const float x = side * (3.1f + float(i / 2) * .85f);
+        const float lag = c.beatPhase >= 0.f
+            ? .5f + .5f * std::sin((c.beatPhase - float(i) * .09f) *
+                                   lp::kTau)
+            : .5f;
+        c.lineFade(x, baseY + .1f, -1.4f, x,
+                   baseY + 2.6f + lag * 1.6f + beat * .8f, -1.4f, .07f,
+                   c.materialMat(i, .8f),
+                   (.25f + .65f * lag) * c.luxury, .04f);
+        c.layeredMote(x, baseY + 2.7f + lag * 1.6f + beat * .8f, -1.4f,
+                      .13f, c.C(1), (.4f + .6f * lag) * c.luxury);
       }
       break;
-    case MotifGroup::Sky:
+    }
+    case MotifGroup::Sky: {
       c.ringFlat(0, .4f, 0, 5.6f, 5.85f, c.crystalMat(.8f),
-                 .40f + .30f * beat, .55f, t * .22f);
+                 .48f + .38f * beat, .55f, t * .22f);
       c.ringFlat(0, .4f, 0, 6.5f, 6.68f, c.goldMat(.8f),
-                 .30f + .25f * c.prePulse, -.38f, -t * .16f);
+                 .38f + .32f * c.prePulse, -.38f, -t * .16f);
+      // Satellites riding the orbit ring, swelling into the beat.
+      const int sats = lp::segmentsFor(c.tier, 3, 5, 7, 9);
+      for (int i = 0; i < sats; ++i) {
+        const float a = lp::kTau * float(i) / float(sats) + t * .35f;
+        const float rr = 5.72f + .25f * std::sin(t * 1.4f + float(i) * 2.f);
+        c.layeredMote(std::cos(a) * rr,
+                      .4f + std::sin(a) * rr * std::sin(.55f) +
+                          .3f * c.prePulse,
+                      std::sin(a) * rr * std::cos(.55f), .15f,
+                      c.materialMat(i, .85f),
+                      (.45f + .55f * beat) * c.luxury);
+      }
       break;
+    }
     case MotifGroup::Surround: {
       const int segs = lp::segmentsFor(c.tier, 8, 12, 18, 26);
       for (int i = 0; i < segs; ++i) {
         const float a = lp::kTau * float(i) / float(segs) + t * .05f;
-        c.layeredMote(std::cos(a) * 11.5f, 2.6f + std::sin(t * 1.2f +
-                      float(i)) * .5f, std::sin(a) * 11.5f, .16f,
-                      c.materialMat(i, .75f), .75f);
+        const float lag = c.beatPhase >= 0.f
+            ? .5f + .5f * std::sin((c.beatPhase - float(i) * .06f) *
+                                   lp::kTau)
+            : .5f;
+        c.layeredMote(std::cos(a) * 11.5f,
+                      2.6f + std::sin(t * 1.2f + float(i)) * .5f +
+                          lag * .45f,
+                      std::sin(a) * 11.5f, .17f,
+                      c.materialMat(i, .75f),
+                      (.45f + .55f * lag) * c.luxury);
+        // Floor spoke from the inner disc out to each surround prop,
+        // rooted at the motif base so the ring reads as one floor.
+        if (i % 2 == 0)
+          c.lineFade(std::cos(a) * 3.4f, baseY + .14f,
+                     std::sin(a) * 3.4f, std::cos(a) * 11.2f,
+                     baseY + .14f, std::sin(a) * 11.2f, .06f,
+                     c.materialMat(i + 1, .7f),
+                     (.18f + .50f * lag) * c.luxury, .04f);
       }
       break;
     }
-    case MotifGroup::Journey:
+    case MotifGroup::Journey: {
       for (int i = 0; i < 3; ++i)
         c.ringFace(0, .8f, 1.f, 4.8f + float(i) * .7f, 5.0f + float(i) * .7f,
                    c.materialMat(i + 3, .7f),
-                   (.28f + .30f * beat) * c.luxury, t * (.2f + .1f * float(i)),
+                   (.36f + .40f * beat) * c.luxury, t * (.2f + .1f * float(i)),
                    lp::kPi * 1.25f, t * .5f + float(i) * 2.1f);
+      // Road chevrons streaming toward the hero on the beat phase,
+      // rooted just above the road/ground plane (baseY).
+      const int chevrons = lp::segmentsFor(c.tier, 3, 5, 7, 9);
+      for (int i = 0; i < chevrons; ++i) {
+        const float u = std::fmod(
+            (c.beatPhase >= 0.f ? c.beatPhase : t * .5f) +
+                float(i) / float(chevrons),
+            1.f);
+        const float z = -5.5f + u * 11.f;
+        const float w = 1.1f + u * 1.3f;
+        c.lineFade(-w, baseY + .22f, z, 0, baseY + .22f, z + .8f, .09f,
+                   c.materialMat(i, .85f),
+                   (.25f + .70f * u) * c.luxury, .1f);
+        c.lineFade(w, baseY + .22f, z, 0, baseY + .22f, z + .8f, .09f,
+                   c.materialMat(i + 2, .85f),
+                   (.25f + .70f * u) * c.luxury, .1f);
+      }
       break;
+    }
     case MotifGroup::Stage: {
       const int lights = lp::segmentsFor(c.tier, 5, 7, 11, 15);
       for (int i = 0; i < lights; ++i) {
@@ -2771,9 +3044,15 @@ inline void buildHeroDetail(Ctx& c, int index) {
         const float chase = .5f + .5f * std::sin(
             (c.beatPhase >= 0.f ? c.beatPhase : t * .4f) * lp::kTau -
             float(i) * .7f);
-        c.layeredMote(x, -2.05f, -2.6f, .15f,
+        // Footlights sit on the stage base (baseY), never under it.
+        c.layeredMote(x, baseY + .18f, -2.6f, .16f,
                       c.materialMat(i, .55f + .4f * chase),
-                      (.35f + .60f * chase) * c.luxury);
+                      (.42f + .68f * chase) * c.luxury);
+        if (c.tier >= 2 && i % 3 == 0)
+          c.lineFade(x, baseY + .2f, -2.6f, x * .82f,
+                     baseY + 3.4f + chase * 1.2f, -2.2f, .05f,
+                     c.materialMat(i + 1, .7f),
+                     (.20f + .45f * chase) * c.luxury, .03f);
       }
       break;
     }
@@ -2798,9 +3077,10 @@ inline void buildHeroDetail(Ctx& c, int index) {
     const float x = std::cos(a) * r, z = std::sin(a) * r * .72f + .6f;
     float y = grounded ? -1.7f + shell * 1.9f + h3 * 2.6f
                        : -2.4f + shell * 2.2f + h3 * 3.4f;
-    y += std::sin(t * 1.25f + float(i) * 1.7f) * (.14f + .24f * c.mid) +
-         lag * (.08f + .20f * c.prePulse) + c.chorus * .7f +
+    y += std::sin(t * 1.25f + float(i) * 1.7f) * (.18f + .30f * c.mid) +
+         lag * (.12f + .28f * c.prePulse) + c.chorus * .7f +
          c.secondary * .22f;
+    if (grounded) y = std::max(y, baseY + .95f);  // never through floor
     const Color mat = c.materialMat(i + index, .40f + .45f * h1);
     const float sz = .30f + .30f * h3;
     switch (i % 8) {
@@ -2945,6 +3225,8 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     AnchorState::Input in;
     in.index = index;
     in.player = p.anchor;
+    in.camera = p.hasCamera ? p.camera : p.eye;
+    in.hasCamera = true;
     in.forward = p.forward;
     in.dt = p.dt;
     in.playing = p.playing;
@@ -2992,7 +3274,15 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   const Vec right = lp::normalized(lp::cross(fwd, up), {1, 0, 0});
   const Vec heroLocal = heroOffset(index, p.variant, p.lyricDistance,
                                    set.distance, global.heroDistance);
-  const Vec domainCenter = anchored ? anchorOut.domainCenter : p.anchor;
+  // Beta5: stateless callers calibrate instantly from this frame's
+  // camera (anchored callers use the stored/smoothed offset).
+  const float eyeOffset = anchored
+      ? anchorOut.eyeOffset
+      : EyeOffsetCalibrator::instantOffset(
+            p.anchor, p.hasCamera ? p.camera : p.eye);
+  const Vec domainCenter = anchored
+      ? anchorOut.domainCenter
+      : Vec{p.anchor.x, p.anchor.y - eyeOffset, p.anchor.z};
   const Vec heroPos = anchored
       ? anchorOut.pos
       : domainCenter + right * heroLocal.x + up * heroLocal.y +
@@ -3040,12 +3330,15 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   // Idle float: grounded heroes stay planted on the domain floor
   // (breathing scale is compensated so the base does not sink), sky /
   // hovering heroes keep their gentle float.
-  if (heroGrounded(index) && !compact) {
-    // Scale (size setting / phase / breathing pulse) grows the model
-    // around its root; raise the root by the same factor so the base
-    // stays exactly on the domain floor instead of sinking through it.
+  if (heroGrounded(index)) {
+    // Beta5 baseY contract: root height must be -baseY*scale for the
+    // authored base to sit on the domain floor. heroLocal.y already
+    // carries -baseY*info.scale (shrunk in compact variants); add the
+    // difference for the actual scale (size setting / phase /
+    // breathing pulse / compact shrink) so the base stays exactly on
+    // the floor instead of sinking or floating as the model scales.
     c.heroRoot.pos.y += std::sin(c.t * .7f) * .015f +
-                        heroLocal.y * (scale / info.scale - 1.f);
+                        (-info.baseY * scale - heroLocal.y);
   } else {
     c.heroRoot.pos.y += std::sin(c.t * .7f) * .07f;
   }
@@ -3113,7 +3406,15 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   report.dropped = c.b.dropped;
   report.motif = info.motif;
   report.anchorPos = c.heroRoot.pos;
-  report.playerDistance = lp::length(c.heroRoot.pos - p.anchor);
+  report.playerDistance = lp::length(
+      c.heroRoot.pos - Vec{p.anchor.x, p.anchor.y - eyeOffset, p.anchor.z});
+  report.eyeOffset = eyeOffset;
+  report.eyeCalibrated = anchored ? anchorOut.eyeCalibrated
+      : EyeOffsetCalibrator::firstPersonish(
+            p.anchor, p.hasCamera ? p.camera : p.eye);
+  report.heroBaseY = c.heroRoot.pos.y + info.baseY * c.heroRoot.scale.y;
+  report.innerFloorQuads = c.innerFloorQuads;
+  report.steppingStoneQuads = c.steppingStoneQuads;
   report.sceneAlpha = c.alpha;
   report.intro = c.intro;
   report.chorus = c.chorus;

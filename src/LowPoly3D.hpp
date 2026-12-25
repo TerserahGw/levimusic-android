@@ -1,5 +1,5 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta4: low-poly quad-soup geometry for Special
+// Aurelis Lyra 1.9.9 Beta5: low-poly quad-soup geometry for Special
 // Environments. Deliberately decoupled from WorldLyrics3D.hpp (no circular
 // include): geometry is emitted through a callback with this module's own
 // Vec/Color types.
@@ -138,9 +138,10 @@ inline constexpr std::array<float, 4> kDomainRadii{11.f, 16.f, 21.f, 27.f};
 inline float domainRadiusForTier(int tier) {
   return kDomainRadii[size_t(std::clamp(tier, 0, 3))];
 }
-// Beta4 vertical follow: the domain floor sits at the player's feet
-// (view.position) and tracks height fast in EVERY anchor mode,
-// separate from the horizontal (XZ) anchor behaviour.
+// Beta4/Beta5 vertical follow: the domain floor sits at the player's
+// feet (view.position minus the Beta5 calibrated eye offset, see
+// SpecialScenes.hpp EyeOffsetCalibrator) and tracks height fast in
+// EVERY anchor mode, separate from horizontal (XZ) anchoring.
 inline constexpr float kVerticalTau = 0.15f;
 struct BudgetSplit { int hero = 0, domain = 0, particle = 0; };
 inline BudgetSplit budgetSplit(int total) {

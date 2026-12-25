@@ -297,6 +297,11 @@ inline std::atomic<float> specialDiagDomainX{0.f},specialDiagDomainY{0.f},
     specialDiagDomainZ{0.f},specialDiagDomainRadius{0.f};
 inline std::atomic<int> specialDiagHeroQuads{0},specialDiagDomainQuads{0},
     specialDiagParticleQuads{0};
+// Beta5 "Pijakan" diagnostics: calibrated eye offset + footing quads.
+inline std::atomic<float> specialDiagEyeOffset{1.62f};
+inline std::atomic<bool> specialDiagEyeCalibrated{false};
+inline std::atomic<int> specialDiagInnerFloorQuads{0},
+    specialDiagSteppingStoneQuads{0};
 inline const char* specialMaterialName(int i){
  static constexpr const char* names[]={"name_tag_depth_tested",
   "name_tag_depth_tested_with_backface","selection_box"};
@@ -356,7 +361,9 @@ struct SpecialSnapshot{
  int index=-1,matched=-1,phase=0,quads=0;
  int sceneAlphaPct=0,lyricAlphaPct=0,anchorDist=0,chorusPct=0;
  float domainX=0.f,domainY=0.f,domainZ=0.f,domainRadius=0.f;
+ float eyeOffset=1.62f;bool eyeCalibrated=false;
  int heroQuads=0,domainQuads=0,particleQuads=0;
+ int innerFloorQuads=0,steppingStoneQuads=0;
  std::string envName,song,artist,material;
 };
 inline SpecialSnapshot specialSnapshot(){
@@ -383,6 +390,10 @@ inline SpecialSnapshot specialSnapshot(){
  out.heroQuads=specialDiagHeroQuads.load();
  out.domainQuads=specialDiagDomainQuads.load();
  out.particleQuads=specialDiagParticleQuads.load();
+ out.eyeOffset=specialDiagEyeOffset.load();
+ out.eyeCalibrated=specialDiagEyeCalibrated.load();
+ out.innerFloorQuads=specialDiagInnerFloorQuads.load();
+ out.steppingStoneQuads=specialDiagSteppingStoneQuads.load();
  return out;
 }
 inline std::vector<lyra_special::ToastEvent> specialTakeToasts(){
@@ -2019,6 +2030,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     params.tier=f.tier;params.settings=spSettings[index];
     params.eye={visualCam.x,visualCam.y,visualCam.z};
     params.anchor={view.position.x,view.position.y,view.position.z};
+    // Beta5: raw camera (not the cinematic visualCam) calibrates the
+    // eye offset for the special domain anchor only; view.position
+    // itself is never modified.
+    params.camera={cam.x,cam.y,cam.z};params.hasCamera=true;
     params.forward={basis.forward.x,basis.forward.y,basis.forward.z};
     params.variant=variant;
     params.budgetOverride=both?sceneBudget/2:sceneBudget;
@@ -2056,6 +2071,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    specialDiagHeroQuads=spReport.heroQuads;
    specialDiagDomainQuads=spReport.domainQuads;
    specialDiagParticleQuads=spReport.particleQuads;
+   specialDiagEyeOffset=spReport.eyeOffset;
+   specialDiagEyeCalibrated=spReport.eyeCalibrated;
+   specialDiagInnerFloorQuads=spReport.innerFloorQuads;
+   specialDiagSteppingStoneQuads=spReport.steppingStoneQuads;
    specialDiagHeld=ctrl.shown>=0&&!preview&&!spPlaying&&spMatched>=0;
    if(ctrl.shown>=0){
     // Older environments: ease their fades/reactions down while
@@ -2081,6 +2100,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    specialDiagIndex=-1;specialDiagQuads=0;specialDiagHeld=false;
    specialDiagDomainRadius=0.f;specialDiagHeroQuads=0;
    specialDiagDomainQuads=0;specialDiagParticleQuads=0;
+   specialDiagInnerFloorQuads=0;specialDiagSteppingStoneQuads=0;
   }
  }
  const int vocal=ambientVocal.load();

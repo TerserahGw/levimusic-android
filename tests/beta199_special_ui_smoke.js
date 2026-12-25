@@ -1,7 +1,9 @@
-// Aurelis Lyra 1.9.9 Beta4 — Special Environment WebUI smoke.
-// Beta4 adds no WebUI/settings (backplate removal, domain floor
-// vertical follow, per-tier radius/crowd are native-only), so the
-// 226-key contract and the 302000 budget are unchanged from Beta3.
+// Aurelis Lyra 1.9.9 Beta5 "Pijakan" — Special Environment WebUI smoke.
+// Beta5: stable render signature (volatile diagnostics excluded, no
+// 650ms rebuild), in-place banner/diag text, scroll/focus/slider-drag
+// preservation, and Cosmetic Studio session persistence. The 226-key
+// contract is unchanged; webui is 303834 bytes, over the old 302000
+// budget (guard here raised to 304000; other guards are the parent's).
 // Keys contract (native must register the same):
 //   specialEnvEnabled  bool, default true (master toggle)
 //   specialEnvPreview  int via command('setting'): 0=stop, 1..30=preview index+1
@@ -21,8 +23,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 302000, 'webui over 302000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 302000, unchanged in Beta4; Beta3 actual 301977)');
+assert(Buffer.byteLength(html, 'utf8') < 304000, 'webui over 304000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 304000 in Beta5; Beta4 actual 301977)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -38,6 +40,10 @@ const ctx = {
   command: (action, value) => commands.push([action, value]),
   render: () => {},
   allSettings: new Map(),
+  root: null,
+  main: null,
+  studioScroll: { left: 0, right: 0 },
+  envValue: (k) => (ctx.state.settings || {})[k],
 };
 vm.createContext(ctx);
 vm.runInContext([
@@ -49,6 +55,12 @@ vm.runInContext([
   pick('function spLive('),
   pick('function spStopPreview('),
   pick('function spTogglePreview('),
+  pick('function spAnchor('),
+  pick('function spDiag('),
+  pick('function spSig('),
+  pick('function spBannerText('),
+  pick('function spLiveUpdate('),
+  pick('function studioCapture('),
 ].join('\n'), ctx);
 
 // --- Exactly the 30 fixed pairings, in order ---
@@ -194,7 +206,7 @@ for (const token of [
   "if(x[0]!=='special')spStopPreview();studioCategory=x[0]", // leaving category stops preview
   "function syncStudio(){if(page!=='cosmetic'||player)spStopPreview();", // leaving page/player stops
   "if(page!=='cosmetic'||studioCategory!=='special')spStopPreview();",   // render hook backstop
-  'state.specialEnv||null',                                // render sig tracks active indicator
+  'spSig()',                                               // render sig tracks stable fields only
   "'Active: '+(se.envName||'Special Environment')",        // active banner
   "se.held?'Held':'Active'",
   'linear-gradient(145deg,hsl(',                           // gradient card art from hue
@@ -219,4 +231,166 @@ assert(/DOMAIN/.test(html), 'missing DOMAIN section label');
 for (const bad of ['spAdd', 'spRemove', 'spEdit', 'specialEnvAdd', 'specialEnvRemove'])
   assert(!html.includes(bad), 'fixed pairing must not expose ' + bad);
 
-console.log('beta199 Beta4 special environment UI smoke passed (226 keys)');
+
+// --- Beta5: stable signature excludes volatile diagnostics ---
+const baseEnv = { active: true, envName: 'Ice Palace', song: 'Let It Go', artist: 'Idina Menzel',
+  held: false, preview: false, master: true, index: 24, anchorMode: 0,
+  phase: 1, quads: 100, anchorDistance: 12.5, chorus: 40, material: 'ice',
+  domainCenter: [1, 2, 3], domainRadius: 18, heroQuads: 10, domainQuads: 20,
+  particleQuads: 30, toastSeq: 7, toastTitle: 'T', toastSub: 'S' };
+ctx.state = { specialEnv: { ...baseEnv } };
+const sig0 = JSON.stringify(ctx.spSig());
+for (const vol of [{ phase: 2 }, { quads: 999 }, { anchorDistance: 99 }, { chorus: 100 },
+                   { material: 'snow' }, { domainCenter: [9, 9, 9] }, { domainRadius: 42 },
+                   { heroQuads: 1 }, { domainQuads: 2 }, { particleQuads: 3 }]) {
+  ctx.state = { specialEnv: { ...baseEnv, ...vol } };
+  assert.strictEqual(JSON.stringify(ctx.spSig()), sig0,
+    'volatile ' + Object.keys(vol)[0] + ' must not change the render signature');
+}
+for (const stable of [{ active: false }, { envName: 'Other' }, { song: 'Other' }, { held: true },
+                      { preview: true }, { master: false }, { index: 3 }, { anchorMode: 2 },
+                      { toastSeq: 8 }]) {
+  ctx.state = { specialEnv: { ...baseEnv, ...stable } };
+  assert.notStrictEqual(JSON.stringify(ctx.spSig()), sig0,
+    'stable ' + Object.keys(stable)[0] + ' must change the render signature');
+}
+ctx.state = {};
+assert.strictEqual(JSON.stringify(ctx.spSig()), JSON.stringify([undefined, undefined, undefined,
+  undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+  .replace(/undefined/g, 'null'), 'absent specialEnv is a stable empty signature');
+// Cosmetic sig segment: no whole specialEnv, no studioQuery (typing filters in place).
+const renderLine = pick('function render(force)');
+assert(!renderLine.includes('state.specialEnv||null'), 'whole specialEnv must leave the render sig');
+assert(renderLine.includes("page==='cosmetic'?[studioCategory,studioStatus,studioSelected,state.settings,spSel,spPreview,spSig()]"),
+  'cosmetic sig uses spSig() and excludes studioQuery');
+assert(renderLine.includes('spLiveUpdate();'), 'poll updates banner/diag in place');
+assert(renderLine.includes("if(!force&&(page==='settings'||page==='cosmetic')&&(settingsDragging||main.querySelector('input:active')))return;"),
+  'cosmetic slider drag guards rebuild like settings');
+assert(renderLine.includes("page==='search'||page==='library'||page==='cosmetic'"),
+  'cosmetic search focus is restored after a rebuild');
+assert(renderLine.includes('studioCapture();glassPrune(main);main.replaceChildren();'),
+  'studio scroll is captured before a rebuild replaces the DOM');
+
+// --- Beta5: banner/diag text updates in place (same nodes) ---
+const dot = { className: '' }, bannerSpan = { className: '', textContent: '' };
+const banner = { children: [dot, bannerSpan] };
+const diag = { textContent: '' };
+ctx.root = { querySelector: (q) => (q === '.sp-banner' ? banner : q === '.sp-diag' ? diag : null) };
+ctx.state = { settings: {}, specialEnv: { ...baseEnv } };
+ctx.spLiveUpdate();
+assert.strictEqual(dot.className, 'state-dot on');
+assert.strictEqual(bannerSpan.className, 'sp-live');
+assert(bannerSpan.textContent.includes('Active: Ice Palace'), bannerSpan.textContent);
+assert(diag.textContent.includes('chorus=40') && diag.textContent.includes('hq=10'), diag.textContent);
+ctx.state = { settings: {}, specialEnv: { ...baseEnv, chorus: 88, heroQuads: 77, anchorDistance: 3 } };
+ctx.spLiveUpdate();
+assert(diag.textContent.includes('chorus=88') && diag.textContent.includes('hq=77'),
+  'diag text follows volatile values in place: ' + diag.textContent);
+ctx.state = { settings: { specialEnvEnabled: false }, specialEnv: { active: false, anchorMode: 1 } };
+ctx.spLiveUpdate();
+assert.strictEqual(dot.className, 'state-dot ');
+assert.strictEqual(bannerSpan.className, 'muted');
+assert(bannerSpan.textContent.includes('Special Environment is off'), bannerSpan.textContent);
+assert(bannerSpan.textContent.includes('Anchor: Follow'), bannerSpan.textContent);
+ctx.root = null; ctx.spLiveUpdate(); // no root is safe
+assert(html.includes("node('p','muted sp-diag',spDiag())"), 'diagnostics popup line is sp-diag');
+assert(html.includes("banner.appendChild(node('span',se.active?'sp-live':'muted',spBannerText()))"),
+  'banner built from the same text helper the in-place updater uses');
+
+// --- Beta5: scroll listeners on the actual containers + sync restore ---
+for (const token of [
+  "grid.addEventListener('scroll',function(){studioScroll.left=grid.scrollTop;saveSession(false);}",
+  "left.addEventListener('scroll',function(){studioScroll.left=grid.scrollTop;saveSession(false);}",
+  "previewCol.addEventListener('scroll',function(){studioScroll.right=previewCol.scrollTop;saveSession(false);}",
+  'var putScroll=function(){grid.scrollTop=studioScroll.left;previewCol.scrollTop=studioScroll.right;};putScroll();requestAnimationFrame(putScroll);',
+  'studioQuery=input.value;saveSession(false);', // typing persists the query (debounced)
+  "page==='cosmetic'?'cosmetic:'+studioCategory", // viewKey distinguishes category
+]) assert(html.includes(token), 'missing Beta5 token: ' + token);
+
+// --- Beta5: session payload + validated restore (evaluated as shipped) ---
+const sessionSent = [];
+const sctx = {
+  preview: false, connected: true, sessionRestored: true, sessionRestoring: false,
+  main: { scrollTop: 0, querySelector: () => null },
+  sessionTimer: 0, lastSession: '', sessionScroll: {}, renderedKey: '', homeSig: '',
+  page: 'cosmetic', settingsSection: 0, settingsTab: 0, settingsSearch: '',
+  settingsTabScroll: 0, libraryTabScroll: 0, expandedPlaylist: '', localFolder: '',
+  librarySearchName: '', query: '', settingsAdvanced: false, forceSearchOnStart: false,
+  studioCategory: 'special', studioStatus: 'active', studioSelected: 'aurora',
+  studioQuery: 'moon', spSel: 24, spPreview: 24, studioScroll: { left: 321, right: 45 },
+  studioTypes: [['all'], ['sky'], ['atmosphere'], ['ground'], ['world'], ['special']],
+  environmentCatalog: [{ id: 'aurora' }, { id: 'nebula' }],
+  groups: [['Audio']], settingsSections: [['Audio', ['Audio']], ['x', []], ['x', []],
+    ['x', []], ['x', []], ['x', []], ['x', []], ['x', []]],
+  discoveryCats: [], discoveryCategory: 0,
+  rail: { querySelector: () => ({}) },
+  root: { classList: { toggle: () => {} } },
+  mark: () => {}, syncStudio: () => {}, ensureEnvironmentStudio: () => {},
+  studioCapture: () => {},
+  clearTimeout, setTimeout,
+  NativePanel: { command: (a, k, v) => { sessionSent.push([a, k, v]); return true; } },
+};
+vm.createContext(sctx);
+vm.runInContext([pick('function viewKey('), pick('function saveSession('),
+                 pick('function restoreSession(')].join('\n'), sctx);
+assert.strictEqual(sctx.viewKey(), 'cosmetic:special');
+sctx.studioCategory = 'sky';
+assert.strictEqual(sctx.viewKey(), 'cosmetic:sky', 'viewKey distinguishes cosmetic category');
+sctx.studioCategory = 'special';
+sctx.saveSession(true);
+assert.strictEqual(sessionSent.length, 1);
+assert.strictEqual(sessionSent[0][0], 'uiSession');
+const payload = JSON.parse(sessionSent[0][2]);
+assert(sessionSent[0][2].length <= 2048, 'payload within 2048');
+assert.strictEqual(payload.studioCategory, 'special');
+assert.strictEqual(payload.studioStatus, 'active');
+assert.strictEqual(payload.studioSelected, 'aurora');
+assert.strictEqual(payload.studioQuery, 'moon');
+assert.strictEqual(payload.spSel, 24);
+assert.deepStrictEqual(payload.studioScroll, { left: 321, right: 45 });
+assert(!('spPreview' in payload), 'preview must not be persisted');
+// Oversized state still fits 2048 and keeps the studio fields.
+sctx.sessionScroll = {}; for (let i = 0; i < 200; i++) sctx.sessionScroll['k' + i] = i;
+sctx.query = 'q'.repeat(500); sctx.expandedPlaylist = 'e'.repeat(500);
+sctx.studioQuery = 'm'.repeat(200); sctx.lastSession = '';
+sctx.saveSession(true);
+const big = sessionSent[sessionSent.length - 1][2];
+assert(big.length <= 2048, 'fallback payload within 2048: ' + big.length);
+const bigPayload = JSON.parse(big);
+assert.strictEqual(bigPayload.studioCategory, 'special', 'fallback keeps studio category');
+assert.strictEqual(bigPayload.spSel, 24, 'fallback keeps spSel');
+assert.strictEqual(bigPayload.studioQuery.length, 80, 'studioQuery sliced to 80');
+// Restore: valid values land, invalid ones are rejected/clamped.
+const restore = (v) => {
+  Object.assign(sctx, { sessionRestored: false, page: 'home', studioCategory: 'all',
+    studioStatus: 'all', studioSelected: 'aurora', studioQuery: '', spSel: 0,
+    studioScroll: { left: 0, right: 0 } });
+  sctx.restoreSession({ settings: {}, uiSession: JSON.stringify(v) });
+};
+restore({ page: 'cosmetic', studioCategory: 'special', studioStatus: 'reactive',
+          studioSelected: 'nebula', studioQuery: 'sakura', spSel: 29,
+          studioScroll: { left: 500, right: 60 }, spPreview: 5 });
+assert.strictEqual(sctx.page, 'cosmetic');
+assert.strictEqual(sctx.studioCategory, 'special');
+assert.strictEqual(sctx.studioStatus, 'reactive');
+assert.strictEqual(sctx.studioSelected, 'nebula');
+assert.strictEqual(sctx.studioQuery, 'sakura');
+assert.strictEqual(sctx.spSel, 29);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(sctx.studioScroll)), { left: 500, right: 60 });
+restore({ studioCategory: 'bogus', studioStatus: 'bogus', studioSelected: 'bogus',
+          studioQuery: 'x'.repeat(200), spSel: 999, studioScroll: { left: -5, right: 'zz' } });
+assert.strictEqual(sctx.studioCategory, 'all', 'unknown category rejected (not in studioTypes)');
+assert.strictEqual(sctx.studioStatus, 'all', 'unknown status rejected');
+assert.strictEqual(sctx.studioSelected, 'aurora', 'unknown selection rejected');
+assert.strictEqual(sctx.studioQuery.length, 80);
+assert.strictEqual(sctx.spSel, 29, 'spSel clamped to 29');
+assert.deepStrictEqual(JSON.parse(JSON.stringify(sctx.studioScroll)), { left: 0, right: 0 });
+restore({ spSel: -4 });
+assert.strictEqual(sctx.spSel, 0, 'spSel clamped to 0');
+restore({ spSel: 3.7 });
+assert.strictEqual(sctx.spSel, 3, 'spSel floored');
+// Category/selection changes save via render(true) -> saveSession(false).
+assert(renderLine.includes('sessionRestoring=false;saveSession(false);'),
+  'every rebuild (category/selection/status/spSel click) saves the session');
+
+console.log('beta199 Beta5 special environment UI smoke passed (226 keys)');

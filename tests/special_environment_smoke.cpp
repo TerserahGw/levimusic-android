@@ -1,10 +1,15 @@
-// Aurelis Lyra 1.9.9 Beta3 "Domain" Special Environment smoke (standalone).
+// Aurelis Lyra 1.9.9 Beta5 "Pijakan" Special Environment smoke (standalone).
 // Beta2: world-locked/follow/orbit anchor, lyric+instrument protection,
 // alpha cap, Phase2 staging (intro/verse/chorus/bridge/outro), chorus
 // moment, special-to-special transition glide, 9 global settings.
 // Beta3: player-centred domain (floor/perimeter/sky/volume, gate/wave/
 // footsteps), model pass, 88% budget split hero 45/domain 35/particle 20
 // (264/792/1408/3168), and the 5 domain globals' render effect.
+// Beta5 "Pijakan": eye-offset auto-calibration (feet vs eye position
+// both land the domain floor at the feet, third person keeps the last
+// good offset), readable inner floor disc + stepping stones, uniform
+// SceneInfo::baseY contract for all 30 motifs, fast vertical follow
+// in every anchor mode, locked camera bearing.
 // Build: g++ -std=c++20 -Wall -Wextra -Werror -O2
 //   //   tests/special_environment_smoke.cpp -o /tmp/special_environment_smoke
 #include "../src/SpecialScenes.hpp"
@@ -438,6 +443,10 @@ int main() {
     AnchorState::Input in;
     in.index = index;
     in.player = player;
+    // Feet convention: first-person camera 1.62 above view.position,
+    // so the calibrated eye offset is ~0 and player == feet here.
+    in.camera = {player.x, player.y + kEyeHeight, player.z};
+    in.hasCamera = true;
     in.forward = fwd;
     in.dt = 0.1f;
     in.progress = 0.5f;
@@ -695,6 +704,164 @@ int main() {
         const SceneReport r = renderDomain(i, tier, maxed);
         assert(r.emitted >= 18 && r.domainQuads > 0);
       }
+  }
+
+
+  // ---- Beta5 "Pijakan": eye-offset calibration ---------------------------
+  {
+    // Unit: feet / eye / centre conventions all resolve to the feet.
+    EyeOffsetCalibrator feetCal, eyeCal, centreCal;
+    assert(feetCal.observe({0, 64, 0}, {0, 64 + kEyeHeight, 0}, 0.016f));
+    assert(std::abs(feetCal.offset) < 1e-4f && feetCal.calibrated);
+    assert(std::abs(feetCal.feet({0, 64, 0}).y - 64.f) < 1e-4f);
+    assert(eyeCal.observe({0, 64 + kEyeHeight, 0},
+                          {0, 64 + kEyeHeight, 0}, 0.016f));
+    assert(std::abs(eyeCal.offset - kEyeHeight) < 1e-4f);
+    assert(std::abs(eyeCal.feet({0, 64 + kEyeHeight, 0}).y - 64.f) < 1e-4f);
+    assert(centreCal.observe({0, 64.9f, 0}, {0, 64 + kEyeHeight, 0},
+                             0.016f));
+    assert(std::abs(centreCal.feet({0, 64.9f, 0}).y - 64.f) < 1e-3f);
+    // Clamp: camera below position / far above never leaves 0..1.62.
+    EyeOffsetCalibrator clampCal;
+    clampCal.observe({0, 64, 0}, {0, 63.5f, 0}, 0.016f);
+    assert(clampCal.offset == kEyeHeight);
+    EyeOffsetCalibrator clampCal2;
+    clampCal2.observe({0, 64, 0}, {0, 66.1f, 0}, 0.016f);
+    assert(clampCal2.offset == 0.f);
+    // Third person (camera blocks away) never calibrates and keeps
+    // the last good offset; uncalibrated default is the eye offset.
+    EyeOffsetCalibrator tpCal;
+    assert(tpCal.offset == kEyeHeight && !tpCal.calibrated);
+    assert(!tpCal.observe({0, 65.62f, 0}, {0, 67.f, -4.f}, 0.016f));
+    assert(tpCal.offset == kEyeHeight && !tpCal.calibrated);
+    assert(!eyeCal.observe({0, 65.62f, 0}, {3.f, 66.f, -3.f}, 0.016f));
+    assert(std::abs(eyeCal.offset - kEyeHeight) < 1e-4f);
+    // Smoothing: after the first snap, a convention change glides
+    // (tau 0.35) instead of snapping the floor.
+    const float before = eyeCal.offset;
+    assert(eyeCal.observe({0, 64, 0}, {0, 64 + kEyeHeight, 0}, 0.016f));
+    assert(eyeCal.offset < before && eyeCal.offset > 1.4f);
+    for (int i = 0; i < 200; ++i)
+      eyeCal.observe({0, 64, 0}, {0, 64 + kEyeHeight, 0}, 0.016f);
+    assert(eyeCal.offset < 0.01f);
+    // Instant (stateless) offset follows the same rules.
+    assert(std::abs(EyeOffsetCalibrator::instantOffset(
+                        {0, 64, 0}, {0, 64 + kEyeHeight, 0})) < 1e-4f);
+    assert(EyeOffsetCalibrator::instantOffset({0, 65.62f, 0},
+                                              {0, 67.f, -4.f}) ==
+           kEyeHeight);
+  }
+  {
+    // Anchor: feet-convention and eye-convention players standing on
+    // the same block (feet y=64) land the domain floor at y=64 in
+    // every anchor mode; vertical follow is fast in every mode and
+    // the bearing never follows the camera.
+    for (int mode = 0; mode < 3; ++mode) {
+      for (int convention = 0; convention < 2; ++convention) {
+        const float posY = convention ? 64.f + kEyeHeight : 64.f;
+        AnchorState a;
+        auto in = anchorInput(8, {10, posY, -5}, {0, 0, 1}, mode);
+        in.camera = {10, 64 + kEyeHeight, -5};  // first-person eye
+        AnchorState::Output out;
+        for (int i = 0; i < 30; ++i) out = a.update(in);
+        assert(std::abs(out.domainCenter.y - 64.f) < 0.02f);
+        assert(out.eyeCalibrated);
+        assert(std::abs(out.eyeOffset -
+                        (convention ? kEyeHeight : 0.f)) < 0.02f);
+        // Jump/fly +3 blocks: floor follows fast (tau 0.15) in all
+        // modes, camera now third-person (offset must be kept).
+        in.player.y += 3.f;
+        in.camera = {10, 64 + kEyeHeight + 3.f, -9.f};  // TP: ignored
+        in.forward = {1, 0, 0};  // camera turns 90 degrees
+        for (int i = 0; i < 30; ++i) out = a.update(in);
+        assert(std::abs(out.domainCenter.y - 67.f) < 0.05f);
+        assert(std::abs(out.eyeOffset -
+                        (convention ? kEyeHeight : 0.f)) < 0.02f);
+        if (mode != 2) {  // bearing locked: hero stays ahead in +z
+          assert(out.pos.z > out.domainCenter.z + 5.f);
+          assert(std::abs(out.fwd.x) < 0.05f && out.fwd.z > 0.95f);
+        }
+      }
+    }
+    // Stateless render: both conventions place the domain centre and
+    // the hero base on the same feet plane; footing quads present.
+    for (int convention = 0; convention < 2; ++convention) {
+      SceneParams p;
+      p.index = 23;  // Desert Road (Beta4 sank -0.32*scale)
+      p.tier = 2; p.time = 3.7f; p.beat = 0.8f; p.energy = 0.9f;
+      p.progress = 0.5f; p.settings = defaultSettings(23);
+      p.eye = {10, 64 + kEyeHeight, -5};
+      p.camera = p.eye; p.hasCamera = true;
+      p.anchor = {10, convention ? 64.f + kEyeHeight : 64.f, -5};
+      p.forward = {0, 0, 1};
+      const SceneReport r = renderScene(
+          p, [](const std::array<Vec, 4>&, Color,
+                const std::array<float, 4>&) {});
+      assert(std::abs(r.domainCenter.y - 64.f) < 0.02f);
+      assert(std::abs(r.heroBaseY - 64.f) < 0.05f);
+      assert(r.innerFloorQuads > 20 && r.steppingStoneQuads > 20);
+      assert(r.innerFloorQuads + r.steppingStoneQuads <= r.domainQuads);
+      assert(r.emitted <= r.budget);
+    }
+  }
+
+  // ---- Beta5: baseY contract, all 30 motifs ------------------------------
+  for (int i = 0; i < kCount; ++i) {
+    const SceneInfo& info = sceneInfo(i);
+    assert(info.baseY <= 0.f && info.baseY > -4.5f);
+    const float above = heroBaseAboveFloor(i);
+    if (heroGrounded(i))
+      assert(std::abs(above) < 0.01f);   // base exactly on the floor
+    else
+      assert(above > 1.f);               // sky heroes hover, never sink
+    // Rendered hero base lands on the domain floor (stateless, feet
+    // convention) at Low and Ultra for grounded motifs.
+    if (heroGrounded(i)) {
+      for (int tier : {0, 3}) {
+        SceneParams p;
+        p.index = i; p.tier = tier; p.time = 3.7f; p.beat = 0.8f;
+        p.energy = 0.9f; p.progress = 0.5f;
+        p.settings = defaultSettings(i);
+        p.eye = {0, kEyeHeight, 0}; p.camera = p.eye; p.hasCamera = true;
+        p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+        const SceneReport r = renderScene(
+            p, [](const std::array<Vec, 4>&, Color,
+                  const std::array<float, 4>&) {});
+        assert(std::abs(r.domainCenter.y) < 0.02f);
+        assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
+        assert(r.innerFloorQuads > 0 && r.steppingStoneQuads > 0);
+        assert(r.emitted <= lp::sceneQuadBudget(tier));
+        const lp::BudgetSplit split = lp::budgetSplit(r.budget);
+        assert(r.heroQuads <= split.hero + 2);
+        assert(r.domainQuads <= split.domain + 2);
+        assert(r.particleQuads <= split.particle + 2);
+      }
+    }
+  }
+  // Inner floor + stones present at every tier (stage + surround).
+  for (int i : {8, 13, 14, 18, 25}) {
+    int prevInner = 0;
+    for (int tier = 0; tier < 4; ++tier) {
+      SceneParams p;
+      p.index = i; p.tier = tier; p.time = 3.7f; p.beat = 0.8f;
+      p.energy = 0.9f; p.progress = 0.5f;
+      p.settings = defaultSettings(i);
+      p.eye = {0, kEyeHeight, 0}; p.camera = p.eye; p.hasCamera = true;
+      p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+      const SceneReport r = renderScene(
+          p, [](const std::array<Vec, 4>&, Color,
+                const std::array<float, 4>&) {});
+      assert(r.innerFloorQuads >= 20);
+      assert(r.steppingStoneQuads >= 12);
+      assert(r.innerFloorQuads >= prevInner - 4);
+      prevInner = r.innerFloorQuads;
+      if (tier == 3)
+        std::printf("beta5 scene %2d inner=%d stones=%d hero=%d "
+                    "domain=%d particle=%d total=%d/%d\n",
+                    i, r.innerFloorQuads, r.steppingStoneQuads,
+                    r.heroQuads, r.domainQuads, r.particleQuads,
+                    r.emitted, r.budget);
+    }
   }
 
   std::printf("special_environment_smoke: ALL PASS "
