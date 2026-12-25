@@ -220,6 +220,8 @@ lyra_camera::SpecialFraming currentSpecialFraming(uint64_t now,Vec focus){
  const auto& f=specialFocus;
  // A world-locked domain the player has left far behind (or a stale
  // world) must not steer the shot; Incursion hero sits 36-40m out.
+ // The collision point needs no own check: it is centre+55/+32, so
+ // the centre bound already keeps it within ~184m of the player.
  const auto far=[&](float x,float y,float z,float limit){
   const float dx=x-focus.x,dy=y-focus.y,dz=z-focus.z;
   return dx*dx+dy*dy+dz*dz>limit*limit;};
@@ -372,8 +374,12 @@ struct InputTest {
     bool proceduralShot=false;
 
     Vec lyricTarget{},lyricAim{},skyOffset{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f,lyricFlyby=0.f;uint64_t terrainChecked=0,lastTrackReady=0,seenTransportEpoch=0;bool terrainRestricted=false,waterReported=false;
-    // Beta7 special-scene framing, eased toward neutral when inactive.
+    // Beta7/Beta8 special-scene framing, eased toward neutral when
+    // inactive. Beta8 Incursion adds the eased azimuth lock/roll
+    // and the slow-drift phase (radians, wrapped to Tau).
     Vec specialAim{};float specialRadiusScale=1.f,specialHeightBias=0.f;
+    float specialAzimuthLock=0.f,specialRoll=0.f,specialDriftPhase=0.f;
+    float specialAzimuth=0.f;bool specialAzimuthValid=false;
     lyra_terrain::Result terrainSamples{};
     int shotSerial=0;
     bool shotFade=true;
@@ -451,7 +457,7 @@ void stopTest(const char* why){
 void leaveCinematic(const char* why,uint64_t now,bool fade=true){
     const bool wasActive=test.stage==1||test.stage==3;
     if(test.studio){test.studio=false;studioOwned=false;studioProofAt=0;if(studioState.load()!=4)studioState=studioWanted.load()?3:0;fade=false;}
-    drawnLyricVisibility=0;forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.skyOffset={};cosmosObservation=0;test.dolly=1.f;test.lyricFlyby=0.f;test.visualDirector={};test.adaptiveLook={};test.directorLook={};test.prebeat=0.f;test.corridorMotion={};test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
+    drawnLyricVisibility=0;forceThird=false;clearTrack();clearAngles();test.motion.reset();test.rhythm.reset();test.lead.reset();test.lastSafeCameraValid=false;test.proceduralShot=false;test.director.resetStory();test.terrainSamples={};test.terrainChecked=0;test.terrainRestricted=false;test.lyricTargetAt=0;test.aimAt=0;test.lyricAim={};test.musicFraming=0;test.skyOffset={};cosmosObservation=0;test.dolly=1.f;test.lyricFlyby=0.f;test.visualDirector={};test.adaptiveLook={};test.directorLook={};test.prebeat=0.f;test.corridorMotion={};test.specialAim={};test.specialRadiusScale=1.f;test.specialHeightBias=0.f;test.specialAzimuthLock=0.f;test.specialRoll=0.f;test.specialDriftPhase=0.f;test.specialAzimuthValid=false;test.anchorValid=false;test.expectedAt=0;test.idleValid=false;
     test.idleEvidence.reset();test.idleSince=now;test.start=0;test.phaseSince=now;
     test.stage=wasActive&&fade?4:0;
     // Give control back immediately; reveal gameplay after a short black cover.
@@ -508,12 +514,13 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
     if(decision.intelligent)log("Director plan phase=%d family=%d beat=%d lyric=%d phrase=%d audio=%d",int(decision.phase),decision.family,decision.timeline.beat,decision.timeline.lyric,decision.timeline.phrase,int(cue.audioValid));
     test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=lyra_cine::continuityDirection(test.motion.velocity.angle,(randomNext()&1)?1:-1,!entry&&cineProcedural.load()&&cineContinuity.load()&&test.motion.ready);
-    // Beta7 Incursion: start the shot opposite the centre->hero line
-    // so the player and the incursion hero share the frame. Same
-    // orbit envelope; motion continuity eases the transition.
+    // Beta8 Incursion: start behind the player facing the collision
+    // point (azimuth = collision bearing+pi, tight spread); the
+    // per-frame azimuth lock/drift in chooseInput holds it there.
+    // Same orbit envelope; motion continuity eases the transition.
     {const auto special=currentSpecialFraming(now,{test.player.pos.x,test.player.pos.y+1.25f,test.player.pos.z});
      if(special.active&&special.incursion)
-      test.sceneAzimuth=special.bearing+Tau*.5f+(randomUnit()-.5f)*1.0f;}
+      test.sceneAzimuth=special.azimuth+(randomUnit()-.5f)*.36f;}
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     test.proceduralShot=cineProcedural.load()!=0;
     if(test.proceduralShot){
@@ -704,7 +711,7 @@ void advanceTest(const Sample& s,uint64_t now){
         }
         const auto transport=transportEpoch.load();
         if(transport!=test.seenTransportEpoch){
-            test.seenTransportEpoch=transport;test.director.resetStory();test.rhythm.reset();test.lead.reset();test.lyricTargetAt=0;test.lyricVisibility=0.f;test.aimAt=0;test.lyricAim={};test.lyricFlyby=0.f;test.corridorMotion={};test.prebeat=0.f;test.adaptiveLook={};test.directorLook={};test.visualDirector={};test.specialAim={};test.specialRadiusScale=1.f;test.specialHeightBias=0.f;
+            test.seenTransportEpoch=transport;test.director.resetStory();test.rhythm.reset();test.lead.reset();test.lyricTargetAt=0;test.lyricVisibility=0.f;test.aimAt=0;test.lyricAim={};test.lyricFlyby=0.f;test.corridorMotion={};test.prebeat=0.f;test.adaptiveLook={};test.directorLook={};test.visualDirector={};test.specialAim={};test.specialRadiusScale=1.f;test.specialHeightBias=0.f;test.specialAzimuthLock=0.f;test.specialRoll=0.f;test.specialDriftPhase=0.f;test.specialAzimuthValid=false;
             test.phraseExtra=0;test.phraseChecked=true;
         }
         const auto newTrack=trackReady.load();
@@ -922,10 +929,12 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  else test.lyricFlyby=lyra_cine_smart::smooth(test.lyricFlyby,flybyWanted,dollyDt,85);
  const float flybyRadius=1.f-.07f*test.lyricFlyby;
  const float beatRadius=1.f-.018f*test.prebeat*adaptiveStrength*.01f*(adaptivePressure==1?.5f:1.f);
- // Beta7 Special Environment framing: chorus push-in, verse calm,
- // bridge wide/slow, Incursion hero-line aim. Eased (bridge slowest)
+ // Beta7/Beta8 Special Environment framing, eased (bridge slowest)
  // and applied BEFORE the existing radius/height clamps and the
- // 9.8m translation check below, so verified bounds are unchanged.
+ // 9.8m translation check below, so verified bounds are unchanged:
+ // azimuth blending preserves orbit radius exactly, heightBias is
+ // added pre-clamp, roll joins the existing +-0.085 clamp, and the
+ // aim offset only steers the normalised lookAt direction.
  // Inactive/stale/preview focus eases back to neutral. Letterbox,
  // input takeover and all entry/exit gates are untouched.
  {const auto special=directorReset?lyra_camera::SpecialFraming{}:currentSpecialFraming(now,focus);
@@ -934,8 +943,41 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
   test.specialHeightBias=lyra_cine_smart::smooth(test.specialHeightBias,special.active?special.heightBias:0.f,dollyDt,ease);
   test.specialAim={lyra_cine_smart::smooth(test.specialAim.x,special.active?special.aimX:0.f,dollyDt,ease),
                    lyra_cine_smart::smooth(test.specialAim.y,special.active?special.aimY:0.f,dollyDt,ease),
-                   lyra_cine_smart::smooth(test.specialAim.z,special.active?special.aimZ:0.f,dollyDt,ease)};}
+                   lyra_cine_smart::smooth(test.specialAim.z,special.active?special.aimZ:0.f,dollyDt,ease)};
+  // Aim magnitude guard: framing bounds it (<=0.6 ordinary, <=2.6
+  // Incursion) and componentwise easing between bounded vectors
+  // stays bounded; clamp anyway so no state can exceed 2.6.
+  {const float mag=std::sqrt(test.specialAim.x*test.specialAim.x+test.specialAim.y*test.specialAim.y+test.specialAim.z*test.specialAim.z);
+   if(mag>2.6f){const float k=2.6f/mag;test.specialAim.x*=k;test.specialAim.y*=k;test.specialAim.z*=k;}}
+  // Beta8 Incursion azimuth lock + slow drift + impact roll. In
+  // restricted terrain (cave/underwater) the lock mostly releases
+  // so the ordinary shot keeps working instead of pinning the
+  // camera into the wall behind the player.
+  const bool incursion=special.active&&special.incursion;
+  const float lockTarget=incursion?special.azimuthLock*(test.terrainRestricted?.35f:1.f):0.f;
+  test.specialAzimuthLock=lyra_cine_smart::smooth(test.specialAzimuthLock,lockTarget,dollyDt,ease);
+  test.specialRoll=lyra_cine_smart::smooth(test.specialRoll,incursion?special.roll:0.f,dollyDt,ease);
+  if(incursion){
+   test.specialDriftPhase=std::remainder(test.specialDriftPhase+special.driftRate*dollyDt*.001f,Tau);
+   const float target=special.azimuth+special.driftAmp*std::sin(test.specialDriftPhase);
+   if(!test.specialAzimuthValid){test.specialAzimuth=target;test.specialAzimuthValid=true;}
+   else test.specialAzimuth+=lyra_cine_smart::smooth(0.f,std::remainder(target-test.specialAzimuth,Tau),dollyDt,70);
+  }else if(test.specialAzimuthLock<.01f){test.specialDriftPhase=0.f;test.specialAzimuthValid=false;}}
  shot.x*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;shot.z*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;
+ // Behind-player azimuth: vector-blend the path direction toward
+ // the (drifting) collision azimuth at exactly the same radius.
+ // lock<1 leaves a gentle sway as the underlying path orbits;
+ // chorus lock .95 holds the player/collision line.
+ if(test.specialAzimuthLock>.001f&&test.specialAzimuthValid){
+  const float radius=std::hypot(shot.x,shot.z);
+  if(radius>.01f){
+   const float lock=std::clamp(test.specialAzimuthLock,0.f,.97f);
+   const float bx=(1.f-lock)*shot.x/radius+lock*std::sin(test.specialAzimuth);
+   const float bz=(1.f-lock)*shot.z/radius+lock*std::cos(test.specialAzimuth);
+   const float blend=std::hypot(bx,bz);
+   if(blend>.05f){shot.x=radius*bx/blend;shot.z=radius*bz/blend;}
+  }
+ }
  shot.y+=test.specialHeightBias;
  const auto corridorTarget=flybyWanted>0.f?lyra_cine_type::passage(shot.x,shot.z,test.lyricTarget.x-focus.x,test.lyricTarget.z-focus.z,test.lyricFlyby):lyra_cine_type::Passage{};
  const auto corridor=test.corridorMotion.update(corridorTarget,dollyDt,!flybyEnabled||directorReset||cameraPressure.load()>=2);
@@ -946,7 +988,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  if(composition!=1)shot.framing=std::clamp(shot.framing+test.rhythm.sway,-.5f,.5f);
  const auto compositionGains=lyra_cine::compositionGain(motionCue,test.proceduralShot&&cineAware.load()&&cineAdaptiveComposition.load()&&composition==0);
  shot.framing=std::clamp(shot.framing*compositionGains.framing*test.directorLook.framing+.06f*(flybyEnabled?test.lyricFlyby:0.f)*test.variation.side,-.5f,.5f);
- shot.roll=std::clamp(shot.roll+test.rhythm.roll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll*adaptive.roll*test.directorLook.roll;
+ shot.roll=std::clamp(shot.roll+test.rhythm.roll+test.specialRoll,-.085f,.085f)*(cineRoll.load()?cineRollStrength.load()*.01f:0.f)*compositionGains.roll*adaptive.roll*test.directorLook.roll;
  if(composition==0)shot.aimY=std::clamp(shot.aimY+test.directorLook.aim,-.25f,.30f);
         const auto stampUs=motionStamp;
         const bool hadMotion=test.motion.ready;

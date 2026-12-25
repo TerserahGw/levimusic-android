@@ -1,5 +1,5 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta5: low-poly quad-soup geometry for Special
+// Aurelis Lyra 1.9.9 Beta8: low-poly quad-soup geometry for Special
 // Environments. Deliberately decoupled from WorldLyrics3D.hpp (no circular
 // include): geometry is emitted through a callback with this module's own
 // Vec/Color types.
@@ -909,6 +909,195 @@ struct Builder {
     if (tier >= 1)
       contactShadow(t, {0, .03f, 0}, w * .78f, segmentsFor(tier, 10, 14, 18, 24),
                     alpha * .38f);
+  }
+
+  // ---- Beta8 planet primitive ------------------------------------------
+  // Per-cell coloured planet surface (or cloud shell when `clouds`).
+  // Continents/oceans come from seeded 3D value-noise fbm evaluated on
+  // the LOCAL unit direction, so spinning/tilting the Transform (yaw =
+  // spin, roll/pitch = pole tilt) carries the geography with it; two
+  // planets get separate rotation/poles from separate transforms/seeds.
+  // Terminator uses Builder::lightDir against the world normal; city
+  // lights speckle land on the night side; lava cracks glow on the
+  // hemisphere facing `impactDir` (world, toward the collision point)
+  // scaled by `impact` 0..1. Every cell is one quad/tri (segmented, so
+  // per-corner lyric protection in the caller stays fine-grained) and
+  // backfaces are culled, so emitted ~= segments*rings/2.
+  struct PlanetSpec {
+    Color ocean{.10f,.35f,.85f}, oceanDeep{.03f,.10f,.38f};
+    Color land{.20f,.65f,.35f}, landHi{.85f,.75f,.45f};
+    Color ice{.92f,.97f,1.f}, night{.04f,.05f,.12f};
+    Color city{1.f,.82f,.45f}, lava{1.f,.38f,.08f};
+    Color cloud{1.f,1.f,1.f};
+    float alpha = 1.f;
+    uint32_t seed = 1;
+    float seaLevel = 0.f;      // -1..1, higher = less land
+    float impact = 0.f;        // 0..1 lava-crack strength
+    Vec impactDir{0, 0, 1};    // world dir toward collision point
+    bool clouds = false;       // cloud shell: noise alpha, no surface
+    float cloudCover = 0.52f;  // noise threshold 0..1
+  };
+  static float planetNoise(Vec p, uint32_t seed) {
+    auto lat = [&](int x, int y, int z) {
+      uint32_t h = seed + uint32_t(x) * 374761393u +
+                         uint32_t(y) * 668265263u +
+                         uint32_t(z) * 2246822519u;
+      return hash01(h);
+    };
+    const int xi = int(std::floor(p.x)), yi = int(std::floor(p.y)),
+              zi = int(std::floor(p.z));
+    auto sm = [](float u) { return u * u * (3.f - 2.f * u); };
+    const float fx = sm(p.x - float(xi)), fy = sm(p.y - float(yi)),
+                fz = sm(p.z - float(zi));
+    float v = 0;
+    for (int dz = 0; dz <= 1; ++dz)
+      for (int dy = 0; dy <= 1; ++dy)
+        for (int dx = 0; dx <= 1; ++dx)
+          v += lat(xi + dx, yi + dy, zi + dz) *
+               (dx ? fx : 1.f - fx) * (dy ? fy : 1.f - fy) *
+               (dz ? fz : 1.f - fz);
+    return v;
+  }
+
+  static float planetFbm(Vec d, uint32_t seed, float freq) {
+    float v = 0, amp = .55f, f = freq;
+    for (int o = 0; o < 4; ++o) {
+      v += amp * planetNoise(d * f + Vec{float(seed % 17) * 3.1f,
+                                         float(seed % 29) * 1.7f,
+                                         float(seed % 13) * 2.3f},
+                             seed + uint32_t(o * 101));
+      amp *= .55f; f *= 2.13f;
+    }
+    return v;  // ~0..1.15, mean ~0.57
+  }
+  void planetSphere(const Transform& t, Vec center, float radius,
+                    int segments, int rings, const PlanetSpec& spec) {
+    segments = std::clamp(segments, 6, 72);
+    rings = std::clamp(rings, 4, 36);
+    const Vec impactDir = normalized(spec.impactDir, {0, 0, 1});
+    auto dirAt = [&](int seg, int ring) {
+      const float phi = kPi * float(ring) / float(rings);
+      const float th = kTau * float(seg) / float(segments);
+      const float sp = std::sin(phi);
+      return Vec{sp * std::cos(th), std::cos(phi), sp * std::sin(th)};
+    };
+    auto P = [&](int seg, int ring) {
+      const Vec d = dirAt(seg, ring);
+      return t.apply({center.x + radius * d.x, center.y + radius * d.y,
+                      center.z + radius * d.z});
+    };
+    for (int r = 0; r < rings; ++r)
+      for (int s = 0; s < segments; ++s) {
+        // Cell-centre local direction (geography) + world normal.
+        const float phi = kPi * (float(r) + .5f) / float(rings);
+        const float th = kTau * (float(s) + .5f) / float(segments);
+        const float sp = std::sin(phi);
+        const Vec d{sp * std::cos(th), std::cos(phi), sp * std::sin(th)};
+        const Vec n = t.applyDir(d);
+        const float shade = terminatorShade(dot(n, lightDir));
+        Color col; float a = spec.alpha;
+        if (spec.clouds) {
+          const float cov = planetFbm(d, spec.seed, 3.4f) +
+                            .18f * planetFbm(d, spec.seed + 7, 8.f);
+          const float u = std::clamp(
+              (cov - spec.cloudCover) / .30f, 0.f, 1.f);
+          if (u <= .02f) continue;
+          col = blendColor(spec.night, spec.cloud, .18f + .82f * shade);
+          // Impact-facing clouds catch lava light.
+          const float facing =
+              std::clamp(dot(n, impactDir), 0.f, 1.f);
+          col = blendColor(col, spec.lava,
+                           spec.impact * facing * facing * .45f);
+          a *= u * (.35f + .65f * shade + .35f * spec.impact * facing);
+        } else {
+          const float elev = planetFbm(d, spec.seed, 2.6f);
+          const float moist = planetFbm(d, spec.seed + 31, 4.2f);
+          const float sea = .57f + spec.seaLevel * .18f;
+          const bool isLand = elev > sea;
+          Color base;
+          if (isLand) {
+            const float hgt = std::clamp((elev - sea) / .30f, 0.f, 1.f);
+            base = blendColor(spec.land, spec.landHi,
+                              std::clamp(hgt * .8f + moist * .35f, 0.f, 1.f));
+          } else {
+            const float depth =
+                std::clamp((sea - elev) / .34f, 0.f, 1.f);
+            base = blendColor(spec.ocean, spec.oceanDeep, depth);
+          }
+          // Polar ice caps with a noisy edge (local poles).
+          const float iceU = std::clamp(
+              (std::abs(d.y) + (moist - .57f) * .22f - .78f) / .14f,
+              0.f, 1.f);
+          base = blendColor(base, spec.ice, iceU);
+          col = blendColor(spec.night, base, .10f + .90f * shade);
+          // City lights: land only, night side, sparse hash speckle.
+          if (isLand && iceU < .5f && shade < .45f) {
+            const float spark = hash01(spec.seed * 131u +
+                                       uint32_t(r * 977 + s * 57));
+            if (spark > .72f)
+              col = blendColor(col, spec.city,
+                               (1.f - shade / .45f) *
+                                   std::clamp((spark - .72f) * 3.f, 0.f, 1.f));
+          }
+          // Lava cracks facing the impact: thin fbm contour lines.
+          if (spec.impact > .01f) {
+            const float facing =
+                std::clamp(dot(n, impactDir), 0.f, 1.f);
+            if (facing > .25f) {
+              const float crackN = planetFbm(d, spec.seed + 77, 7.5f);
+              const float lineU = std::clamp(
+                  1.f - std::abs(crackN - .57f) / .045f, 0.f, 1.f);
+              const float glowU = std::clamp(
+                  1.f - std::abs(crackN - .57f) / .16f, 0.f, 1.f);
+              col = blendColor(col, scaleColor(spec.lava, .55f),
+                               spec.impact * facing * glowU * .55f);
+              col = blendColor(col, spec.lava,
+                               spec.impact * facing * facing * lineU);
+            }
+          }
+          a *= .92f + .08f * shade;
+        }
+        if (r == 0)
+          tri(P(s + 1, 1), P(s, 1), P(s, 0), col, a, true);
+        else if (r == rings - 1)
+          tri(P(s + 1, r), P(s, r), P(s, rings), col, a, true);
+        else
+          quad(P(s, r), P(s + 1, r), P(s + 1, r + 1), P(s, r + 1), col, a,
+               true);
+      }
+  }
+  // Segmented two-colour atmosphere rim around a planet silhouette:
+  // `bands` concentric strips facing the eye, colour split by which
+  // side of `splitAxis` each segment sits on (two universes tinting
+  // opposite limbs), alpha fading outward. One quad per segment/band.
+  void atmosphereRim(Vec center, float radius, int segments, int bands,
+                     Color colA, Color colB, Vec splitAxis, float alpha) {
+    segments = std::clamp(segments, 8, 96);
+    bands = std::clamp(bands, 1, 4);
+    const Vec view = normalized(center - eye, {0, 0, 1});
+    const Vec u = normalized(cross(view, Vec{0, 1, 0}), {1, 0, 0});
+    const Vec v = cross(u, view);
+    const Vec split = normalized(splitAxis, u);
+    for (int band = 0; band < bands; ++band) {
+      const float r0 = radius * (1.f + .035f * float(band));
+      const float r1 = radius * (1.f + .035f * float(band + 1) +
+                                 .05f * float(band));
+      const float a0 = alpha * (1.f - .55f * float(band) / float(bands));
+      const float a1 = alpha * (1.f - .55f * float(band + 1) /
+                                        float(bands)) * .35f;
+      for (int i = 0; i < segments; ++i) {
+        const float t0 = kTau * float(i) / float(segments);
+        const float t1 = kTau * float(i + 1) / float(segments);
+        auto Pt = [&](float th, float rr) {
+          return center + (u * std::cos(th) + v * std::sin(th)) * rr;
+        };
+        const Vec mid = u * std::cos((t0 + t1) * .5f) +
+                        v * std::sin((t0 + t1) * .5f);
+        const Color col = dot(mid, split) < 0.f ? colA : colB;
+        quadAlpha(Pt(t0, r0), Pt(t1, r0), Pt(t1, r1), Pt(t0, r1), col,
+                  {a0, a0, a1, a1}, true, true);
+      }
+    }
   }
 
   static float hash01(uint32_t x) {

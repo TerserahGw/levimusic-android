@@ -333,6 +333,12 @@ inline std::atomic<bool> specialDiagIncursionUltraLocked{false};
 inline std::atomic<float> specialDiagEffRadiusM{0.f},
     specialDiagEffHeroM{0.f};
 inline std::atomic<int> specialDiagBudget{0};
+// Beta8 Incursion sky-event diagnostics.
+inline std::atomic<bool> specialDiagSkyEvent{false};
+inline std::atomic<float> specialDiagPlanetRadius{0.f},
+    specialDiagPlanetSeparation{0.f},specialDiagImpact{0.f};
+inline std::atomic<int> specialDiagPlanetQuads{0},specialDiagSkyQuads{0},
+    specialDiagImpactQuads{0},specialDiagSurroundingsQuads{0};
 inline const char* specialMaterialName(int i){
  static constexpr const char* names[]={"name_tag_depth_tested",
   "name_tag_depth_tested_with_backface","selection_box"};
@@ -399,6 +405,8 @@ struct SpecialSnapshot{
  float compSpread=0.f,compBackShare=0.f,compFocus=0.f;
  bool incursionUltraLocked=false;
  float effRadiusM=0.f,effHeroM=0.f;int budget=0;
+ bool skyEvent=false;float planetRadius=0.f,planetSeparation=0.f,impact=0.f;
+ int planetQuads=0,skyQuads=0,impactQuads=0,surroundingsQuads=0;
  std::string envName,song,artist,material;
 };
 inline SpecialSnapshot specialSnapshot(){
@@ -440,6 +448,14 @@ inline SpecialSnapshot specialSnapshot(){
  out.effRadiusM=specialDiagEffRadiusM.load();
  out.effHeroM=specialDiagEffHeroM.load();
  out.budget=specialDiagBudget.load();
+ out.skyEvent=specialDiagSkyEvent.load();
+ out.planetRadius=specialDiagPlanetRadius.load();
+ out.planetSeparation=specialDiagPlanetSeparation.load();
+ out.impact=specialDiagImpact.load();
+ out.planetQuads=specialDiagPlanetQuads.load();
+ out.skyQuads=specialDiagSkyQuads.load();
+ out.impactQuads=specialDiagImpactQuads.load();
+ out.surroundingsQuads=specialDiagSurroundingsQuads.load();
  return out;
 }
 inline std::vector<lyra_special::ToastEvent> specialTakeToasts(){
@@ -2190,6 +2206,14 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     specialDiagEffRadiusM=diagReport.domainRadius;
     specialDiagEffHeroM=diagReport.playerDistance;
     specialDiagBudget=shownBudget+leavingBudget;
+    specialDiagSkyEvent=diagReport.skyEvent;
+    specialDiagPlanetRadius=diagReport.planetRadius;
+    specialDiagPlanetSeparation=diagReport.planetSeparation;
+    specialDiagImpact=diagReport.impact;
+    specialDiagPlanetQuads=diagReport.planetQuads;
+    specialDiagSkyQuads=diagReport.skyQuads;
+    specialDiagImpactQuads=diagReport.impactQuads;
+    specialDiagSurroundingsQuads=diagReport.surroundingsQuads;
     if(shownRendered&&!preview){
      lyra_camera::SpecialFocus focus;
      focus.active=true;focus.incursion=incShown;focus.index=ctrl.shown;
@@ -2205,6 +2229,28 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      focus.heroDistance=shownReport.playerDistance;
      focus.domainRadius=shownReport.domainRadius;
      focus.chorus=shownReport.chorus;
+     // Beta8 Incursion AFK: frame the planet-collision point in the
+     // sky ahead of the player (bearing dir*46 + up 27, ~30 degree
+     // elevation); other scenes keep the hero point. impact feeds
+     // chorus push-in/roll: sustained phase base + chorus-entry
+     // pulse (shownReport.chorus decays after entry) + beat, with
+     // a late-song lift during chorus. spProgress/f.beat are the
+     // same signals the scene itself is rendered with above.
+     if(incShown){
+      focus.collisionX=focus.centerX+std::sin(focus.bearing)*46.f;
+      focus.collisionY=focus.centerY+27.f;
+      focus.collisionZ=focus.centerZ+std::cos(focus.bearing)*46.f;
+      const float phaseBase=focus.phase==2?.55f:focus.phase==1?.18f:
+          focus.phase==3?.12f:focus.phase==4?.05f:.08f;
+      focus.impact=std::clamp(std::max(shownReport.impact,phaseBase)+shownReport.chorus*.45f+
+          std::clamp(f.beat,0.f,1.f)*.15f+
+          (focus.phase==2?std::clamp(spProgress,0.f,1.f)*.10f:0.f),
+          0.f,1.f);
+     }else{
+      focus.collisionX=focus.heroX;focus.collisionY=focus.heroY;
+      focus.collisionZ=focus.heroZ;
+      focus.impact=std::clamp(shownReport.chorus,0.f,1.f);
+     }
      lyra_camera::publishSpecialFocus(focus);
     }else lyra_camera::publishSpecialFocus({});
    }

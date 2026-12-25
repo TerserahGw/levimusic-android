@@ -1,13 +1,14 @@
-// Aurelis Lyra 1.9.9 Beta7 "Incursion" Special Environment smoke.
-// Beta7: song 31 The End Of The World / Sienna Spiro -> Incursion
-// (generic title, artist required, "(From Avengers: ...)" variant),
-// master off blocks preview too, and Incursion always renders
-// Ultra-massive (tier 3, budget 3600, domain R~72 chorus, hero
-// 36-40 blocks at ~2.2x scale) regardless of caller tier/preview,
-// with stored distance/size ignored, cover colour excluded,
-// festivity/density floored, compact cave/underwater caps, and
-// distinct intro/verse/chorus/bridge/outro staging. Other scenes'
-// budgets are unchanged.
+// Aurelis Lyra 1.9.9 Beta8 "Incursion Sky Event" smoke.
+// Beta8: Incursion (song 31, The End Of The World / Sienna Spiro)
+// is a sky event (Placement::SkyEvent), not a ground domain: two
+// planets (planetRadius 18-26) whose planetSeparation decreases
+// with progress, impact peaking at chorus/preview, planetQuads
+// the large share of a <=3600 budget on every tier, and the domain
+// inner floor / stepping stones / composition bypassed (zero).
+// Cave/underwater is a compact scaled sky event. Stored
+// distance/size ignored, cover colour excluded, master off blocks
+// preview too. Other scenes' domain/budgets are unchanged.
+// Beta7 added the pairing + Ultra lock this builds on.
 // Beta5 "Pijakan" Special Environment smoke (standalone).
 // Beta2: world-locked/follow/orbit anchor, lyric+instrument protection,
 // alpha cap, Phase2 staging (intro/verse/chorus/bridge/outro), chorus
@@ -70,10 +71,23 @@ static int emittedQuads(int index, int tier, Variant variant = Variant::Normal,
   assert(r.emitted == count);
   assert(r.emitted <= r.budget);
   if (isIncursion(index)) {
-    // Always full Ultra cap, whatever tier the caller asked for.
-    assert(r.budget == kIncursionBudget && r.qualityTier == 3);
+    // Always full Ultra cap, whatever tier the caller asked for,
+    // and always a sky event bypassing the ground domain.
+    assert(r.budget == kIncursionBudget && r.budget <= 3600);
+    assert(r.qualityTier == 3);
     assert(r.incursion && r.motif == Motif::Incursion);
+    assert(r.skyEvent && sceneInfo(index).placement ==
+                             Placement::SkyEvent);
+    assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0);
+    assert(r.compositionQuads == 0);
+    if (fade > 0.f) assert(r.planetQuads > 0 && r.planetSeparation > 0.f);
+    assert(r.impact >= 0.f && r.impact <= 1.f);
+    if (variant == Variant::Normal)
+      assert(r.planetRadius >= 18.f && r.planetRadius <= 26.f);
+    else  // compact scaled cave/underwater planets
+      assert(r.planetRadius > 0.f && r.planetRadius <= 26.f);
   } else {
+    assert(!r.skyEvent && r.planetQuads == 0);
     assert(r.budget == lp::sceneQuadBudget(tier));  // 88% of ambient cap
     assert(r.budget == lp::quadCap(tier) * 88 / 100);
     static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
@@ -703,7 +717,7 @@ int main() {
       // Split hero/domain/particle 40/40/20 (Low 30/50/20), Beta6.
       assert(r.heroQuads >= 0 && r.domainQuads >= 0 && r.particleQuads >= 0);
       assert(r.heroQuads + r.domainQuads + r.particleQuads <= r.budget);
-      if (g.domain) {
+      if (g.domain && !isIncursion(index)) {
         const lp::BudgetSplit sp = lp::budgetSplit(r.budget);
         assert(r.heroQuads <= sp.hero + 2);
         assert(r.domainQuads <= sp.domain + 2);
@@ -767,7 +781,12 @@ int main() {
     for (int i = 0; i < kCount; ++i)
       for (int tier = 0; tier < 4; ++tier) {
         const SceneReport r = renderDomain(i, tier, maxed);
-        assert(r.emitted >= 18 && r.domainQuads > 0);
+        assert(r.emitted >= 18);
+        if (isIncursion(i))  // sky event: no domain dressing at all
+          assert(r.skyEvent && r.innerFloorQuads == 0 &&
+                 r.steppingStoneQuads == 0 && r.compositionQuads == 0);
+        else
+          assert(r.domainQuads > 0);
       }
   }
 
@@ -892,15 +911,22 @@ int main() {
         const SceneReport r = renderScene(
             p, [](const std::array<Vec, 4>&, Color,
                   const std::array<float, 4>&) {});
-        assert(std::abs(r.domainCenter.y) < 0.02f);
-        assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
-        assert(r.innerFloorQuads > 0 && r.steppingStoneQuads > 0);
+        if (isIncursion(i)) {
+          assert(r.skyEvent && r.innerFloorQuads == 0 &&
+                 r.steppingStoneQuads == 0);
+        } else {
+          assert(std::abs(r.domainCenter.y) < 0.02f);
+          assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
+          assert(r.innerFloorQuads > 0 && r.steppingStoneQuads > 0);
+        }
         assert(r.emitted <= (isIncursion(i) ? kIncursionBudget
                                             : lp::sceneQuadBudget(tier)));
-        const lp::BudgetSplit split = lp::budgetSplit(r.budget);
-        assert(r.heroQuads <= split.hero + 2);
-        assert(r.domainQuads <= split.domain + 2);
-        assert(r.particleQuads <= split.particle + 2);
+        if (!isIncursion(i)) {
+          const lp::BudgetSplit split = lp::budgetSplit(r.budget);
+          assert(r.heroQuads <= split.hero + 2);
+          assert(r.domainQuads <= split.domain + 2);
+          assert(r.particleQuads <= split.particle + 2);
+        }
       }
     }
   }
@@ -1004,6 +1030,12 @@ int main() {
     for (int i = 0; i < kCount; ++i) {
       for (int tier = 0; tier < 4; ++tier) {
         const SceneReport r = renderB6(i, tier, untouched);
+        if (isIncursion(i)) {  // Beta8 sky event bypasses composition
+          assert(r.skyEvent && r.compositionQuads == 0 &&
+                 r.compositionClusters == 0 &&
+                 r.innerFloorQuads == 0 && r.steppingStoneQuads == 0);
+          continue;
+        }
         assert(r.compositionClusters >= 4);
         for (int q = 0; q < 4; ++q)
           assert(r.compositionQuadrants[size_t(q)] > 0);
@@ -1033,7 +1065,7 @@ int main() {
   }
 
 
-  // ---- Beta7: Incursion always Ultra-massive ------------------------------
+  // ---- Beta8: Incursion sky event, two planets ---------------------------
   {
     auto renderInc = [](int tier, Variant variant = Variant::Normal,
                         float progress = 0.5f, float energy = 0.9f,
@@ -1062,68 +1094,78 @@ int main() {
           });
       if (sumOut) *sumOut = sum;
       assert(r.incursion && r.motif == Motif::Incursion);
+      assert(r.skyEvent);  // Beta8: sky event, never a ground domain
+      assert(sceneInfo(kIncursionIndex).placement ==
+             Placement::SkyEvent);
+      assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0);
+      assert(r.compositionQuads == 0 && r.compositionClusters == 0);
       assert(r.qualityTier == 3);  // effective tier, any caller tier
-      assert(r.emitted <= r.budget);
+      assert(r.budget <= 3600 && r.emitted <= r.budget);
+      assert(r.planetQuads > 0 && r.skyQuads >= 0 &&
+             r.impactQuads >= 0 && r.surroundingsQuads >= 0);
+      assert(r.planetQuads + r.skyQuads + r.impactQuads +
+                 r.surroundingsQuads <=
+             r.budget);
+      assert(r.planetSeparation > 0.f);
+      assert(r.impact >= 0.f && r.impact <= 1.f);
       return r;
     };
-    // Tier 0 caller (and preview) still gets the full Ultra scene:
-    // budget 3600 (not 3168), emitted above the old Ultra budget,
-    // domain R~72 at chorus, hero 36-40 blocks, ~2.2x hero scale.
+    // Every caller tier gets the same locked sky event: budget 3600,
+    // planet radius 18-26, planets the large share of the quads.
     for (int tier = 0; tier < 4; ++tier) {
       const SceneReport r = renderInc(tier);
-      assert(r.budget == 3600 && r.emitted > 3168 && r.emitted <= 3600);
-      assert(r.domainRadius > 68.f && r.domainRadius < 76.f);
-      assert(r.playerDistance >= 36.f && r.playerDistance <= 40.f);
-      assert(r.heroScale / sceneInfo(30).scale > 2.0f);
-      assert(r.heroScale / sceneInfo(30).scale < 2.9f);
-      assert(r.effectiveDomainRadiusPct == kIncursionLockedPct);
-      assert(r.effectiveHeroDistancePct == kIncursionLockedPct);
+      assert(r.budget == 3600 && r.emitted > 2000 && r.emitted <= 3600);
+      assert(r.planetRadius >= 18.f && r.planetRadius <= 26.f);
+      assert(r.planetQuads * 20 >= r.emitted * 7);  // >=35% planets
+      assert(r.planetQuads > r.skyQuads &&
+             r.planetQuads > r.impactQuads &&
+             r.planetQuads > r.surroundingsQuads);
       assert(r.phase == Phase2::Chorus);
-      assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
       // Lyric-protection alpha cap preserved (0.82 * intensity).
       assert(std::abs(r.sceneAlpha -
                       0.82f * float(defaultSettings(30).intensity) /
                           100.f) < 1e-4f);
     }
+    // Preview shows the collision at peak impact, full-size planets.
+    const SceneReport chorus = renderInc(0, Variant::Normal, 0.5f, 0.9f);
     const SceneReport preview = renderInc(0, Variant::Normal, 0.5f, 0.9f,
                                           {}, nullptr, -1, true);
-    assert(preview.budget == 3600 && preview.emitted > 3168);
-    assert(preview.domainRadius > 68.f);
+    assert(preview.budget == 3600 && preview.skyEvent);
+    assert(preview.planetRadius >= 18.f && preview.planetRadius <= 26.f);
+    assert(preview.impact >= chorus.impact - 1e-4f);
+    assert(preview.planetQuads > 0);
     // Crossfade budgetOverride respected, capped at 3600.
     const SceneReport half = renderInc(0, Variant::Normal, 0.5f, 0.9f,
                                        {}, nullptr, 1800);
     assert(half.budget == 1800 && half.emitted <= 1800 &&
-           half.emitted > 1000 && half.qualityTier == 3);
+           half.emitted > 500 && half.qualityTier == 3 &&
+           half.planetQuads > 0);
     assert(renderInc(0, Variant::Normal, 0.5f, 0.9f, {}, nullptr, 9999)
                .budget == 3600);
-    // Stored distance/size ignored (not mutated), festivity/density
-    // floored: tiny stored values still render massive, not thin.
+    // Stored distance/size ignored (not mutated): planet geometry is
+    // identical with tiny stored values, never thin/domain-scaled.
     GlobalSettings tiny;
     tiny.domainRadius = 50; tiny.heroDistance = 50; tiny.festivity = 0;
     EnvSettings shrunk = defaultSettings(30);
     shrunk.size = 25; shrunk.distance = 50; shrunk.particleDensity = 0;
     const SceneReport locked = renderInc(0, Variant::Normal, 0.5f, 0.9f,
                                          tiny, &shrunk);
-    assert(locked.domainRadius > 68.f && locked.emitted > 3168);
-    assert(locked.playerDistance >= 36.f && locked.playerDistance <= 40.f);
-    assert(locked.heroScale / sceneInfo(30).scale > 2.0f);
+    assert(std::abs(locked.planetRadius - chorus.planetRadius) < 1e-4f);
+    assert(std::abs(locked.planetSeparation -
+                    chorus.planetSeparation) < 1e-4f);
+    assert(std::abs(locked.impact - chorus.impact) < 1e-4f);
+    assert(locked.emitted > 2000);
     assert(tiny.domainRadius == 50 && tiny.heroDistance == 50 &&
            tiny.festivity == 0);
     assert(shrunk.size == 25 && shrunk.distance == 50 &&
            shrunk.particleDensity == 0);
-    // heroOffset / anchor desired hero agree, stored distance ignored.
-    const Vec off = heroOffset(30, Variant::Normal, 2.8f, 50, 50);
-    assert(off.z >= 36.f && off.z <= 40.f && off.x == 0.f);
-    assert(heroOffset(30, Variant::Normal, 2.8f, 200, 300).z == off.z);
-    {
-      AnchorState a;
-      auto in = anchorInput(30, {0, 0, 0}, {0, 0, 1}, 0);
-      in.envDistancePct = 50;
-      in.global.heroDistance = 50;
-      in.global.domainRadius = 50;
-      const auto out = a.update(in);
-      assert(out.playerDistance >= 36.f && out.playerDistance <= 41.f);
-    }
+    // Domain toggle/radius globals cannot resurrect a ground domain.
+    GlobalSettings domOff;
+    domOff.domain = 0; domOff.domainRadius = 300;
+    const SceneReport noDom = renderInc(0, Variant::Normal, 0.5f, 0.9f,
+                                        domOff);
+    assert(noDom.skyEvent && noDom.innerFloorQuads == 0 &&
+           noDom.steppingStoneQuads == 0 && noDom.compositionQuads == 0);
     // Cover colour excluded: identical render with/without cover.
     double sumPlain = 0, sumCover = 0;
     renderInc(0, Variant::Normal, 0.5f, 0.9f, {}, nullptr, -1, false,
@@ -1137,41 +1179,47 @@ int main() {
     assert(std::abs(renderInc(0, Variant::Normal, 0.5f, 0.9f, {}, &half2)
                         .sceneAlpha -
                     0.41f) < 1e-4f);
-    // Compact cave/underwater: Ultra tier/budget, compact caps.
+    // Compact cave/underwater: same tier/budget, scaled-down planets.
     const SceneReport normal = renderInc(0);
     for (Variant v : {Variant::Cave, Variant::Underwater}) {
       const SceneReport r = renderInc(0, v);
-      assert(r.budget == 3600 && r.qualityTier == 3);
-      assert(r.emitted > 2500 && r.emitted <= 3600);
-      assert(r.domainRadius <= 6.8f);
-      assert(r.playerDistance < 10.f);
-      assert(r.heroScale < normal.heroScale * 0.35f);
-      assert(heroOffset(30, v, 2.8f, 200, 300).z <= 6.5f);
+      assert(r.budget == 3600 && r.qualityTier == 3 && r.skyEvent);
+      assert(r.emitted <= 3600 && r.planetQuads > 0);
+      assert(r.planetRadius > 0.f &&
+             r.planetRadius < normal.planetRadius);
+      assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0 &&
+             r.compositionQuads == 0);
     }
-    // Distinct phases: radius and emitted grow intro -> chorus,
-    // bridge sits between verse and chorus, outro recedes.
+    // Approach: separation strictly decreases with song progress.
     const SceneReport intro = renderInc(0, Variant::Normal, 0.02f, 0.2f);
     const SceneReport verse = renderInc(0, Variant::Normal, 0.25f, 0.3f);
-    const SceneReport chorus = renderInc(0, Variant::Normal, 0.5f, 0.9f);
     const SceneReport bridge = renderInc(0, Variant::Normal, 0.64f, 0.4f);
     const SceneReport outro = renderInc(0, Variant::Normal, 0.95f, 0.9f);
     assert(intro.phase == Phase2::Intro && verse.phase == Phase2::Verse);
     assert(chorus.phase == Phase2::Chorus);
     assert(bridge.phase == Phase2::Bridge && outro.phase == Phase2::Outro);
-    assert(intro.domainRadius < outro.domainRadius);
-    assert(outro.domainRadius < verse.domainRadius);
-    assert(verse.domainRadius < bridge.domainRadius);
-    assert(bridge.domainRadius < chorus.domainRadius);
-    assert(chorus.emitted > intro.emitted);
-    assert(chorus.heroScale > intro.heroScale);
-    for (const SceneReport* r : {&intro, &verse, &chorus, &bridge, &outro})
-      assert(r->playerDistance >= 36.f && r->playerDistance <= 40.f);
-    std::printf("beta7 incursion R intro/verse/chorus/bridge/outro = "
-                "%.1f/%.1f/%.1f/%.1f/%.1f emitted chorus=%d/%d\n",
-                intro.domainRadius, verse.domainRadius, chorus.domainRadius,
-                bridge.domainRadius, outro.domainRadius, chorus.emitted,
+    assert(intro.planetSeparation > verse.planetSeparation);
+    assert(verse.planetSeparation > chorus.planetSeparation);
+    assert(chorus.planetSeparation > bridge.planetSeparation);
+    assert(bridge.planetSeparation > outro.planetSeparation);
+    for (const SceneReport* r :
+         {&intro, &verse, &chorus, &bridge, &outro})
+      assert(r->planetRadius >= 18.f && r->planetRadius <= 26.f);
+    // Impact peaks at chorus (preview asserted above), not intro/outro.
+    assert(chorus.impact > intro.impact);
+    assert(chorus.impact > verse.impact);
+    assert(chorus.impact >= bridge.impact - 1e-4f);
+    assert(chorus.impact > outro.impact);
+    assert(chorus.impactQuads > 0);
+    std::printf("beta8 incursion sky planetR=%.1f sep "
+                "intro/verse/chorus/bridge/outro = %.1f/%.1f/%.1f/%.1f/"
+                "%.1f impact chorus=%.2f planetQuads=%d emitted=%d/%d\n",
+                chorus.planetRadius, intro.planetSeparation,
+                verse.planetSeparation, chorus.planetSeparation,
+                bridge.planetSeparation, outro.planetSeparation,
+                chorus.impact, chorus.planetQuads, chorus.emitted,
                 chorus.budget);
-    // Other scenes unchanged: tier/budget still follow the caller.
+    // Other scenes unchanged: tier/budget/domain still follow caller.
     assert(emittedQuads(8, 0) <= 264 && emittedQuads(29, 0) <= 264);
     assert(emittedQuads(8, 3) <= 3168);
     // Fade 0 still emits nothing for Incursion.

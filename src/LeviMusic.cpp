@@ -3808,6 +3808,14 @@ public:
                  ",\"effRadius\":"+diagFloat(sp.effRadiusM)+
                  ",\"effHero\":"+diagFloat(sp.effHeroM)+
                  ",\"budget\":"+std::to_string(sp.budget)+
+                 ",\"skyEvent\":"+std::string(boolean(sp.skyEvent))+
+                 ",\"planetRadius\":"+diagFloat(sp.planetRadius)+
+                 ",\"planetSeparation\":"+diagFloat(sp.planetSeparation)+
+                 ",\"impact\":"+diagFloat(sp.impact)+
+                 ",\"planetQuads\":"+std::to_string(sp.planetQuads)+
+                 ",\"skyQuads\":"+std::to_string(sp.skyQuads)+
+                 ",\"impactQuads\":"+std::to_string(sp.impactQuads)+
+                 ",\"surroundingsQuads\":"+std::to_string(sp.surroundingsQuads)+
                  ",\"effDomainRadius\":"+std::to_string(sp.effDomainPct)+
                  ",\"effHeroDistance\":"+std::to_string(sp.effHeroPct)+
                  ",\"compClusters\":"+std::to_string(sp.compClusters)+

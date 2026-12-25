@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-Beta7-arm64-v8a.levipack": "Beta7 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-Beta8-arm64-v8a.levipack": "Beta8 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Beta7 Incursion Ultra: one global Special Environment on/off switch in the Cosmetic Studio category header (off stops every scene including preview, with a toast). New 31st pairing: The End Of The World by Sienna Spiro gets Incursion, two colliding universes split by a segmented crack, and it is locked to a massive Ultra profile on every quality tier (domain radius about 72 blocks at chorus, hero 36-40 blocks, full 3600-quad budget; stored radius/distance/size values are ignored for this song only and never overwritten; cave/underwater keeps compact scale). Cinematic AFK frames a shown Special Environment specially, focusing the incursion line with phase-aware push-in inside the existing verified camera bounds and letterbox. WebUI budget raised 304000 -> 308000. See docs/1.9.9-BETA7.md."
+  "changelog": "1.9.9 Beta8 Incursion Sky Event: The End Of The World by Sienna Spiro no longer renders as a ground domain. Two planets (radius about 18-26 blocks) hang in the sky and their separation decreases as the song progresses, with impact peaking at chorus (and in studio preview); the domain inner floor, stepping stones and composition spread are bypassed for this song only, within the same <=3600-quad budget on every quality tier. Cinematic AFK frames the collision point with a look-up/roll shot inside the existing verified camera bounds and letterbox. Cave/underwater keeps a compact scaled sky event. This is a rendered overlay in the sky, not a change to the real Minecraft sky or fog. WebUI budget stays 308000. See docs/1.9.9-BETA8.md."
 }
