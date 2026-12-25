@@ -1,16 +1,15 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta6 (BETA_ITERATION=6, display 1.9.9-Beta6,
-# versionCode stays 10909): Komposisi — Special Environment
-# composition spread with hero focus; domain-radius/hero-distance defaults per tier ( Low 100 / Medium 150 /
-# High 200 / Ultra 250, step 50, max 300, user-set value wins),
-# on top of Beta5 eye-offset calibration, footing/baseY, and
-# Cosmetic Studio no-reload + session persistence.
+# Current iteration: Beta7 (BETA_ITERATION=7, display 1.9.9-Beta7,
+# versionCode stays 10909): Incursion Ultra — global Special
+# Environment toggle in category header, 31st pairing The End Of The
+# World/Sienna Spiro locked massive Ultra (radius ~72, hero 36-40,
+# budget 3600), special Cinematic AFK framing.
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. Webui budget
-# guard below stays 304000 (292000 -> 302000 Beta1; 302000 -> 304000
-# Beta5 menu fixes, actual 303986; no Beta6 raise), matching
-# tests/SettingsSliderSmoke.js (tests must be raised together). Beta6
-# guards run below: tests/beta199_special_smoke.py (metadata Beta6, no
+# guard below raised 304000 -> 308000 in Beta7 (actual 304643;
+# 292000 -> 302000 Beta1; 302000 -> 304000 Beta5), matching
+# tests/SettingsSliderSmoke.js (tests must be raised together). Beta7
+# guards run below: tests/beta199_special_smoke.py (metadata Beta7, no
 # backplate in WorldLyrics3D, floor/vertical-follow constants,
 # radius/crowd ladders increasing per tier, 88% budget arithmetic),
 # tests/beta199_special_ui_smoke.js, tests/special_environment_smoke.cpp
@@ -81,6 +80,7 @@ jobs:
           python3 tests/beta199_special_smoke.py
           node tests/beta199_special_ui_smoke.js
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/special_environment_smoke.cpp -o /tmp/lyra-special-env && /tmp/lyra-special-env
+          g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/cinematic_special_focus_smoke.cpp -o /tmp/lyra-cine-special && /tmp/lyra-cine-special
           node tests/beta15_ui_smoke.js
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/context_mix_smoke.cpp -o /tmp/lyra-context-mix && /tmp/lyra-context-mix
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/moments_smoke.cpp -o /tmp/lyra-moments && /tmp/lyra-moments
@@ -382,7 +382,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 304000, f"Modern UI size {html_bytes} exceeds 304000-byte budget"
+          assert html_bytes < 308000, f"Modern UI size {html_bytes} exceeds 308000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
