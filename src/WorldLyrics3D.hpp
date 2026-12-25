@@ -4777,11 +4777,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     size_t count=0;
     int currentPart=-1;
     const int typography=lyricTypography.load();
-    // Beta2: while a special scene is shown, lyric outline/backplate get
-    // stronger (dark outline against bright luxury scenes). Minimal HUD
-    // is a separate pass and untouched (no glow added there).
+    // Beta4: no flat lyric backplate (Beta2's per-panel plate read as
+    // nested boxes) and no special outline boost. Readability against
+    // special scenes comes from protectSpecial dimming/clearance in the
+    // scene pass plus the normal user outline. Minimal HUD is a separate
+    // pass and untouched (no glow added there).
     const bool specialShown=specialRenderWanted.load();
-    const float outlineStrength=std::min(1.3f,float(lyricOutlineStrength.load())*.01f+(specialShown?.35f:0.f));
+    const float outlineStrength=float(lyricOutlineStrength.load())*.01f;
     for(auto& panel:scene.panels){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     for(auto& panel:scene.previous){panel.drawSelected=false;panel.fxMask=0;panel.fxParticles=0;panel.visualSegments=0;}
     auto panelStyle=[&](const Panel& panel){return panel.experienceStage==1&&panel.experienceStyle==2?lm_lyrics_animation::Style::Typewriter:animationStyle;};
@@ -4994,7 +4996,16 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(!n||n>quadBudget-count)return;
         if(!leaving){panel.visualSignal=liveSignal;}
         if(!panel.visualSignal.valid)return;
-        panel.visualLayers=cinematicFx&&fxStrength>0.f&&lyricFxGlow.load()&&scene.frameMs<40.f&&fxQuality>=1&&n*2<=quadBudget-count?2U:1U;
+        // visualLayers = quads emitted per segment, reserved up front so
+        // the tessellator count matches emission exactly: core only (1),
+        // or core + two thin gradient halo strips (3). The halo is wanted
+        // for cinematic glow or a shown special scene, but only when it
+        // would be visible (fxStrength>0) and the whole halo fits;
+        // otherwise fall back to the core alone. (Beta2 emitted the
+        // special halo without reserving it, undercounting the batch.)
+        const bool wantHalo=fxStrength>0.f&&(specialShown||
+            (cinematicFx&&lyricFxGlow.load()&&scene.frameMs<40.f&&fxQuality>=1));
+        panel.visualLayers=wantHalo&&n*3<=quadBudget-count?3U:1U;
         panel.visualSegments=n;count+=n*panel.visualLayers;
     };
     if(fading)for(auto& panel:scene.previous)reserveVisual(panel,true);
@@ -5317,16 +5328,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto gradientEnd=fxMode==2?lm_lyrics_fx::mix(lyricTint(panel.partIndex+1,1),lm_lyrics_fx::colorChoice(3),.55f):colorB;
         const float wordAlpha=leaving?transitionFade(now,scene.previousFadeStart,exitDelay(panel,scene.previousStagger),1):1.f;
         const float gradientWidth=cinematicLyrics?std::max(1.f,panel.cineGlyphWidth):panel.width/std::max(baseScale/ordinaryFactor,.0001f);
-        if(specialShown&&!panel.reading&&alpha>.02f){
-            // Dark lyric backplate behind the glyphs (one quad/panel).
-            const Vec3 plateCenter=anchor-cam+up*lift-drawFacing*.008f;
-            const float halfW=panel.width*.56f+scale*3.f;
-            const float halfH=std::max(scale*6.5f,panel.width*.14f);
-            setLyricColor(.02f,.03f,.06f,std::clamp(alpha*.34f,0.f,1.f));
-            const Vec3 bl=plateCenter-right*halfW-up*halfH,br=plateCenter+right*halfW-up*halfH;
-            const Vec3 tr=plateCenter+right*halfW+up*halfH,tl=plateCenter-right*halfW+up*halfH;
-            for(auto vertex:{bl,br,tr,tl})tessVertex(tess,vertex.x,vertex.y,vertex.z);
-        }
+        // No backplate quad for any panel (lyric or instrument): glyphs
+        // and the instrument trace sit directly on the scene, kept
+        // readable by protectSpecial clearance/dimming in the scene pass.
         // Composite effects first, then outline, then untouched foreground.
         // A later pixel's oversized glow must never paint over earlier ink.
         for(int pass=0;pass<3;++pass){
@@ -5464,10 +5468,23 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float inv=(cinematicLyrics?.016f:.010f)*size*pulse/std::max(.001f,std::hypot(dx,dy));
                 const Vec3 n=right*(-dy*inv)+up*(dx*inv);
                 auto tint=lm_lyrics_fx::mix(colorA,colorB,float(i)/float(std::max<size_t>(1,panel.visualSegments-1)));
-                if(panel.visualLayers>1||specialShown){
-                    const Vec3 halo=n*(specialShown?3.4f:2.6f);
-                    setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*(specialShown?.34f:.23f)*instrumentGain*fxStrength,0.f,1.f));
-                    for(auto vertex:{a-halo,b-halo,b+halo,a+halo})tessVertex(tess,vertex.x,vertex.y,vertex.z);
+                if(panel.visualLayers>1){
+                    // Thin gradient halo (Beta4): back to the pre-Beta2
+                    // 2.6 width (no special widening), peak alpha capped
+                    // at .23 at the core edge fading to 0 at the outer
+                    // edge. Two strips (one per side) so the gradient is
+                    // symmetric; reserveVisual reserved both strips plus
+                    // the core (visualLayers==3), keeping the tessellator
+                    // vertex count exact.
+                    const Vec3 halo=n*2.6f;
+                    const float peak=std::min(.23f,std::clamp(alpha*fade*.23f*instrumentGain*fxStrength,0.f,1.f));
+                    const std::array<std::pair<Vec3,float>,8> haloVerts{{
+                        {a-halo,0.f},{b-halo,0.f},{b,peak},{a,peak},
+                        {a,peak},{b,peak},{b+halo,0.f},{a+halo,0.f}}};
+                    for(const auto& [vertex,vertexAlpha]:haloVerts){
+                        setLyricColor(tint[0],tint[1],tint[2],vertexAlpha);
+                        tessVertex(tess,vertex.x,vertex.y,vertex.z);
+                    }
                 }
                 if(cinematicLyrics)tint=lm_lyrics_fx::mix(tint,lm_lyrics_fx::white,.20f);
                 setLyricColor(tint[0],tint[1],tint[2],std::clamp(alpha*fade*(specialShown?1.f:.85f)*instrumentGain,0.f,1.f));

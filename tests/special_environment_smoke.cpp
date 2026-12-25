@@ -452,7 +452,8 @@ int main() {
     AnchorState::Output out = first;
     for (int i = 0; i < 30; ++i)  // turn 90 deg, look up, strafe a little
       out = a.update(anchorInput(8, {3, 1, 2}, {1, 5, 0}, 0));
-    assert(lp::length(out.pos - first.pos) < 1e-4f);  // camera-free lock
+    assert(std::abs(out.pos.x-first.pos.x)<1e-4f && std::abs(out.pos.z-first.pos.z)<1e-4f);  // XZ camera-free lock
+    assert(out.pos.y > first.pos.y + 0.5f);  // Beta4: Y follows player feet fast in World too
     assert(std::abs(out.fwd.y) < 1e-6f);              // horizontalised
     // Leaving the 18-block leash glides the lock, never snaps.
     for (int i = 0; i < 5; ++i)
@@ -466,8 +467,8 @@ int main() {
     AnchorState::Output out;
     for (int i = 0; i < 100; ++i)
       out = a.update(anchorInput(8, {10, 0, 10}, {1, 0, 0}, 1));
-    assert(out.pos.x > 10.f + 6.f);                    // ahead in +x
-    assert(std::abs(out.pos.z - 10.f) < 4.f);          // lateral only
+    assert(out.pos.z > 10.f + 6.f);                    // Beta4: bearing locked, hero stays ahead in original +z
+    assert(std::abs(out.pos.x - 10.f) < 4.f);          // lateral only, camera facing not followed
     assert(out.playerDistance > 2.8f + 6.f);
   }
   {  // Orbit: circles the player at a roughly constant ring distance.

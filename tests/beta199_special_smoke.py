@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta3 "Domain" Special Environment integration guards.
+"""1.9.9 Beta4 Special Environment integration guards.
 
 Pins metadata, the fixed 30-song catalog, the 226 internal setting keys
 (master + preview + 30x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -7,6 +7,10 @@ globals), anchor/lyric-protection wiring, the player-centred domain
 contract and the 88% hero/domain/particle budget split,
 force-off-others render wiring, toast/state/backup/reset/context hooks
 and the raised WebUI budget so the integration cannot silently regress.
+Beta4 adds: no flat lyric backplate (and no special outline boost) in
+WorldLyrics3D, domain floor/vertical-follow constants that are actually
+referenced, and per-quality domain radius + perimeter crowd ladders that
+strictly increase Low -> Ultra inside the unchanged budget.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -30,24 +34,26 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta3 ---
+# --- Metadata 1.9.9 Beta4 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "3", "BETA_ITERATION != 3")
+check(read("BETA_ITERATION").strip() == "4", "BETA_ITERATION != 4")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta3" in a for a in labels), "levimod label not Beta3")
-check("Beta3" in levimod["changelog"] and "Domain" in levimod["changelog"]
-      and "lyric protection" in levimod["changelog"],
-      "levimod changelog missing Beta3 Domain/lyric protection")
+check(any("1.9.9-Beta4" in a for a in labels), "levimod label not Beta4")
+check("Beta4" in levimod["changelog"] and "backplate" in levimod["changelog"]
+      and "vertically" in levimod["changelog"]
+      and "quality tier" in levimod["changelog"],
+      "levimod changelog missing Beta4 backplate/floor/radius-crowd")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
 check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
 check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
-check("1.9.9 Beta3" in read("README.md"), "README missing 1.9.9 Beta3")
+check((root / "docs/1.9.9-BETA4.md").exists(), "docs/1.9.9-BETA4.md missing")
+check("1.9.9 Beta4" in read("README.md"), "README missing 1.9.9 Beta4")
 
 # --- Catalog: exactly 30 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -171,19 +177,139 @@ budget_fn = re.search(r"sceneQuadBudget\(int tier\) \{[^}]*\}", lowpoly)
 check(budget_fn is not None and "88" in budget_fn.group(0),
       "sceneQuadBudget not raised to 88% of ambient cap")
 for budget in (264, 792, 1408, 3168):  # 88% of caps 300/900/1600/3600
-    check(str(budget) in read("docs/1.9.9-BETA3.md"),
-          f"docs/1.9.9-BETA3.md missing budget {budget}")
+    check(str(budget) in read("docs/1.9.9-BETA4.md"),
+          f"docs/1.9.9-BETA4.md missing budget {budget}")
 # Docs must describe the shipped keys/defaults and the unchanged budget.
-doc = read("docs/1.9.9-BETA3.md")
+doc = read("docs/1.9.9-BETA4.md")
 for key in GLOBALS:
-    check(key in doc, f"docs/1.9.9-BETA3.md missing {key}")
-for token in ("Domain", "domainCenter", "specialDomainRadius",
-              "50–200", "50–150", "88%", "hero 45", "domain 35",
-              "particle 20", "302000", "10909", "52"):
-    check(token in doc, f"docs/1.9.9-BETA3.md missing {token}")
+    check(key in doc, f"docs/1.9.9-BETA4.md missing {key}")
+for token in ("backplate", "vertically", "radius", "crowd",
+              "specialDomainRadius", "50–200", "50–150", "88%",
+              "hero 45", "domain 35", "particle 20", "302000", "10909",
+              "226", "Device checklist"):
+    check(token in doc, f"docs/1.9.9-BETA4.md missing {token}")
 check("312000" not in doc, "docs budget must stay 302000, not 312000")
 
-# --- Budget stays 302000 everywhere it guards the webui (Beta3) ---
+# --- Beta4: no flat backplate in WorldLyrics3D ---
+# Grep-based on purpose: the plate quad, its centre variable and the
+# special outline boost must all be gone, whatever replaces them.
+# (Comments saying "no backplate" are fine and expected.)
+world_low = world.lower()
+for token in ("platecenter", "dark lyric backplate",
+              "backplate behind the glyphs", "specialshown?.35f",
+              "specialshown ? .35f", "specialshown?.35"):
+    check(token not in world_low,
+          f"WorldLyrics3D still has flat backplate/outline boost: {token}")
+outline_lines = [ln for ln in world.splitlines() if "outlineStrength=" in ln]
+check(bool(outline_lines), "WorldLyrics3D outlineStrength assignment missing")
+for ln in outline_lines:
+    check("specialShown" not in ln,
+          "outlineStrength still boosted while special scene shown")
+
+# --- Beta4: domain floor / vertical-follow constants ---
+# Tolerant to naming: any constexpr/const numeric whose name carries the
+# floor / vertical-follow concept counts, but it must exist, be sane and
+# actually be referenced (a dead constant pins nothing).
+native_all = scenes + "\n" + lowpoly + "\n" + world
+const_defs = re.findall(
+    r"(?:constexpr|const)\s+(?:float|double|int)\s+(\w+)\s*=\s*"
+    r"(-?[0-9]*\.?[0-9]+)f?\s*;", native_all)
+floor_consts = [(n, float(v)) for n, v in const_defs if "floor" in n.lower()]
+# The domain floor radius ladder is an array constant, not a scalar:
+# kDomainRadii-style names carry the floor concept too.
+for name, first in re.findall(
+        r"(?:constexpr|const)\b[^;{}]*?\b(\w*(?:[Ff]loor|[Dd]omainRadi\w*)\w*)"
+        r"\s*(?:\[[^\]]*\])?\s*=?\s*\{\s*([0-9.]+)f?", native_all):
+    floor_consts.append((name, float(first)))
+vert_consts = [(n, float(v)) for n, v in const_defs
+               if "vertical" in n.lower()
+               or ("floor" in n.lower() and any(
+                   k in n.lower() for k in ("follow", "tau", "rate",
+                                            "glide", "snap", "deadband")))
+               or ("domain" in n.lower() and any(
+                   k in n.lower() for k in ("follow", "vertical")))]
+check(bool(floor_consts),
+      "no domain floor constant (*floor* / *domainRadi* array) in native")
+check(bool(vert_consts),
+      "no vertical-follow constant (*vertical* / *floor*follow*) in native")
+for name, val in floor_consts + vert_consts:
+    check(0 < abs(val) <= 32,
+          f"floor/vertical constant {name}={val} out of sane range")
+    check(len(re.findall(r"\b" + re.escape(name) + r"\b", native_all)) >= 2,
+          f"floor/vertical constant {name} defined but never referenced")
+# Vertical follow wiring: some .y glide toward the player/domain height.
+check(re.search(r"(center|origin|domain\w*|floor\w*)\.y\s*\+=", scenes)
+      or re.search(r"\.y\s*\+=\s*\([^;]*\.y\s*-", scenes)
+      or "domainRoot.pos.y" in scenes,
+      "SpecialScenes has no vertical (.y) follow wiring for the domain")
+
+# --- Beta4: radius + crowd ladders increase per quality tier ---
+# Tolerant to naming/shape: a ladder is a 4-tuple in a segmentsFor(tier,..)
+# call or an array initializer whose statement names radius/crowd/prop/
+# perimeter/domain. Each concept needs a strictly increasing ladder.
+def ladders(keywords):
+    # A ladder counts only when the *name* carrying it (variable, array
+    # constant or function) names the concept -- a stray "radius" in a
+    # nearby comment must not let an unrelated tuple pass.
+    found = []
+    num = r"([0-9.]+)f?"
+    tup4 = num + r"\s*,\s*" + num + r"\s*,\s*" + num + r"\s*,\s*" + num
+    for name, *vals in re.findall(
+            r"(\w+)\s*=\s*(?:lp::)?segmentsFor\(\s*tier\s*,\s*"
+            + tup4 + r"\s*\)", native_all):
+        if any(k in name.lower() for k in keywords):
+            found.append(tuple(float(x) for x in vals))
+    # Call-argument form: propRing(R, segmentsFor(tier, 5, 8, 11, 14), ...)
+    for name, *vals in re.findall(
+            r"\b(\w+)\s*\([^;{}]*?(?:lp::)?segmentsFor\(\s*tier\s*,\s*"
+            + tup4 + r"\s*\)", native_all):
+        if any(k in name.lower() for k in keywords):
+            found.append(tuple(float(x) for x in vals))
+    for name, *vals in re.findall(
+            r"(?:constexpr|const)\b[^;{}]*?\b(\w+)\s*(?:\[[^\]]*\])?"
+            r"\s*=?\s*\{\s*" + tup4 + r"\s*\}", native_all):
+        if any(k in name.lower() for k in keywords):
+            found.append(tuple(float(x) for x in vals))
+    for name, body in re.findall(
+            r"\b(\w+)\s*\(\s*int\s+tier\s*\)\s*\{([^{}]{0,400})\}",
+            native_all):
+        if not any(k in name.lower() for k in keywords):
+            continue
+        for tup in re.findall(r"\{\s*" + tup4 + r"\s*\}", body):
+            found.append(tuple(float(x) for x in tup))
+        rets = [float(x) for x in re.findall(
+            r"return\s+([0-9.]+)f?\s*;", body)]
+        if len(rets) >= 4:
+            found.append(tuple(rets[:4]))
+    return found
+
+
+def strictly_increasing(tup):
+    return all(a < b for a, b in zip(tup, tup[1:]))
+
+
+radius_ladders = ladders(("radius", "domainr"))
+crowd_ladders = ladders(("crowd", "prop", "perimeter"))
+check(any(strictly_increasing(t) for t in radius_ladders),
+      f"no strictly increasing per-tier domain radius ladder {radius_ladders}")
+check(any(strictly_increasing(t) for t in crowd_ladders),
+      f"no strictly increasing per-tier perimeter crowd ladder {crowd_ladders}")
+for tup in radius_ladders + crowd_ladders:
+    check(all(v > 0 for v in tup), f"radius/crowd ladder has non-positive {tup}")
+
+# --- Beta4: budget arithmetic pinned, not just documented ---
+caps = re.search(r"kQuadCaps\s*=?\s*\{([^}]*)\}", lowpoly)
+check(caps is not None, "LowPoly3D kQuadCaps missing")
+if caps:
+    cap_vals = [int(x) for x in re.findall(r"\d+", caps.group(1))]
+    check([c * 88 // 100 for c in cap_vals] == [264, 792, 1408, 3168],
+          f"88% budgets from caps {cap_vals} != 264/792/1408/3168")
+split_fn = re.search(r"budgetSplit\(int total\) \{.*?\n\}", lowpoly, re.S)
+check(split_fn is not None and "35" in split_fn.group(0)
+      and "20" in split_fn.group(0),
+      "budgetSplit not hero/domain/particle 45/35/20")
+
+# --- Budget stays 302000 everywhere it guards the webui (Beta4) ---
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
              "tests/beta11_ui_smoke.py", "tests/beta12_ultra_smoke.py",

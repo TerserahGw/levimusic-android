@@ -1,10 +1,19 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta3 "Domain": the 30 Special Environment scenes.
-// Beta3 splits every scene into a hero model 10-14 blocks ahead and a
+// Aurelis Lyra 1.9.9 Beta4: the 30 Special Environment scenes.
+// Beta3 split every scene into a hero model 10-14 blocks ahead and a
 // player-centred domain (floor disc, 360-degree perimeter props, sky
-// dome, particle volume, gate arch) whose centre is the player origin,
-// separate from the hero. Budget split hero/domain/particle = 45/35/20
-// of the 88% scene budget (see LowPoly3D.hpp).
+// dome, particle volume, gate arch). Beta4 grounds it: the domain
+// floor sits at the player's feet (the anchor input is view.position,
+// i.e. feet, eye = feet + 1.6) and follows height fast (tau 0.15) in
+// every anchor mode, separate from horizontal anchoring; the domain
+// bearing is locked at activation and never follows camera direction;
+// grounded heroes stand on the domain floor (sky heroes stay sky).
+// The domain widens per quality tier (radius 11/16/21/27) with an
+// Ultra double perimeter ring, big gradient dome, dense stars/nebula,
+// companion moon/planet, shooting stars and a concentric/radial floor
+// motif with reflection + footsteps. Budget split hero/domain/
+// particle = 45/35/20 of the 88% scene budget, each share filled to
+// ~92% with layered detail (see LowPoly3D.hpp).
 // Each catalog song gets a visually distinct low-poly scene (own palette,
 // geometry and motif) built from LowPoly3D primitives into the existing
 // quad-soup pipeline via the emit callback (see LowPoly3D.hpp header for
@@ -209,36 +218,73 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
                       int envDistancePct, int heroDistancePct) {
   const SceneInfo& info = sceneInfo(index);
   const bool compact = variant != Variant::Normal;
-  if (info.placement == Placement::Surround)
-    return {0, compact ? std::min(info.height, 1.4f) : info.height, 0};
+  const MotifGroup group = motifGroup(index);
+  if (info.placement == Placement::Surround) {
+    // Beta4: surround heroes ring the player from the domain floor:
+    // mirror bases / bloom stems / coral roots sit at floor level,
+    // the Star Vault dome stays overhead (sky).
+    float height = info.height;
+    if (index == 13) height = 1.45f;       // mirror frame base ~ -1.4 local
+    else if (index == 14) height = 0.45f;  // bloom stems start ~ -0.4
+    else if (index == 25) height = 1.50f;  // coral roots ~ -1.4
+    if (compact) height = std::min(height * 0.5f, 1.4f);
+    return {0, height, 0};
+  }
   float dist = std::clamp(info.distance * 0.72f, 10.f, 14.f) *
                float(std::clamp(heroDistancePct, 50, 150)) / 100.f *
                float(envDistancePct) / 100.f;
   dist = std::clamp(dist, lyricDistance + 3.5f, 22.f);
-  float height = info.height;
+  // Beta4 grounded heights: hero models are authored with their base
+  // around y=-1.6 (piano legs) to y=-2.4 (stage floors) in local space,
+  // so the root height puts that base on the domain floor (y=0 at the
+  // player's feet) instead of floating 1-2 blocks above it. Sky heroes
+  // keep their Beta3 altitude; the carpet and ember heart hover.
+  float height = 2.35f * info.scale;  // stage floor base on the domain floor
   float lateral = 0.96f;  // Beta2 1.6 * 0.6
-  switch (motifGroup(index)) {
-    case MotifGroup::Piano: height = std::max(height, 1.7f); lateral = 0.72f; break;
-    case MotifGroup::Sky: height += 2.0f; lateral = 1.32f; break;
-    case MotifGroup::Journey: lateral = 0.f; break;
-    default: height = std::max(height, 1.6f); break;
+  switch (group) {
+    case MotifGroup::Piano: height = 1.62f; lateral = 0.72f; break;
+    case MotifGroup::Sky: height = info.height + 2.0f; lateral = 1.32f; break;
+    case MotifGroup::Journey:
+      lateral = 0.f;
+      height = index == 26 ? info.height      // magic carpet flies
+               : index == 23 ? 2.48f          // desert ground plane
+                             : 2.32f;         // neon road plane
+      break;
+    default:
+      if (index == 4) height = 2.30f;        // ship hull on the floor
+      else if (index == 19) height = 1.85f;  // ember heart hovers low
+      break;
   }
   if (compact) {  // cave/underwater: domain shrinks to fit, not tiny
     dist = std::min(dist, 6.5f);
-    height = std::min(height, 1.4f);
+    // Hero scale is x0.38 compact, so the grounded height shrinks with
+    // it; sky heroes come down to chamber height instead of clipping.
+    height = group == MotifGroup::Sky ? std::min(height * 0.18f, 1.4f)
+                                      : height * 0.42f;
     lateral *= 0.4f;
   }
   return {lateral, height, dist};
 }
+// Grounded heroes stand on the domain floor (plinth + contact shadow,
+// near-zero idle float); sky heroes, the carpet and the ember heart
+// keep a visible hover.
+inline bool heroGrounded(int index) {
+  return motifGroup(index) != MotifGroup::Sky && index != 26 && index != 19;
+}
 
 // Domain-centred anchor state, owned by the caller (one per shown/leaving
-// slot). The domain centre follows the player per anchor mode (world:
-// locked at scene start + leash glide; follow: lagged chase; orbit:
-// player-centred with the hero circling). The hero is world-locked
-// relative to the domain bearing, never to the camera. Special-to-
-// special keeps the shared domain centre and glides only the hero;
-// teleport glides the whole domain with an alpha dip; pause freezes
-// anchor, intro, chorus and footstep ripples.
+// slot). Beta4 splits vertical from horizontal: the domain floor is at
+// the player's feet (Input::player is view.position = feet) and its
+// height follows the player fast (tau kVerticalTau) in EVERY mode,
+// world-locked included, so jumping/flying/stairs keep the floor under
+// the player. Horizontally per mode: world = XZ locked at activation
+// + leash glide; follow = XZ lagged chase of the player; orbit = XZ
+// player-centred with the hero circling. The domain bearing is locked
+// at activation (re-locked only on teleport) and NEVER follows camera
+// direction: turning the camera does not swing the domain, in follow
+// mode too. Special-to-special keeps the shared domain centre and
+// glides only the hero; teleport glides the whole domain with an alpha
+// dip; pause freezes anchor, intro, chorus and footstep ripples.
 struct AnchorState {
   struct Ripple { Vec pos{}; float age = 0; };
   bool ready = false;
@@ -375,10 +421,7 @@ struct AnchorState {
     const float anim = float(g.animSpeed) / 100.f;
     Vec targetCenter = origin;
     float tau = 0.9f;
-    if (g.anchorMode == 1) {  // follow: domain chases player + facing
-      const float k = 1.f - std::exp(-dt / 2.2f);
-      lockedFwd = lp::normalized(lockedFwd + (playerFwd - lockedFwd) * k,
-                                 lockedFwd);
+    if (g.anchorMode == 1) {  // follow: XZ chases the player, bearing locked
       origin = in.player;
       targetCenter = in.player;
       tau = 0.75f;
@@ -388,7 +431,7 @@ struct AnchorState {
       origin = in.player;
       targetCenter = in.player;
       tau = 0.55f;
-    } else {  // world-locked domain: glides only past the leash
+    } else {  // world-locked domain: XZ glides only past the leash
       const Vec flat{in.player.x - origin.x, 0, in.player.z - origin.z};
       const float away = lp::length(flat);
       const float leash = float(g.followDistance);
@@ -396,19 +439,27 @@ struct AnchorState {
         const Vec wantOrigin =
             in.player - flat * (leash / std::max(away, 0.001f));
         const float k = 1.f - std::exp(-dt / 1.1f);
-        origin = origin + (wantOrigin - origin) * k;
-        origin.y += (in.player.y - origin.y) * k;
+        origin.x += (wantOrigin.x - origin.x) * k;
+        origin.z += (wantOrigin.z - origin.z) * k;
       }
       targetCenter = origin;
       tau = reanchor > 0.01f ? 0.38f : 0.9f;
     }
+    // Horizontal smoothing per mode; vertical is separate and fast in
+    // every mode (floor at the player's feet, hero standing on it).
     const float kC = dt <= 0 ? 0.f : 1.f - std::exp(-dt / tau);
-    center = center + (targetCenter - center) * kC;
+    const float kY = dt <= 0 ? 0.f : 1.f - std::exp(-dt / lp::kVerticalTau);
+    center.x += (targetCenter.x - center.x) * kC;
+    center.z += (targetCenter.z - center.z) * kC;
+    center.y += (in.player.y - center.y) * kY;
+    origin.y = in.player.y;
     const Vec heroTarget = desiredHero(in, g, center, lockedFwd,
                                        introAge * 0.045f * anim);
     const float heroTau = reanchor > 0.01f ? 0.38f : tau;
     const float kH = dt <= 0 ? 0.f : 1.f - std::exp(-dt / heroTau);
-    pos = pos + (heroTarget - pos) * kH;
+    pos.x += (heroTarget.x - pos.x) * kH;
+    pos.z += (heroTarget.z - pos.z) * kH;
+    pos.y += (heroTarget.y - pos.y) * kY;
     Vec targetFwd = lockedFwd;
     if (motifGroup(in.index) == MotifGroup::Journey && g.anchorMode != 2) {
       const Vec flat{pos.x - center.x, 0, pos.z - center.z};
@@ -522,6 +573,12 @@ struct Ctx {
   // layers. Particles/stars requested during the hero phase are deferred
   // and replayed in the particle phase so the 45/35/20 split is real.
   Transform heroRoot, domainRoot;
+  // Beta4: beat-phase animation + budget-fill targets (absolute quad
+  // counts in the builder for each 45/35/20 share, set by renderScene).
+  float beatPhase = -1;   // 0..1 toward next beat, -1 unknown
+  float luxury = 1;       // glowLuxury factor 0..1.5
+  float secondary = 0;    // slow secondary breathing 0..1
+  int heroTarget = 0, domainTarget = 0, particleTarget = 0;
   bool domainOn = false;
   float domainR = 0;      // floor-disc radius actually built
   Vec heroLocal{};        // hero offset in the domain frame
@@ -787,25 +844,65 @@ struct Ctx {
   }
   // Mid depth layer: festive companions (lanterns/candles) orbiting the
   // hero, count scaled by specialFestivity + tier, bobbing on mid band.
-  void companions(int index) {
-    const int base = lp::segmentsFor(tier, 4, 6, 10, 14);
+  void companions(int /*index*/) {
+    // Beta4: many varied companions in three layered shells around the
+    // hero (lanterns, candles, crystal shards, orbs, paper planes,
+    // star crosses, buoys, jewel boxes), each bobbing with a beat-phase
+    // lag so the ring ripples into the next beat; chorus lifts the
+    // whole ring and secondary breathing swells it slowly.
+    const int base = lp::segmentsFor(tier, 5, 8, 12, 18);
     int want = int(float(base) * festivity() * compact);
     want = std::min(want, b.remaining() / 3);
-    const bool candles = motifGroup(index) == MotifGroup::Piano ||
-                         index == 27 || index == 8 || index == 29;
+    const float chorusLift = chorus * .8f +
+        (phase2 == Phase2::Chorus ? .35f : 0.f);
     for (int i = 0; i < want; ++i) {
+      const float shell = float(i % 3);
       const float a = lp::kTau * float(i) / float(std::max(1, want)) +
-                      t * .12f;
-      const float r = 5.6f + hash(uint32_t(i * 7)) * 1.4f;
-      const float x = std::cos(a) * r, z = std::sin(a) * r * .62f + .8f;
-      const float y = -1.5f + hash(uint32_t(i * 7 + 1)) * 3.4f +
-                      std::sin(t * 1.3f + float(i) * 1.9f) * (.18f + .3f * mid);
-      if (candles) candle(x, y - .5f, z, .8f);
-      else lantern(x, y, z, .30f, C(i % 2 ? 1 : 0));
+                      t * (.10f + .04f * shell) + shell * .7f;
+      const float r = 4.6f + shell * 1.5f + hash(uint32_t(i * 7)) * 1.1f;
+      const float lag = beatPhase >= 0.f
+          ? std::sin((beatPhase - float(i) * .045f) * lp::kTau) : 0.f;
+      const float x = std::cos(a) * r, z = std::sin(a) * r * .66f + .8f;
+      const float y = -1.6f + shell * 1.7f +
+                      hash(uint32_t(i * 7 + 1)) * 2.2f +
+                      std::sin(t * 1.3f + float(i) * 1.9f) *
+                          (.16f + .28f * mid) +
+                      lag * (.10f + .22f * prePulse) + chorusLift +
+                      secondary * .25f;
+      const Color mat = materialMat(i, .45f + .4f * hash(uint32_t(i * 7 + 2)));
+      switch (i % 8) {
+        case 0: lantern(x, y, z, .30f, C(i % 2 ? 1 : 0)); break;
+        case 1: candle(x, y - .5f, z, .8f); break;
+        case 2: coneS(x, y, z, .30f, 1.15f, mat, .9f, segS, .18f, true);
+                layeredMote(x, y + .75f, z, .13f, mat, .8f); break;
+        case 3: b.sphere(at(x, y, z), {}, .34f, std::max(6, segS / 2), 4,
+                         mat, alpha * .95f, true);
+                ringFlatS(x, y, z, .48f, .56f, mat, .6f, segS); break;
+        case 4: {  // paper plane companion
+          const float hd = -a;
+          tri(x + std::sin(hd) * .55f, y, z + std::cos(hd) * .55f,
+              x - std::sin(hd) * .4f + std::cos(hd) * .45f, y + .16f,
+              z - std::cos(hd) * .4f - std::sin(hd) * .45f,
+              x - std::sin(hd) * .3f, y - .08f, z - std::cos(hd) * .3f,
+              C(1), .95f);
+          lineFade(x - std::sin(hd) * 1.2f, y - .06f,
+                   z - std::cos(hd) * 1.2f, x, y, z, .04f, mat, 0.f, .6f);
+          break;
+        }
+        case 5: starCross(x, y, z, .34f, mat, .85f); break;
+        case 6: latheAt(x, y - .55f, z,
+                        {{.34f,0},{.20f,.45f},{.12f,.85f},{.26f,1.05f}},
+                        segS, mat, .95f);
+                layeredMote(x, y + .68f, z, .12f, goldMat(.9f), .85f);
+                break;
+        default: bevel(x, y, z, .52f, .52f, .52f, .14f, mat, .95f,
+                       t * .6f + float(i), true);
+                 layeredMote(x, y, z, .16f, C(1), .7f); break;
+      }
     }
     // Glitter dust (treble layer), front depth.
     const int glitter = std::min(
-        int(float(lp::segmentsFor(tier, 6, 12, 20, 30)) * festivity()),
+        int(float(lp::segmentsFor(tier, 6, 12, 20, 32)) * festivity()),
         b.remaining());
     for (int i = 0; i < glitter; ++i) {
       const float h1 = hash(uint32_t(500 + i * 3)), h2 = hash(uint32_t(501 + i * 3));
@@ -991,6 +1088,55 @@ struct Ctx {
   Color glassMat(float u = .6f) const {
     return lp::blendColor(lp::gradientColor(lp::glassMaterial(), u), C(2), .18f);
   }
+  // Beta4 layered materials: gradient position breathes with the beat
+  // phase so trim shimmers through deep->base->highlight, not flat.
+  Color materialMat(int kind, float u) const {
+    const float shimmer = .12f * std::sin(t * 1.7f + u * 9.f) +
+                          .18f * prePulse + .10f * beat;
+    u = std::clamp(u + shimmer, 0.f, 1.f);
+    switch (kind & 7) {
+      case 0: return goldMat(u);
+      case 1: return silverMat(u);
+      case 2: return crystalMat(u);
+      case 3: return glassMat(u);
+      case 4: return lp::blendColor(
+                  lp::gradientColor(lp::roseGoldMaterial(), u), C(0), .15f);
+      case 5: return lp::blendColor(
+                  lp::gradientColor(lp::pearlMaterial(), u), C(1), .15f);
+      case 6: return lp::blendColor(
+                  lp::gradientColor(lp::emeraldMaterial(), u), C(2), .20f);
+      default: return lp::blendColor(
+                  lp::gradientColor(lp::obsidianMaterial(), u), C(3), .25f);
+    }
+  }
+  // Layered glow mote: bright core + soft halo (2 quads).
+  void layeredMote(float x, float y, float z, float size, Color c, float a) {
+    mote(x, y, z, size * 1.9f, c, a * .28f);
+    mote(x, y, z, size, c, a);
+  }
+  // Four-point star sparkle (2 crossed lines + core).
+  void starCross(float x, float y, float z, float size, Color c, float a) {
+    line(x - size, y, z, x + size, y, z, size * .16f, c, a);
+    line(x, y - size, z, x, y + size, z, size * .16f, c, a);
+    mote(x, y, z, size * .30f, c, a);
+  }
+  // Nebula puff: stacked translucent gradient veils + embedded stars.
+  void nebula(float x, float y, float z, float w, float h, float yaw,
+              int seedOff) {
+    for (int layer = 0; layer < 3; ++layer) {
+      const float f = 1.f - float(layer) * .28f;
+      gradPanel(x, y, z, w * f, h * f,
+                lp::blendColor(C(layer % 2 ? 2 : 0), C(3), .35f),
+                .10f + .05f * float(layer), 0.f,
+                yaw + float(layer) * .35f);
+    }
+    for (int i = 0; i < 4; ++i) {
+      const float h1 = hash(uint32_t(seedOff + i * 3));
+      const float h2 = hash(uint32_t(seedOff + i * 3 + 1));
+      mote(x + (h1 - .5f) * w * .7f, y + (h2 - .5f) * h * .7f, z, .10f,
+           C(1), .35f + .55f * std::abs(std::sin(t * 1.9f + h1 * 21.f)));
+    }
+  }
 
   // ---- Beta3 domain layers (root = domainRoot, player at origin) -------
   enum class PropKind { Pillar, Candelabra, Tree, Crystal, LanternPost,
@@ -1014,7 +1160,7 @@ struct Ctx {
   // tint + height vary per motif; `pulse` is the perimeter-wave light.
   void perimeterProp(int index, float x, float z, float yaw, float h,
                      float pulse) {
-    const int segP = lp::segmentsFor(tier, 5, 6, 8, 10);
+    const int segP = lp::segmentsFor(tier, 4, 5, 6, 8);
     const float topA = .55f + .45f * pulse + .25f * beat;
     auto prof = [&](std::vector<std::array<float, 2>> full,
                     std::vector<std::array<float, 2>> simple) {
@@ -1027,10 +1173,10 @@ struct Ctx {
                 prof({{.36f,0},{.22f,h*.14f},{.27f,h*.78f},{.42f,h}},
                      {{.34f,0},{.24f,h*.6f},{.4f,h}}),
                 segP, C(1), .95f, false, yaw, 0, 0, 1, 1, false);
-        if (tier >= 3)
-          bevel(x, h + .16f, z, .8f, .3f, .8f, .08f, goldMat(), .95f, yaw, true);
-        else
-          box(x, h + .16f, z, .8f, .3f, .8f, goldMat(), .95f, yaw, 0, 0, true);
+        box(x, h + .16f, z, .8f, .3f, .8f, goldMat(), .95f, yaw, 0, 0, true);
+        if (tier >= 2)
+          ringFlatS(x, h + .34f, z, .30f, .44f, goldMat(.9f),
+                    .5f + .4f * pulse, segP);
         mote(x, h + .55f, z, moteSize, goldMat(.9f), topA);
         break;
       case PropKind::Candelabra:
@@ -1126,94 +1272,99 @@ struct Ctx {
   void buildDomain(int index) {
     const float R = domainR;
     const bool surround = sceneInfo(index).placement == Placement::Surround;
-    const float compactF = std::clamp(R / 19.f, .42f, 1.15f);
-    // Floor disc at the player's feet + depth rings + beat rings.
+    const float compactF = std::clamp(R / 21.f, .42f, 1.30f);
+    const int segHalf = std::max(6, segD / 2);
+    // Floor disc at the player's feet (domain centre y = feet) with a
+    // brighter inner disc, concentric motif rings and radial spokes.
+    // Ultra gets the full concentric/radial motif; lower tiers scale
+    // the ring/spoke counts down with the radius.
     floorDisc(0, .02f, 0, R, lp::blendColor(C(3), C(0), .35f),
               .20f + .10f * bass, .04f);
-    const int depthRings = tier == 0 ? 1 : 3;  // + 3 overhead depth rings
-    for (int i = 0; i < depthRings; ++i) {
-      const float r = R * (.42f + .24f * float(i));
-      ringFlatS(0, .05f + .02f * float(i), 0, r - .09f, r + .09f,
-                C(i % 2 ? 1 : 0), .26f + .30f * beat, segD);
+    floorDisc(0, .03f, 0, R * .45f, lp::blendColor(C(3), C(1), .30f),
+              .16f + .08f * bass, .10f, segHalf);
+    const int motifRings = lp::segmentsFor(tier, 2, 3, 5, 6);
+    for (int i = 0; i < motifRings; ++i) {
+      const float r = R * (.16f + .84f * float(i + 1) / float(motifRings + 1));
+      const float wave = .5f + .5f * std::sin(
+          (beatPhase >= 0.f ? beatPhase : t * .25f) * lp::kTau -
+          float(i) * .8f);
+      b.ringAlpha(root, {0, .05f + .012f * float(i), 0}, r - .10f, r + .10f,
+                  i == motifRings - 1 ? segHalf : std::max(8, segD / 3),
+                  materialMat(i, .55f + .3f * wave),
+                  glow * (.16f + .30f * beat + .18f * wave),
+                  glow * (.05f + .10f * beat), true);
     }
-    const int beatRings = lp::segmentsFor(tier, 1, 1, 2, 3);
+    const int spokes = lp::segmentsFor(tier, 0, 10, 18, 28);
+    for (int i = 0; i < spokes; ++i) {
+      const float a = lp::kTau * float(i) / float(spokes) + t * .015f;
+      const float pulse = .5f + .5f * std::sin(t * 1.4f - float(i) * .55f);
+      lineFade(std::cos(a) * R * .14f, .06f, std::sin(a) * R * .14f,
+               std::cos(a) * R * .97f, .06f, std::sin(a) * R * .97f,
+               .07f, materialMat(i + 2, .6f),
+               glow * (.10f + .22f * pulse + .20f * beat), glow * .02f);
+    }
+    const int beatRings = lp::segmentsFor(tier, 1, 1, 2, 2);
     for (int i = 0; i < beatRings; ++i) {
       const float ph = std::fmod(t * .5f + float(i) / float(beatRings), 1.f);
       const float r = R * (.15f + .85f * ph);
       ringFlatS(0, .07f, 0, r - .07f, r + .07f, goldMat(),
-                (1.f - ph) * (.22f + .55f * beat), segD);
+                (1.f - ph) * (.22f + .55f * beat), std::max(8, segD / 3));
     }
-    ringFlatS(0, .06f, 0, .85f, 1.02f, C(1), .45f + .4f * beat,
-              std::max(4, segD / 2));
-    // Footstep ripples expanding from where the player stepped.
-    if (global.footsteps && ripples) {
-      for (int i = 0; i < rippleCount; ++i) {
-        const Vec d = ripples[i].pos - domainRoot.pos;
-        const float lx = lp::dot(d, domainRoot.right);
-        const float lz = lp::dot(d, domainRoot.forward);
-        const float r = .45f + ripples[i].age * 2.4f;
-        ringFlatS(lx, .06f, lz, r - .06f, r + .06f, C(1),
-                  (1.f - ripples[i].age / 1.6f) * .75f,
-                  std::max(6, segD / 2));
+    ringFlatS(0, .06f, 0, .85f, 1.02f, C(1), .45f + .4f * beat, segHalf);
+    // Footsteps: alternating footprint glows at the player's feet plus
+    // expanding ripples from where the player actually stepped.
+    if (global.footsteps) {
+      const float stepPh = beatPhase >= 0.f ? beatPhase : std::fmod(t * .8f, 1.f);
+      for (int side = -1; side <= 1; side += 2) {
+        const float on = side < 0 ? (stepPh < .5f ? 1.f : .25f)
+                                  : (stepPh < .5f ? .25f : 1.f);
+        b.ringAlpha(root, {float(side) * .24f, .07f, side < 0 ? .10f : -.10f},
+                    .10f, .24f, 10, C(1),
+                    glow * (.25f + .55f * on * (.4f + .6f * beat)), 0.f,
+                    true);
+      }
+      if (ripples) {
+        for (int i = 0; i < rippleCount; ++i) {
+          const Vec d = ripples[i].pos - domainRoot.pos;
+          const float lx = lp::dot(d, domainRoot.right);
+          const float lz = lp::dot(d, domainRoot.forward);
+          const float r = .45f + ripples[i].age * 2.4f;
+          ringFlatS(lx, .06f, lz, r - .06f, r + .06f, C(1),
+                    (1.f - ripples[i].age / 1.6f) * .75f, segHalf);
+          ringFlatS(lx, .06f, lz, r * .62f - .05f, r * .62f + .05f, goldMat(),
+                    (1.f - ripples[i].age / 1.6f) * .45f, segHalf);
+        }
       }
     }
-    // Hero contact shadow + floor reflection sheen (setting-gated).
+    // Hero plinth + contact shadow + floor reflection sheen: the hero
+    // stands on this floor, with a stepping-stone path from the player.
     const float hx = surround ? 0.f : heroLocal.x;
     const float hz = surround ? 0.f : heroLocal.z;
     shadowDisc(hx, .04f, hz, (surround ? R * .45f : 4.4f * compactF), .42f);
+    if (!surround) {
+      ringFlatS(hx, .055f, hz, 4.55f * compactF, 4.85f * compactF,
+                goldMat(.7f), .40f + .30f * beat, segHalf);
+      const int stones = lp::segmentsFor(tier, 3, 5, 7, 9);
+      for (int i = 0; i < stones; ++i) {
+        const float u = float(i + 1) / float(stones + 1);
+        const float travel = .5f + .5f * std::sin(
+            (beatPhase >= 0.f ? beatPhase : t * .3f) * lp::kTau - u * 5.f);
+        floorDisc(hx * u, .05f, hz * u, .55f * compactF,
+                  materialMat(i, .5f + .35f * travel),
+                  .18f + .35f * travel * (.4f + .6f * beat), .05f, 10);
+      }
+    }
     if (global.floorReflection) {
       floorDisc(hx, .05f, hz * .82f, 5.2f * compactF, glassMat(),
-                .18f + .16f * bass, 0.f, std::max(4, segD / 2));
-      for (int i = -1; tier >= 2 && i <= 1; ++i) {
-        const float x = hx + float(i) * 1.5f * compactF;
+                .18f + .16f * bass, 0.f, segHalf);
+      const int strips = lp::segmentsFor(tier, 0, 3, 5, 7);
+      for (int i = 0; i < strips; ++i) {
+        const float x = hx + (float(i) - float(strips - 1) * .5f) *
+                                 1.15f * compactF;
         gradQuadLocal({x - .4f, .06f, hz * .95f}, {x + .4f, .06f, hz * .95f},
                       {x + .7f, .06f, hz * .25f}, {x - .7f, .06f, hz * .25f},
-                      i % 2 ? goldMat() : C(0), C(0), .30f + .2f * beat, 0.f,
+                      materialMat(i + 1, .65f), C(0), .30f + .2f * beat, 0.f,
                       3);
-      }
-    }
-    // Perimeter props, full 360 degrees, wave-lit on the beat.
-    const float Rp = R * .88f;
-    int propCount = lp::segmentsFor(tier, 4, 6, 10, 18);
-    propCount = int(float(propCount) *
-                    (.65f + .35f * std::min(1.f, festivity())));
-    const float waveHead = t * 1.15f;
-    for (int i = 0; i < propCount; ++i) {
-      const float a = lp::kTau * float(i) / float(std::max(1, propCount)) +
-                      hash(uint32_t(i * 13 + index)) * .12f;
-      const float x = std::cos(a) * Rp, z = std::sin(a) * Rp;
-      float pulse = 0;
-      if (global.perimeterWave) {
-        float d = std::fmod(a - waveHead, lp::kTau);
-        if (d > lp::kPi) d -= lp::kTau;
-        if (d < -lp::kPi) d += lp::kTau;
-        pulse = std::exp(-d * d * 2.2f) * (.35f + .65f * beat);
-      }
-      const float h = (3.1f + hash(uint32_t(i * 13 + 5)) * 1.9f) *
-                      compactF * (1.f + .06f * pulse);
-      perimeterProp(index, x, z, std::atan2(-std::cos(a), -std::sin(a)), h,
-                    pulse);
-    }
-    // Perimeter wave: light band travelling around the prop ring.
-    if (global.perimeterWave) {
-      const int waveSeg = lp::segmentsFor(tier, 8, 12, 20, 32);
-      for (int i = 0; i < waveSeg; ++i) {
-        const float a0 = lp::kTau * float(i) / float(waveSeg);
-        const float a1 = lp::kTau * float(i + 1) / float(waveSeg);
-        auto waveAlpha = [&](float a) {
-          float d = std::fmod(a - waveHead, lp::kTau);
-          if (d > lp::kPi) d -= lp::kTau;
-          if (d < -lp::kPi) d += lp::kTau;
-          return std::exp(-d * d * 1.6f) * (.25f + .75f * beat);
-        };
-        auto WP = [&](float a, float r) {
-          return P(std::cos(a) * r, .09f, std::sin(a) * r);
-        };
-        b.quadAlpha(WP(a0, Rp - .14f), WP(a1, Rp - .14f), WP(a1, Rp + .14f),
-                    WP(a0, Rp + .14f), goldMat(),
-                    {glow * waveAlpha(a0), glow * waveAlpha(a1),
-                     glow * waveAlpha(a1), glow * waveAlpha(a0)},
-                    true, true);
       }
     }
     // Gate arch toward the hero.
@@ -1231,8 +1382,11 @@ struct Ctx {
                 lp::segmentsFor(tier, 4, 6, 9, 11), C(1), .95f, false, 0, 0,
                 0, 1, 1, false);
       b.ring(at(0, 5.0f * gs, gz, 0, lp::kPi / 2), {}, 3.25f * gs,
-             3.58f * gs, segD, goldMat(), glow * (.65f + .3f * beat), true,
+             3.58f * gs, segHalf, goldMat(), glow * (.65f + .3f * beat), true,
              lp::kPi, lp::kPi);
+      b.ring(at(0, 5.0f * gs, gz, 0, lp::kPi / 2), {}, 2.85f * gs,
+             3.02f * gs, std::max(6, segD / 3), crystalMat(),
+             glow * (.35f + .35f * prePulse), true, lp::kPi, lp::kPi);
       for (int i = -1; i <= 1; ++i) {
         const float ly = (5.0f + std::sqrt(std::max(
                                      0.f, 1.f - float(i * i) * .25f)) *
@@ -1243,32 +1397,186 @@ struct Ctx {
       }
       box(0, .12f, gz, 5.6f * gs, .24f, 1.6f * gs, C(3), .95f);
     }
-    // Sky dome: full-azimuth stars + fog-edge gradient band.
-    const float Rd = std::min(R * 1.32f, 30.f);
-    const int domeStars = lp::segmentsFor(tier, 8, 16, 30, 56);
+    // Perimeter props, full 360 degrees, wave-lit on the beat. Ultra
+    // runs a double ring (tall outer + shorter inner, angle-offset);
+    // High adds a sparse inner ring, Low/Medium a single ring.
+    const float waveHead = t * 1.15f;
+    auto propRing = [&](float radius, int count, float heightScale,
+                        float angleOff, int seedOff) {
+      count = int(float(count) * (.65f + .35f * std::min(1.f, festivity())));
+      for (int i = 0; i < count; ++i) {
+        const float a = lp::kTau * float(i) / float(std::max(1, count)) +
+                        angleOff + hash(uint32_t(seedOff + i * 13)) * .10f;
+        const float x = std::cos(a) * radius, z = std::sin(a) * radius;
+        float pulse = 0;
+        if (global.perimeterWave) {
+          float d = std::fmod(a - waveHead, lp::kTau);
+          if (d > lp::kPi) d -= lp::kTau;
+          if (d < -lp::kPi) d += lp::kTau;
+          pulse = std::exp(-d * d * 2.2f) * (.35f + .65f * beat);
+        }
+        const float h = (3.1f + hash(uint32_t(seedOff + i * 13 + 5)) * 1.9f) *
+                        compactF * heightScale * (1.f + .06f * pulse) *
+                        (1.f + .05f * secondary);
+        perimeterProp(index, x, z, std::atan2(-std::cos(a), -std::sin(a)), h,
+                      pulse);
+      }
+    };
+    propRing(R * .90f, lp::segmentsFor(tier, 5, 8, 11, 14), 1.f, 0.f, index);
+    if (tier >= 3) propRing(R * .74f, 10, .58f, .26f, 900 + index);
+    else if (tier == 2) propRing(R * .76f, 5, .55f, .30f, 900 + index);
+    // Perimeter wave: light band travelling around the prop ring.
+    if (global.perimeterWave) {
+      const int waveSeg = lp::segmentsFor(tier, 8, 14, 22, 32);
+      for (int i = 0; i < waveSeg; ++i) {
+        const float a0 = lp::kTau * float(i) / float(waveSeg);
+        const float a1 = lp::kTau * float(i + 1) / float(waveSeg);
+        auto waveAlpha = [&](float a) {
+          float d = std::fmod(a - waveHead, lp::kTau);
+          if (d > lp::kPi) d -= lp::kTau;
+          if (d < -lp::kPi) d += lp::kTau;
+          return std::exp(-d * d * 1.6f) * (.25f + .75f * beat);
+        };
+        auto WP = [&](float a, float r) {
+          return P(std::cos(a) * r, .09f, std::sin(a) * r);
+        };
+        b.quadAlpha(WP(a0, R * .90f - .14f), WP(a1, R * .90f - .14f),
+                    WP(a1, R * .90f + .14f), WP(a0, R * .90f + .14f),
+                    goldMat(),
+                    {glow * waveAlpha(a0), glow * waveAlpha(a1),
+                     glow * waveAlpha(a1), glow * waveAlpha(a0)},
+                    true, true);
+      }
+    }
+    // Sky: big gradient dome shell + meridian arcs, dense stars,
+    // nebula veils, companion moon/planet and shooting stars. Ultra
+    // gets the full sky; lower tiers scale every count down.
+    const float Rd = std::min(R * 1.30f, 38.f);
+    const int domeBands = lp::segmentsFor(tier, 1, 2, 3, 3);
+    for (int band = 0; band < domeBands; ++band) {
+      const float e0 = .06f + float(band) * .30f;
+      const float e1 = e0 + .30f;
+      const float r0 = std::cos(e0) * Rd, r1 = std::cos(e1) * Rd;
+      const float y0 = std::sin(e0) * Rd * .72f;
+      const float y1 = std::sin(e1) * Rd * .72f;
+      const Color col = lp::blendColor(C(3), C(band % 2 ? 2 : 0), .45f);
+      const int bandSeg = band == 0 ? segD : segHalf;
+      for (int i = 0; i < bandSeg; ++i) {
+        const float a0 = lp::kTau * float(i) / float(bandSeg);
+        const float a1 = lp::kTau * float(i + 1) / float(bandSeg);
+        b.quadAlpha(P(std::cos(a0) * r0, y0, std::sin(a0) * r0),
+                    P(std::cos(a1) * r0, y0, std::sin(a1) * r0),
+                    P(std::cos(a1) * r1, y1, std::sin(a1) * r1),
+                    P(std::cos(a0) * r1, y1, std::sin(a0) * r1), col,
+                    {glow * .13f, glow * .13f, glow * .02f, glow * .02f},
+                    true, true);
+      }
+    }
+    const int meridians = lp::segmentsFor(tier, 0, 3, 5, 7);
+    for (int m = 0; m < meridians; ++m) {
+      const float a = lp::kTau * float(m) / float(meridians) + t * .01f;
+      const int steps = 6;
+      for (int st = 0; st < steps; ++st) {
+        const float e0 = .08f + float(st) * .20f;
+        const float e1 = e0 + .20f;
+        lineFade(std::cos(a) * std::cos(e0) * Rd, std::sin(e0) * Rd * .72f,
+                 std::sin(a) * std::cos(e0) * Rd,
+                 std::cos(a) * std::cos(e1) * Rd, std::sin(e1) * Rd * .72f,
+                 std::sin(a) * std::cos(e1) * Rd, .06f,
+                 materialMat(m, .6f), .20f + .25f * beat, .05f);
+      }
+    }
+    const int domeStars = lp::segmentsFor(tier, 12, 34, 72, 140);
     for (int i = 0; i < domeStars; ++i) {
       const float h1 = hash(uint32_t(3100 + i * 3));
       const float h2 = hash(uint32_t(3101 + i * 3));
       const float a = h1 * lp::kTau + t * .008f;
-      const float el = .14f + h2 * 1.15f;
-      mote(std::cos(a) * std::cos(el) * Rd, 1.f + std::sin(el) * Rd * .72f,
-           std::sin(a) * std::cos(el) * Rd, .09f + .08f * h2,
-           i % 3 ? C(1) : goldMat(.9f),
-           .30f + .65f * std::abs(std::sin(t * 1.7f + h1 * 24.f)));
+      const float el = .12f + h2 * 1.20f;
+      const float sx = std::cos(a) * std::cos(el) * Rd;
+      const float sy = 1.f + std::sin(el) * Rd * .72f;
+      const float sz = std::sin(a) * std::cos(el) * Rd;
+      const float tw = .30f + .65f * std::abs(std::sin(t * 1.7f + h1 * 24.f));
+      if (tier >= 2 && i % 9 == 0)
+        starCross(sx, sy, sz, .42f, i % 18 ? C(1) : goldMat(.9f), tw);
+      else
+        mote(sx, sy, sz, .09f + .09f * h2, i % 3 ? C(1) : goldMat(.9f), tw);
     }
-    // Overhead depth rings.
-    for (int i = 0; i < 3; ++i)
+    const int nebulae = lp::segmentsFor(tier, 0, 2, 4, 6);
+    for (int i = 0; i < nebulae; ++i) {
+      const float a = hash(uint32_t(3400 + i * 7)) * lp::kTau + .6f;
+      const float el = .45f + hash(uint32_t(3401 + i * 7)) * .65f;
+      nebula(std::cos(a) * std::cos(el) * Rd * .94f,
+             2.f + std::sin(el) * Rd * .66f,
+             std::sin(a) * std::cos(el) * Rd * .94f,
+             Rd * (.42f + .10f * hash(uint32_t(3402 + i * 7))),
+             Rd * .30f, -a + lp::kPi / 2, 3500 + i * 31);
+    }
+    if (tier >= 2) {  // companion moon/planet on the dome, ringed at Ultra
+      const float a = 2.25f + float(index % 5) * .35f;
+      const float el = .62f;
+      const float mx = std::cos(a) * std::cos(el) * Rd * .90f;
+      const float my = 2.f + std::sin(el) * Rd * .64f;
+      const float mz = std::sin(a) * std::cos(el) * Rd * .90f;
+      const float mr = tier >= 3 ? 2.6f : 1.7f;
+      const Color alt = C(2);
+      b.sphereTerminator(at(mx, my, mz), {}, mr,
+                         lp::segmentsFor(tier, 0, 0, 14, 18),
+                         lp::segmentsFor(tier, 0, 0, 7, 9), C(1), C(3),
+                         alpha, .55f + .45f * std::sin(t * .05f + float(index)),
+                         tier >= 3 ? &alt : nullptr);
+      b.disc(at(mx, my, mz), {}, mr * 1.55f, segHalf, C(0),
+             glow * (.16f + .10f * beat), true, 0.f);
+      if (tier >= 3)
+        b.ring(at(mx, my, mz, 0, .42f, -.18f), {}, mr * 1.35f, mr * 1.95f,
+               segHalf, goldMat(.7f), glow * (.45f + .25f * beat), true);
+      layeredMote(mx, my + mr * 1.25f, mz, .16f, C(1), .8f);
+    }
+    const int shooting = lp::segmentsFor(tier, 0, 1, 3, 6);
+    for (int i = 0; i < shooting; ++i) {
+      const float cycle = std::fmod(t * .055f + hash(uint32_t(3700 + i * 13)),
+                                    1.f);
+      if (cycle > .20f) continue;  // brief streak, then dark sky
+      const float u = cycle / .20f;
+      const float a0 = hash(uint32_t(3701 + i * 13)) * lp::kTau;
+      const float el = .55f + hash(uint32_t(3702 + i * 13)) * .6f;
+      const float fade = std::sin(u * lp::kPi) *
+                         (.45f + .55f * std::max(beat, chorus));
+      for (int seg = 0; seg < 3; ++seg) {
+        const float u0 = u - float(seg) * .045f;
+        const float u1 = u - float(seg + 1) * .045f;
+        if (u1 < 0.f) break;
+        auto skyPt = [&](float uu) {
+          const float a = a0 + uu * 1.15f;
+          const float e = el - uu * .38f;
+          return Vec{std::cos(a) * std::cos(e) * Rd * .96f,
+                     2.f + std::sin(e) * Rd * .68f,
+                     std::sin(a) * std::cos(e) * Rd * .96f};
+        };
+        const Vec p0 = skyPt(u0), p1 = skyPt(u1);
+        lineFade(p1.x, p1.y, p1.z, p0.x, p0.y, p0.z, .09f, C(1),
+                 fade * .12f, fade * (.95f - .28f * float(seg)));
+      }
+      const float a = a0 + u * 1.15f, e = el - u * .38f;
+      layeredMote(std::cos(a) * std::cos(e) * Rd * .96f,
+                  2.f + std::sin(e) * Rd * .68f,
+                  std::sin(a) * std::cos(e) * Rd * .96f, .15f, C(1), fade);
+    }
+    // Overhead depth rings + fog-edge gradient band.
+    const int overhead = lp::segmentsFor(tier, 1, 2, 2, 3);
+    for (int i = 0; i < overhead; ++i)
       ringFlatS(0, (5.5f + 3.f * float(i)) * std::max(compactF, .55f), 0,
                 R * (.55f + .25f * float(i)) - .08f,
                 R * (.55f + .25f * float(i)) + .08f, C(i % 2 ? 2 : 0),
-                .16f - .03f * float(i), segD);
+                .16f - .025f * float(i) + .08f * chorus,
+                std::max(8, segD / 3));
     {
-      const float Rf = R * 1.16f;
+      const float Rf = R * 1.08f;
       const float fogH = 6.5f * std::max(compactF, .6f);
       const Color fog = lp::blendColor(C(3), C(0), .3f);
-      for (int i = 0; i < segD; ++i) {
-        const float a0 = lp::kTau * float(i) / float(segD);
-        const float a1 = lp::kTau * float(i + 1) / float(segD);
+      const int fogSeg = std::max(10, segD * 2 / 3);
+      for (int i = 0; i < fogSeg; ++i) {
+        const float a0 = lp::kTau * float(i) / float(fogSeg);
+        const float a1 = lp::kTau * float(i + 1) / float(fogSeg);
         b.quadAlpha(P(std::cos(a0) * Rf, 0, std::sin(a0) * Rf),
                     P(std::cos(a1) * Rf, 0, std::sin(a1) * Rf),
                     P(std::cos(a1) * Rf, fogH, std::sin(a1) * Rf),
@@ -1277,10 +1585,74 @@ struct Ctx {
       }
     }
   }
+  // Domain budget fill: structured extra layers (floor motif dots,
+  // mini lanterns between props, extra dome stars, nebula motes) until
+  // the domain share reaches its fill target. Runs after variant
+  // dressing so cave crystals / bubbles are never starved.
+  void domainFill(int index) {
+    const float R = domainR;
+    const float Rd = std::min(R * 1.30f, 38.f);
+    int attempts = 0;
+    for (int i = 0; int(b.quads.size()) < domainTarget && attempts < 900;
+         ++i, ++attempts) {
+      const float h1 = hash(uint32_t(6100 + i * 7));
+      const float h2 = hash(uint32_t(6101 + i * 7));
+      const float h3 = hash(uint32_t(6102 + i * 7));
+      const Color mat = materialMat(i, .4f + .45f * h3);
+      const float a = h1 * lp::kTau + t * .02f;
+      switch (i % 5) {
+        case 0: {  // floor motif dot on a motif ring
+          const float r = R * (.18f + .78f * h2);
+          floorDisc(std::cos(a) * r, .065f, std::sin(a) * r,
+                    .16f + .22f * h3, mat,
+                    (.20f + .45f * std::abs(std::sin(t * 1.8f + h1 * 17.f))) *
+                        luxury,
+                    .05f, 8);
+          break;
+        }
+        case 1: {  // mini lantern between perimeter props
+          const float r = R * (.80f + .14f * h2);
+          lantern(std::cos(a) * r, 1.1f + h3 * 2.4f, std::sin(a) * r,
+                  .24f, mat);
+          break;
+        }
+        case 2: {  // extra dome star / sparkle
+          const float el = .14f + h2 * 1.15f;
+          const float tw = .3f + .65f * std::abs(std::sin(t * 2.f + h1 * 23.f));
+          if (i % 25 == 2)
+            starCross(std::cos(a) * std::cos(el) * Rd,
+                      1.f + std::sin(el) * Rd * .72f,
+                      std::sin(a) * std::cos(el) * Rd, .38f, mat, tw);
+          else
+            mote(std::cos(a) * std::cos(el) * Rd,
+                 1.f + std::sin(el) * Rd * .72f,
+                 std::sin(a) * std::cos(el) * Rd, .08f + .08f * h3, mat, tw);
+          break;
+        }
+        case 3: {  // floating crystal shard in the domain volume
+          const float r = R * (.35f + .5f * h2);
+          coneS(std::cos(a) * r, .8f + h3 * 4.5f + secondary * .4f,
+                std::sin(a) * r, .20f, .85f, mat, .85f * luxury, segS,
+                .25f * std::sin(t + h1 * 9.f), true);
+          break;
+        }
+        default: {  // layered nebula mote high in the dome
+          const float el = .5f + h2 * .7f;
+          layeredMote(std::cos(a) * std::cos(el) * Rd * .92f,
+                      2.f + std::sin(el) * Rd * .66f,
+                      std::sin(a) * std::cos(el) * Rd * .92f,
+                      .22f + .3f * h3, lp::blendColor(mat, C(3), .4f),
+                      .30f + .3f * h3);
+          break;
+        }
+      }
+      (void)index;
+    }
+  }
   // Domain particle volume: full cylinder around the player (radius
   // ~0.68R = 10-16 blocks nominal), no elliptical compression.
   void domainParticles(int index) {
-    const int base = lp::segmentsFor(tier, 14, 28, 48, 80);
+    const int base = lp::segmentsFor(tier, 16, 36, 64, 110);
     int want = int(float(base) * float(set.particleDensity) / 100.f *
                    (.55f + .45f * phase) * compact);
     want = std::min(want, b.remaining());
@@ -1303,9 +1675,15 @@ struct Ctx {
           break;
         default: break;
       }
-      mote(std::cos(a) * r, y, std::sin(a) * r,
-           .07f * (.7f + .6f * h2) * (1.f + .3f * beat + .2f * treble),
-           C(i & 1 ? 1 : 0), alpha);
+      const float lift = chorus * .7f +
+          (phase2 == Phase2::Chorus ? .3f : 0.f);
+      if (i % 7 == 0)
+        layeredMote(std::cos(a) * r, y + lift, std::sin(a) * r,
+                    .09f * (1.f + .3f * beat), materialMat(i, .7f), alpha);
+      else
+        mote(std::cos(a) * r, y + lift, std::sin(a) * r,
+             .07f * (.7f + .6f * h2) * (1.f + .3f * beat + .2f * treble),
+             C(i & 1 ? 1 : 0), alpha);
     }
   }
 };
@@ -2317,6 +2695,140 @@ inline void buildLuxury(Ctx& c, int index) {
     c.floorReflection();
 }
 
+// Beta4 hero detail (hero share): layered halo rings, material trim,
+// group secondary animation and varied companion ornaments in three
+// shells around the hero, filling the hero share to its target.
+// Beat-phase lag ripples the shells into the next beat; chorus lifts
+// and brightens them; secondary breathing swells them slowly.
+inline void buildHeroDetail(Ctx& c, int index) {
+  const float t = c.t, beat = c.beat;
+  const bool grounded = heroGrounded(index);
+  // Layered halo rings at three tilts/radii, rotating on beat phase.
+  const float haloRot = (c.beatPhase >= 0.f ? c.beatPhase : t * .1f) *
+                        lp::kTau;
+  for (int layer = 0; layer < 3; ++layer) {
+    const float r = 4.3f + float(layer) * .85f + c.secondary * .18f;
+    c.b.ring(c.at(0, -.6f + float(layer) * 1.5f + c.chorus * .5f, .4f, 0,
+                  .30f + .16f * float(layer),
+                  haloRot * .12f + float(layer) * .5f),
+             {}, r - .09f, r + .09f, std::max(10, c.seg / 2),
+             c.materialMat(layer + index, .65f),
+             c.glow * (.30f - .06f * float(layer)) * (0.7f + .6f * beat) *
+                 c.luxury,
+             true);
+  }
+  // Radial material spokes from the hero core (layered trim).
+  const int spokes = lp::segmentsFor(c.tier, 6, 10, 16, 24);
+  for (int i = 0; i < spokes; ++i) {
+    const float a = lp::kTau * float(i) / float(spokes) + t * .18f;
+    const float lag = c.beatPhase >= 0.f
+        ? .5f + .5f * std::sin((c.beatPhase - float(i) * .04f) * lp::kTau)
+        : .5f;
+    c.lineFade(std::cos(a) * 3.4f, .8f + std::sin(a) * 2.6f, .6f,
+               std::cos(a) * (4.6f + lag * .8f),
+               .8f + std::sin(a) * (3.4f + lag * .6f), .6f, .06f,
+               c.materialMat(i, .6f + .3f * lag),
+               (.25f + .55f * lag) * c.luxury, 0.f);
+  }
+  // Group secondary: piano key-light waves / sky orbit rings / stage
+  // footlight row / surround segment ring / journey trail arcs.
+  switch (motifGroup(index)) {
+    case MotifGroup::Piano:
+      for (int i = 0; i < 3; ++i) {
+        const float ph = std::fmod(t * .45f + float(i) / 3.f, 1.f);
+        c.ringFlat(0, -1.55f + ph * 1.6f, 0, 2.2f + ph * 3.4f,
+                   2.38f + ph * 3.4f, c.materialMat(i, .75f),
+                   (1.f - ph) * (.30f + .45f * beat) * c.luxury);
+      }
+      break;
+    case MotifGroup::Sky:
+      c.ringFlat(0, .4f, 0, 5.6f, 5.85f, c.crystalMat(.8f),
+                 .40f + .30f * beat, .55f, t * .22f);
+      c.ringFlat(0, .4f, 0, 6.5f, 6.68f, c.goldMat(.8f),
+                 .30f + .25f * c.prePulse, -.38f, -t * .16f);
+      break;
+    case MotifGroup::Surround: {
+      const int segs = lp::segmentsFor(c.tier, 8, 12, 18, 26);
+      for (int i = 0; i < segs; ++i) {
+        const float a = lp::kTau * float(i) / float(segs) + t * .05f;
+        c.layeredMote(std::cos(a) * 11.5f, 2.6f + std::sin(t * 1.2f +
+                      float(i)) * .5f, std::sin(a) * 11.5f, .16f,
+                      c.materialMat(i, .75f), .75f);
+      }
+      break;
+    }
+    case MotifGroup::Journey:
+      for (int i = 0; i < 3; ++i)
+        c.ringFace(0, .8f, 1.f, 4.8f + float(i) * .7f, 5.0f + float(i) * .7f,
+                   c.materialMat(i + 3, .7f),
+                   (.28f + .30f * beat) * c.luxury, t * (.2f + .1f * float(i)),
+                   lp::kPi * 1.25f, t * .5f + float(i) * 2.1f);
+      break;
+    case MotifGroup::Stage: {
+      const int lights = lp::segmentsFor(c.tier, 5, 7, 11, 15);
+      for (int i = 0; i < lights; ++i) {
+        const float x = -5.4f + 10.8f * float(i) / float(lights - 1);
+        const float chase = .5f + .5f * std::sin(
+            (c.beatPhase >= 0.f ? c.beatPhase : t * .4f) * lp::kTau -
+            float(i) * .7f);
+        c.layeredMote(x, -2.05f, -2.6f, .15f,
+                      c.materialMat(i, .55f + .4f * chase),
+                      (.35f + .60f * chase) * c.luxury);
+      }
+      break;
+    }
+  }
+  // Companion ornament fill: varied multi-quad companions (orbs,
+  // crystals, jewel boxes, lathe vases, halo rings, lanterns, candles,
+  // star crosses) in three shells until the hero share is filled.
+  // Grounded heroes keep companions above the floor; sky heroes get a
+  // full spherical shell. Alpha scales with luxury so glowLuxury=0
+  // genuinely thins the layer instead of backfilling it.
+  int attempts = 0;
+  for (int i = 0; int(c.b.quads.size()) < c.heroTarget && attempts < 260;
+       ++i, ++attempts) {
+    const float h1 = c.hash(uint32_t(8100 + i * 7));
+    const float h2 = c.hash(uint32_t(8101 + i * 7));
+    const float h3 = c.hash(uint32_t(8102 + i * 7));
+    const float shell = float(i % 3);
+    const float a = float(i) * 2.39996f + t * (.05f + .03f * shell);
+    const float r = 4.4f + shell * 1.35f + h2 * 1.2f;
+    const float lag = c.beatPhase >= 0.f
+        ? std::sin((c.beatPhase - float(i) * .035f) * lp::kTau) : 0.f;
+    const float x = std::cos(a) * r, z = std::sin(a) * r * .72f + .6f;
+    float y = grounded ? -1.7f + shell * 1.9f + h3 * 2.6f
+                       : -2.4f + shell * 2.2f + h3 * 3.4f;
+    y += std::sin(t * 1.25f + float(i) * 1.7f) * (.14f + .24f * c.mid) +
+         lag * (.08f + .20f * c.prePulse) + c.chorus * .7f +
+         c.secondary * .22f;
+    const Color mat = c.materialMat(i + index, .40f + .45f * h1);
+    const float sz = .30f + .30f * h3;
+    switch (i % 8) {
+      case 0: c.sphereS(x, y, z, sz, mat, .95f * c.luxury, true);
+              c.ringFlat(x, y, z, sz * 1.45f, sz * 1.65f, mat,
+                         .55f * c.luxury, .5f, a); break;
+      case 1: c.coneS(x, y, z, sz * .8f, sz * 3.2f, mat, .9f * c.luxury,
+                      c.segS, .22f * std::sin(t + h1 * 8.f), true);
+              c.layeredMote(x, y + sz * 1.9f, z, .12f, mat, .8f); break;
+      case 2: c.bevel(x, y, z, sz * 1.5f, sz * 1.5f, sz * 1.5f, sz * .4f,
+                      mat, .95f * c.luxury, t * .5f + float(i), true);
+              c.layeredMote(x, y, z, .15f, c.C(1), .65f); break;
+      case 3: c.latheAt(x, y - sz * 1.4f, z,
+                        {{sz,0},{sz*.55f,sz*1.2f},{sz*.35f,sz*2.2f},
+                         {sz*.75f,sz*2.8f}},
+                        c.segS, mat, .95f * c.luxury);
+              c.layeredMote(x, y + sz * 1.7f, z, .12f, c.goldMat(.9f),
+                            .85f); break;
+      case 4: c.ringFace(x, y, z, sz * 1.1f, sz * 1.35f, mat,
+                         .8f * c.luxury, t * .8f + float(i)); break;
+      case 5: c.lantern(x, y, z, .30f, mat); break;
+      case 6: c.candle(x, y - .45f, z, .85f); break;
+      default: c.starCross(x, y, z, .40f, mat, .85f * c.luxury);
+               c.layeredMote(x, y, z, .13f, c.C(1), .7f); break;
+    }
+  }
+}
+
 // Particle/fx phase (20% share): intro reveal + title, chorus burst,
 // deferred hero particles/stars, domain particle volume, companions.
 inline void buildFx(Ctx& c, int index) {
@@ -2336,6 +2848,39 @@ inline void buildFx(Ctx& c, int index) {
     c.root = c.heroRoot;
   }
   c.companions(index);
+  // Dense particle fill to the share target: layered domain volume +
+  // hero sparkle, beat-phase twinkle, chorus lift. Scaled by the
+  // particle-density setting through particleTarget (renderScene).
+  int attempts = 0;
+  for (int i = 0; int(c.b.quads.size()) < c.particleTarget &&
+                  attempts < 1400; ++i, ++attempts) {
+    const float h1 = c.hash(uint32_t(9100 + i * 7));
+    const float h2 = c.hash(uint32_t(9101 + i * 7));
+    const float h3 = c.hash(uint32_t(9102 + i * 7));
+    const float tw = .30f + .70f * std::abs(std::sin(
+        c.t * 2.3f + h1 * 23.f +
+        (c.beatPhase >= 0.f ? c.beatPhase * lp::kTau : 0.f)));
+    if (c.domainOn && (i & 1)) {
+      c.root = c.domainRoot;
+      const float a = h1 * lp::kTau + c.t * .04f;
+      const float r = c.domainR * .72f * std::sqrt(h2);
+      const float y = .3f + std::min(9.f, c.domainR * .52f) * h3 +
+                      c.chorus * .6f;
+      if (i % 11 == 1)
+        c.layeredMote(std::cos(a) * r, y, std::sin(a) * r, .10f,
+                      c.materialMat(i, .75f), tw * .8f);
+      else
+        c.mote(std::cos(a) * r, y, std::sin(a) * r,
+               .06f + .07f * h3, c.C(i % 3), tw * .75f);
+      c.root = c.heroRoot;
+    } else {
+      const float a = h1 * lp::kTau;
+      const float r = 3.5f + h2 * 5.5f;
+      c.mote(std::cos(a) * r, -2.f + h3 * 7.f + c.chorus * .5f,
+             std::sin(a) * r * .7f, .055f + .06f * h2,
+             i % 4 ? c.C(i % 3) : c.goldMat(.9f), tw * .8f);
+    }
+  }
 }
 
 }  // namespace detail
@@ -2370,7 +2915,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.global = global;
   c.tier = tier;
   c.seg = lp::segmentsFor(tier, 10, 16, 24, 36);
-  c.segD = lp::segmentsFor(tier, 8, 11, 16, 24);
+  c.segD = lp::segmentsFor(tier, 10, 16, 26, 38);
   c.segS = lp::segmentsFor(tier, 8, 12, 16, 24);
   c.rings = lp::segmentsFor(tier, 4, 6, 8, 10);
   c.seed = 0x9E3779B9U ^ uint32_t(index * 7919 + 17);
@@ -2384,6 +2929,8 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
                    ? std::clamp((p.beatPhase - .78f) / .22f, 0.f, 1.f)
                    : 0.f;
   c.prePulse *= c.prePulse;
+  c.beatPhase = p.beatPhase;
+  c.secondary = .5f + .5f * std::sin(c.t * .55f + float(index));
   c.beat = std::clamp(p.beat, 0.f, 1.f) * float(set.beat) / 100.f;
   c.beat = std::clamp(c.beat + .35f * c.prePulse * float(set.beat) / 100.f,
                       0.f, 1.5f);
@@ -2433,6 +2980,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   const float introAlpha = .25f + .75f * c.intro;
   c.alpha = fade * alphaCap * introAlpha * (anchored ? anchorOut.dip : 1.f);
   const float luxury = std::clamp(float(global.glowLuxury) / 100.f, 0.f, 1.5f);
+  c.luxury = luxury;
   c.glow = fade * std::min(1.f, alphaCap * (0.8f + 0.45f * c.beat +
                                              0.35f * c.chorus)) *
            luxury * introAlpha;
@@ -2458,10 +3006,14 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   const float phaseFactor =
       std::clamp(.58f + .42f * (c.phase - .65f) / .51f, .58f, 1.02f);
   const float introGrow = .62f + .38f * c.intro;
-  float domainR = 19.f * float(global.domainRadius) / 100.f * phaseFactor *
+  // Beta4: domain widens per quality tier (Low compact 11, Medium 16,
+  // High 21, Ultra 27 blocks at chorus/intro-complete, before the
+  // domainRadius setting). Compact cave/underwater stays chamber-fit.
+  float domainR = lp::domainRadiusForTier(tier) *
+                  float(global.domainRadius) / 100.f * phaseFactor *
                   introGrow;
   domainR = compact ? std::clamp(domainR, 5.6f, 6.8f)
-                    : std::min(domainR, 26.f);
+                    : std::min(domainR, 38.f);
   c.domainOn = domainOn;
   c.domainR = domainOn ? domainR : 0.f;
   c.heroLocal = heroLocal;
@@ -2470,8 +3022,11 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     c.rippleCount = anchorOut.rippleCount;
   }
 
-  // Hero scale: breathing idle + bass layer + intro scale-in.
-  const float breathe = 1.f + .02f * std::sin(c.t * .9f) + .03f * c.bass;
+  // Hero scale: primary breathing + slow secondary breathing + bass
+  // layer + chorus swell + intro scale-in.
+  const float breathe = 1.f + .018f * std::sin(c.t * .9f) +
+                        .012f * std::sin(c.t * .37f + 1.3f) + .03f * c.bass +
+                        .020f * c.chorus * std::sin(c.t * 1.8f);
   const float pulse = (1.f + 0.05f * c.beat) * breathe *
                       (.82f + .18f * c.intro);
   float scale = info.scale * float(set.size) / 100.f *
@@ -2482,7 +3037,18 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     scale = std::max(scale, wantRadius / 13.f);
   }
   c.heroRoot.pos = heroPos;
-  c.heroRoot.pos.y += std::sin(c.t * .7f) * .07f;  // idle float
+  // Idle float: grounded heroes stay planted on the domain floor
+  // (breathing scale is compensated so the base does not sink), sky /
+  // hovering heroes keep their gentle float.
+  if (heroGrounded(index) && !compact) {
+    // Scale (size setting / phase / breathing pulse) grows the model
+    // around its root; raise the root by the same factor so the base
+    // stays exactly on the domain floor instead of sinking through it.
+    c.heroRoot.pos.y += std::sin(c.t * .7f) * .015f +
+                        heroLocal.y * (scale / info.scale - 1.f);
+  } else {
+    c.heroRoot.pos.y += std::sin(c.t * .7f) * .07f;
+  }
   c.heroRoot.right = right;
   c.heroRoot.up = up;
   c.heroRoot.forward = fwd;
@@ -2495,27 +3061,50 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
 
   // Budget phases: strict hero 45% / domain 35% / particle 20% caps.
   // Domain off gives the hero the domain share too (Beta2-like) and
-  // variant dressing counts as hero, so domainQuads stays 0.
+  // variant dressing counts as hero, so domainQuads stays 0. Beta4
+  // fills each share to ~92% with layered detail; the fill target
+  // scales with festivity (hero/domain), particle density (particle
+  // share), song phase and intro so those settings still visibly
+  // thin/thicken the scene instead of every scene pinning the cap.
   const lp::BudgetSplit split = lp::budgetSplit(budget);
   const int heroCap = domainOn ? split.hero : split.hero + split.domain;
+  const float festF = .50f + .50f * std::min(1.f, c.festivity());
+  const float phaseF = .80f + .20f * std::clamp(c.phase / 1.16f, 0.f, 1.f);
+  const float introF = .72f + .28f * c.intro;
+  const float fillF = .92f * festF * phaseF * introF;
+  c.heroTarget = int(float(heroCap) * std::min(.97f, fillF + .04f));
   c.deferFx = true;
   c.root = c.heroRoot;
   c.b.budget = heroCap;
   detail::buildScene(c, index);
   detail::buildLuxury(c, index);
   if (!domainOn) detail::buildVariant(c, p.variant);
+  detail::buildHeroDetail(c, index);
   const int heroQuads = int(c.b.quads.size());
 
   c.root = c.domainRoot;
-  c.b.budget = heroQuads + (domainOn ? split.domain : 0);
   if (domainOn) {
+    // Floor reflection off removes its layer for real (no backfill);
+    // compact variants reserve share for variant dressing.
+    const float reflF = global.floorReflection ? 1.f : .94f;
+    const float compactF2 = compact ? .86f : 1.f;
+    c.domainTarget = heroQuads +
+        int(float(split.domain) *
+            std::min(.97f, fillF * reflF * compactF2 + .02f));
+    c.b.budget = c.domainTarget;
     c.buildDomain(index);
     detail::buildVariant(c, p.variant);
+    c.domainFill(index);
   }
   const int domainQuads = int(c.b.quads.size()) - heroQuads;
 
-  c.b.budget = heroQuads + domainQuads + split.particle;
   c.reserve = 0;
+  const float densityF =
+      std::clamp(float(set.particleDensity) / 100.f, 0.f, 1.15f);
+  c.particleTarget = heroQuads + domainQuads +
+      int(float(split.particle) *
+          std::min(.97f, .92f * densityF * phaseF * introF + .03f));
+  c.b.budget = c.particleTarget;
   detail::buildFx(c, index);
   const int particleQuads = int(c.b.quads.size()) - heroQuads - domainQuads;
 

@@ -1,5 +1,5 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta1: low-poly quad-soup geometry for Special
+// Aurelis Lyra 1.9.9 Beta4: low-poly quad-soup geometry for Special
 // Environments. Deliberately decoupled from WorldLyrics3D.hpp (no circular
 // include): geometry is emitted through a callback with this module's own
 // Vec/Color types.
@@ -81,6 +81,18 @@ inline Material crystalMaterial() {
 inline Material glassMaterial() {
   return {{{.12f,.30f,.42f}},{{.62f,.90f,1.f}},{{.95f,1.f,1.f}}};
 }
+inline Material roseGoldMaterial() {
+  return {{{.42f,.18f,.16f}},{{.96f,.62f,.52f}},{{1.f,.88f,.80f}}};
+}
+inline Material pearlMaterial() {
+  return {{{.55f,.58f,.72f}},{{.94f,.94f,.98f}},{{1.f,1.f,1.f}}};
+}
+inline Material obsidianMaterial() {
+  return {{{.02f,.02f,.05f}},{{.16f,.16f,.26f}},{{.62f,.68f,.92f}}};
+}
+inline Material emeraldMaterial() {
+  return {{{.02f,.28f,.20f}},{{.16f,.85f,.58f}},{{.78f,1.f,.90f}}};
+}
 inline Color gradientColor(const Material& m, float u) {
   u = std::clamp(u, 0.f, 1.f);
   return u < .5f ? blendColor(m.deep, m.base, u * 2.f)
@@ -114,8 +126,22 @@ using EmitFn = std::function<void(const std::array<Vec, 4>&, Color,
 inline constexpr std::array<int, 4> kQuadCaps{300, 900, 1600, 3600};
 inline int quadCap(int tier) { return kQuadCaps[size_t(std::clamp(tier, 0, 3))]; }
 inline int sceneQuadBudget(int tier) { return quadCap(tier) * 88 / 100; }
-// Explicit Beta3 split of a scene budget: hero model 45%, player-centred
-// domain layers 35%, particles/fx 20% (remainder to the hero).
+// Explicit split of a scene budget: hero model 45%, player-centred
+// domain layers 35%, particles/fx 20% (remainder to the hero). Beta4
+// keeps the split but fills each share to ~92% with layered detail
+// (scaled by festivity / particle density / song phase), so the 88%
+// cap is actually used instead of sitting sparse at high tiers.
+// Beta4 domain floor radius by quality tier (blocks, before the
+// domainRadius setting / phase / intro factors): Low compact, Medium
+// wide, High wider, Ultra largest.
+inline constexpr std::array<float, 4> kDomainRadii{11.f, 16.f, 21.f, 27.f};
+inline float domainRadiusForTier(int tier) {
+  return kDomainRadii[size_t(std::clamp(tier, 0, 3))];
+}
+// Beta4 vertical follow: the domain floor sits at the player's feet
+// (view.position) and tracks height fast in EVERY anchor mode,
+// separate from the horizontal (XZ) anchor behaviour.
+inline constexpr float kVerticalTau = 0.15f;
 struct BudgetSplit { int hero = 0, domain = 0, particle = 0; };
 inline BudgetSplit budgetSplit(int total) {
   total = std::max(0, total);
@@ -198,7 +224,7 @@ struct Builder {
 
   explicit Builder(Vec eyePos = {}, int quadBudget = sceneQuadBudget(2))
       : eye(eyePos), budget(std::max(0, quadBudget)) {
-    quads.reserve(size_t(std::min(budget, 2600)));
+    quads.reserve(size_t(std::min(budget, 3200)));
   }
 
   int remaining() const { return std::max(0, budget - int(quads.size())); }
@@ -365,6 +391,25 @@ struct Builder {
       };
       quad(P(a0, inner), P(a1, inner), P(a1, outer), P(a0, outer), rgb, alpha,
            emissive, true);
+    }
+  }
+
+  // Flat annulus with per-edge alpha (floor motif rings, reflection
+  // sheen, dome latitude bands read through gradQuad instead).
+  void ringAlpha(const Transform& t, Vec center, float inner, float outer,
+                 int segments, Color rgb, float alphaInner, float alphaOuter,
+                 bool emissive = true) {
+    segments = std::clamp(segments, 3, 72);
+    for (int i = 0; i < segments; ++i) {
+      const float a0 = kTau * float(i) / float(segments);
+      const float a1 = kTau * float(i + 1) / float(segments);
+      auto P = [&](float a, float r) {
+        return t.apply({center.x + std::cos(a) * r, center.y,
+                        center.z + std::sin(a) * r});
+      };
+      quadAlpha(P(a0, inner), P(a1, inner), P(a1, outer), P(a0, outer), rgb,
+                {alphaInner, alphaInner, alphaOuter, alphaOuter}, emissive,
+                true);
     }
   }
 

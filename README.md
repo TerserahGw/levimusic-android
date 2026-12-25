@@ -16,7 +16,7 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9 Beta3 (in development)
+## 1.9.9 Beta4 (in development)
 
 - **Special Environment:** 30 fixed songs each activate a dedicated low-poly
   environment (for example Moonlight Sonata → Moonlight Piano, Let It Go →
@@ -32,6 +32,13 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
   dressing and reactive footsteps — plus a model pass (bevel, lathe,
   extrude, terminator shading, piano keys to 52) and an 88% scene budget
   split hero/domain/particle. See [docs/1.9.9-BETA3.md](docs/1.9.9-BETA3.md).
+- **Beta4 grounding & lyric clarity:** the flat lyric backplate is gone
+  (readability comes from scene dimming/clearance plus the normal user
+  outline), the domain floor follows the player vertically instead of
+  floating or sinking on slopes and jumps, and domain radius and
+  perimeter crowd scale up with quality tier (radius 11/16/21/27),
+  grounded heroes stand on the floor, and the domain bearing stays
+  locked, all within the same 88% scene budget. See [docs/1.9.9-BETA4.md](docs/1.9.9-BETA4.md).
 
 ## 1.9.8 Stable
 

@@ -1,4 +1,7 @@
-// Aurelis Lyra 1.9.9 Beta3 "Domain" — Special Environment WebUI smoke.
+// Aurelis Lyra 1.9.9 Beta4 — Special Environment WebUI smoke.
+// Beta4 adds no WebUI/settings (backplate removal, domain floor
+// vertical follow, per-tier radius/crowd are native-only), so the
+// 226-key contract and the 302000 budget are unchanged from Beta3.
 // Keys contract (native must register the same):
 //   specialEnvEnabled  bool, default true (master toggle)
 //   specialEnvPreview  int via command('setting'): 0=stop, 1..30=preview index+1
@@ -19,7 +22,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
 assert(Buffer.byteLength(html, 'utf8') < 302000, 'webui over 302000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 302000, unchanged in Beta3; Beta2 actual 301949)');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 302000, unchanged in Beta4; Beta3 actual 301977)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -216,4 +219,4 @@ assert(/DOMAIN/.test(html), 'missing DOMAIN section label');
 for (const bad of ['spAdd', 'spRemove', 'spEdit', 'specialEnvAdd', 'specialEnvRemove'])
   assert(!html.includes(bad), 'fixed pairing must not expose ' + bad);
 
-console.log('beta199 Beta3 Domain special environment UI smoke passed (226 keys)');
+console.log('beta199 Beta4 special environment UI smoke passed (226 keys)');
