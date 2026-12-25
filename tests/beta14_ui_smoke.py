@@ -13,7 +13,7 @@ import subprocess
 
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert len(web.encode("utf-8")) < 304000, "webui over 304000 budget"
+assert len(web.encode("utf-8")) < 308000, "webui over 308000 budget"
 
 # --- Ultra / animation inventory must match Beta13 exactly ---
 assert sorted(re.findall(r"@keyframes\s+([\w-]+)", web)) == [

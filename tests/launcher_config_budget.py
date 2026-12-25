@@ -259,8 +259,8 @@ print("Expressive lyric controls and adaptive hologram resolution routed in both
 # 1.9.9 Special Environment: internal router only, launcher budget stays 108.
 assert "specialEnvEnabled" not in keys and "specialEnvPreview" not in keys
 assert not any(k.startswith("sp") and k[2:3].isdigit() for k in keys)
-assert '{"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true}' in source
+assert '{"specialEnvEnabled","Special Environment (31 song scenes)",17,0,1,true}' in source
 assert 'if(k=="specialEnvEnabled")' in source and 'if(k=="specialEnvPreview")' in source
 assert 'parseSpecialKey(k,spField)' in source and 'specialKeyName(e,f)' in source
 assert 'allSettings.set(\'specialEnvEnabled\'' in ui or "specialEnvEnabled" in ui
-print("Special Environment: 226 internal keys, launcher registry unchanged at 108")
+print("Special Environment: 233 internal keys, launcher registry unchanged at 108")

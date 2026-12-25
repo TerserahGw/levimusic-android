@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta6 Special Environment integration guards.
+"""1.9.9 Beta7 Special Environment integration guards.
 
-Pins metadata, the fixed 30-song catalog, the 226 internal setting keys
-(master + preview + 30x7 per-env + 9 Beta2 globals + 5 Beta3 domain
+Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
+(master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
 globals), anchor/lyric-protection wiring, the player-centred domain
 contract and the 88% hero/domain/particle budget split,
 force-off-others render wiring, toast/state/backup/reset/context hooks
@@ -34,43 +34,44 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta5 ---
+# --- Metadata 1.9.9 Beta7 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "6", "BETA_ITERATION != 6")
+check(read("BETA_ITERATION").strip() == "7", "BETA_ITERATION != 7")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta6" in a for a in labels), "levimod label not Beta6")
-check("Beta6" in levimod["changelog"] and "Komposisi" in levimod["changelog"]
-      and "304000" in levimod["changelog"],
-      "levimod changelog missing Beta6 Komposisi/budget")
+check(any("1.9.9-Beta7" in a for a in labels), "levimod label not Beta7")
+check("Beta7" in levimod["changelog"] and "Incursion" in levimod["changelog"]
+      and "308000" in levimod["changelog"],
+      "levimod changelog missing Beta7 Incursion/budget")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
 check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
 check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
 check((root / "docs/1.9.9-BETA4.md").exists(), "docs/1.9.9-BETA4.md missing")
 check((root / "docs/1.9.9-BETA5.md").exists(), "docs/1.9.9-BETA5.md missing")
-check("1.9.9 Beta6" in read("README.md"), "README missing 1.9.9 Beta6")
+check("1.9.9 Beta7" in read("README.md"), "README missing 1.9.9 Beta7")
+check((root / "docs/1.9.9-BETA7.md").exists(), "docs/1.9.9-BETA7.md missing")
 
-# --- Catalog: exactly 30 fixed pairings, native + webui agree ---
+# --- Catalog: exactly 31 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
-check("inline constexpr int kCount = 30;" in special, "kCount != 30")
+check("inline constexpr int kCount = 31;" in special, "kCount != 31")
 catalog_block = special.split("kCatalog{{", 1)[1].split("}};", 1)[0]
 catalog = re.findall(r'\{"([^"]+)",\s*"([^"]+)",\s*"([^"]+)"', catalog_block)
-check(len(catalog) == 30, f"catalog entries {len(catalog)} != 30")
-check(len({c[0] for c in catalog}) == 30, "catalog titles not unique")
-check(len({c[2] for c in catalog}) == 30, "catalog environments not unique")
+check(len(catalog) == 31, f"catalog entries {len(catalog)} != 31")
+check(len({c[0] for c in catalog}) == 31, "catalog titles not unique")
+check(len({c[2] for c in catalog}) == 31, "catalog environments not unique")
 scenes = read("src/SpecialScenes.hpp")
-check(scenes.count("Placement::") >= 30, "scene table incomplete")
+check(scenes.count("Placement::") >= 31, "scene table incomplete")
 web = read("webui/index.html")
 for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
-check(len(web.encode("utf-8")) < 304000, "webui over 304000 budget")
+check(len(web.encode("utf-8")) < 308000, "webui over 308000 budget")
 
-# --- Keys: master + preview + 30x7 + 9 globals, never launcher configs ---
+# --- Keys: master + preview + 31x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
 world = read("src/WorldLyrics3D.hpp")
 for token in ('"specialEnvEnabled"', '"specialEnvPreview"',
@@ -84,7 +85,7 @@ launcher_keys = re.findall(r'\.config\("([^"]+)"', block)
 check(len(launcher_keys) == 108, f"launcher configs {len(launcher_keys)} != 108")
 check(not any(k.startswith("special") or re.match(r"sp\d", k)
               for k in launcher_keys), "special keys leaked into launcher registry")
-check('{"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true}' in native,
+check('{"specialEnvEnabled","Special Environment (31 song scenes)",17,0,1,true}' in native,
       "Classic master row missing")
 check('{"specialEnvEnabled","true"}' in read("src/SettingsReset.hpp"),
       "ordinary reset master missing")
@@ -99,15 +100,15 @@ for token in ('#include "SpecialScenes.hpp"', "specialOnSong", "specialSetMaster
     check(token in world, f"WorldLyrics3D missing {token}")
 # Beta2: shown scene renders then returns before the normal ambient pass
 # (leaving-only falls through with the shared budget for restore crossfade).
-shown_block = world.split("if(ctrl.shown>=0){", 1)[1][:3000]
+shown_block = world.split("if(ctrl.shown>=0||!ambientOn){", 1)[1][:3000]
 check("renderMesh(ctx,tess,&material,texture);nativeTrace26703(47" in shown_block
       and "return;" in shown_block, "special-only early return missing")
-check("Leaving only: normal pass continues" in world,
+check("Leaving only (ambient on): normal pass resumes" in world,
       "leaving-only shared-budget fallthrough missing")
 # Preview/stopped bypasses.
 check("!specialRenderWanted.load()){f.count=0" in world, "alpha bypass missing")
-check("ambientEnvironment.load()||specialPreviewWanted.load()" in world,
-      "renderHook preview call missing")
+check("ambientEnvironment.load()&&!specialRenderWanted.load()" in world,
+      "renderHook special gate missing (Beta7: global toggle sole gate)")
 
 # --- Feed, toast, state, backup, reset, context ---
 for token in ("lm_world3d::specialOnSong(title,artist,playing,elapsed,total)",
@@ -244,7 +245,7 @@ native_all = scenes + "\n" + lowpoly + "\n" + world
 const_defs = re.findall(
     r"(?:constexpr|const)\s+(?:float|double|int)\s+(\w+)\s*=\s*"
     r"(-?[0-9]*\.?[0-9]+)f?\s*;", native_all)
-floor_consts = [(n, float(v)) for n, v in const_defs if "floor" in n.lower()]
+floor_consts = [(n, float(v)) for n, v in const_defs if "floor" in n.lower() and "incursion" not in n.lower()]
 # The domain floor radius ladder is an array constant, not a scalar:
 # kDomainRadii-style names carry the floor concept too.
 for name, first in re.findall(
@@ -339,13 +340,13 @@ check(split_fn is not None and "40" in split_fn.group(0)
       and "20" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 40/40/20")
 
-# --- Budget raised 302000 -> 304000 everywhere (Beta5) ---
+# --- Budget raised 304000 -> 308000 everywhere (Beta7) ---
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
              "tests/beta11_ui_smoke.py", "tests/beta12_ultra_smoke.py",
              "tests/beta13_letterbox_smoke.py", "tests/beta14_ui_smoke.py",
              "tests/beta15_fix_stream_smoke.py"):
-    check("304000" in read(name), f"{name} budget not raised to 304000")
+    check("308000" in read(name), f"{name} budget not raised to 308000")
     check("<292000" not in read(name) and "< 292000" not in read(name),
           f"{name} still guards 292000")
 
@@ -361,10 +362,30 @@ for token in ("Pijakan", "304000", "10909", "Device checklist", "baseY"):
     check(token in doc5, f"docs/1.9.9-BETA5.md missing {token}")
 
 
+# --- Beta7: Incursion Ultra, global toggle, AFK special focus ---
+for token in ("kIncursionIndex = 30", "isIncursion", "The End Of The World",
+              "Sienna Spiro", "Incursion"):
+    check(token in special, f"Beta7 catalog token missing: {token}")
+for token in ("Motif::Incursion", "incursion", "3600"):
+    check(token in scenes, f"Beta7 scene token missing: {token}")
+for token in ("incursionUltraLocked", "publishSpecialFocus"):
+    check(token in world, f"Beta7 caller token missing: {token}")
+cine_h = read("src/LyraCinematic.hpp")
+for token in ("SpecialFocus", "specialFraming", "specialClampShot",
+              "publishSpecialFocus"):
+    check(token in cine_h, f"Beta7 cinematic token missing: {token}")
+for token in ("All 31 song scenes on/off", "ULTRA LOCKED",
+              "The End Of The World|Sienna Spiro|Incursion"):
+    check(token in web, f"Beta7 webui token missing: {token}")
+doc7 = read("docs/1.9.9-BETA7.md")
+for token in ("Incursion Ultra", "308000", "3600", "72", "Device checklist",
+              "233"):
+    check(token in doc7, f"docs/1.9.9-BETA7.md missing {token}")
+
 if fail:
     print("beta199_special_smoke FAIL:")
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK (30 catalog, 226 internal keys, "
-      f"webui {len(web.encode())}/304000)")
+print(f"beta199_special_smoke OK (31 catalog, 233 internal keys, "
+      f"webui {len(web.encode())}/308000)")

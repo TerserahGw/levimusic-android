@@ -210,6 +210,23 @@ std::atomic<int> cineBarBreath{0};      // optional tiny beat breath on bar size
 // read via letterboxDiagnostics() and appended to status().
 std::atomic<int> diagBarCurrentPct{0},diagBarTargetPct{0};
 std::mutex cueMutex;lyra_cine_smart::Cue songCue;lyra_camera::LetterCue letterCue;uint64_t cueAt=0;std::atomic<uint64_t> letterStamp{0},letterRevision{0},cueEpoch{0};std::atomic<bool> letterboxVisible{false};
+// Beta7 Special Environment focus (shown song scene only; the world
+// renderer publishes inactive for preview/leaving/none). Read only
+// inside the existing AFK shot formation; staleness expires it.
+std::mutex specialFocusMutex;lyra_camera::SpecialFocus specialFocus;uint64_t specialFocusAt=0;
+lyra_camera::SpecialFraming currentSpecialFraming(uint64_t now,Vec focus){
+ std::lock_guard lock(specialFocusMutex);
+ if(!specialFocusAt||now<specialFocusAt||now-specialFocusAt>1000)return {};
+ const auto& f=specialFocus;
+ // A world-locked domain the player has left far behind (or a stale
+ // world) must not steer the shot; Incursion hero sits 36-40m out.
+ const auto far=[&](float x,float y,float z,float limit){
+  const float dx=x-focus.x,dy=y-focus.y,dz=z-focus.z;
+  return dx*dx+dy*dy+dz*dz>limit*limit;};
+ if(f.active&&(far(f.heroX,f.heroY,f.heroZ,140.f)||
+               far(f.centerX,f.centerY,f.centerZ,120.f)))return {};
+ return lyra_camera::specialFraming(f);
+}
 std::atomic<bool> letterboxInk{false};
 // Release owned lyric text on stop/disable; invalidate each consumer's
 // thread-local copy without waiting on a render thread.
@@ -355,6 +372,8 @@ struct InputTest {
     bool proceduralShot=false;
 
     Vec lyricTarget{},lyricAim{},skyOffset{};float lyricVisibility=0;uint64_t lyricTargetAt=0,aimAt=0;float musicFraming=0,dolly=1.f,lyricFlyby=0.f;uint64_t terrainChecked=0,lastTrackReady=0,seenTransportEpoch=0;bool terrainRestricted=false,waterReported=false;
+    // Beta7 special-scene framing, eased toward neutral when inactive.
+    Vec specialAim{};float specialRadiusScale=1.f,specialHeightBias=0.f;
     lyra_terrain::Result terrainSamples{};
     int shotSerial=0;
     bool shotFade=true;
@@ -489,6 +508,12 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     test.sceneSince=now;test.phraseExtra=0;test.phraseChecked=false;test.sceneFade=fadeMs();test.shotFade=cineFade.load()!=0&&entry;++test.shotSerial;
     if(decision.intelligent)log("Director plan phase=%d family=%d beat=%d lyric=%d phrase=%d audio=%d",int(decision.phase),decision.family,decision.timeline.beat,decision.timeline.lyric,decision.timeline.phrase,int(cue.audioValid));
     test.sceneAzimuth=!entry&&test.motion.ready?test.motion.current.angle+(randomUnit()-.5f)*1.2f:Tau*randomUnit();test.sceneDirection=lyra_cine::continuityDirection(test.motion.velocity.angle,(randomNext()&1)?1:-1,!entry&&cineProcedural.load()&&cineContinuity.load()&&test.motion.ready);
+    // Beta7 Incursion: start the shot opposite the centre->hero line
+    // so the player and the incursion hero share the frame. Same
+    // orbit envelope; motion continuity eases the transition.
+    {const auto special=currentSpecialFraming(now,{test.player.pos.x,test.player.pos.y+1.25f,test.player.pos.z});
+     if(special.active&&special.incursion)
+      test.sceneAzimuth=special.bearing+Tau*.5f+(randomUnit()-.5f)*1.0f;}
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     test.proceduralShot=cineProcedural.load()!=0;
     if(test.proceduralShot){
@@ -679,7 +704,7 @@ void advanceTest(const Sample& s,uint64_t now){
         }
         const auto transport=transportEpoch.load();
         if(transport!=test.seenTransportEpoch){
-            test.seenTransportEpoch=transport;test.director.resetStory();test.rhythm.reset();test.lead.reset();test.lyricTargetAt=0;test.lyricVisibility=0.f;test.aimAt=0;test.lyricAim={};test.lyricFlyby=0.f;test.corridorMotion={};test.prebeat=0.f;test.adaptiveLook={};test.directorLook={};test.visualDirector={};
+            test.seenTransportEpoch=transport;test.director.resetStory();test.rhythm.reset();test.lead.reset();test.lyricTargetAt=0;test.lyricVisibility=0.f;test.aimAt=0;test.lyricAim={};test.lyricFlyby=0.f;test.corridorMotion={};test.prebeat=0.f;test.adaptiveLook={};test.directorLook={};test.visualDirector={};test.specialAim={};test.specialRadiusScale=1.f;test.specialHeightBias=0.f;
             test.phraseExtra=0;test.phraseChecked=true;
         }
         const auto newTrack=trackReady.load();
@@ -897,12 +922,26 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
  else test.lyricFlyby=lyra_cine_smart::smooth(test.lyricFlyby,flybyWanted,dollyDt,85);
  const float flybyRadius=1.f-.07f*test.lyricFlyby;
  const float beatRadius=1.f-.018f*test.prebeat*adaptiveStrength*.01f*(adaptivePressure==1?.5f:1.f);
- shot.x*=radiusScale*test.dolly*flybyRadius*beatRadius;shot.z*=radiusScale*test.dolly*flybyRadius*beatRadius;
+ // Beta7 Special Environment framing: chorus push-in, verse calm,
+ // bridge wide/slow, Incursion hero-line aim. Eased (bridge slowest)
+ // and applied BEFORE the existing radius/height clamps and the
+ // 9.8m translation check below, so verified bounds are unchanged.
+ // Inactive/stale/preview focus eases back to neutral. Letterbox,
+ // input takeover and all entry/exit gates are untouched.
+ {const auto special=directorReset?lyra_camera::SpecialFraming{}:currentSpecialFraming(now,focus);
+  const int ease=special.active?(special.speedScale<.7f?98:special.speedScale>1.f?55:85):85;
+  test.specialRadiusScale=lyra_cine_smart::smooth(test.specialRadiusScale,special.active?special.radiusScale:1.f,dollyDt,ease);
+  test.specialHeightBias=lyra_cine_smart::smooth(test.specialHeightBias,special.active?special.heightBias:0.f,dollyDt,ease);
+  test.specialAim={lyra_cine_smart::smooth(test.specialAim.x,special.active?special.aimX:0.f,dollyDt,ease),
+                   lyra_cine_smart::smooth(test.specialAim.y,special.active?special.aimY:0.f,dollyDt,ease),
+                   lyra_cine_smart::smooth(test.specialAim.z,special.active?special.aimZ:0.f,dollyDt,ease)};}
+ shot.x*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;shot.z*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;
+ shot.y+=test.specialHeightBias;
  const auto corridorTarget=flybyWanted>0.f?lyra_cine_type::passage(shot.x,shot.z,test.lyricTarget.x-focus.x,test.lyricTarget.z-focus.z,test.lyricFlyby):lyra_cine_type::Passage{};
  const auto corridor=test.corridorMotion.update(corridorTarget,dollyDt,!flybyEnabled||directorReset||cameraPressure.load()>=2);
  shot.x+=corridor.x;shot.z+=corridor.z;
- const float radius=std::hypot(shot.x,shot.z);if(radius>5.f){shot.x*=5.f/radius;shot.z*=5.f/radius;}
- shot.y=std::clamp(shot.y+(cineHeight.load()-10)*.1f,-.35f,3.15f);
+ shot.y+=(cineHeight.load()-10)*.1f;
+ lyra_camera::specialClampShot(shot.x,shot.y,shot.z); // orbit<=5, height bounds
  const int composition=cineComposition.load();if(composition==1)shot.framing=shot.aimY=0;else if(composition==2)shot.framing=.35f*test.variation.side;else if(composition==3){shot.framing=.45f*test.variation.side;shot.aimY=.2f;}
  if(composition!=1)shot.framing=std::clamp(shot.framing+test.rhythm.sway,-.5f,.5f);
  const auto compositionGains=lyra_cine::compositionGain(motionCue,test.proceduralShot&&cineAware.load()&&cineAdaptiveComposition.load()&&composition==0);
@@ -953,7 +992,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
          test.skyOffset={lyra_cine_smart::smooth(test.skyOffset.x,target.x*skyWeight,aimDt,260),lyra_cine_smart::smooth(test.skyOffset.y,target.y*skyWeight,aimDt,260),lyra_cine_smart::smooth(test.skyOffset.z,target.z*skyWeight,aimDt,260)};
          if(cosmic)wantedFraming+=lyra_cosmos_director::skyAim(sky,cue.vocal||lyricFocus>.35f,test.terrainRestricted,cue.energy);
          test.musicFraming=lyra_cine_smart::smooth(test.musicFraming,wantedFraming,aimDt,180);
-        const Vec aim{focus.x-desired.x+shot.z/horizontal*frame+test.lyricAim.x+test.skyOffset.x,focus.y-desired.y+shot.aimY*scale+test.lyricAim.y+test.musicFraming+test.skyOffset.y,focus.z-desired.z-shot.x/horizontal*frame+test.lyricAim.z+test.skyOffset.z};
+        const Vec aim{focus.x-desired.x+shot.z/horizontal*frame+test.lyricAim.x+test.skyOffset.x+test.specialAim.x,focus.y-desired.y+shot.aimY*scale+test.lyricAim.y+test.musicFraming+test.skyOffset.y+test.specialAim.y,focus.z-desired.z-shot.x/horizontal*frame+test.lyricAim.z+test.skyOffset.z+test.specialAim.z};
         const auto targetQ=rotated(lookAt(input,aim),0,0,shot.roll);
         test.roll=shot.roll;
         scratch=blendQuat(input,targetQ,test.orbitBlend);
@@ -1582,13 +1621,17 @@ void updateTrackCard(TrackCard card){if(!trackStart.load()||transitionAlpha(mill
 bool trackTransitionVisible(){const auto now=millis();return presentationLive(now)&&transitionAlpha(now)>.001f;}
 void targetLyrics(float x,float y,float z,float visibility){if(test.stage!=3||!armed.load()||!sane({x,y,z})||!std::isfinite(visibility))return;const auto now=millis();if(visibility<=0.f){test.lyricTargetAt=0;test.lyricVisibility=0;test.lead.reset();return;}test.lyricTarget={x,y,z};test.lyricVisibility=std::clamp(visibility,0.f,1.f);test.lyricTargetAt=now;if(cinePredictAim.load()&&cameraPressure.load()<2)test.lead.observe(x,y,z,now);else test.lead.reset();}
 void publishCosmos(unsigned mask,float x,float y,float z){cosmosObservation=lyra_cosmos_director::observation(mask,{x,y,z},millis());}
+void publishSpecialFocus(const SpecialFocus& focus){
+ std::lock_guard lock(specialFocusMutex);
+ specialFocus=focus;specialFocusAt=millis();
+}
 void publishLyricVisibility(float opacity){if(armed.load()&&playingMusic.load()&&!uiBlocked.load())drawnLyricVisibility=lyra_cine_adaptive::visibilityStamp(opacity,millis());}
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}
 void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);if(!requested.load()||!playingMusic.load())return;songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}
 void activity(){if(armed.load()){lastInput.fetch_add(1,std::memory_order_acq_rel);if(trackStart.load()||trackDeadline.load())clearTrack();}}
 bool hideHud(){return (cineHideHud.load()||cineBars.load()||trackTransitionVisible())&&presentationLive(millis());}
-void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;studioWanted=false;studioOwned=false;studioExit=0;studioProofAt=0;studioState=0;playingMusic=false;clearCue();clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
+void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;studioWanted=false;studioOwned=false;studioExit=0;studioProofAt=0;studioState=0;playingMusic=false;clearCue();clearTrack();{std::lock_guard lock(specialFocusMutex);specialFocus={};specialFocusAt=0;}forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
 bool unload(){shutdown();std::lock_guard lock(lifecycleMutex);bool ok=true;
  if(handTarget){if(pl::memory::unhook(handTarget,reinterpret_cast<void*>(&firstPersonHand)))handTarget=nullptr;else ok=false;}
  if(perspectiveTarget){if(pl::memory::unhook(perspectiveTarget,reinterpret_cast<void*>(&perspective)))perspectiveTarget=nullptr;else ok=false;}

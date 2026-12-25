@@ -1,4 +1,14 @@
-// Aurelis Lyra 1.9.9 Beta5 "Pijakan" Special Environment smoke (standalone).
+// Aurelis Lyra 1.9.9 Beta7 "Incursion" Special Environment smoke.
+// Beta7: song 31 The End Of The World / Sienna Spiro -> Incursion
+// (generic title, artist required, "(From Avengers: ...)" variant),
+// master off blocks preview too, and Incursion always renders
+// Ultra-massive (tier 3, budget 3600, domain R~72 chorus, hero
+// 36-40 blocks at ~2.2x scale) regardless of caller tier/preview,
+// with stored distance/size ignored, cover colour excluded,
+// festivity/density floored, compact cave/underwater caps, and
+// distinct intro/verse/chorus/bridge/outro staging. Other scenes'
+// budgets are unchanged.
+// Beta5 "Pijakan" Special Environment smoke (standalone).
 // Beta2: world-locked/follow/orbit anchor, lyric+instrument protection,
 // alpha cap, Phase2 staging (intro/verse/chorus/bridge/outro), chorus
 // moment, special-to-special transition glide, 9 global settings.
@@ -12,7 +22,7 @@
 // Beta5 "Pijakan": eye-offset auto-calibration (feet vs eye position
 // both land the domain floor at the feet, third person keeps the last
 // good offset), readable inner floor disc + stepping stones, uniform
-// SceneInfo::baseY contract for all 30 motifs, fast vertical follow
+// SceneInfo::baseY contract for all motifs, fast vertical follow
 // in every anchor mode, locked camera bearing.
 // Build: g++ -std=c++20 -Wall -Wextra -Werror -O2
 //   //   tests/special_environment_smoke.cpp -o /tmp/special_environment_smoke
@@ -59,17 +69,25 @@ static int emittedQuads(int index, int tier, Variant variant = Variant::Normal,
       });
   assert(r.emitted == count);
   assert(r.emitted <= r.budget);
-  assert(r.budget == lp::sceneQuadBudget(tier));  // 88% of ambient cap
-  assert(r.budget == lp::quadCap(tier) * 88 / 100);
-  static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
-  assert(r.budget == kBeta3Budgets[tier]);
+  if (isIncursion(index)) {
+    // Always full Ultra cap, whatever tier the caller asked for.
+    assert(r.budget == kIncursionBudget && r.qualityTier == 3);
+    assert(r.incursion && r.motif == Motif::Incursion);
+  } else {
+    assert(r.budget == lp::sceneQuadBudget(tier));  // 88% of ambient cap
+    assert(r.budget == lp::quadCap(tier) * 88 / 100);
+    static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
+    assert(r.budget == kBeta3Budgets[tier]);
+    assert(r.qualityTier == tier && !r.incursion);
+  }
   if (maxDist) *maxDist = far;
   return count;
 }
 
 int main() {
   // ---- Catalog shape -----------------------------------------------------
-  assert(kCount == 30);
+  assert(kCount == 31 && kIncursionIndex == 30);
+  assert(isIncursion(30) && !isIncursion(29) && !isIncursion(-1));
   std::set<std::string> titles, envs;
   std::set<int> motifs;
   for (int i = 0; i < kCount; ++i) {
@@ -80,7 +98,7 @@ int main() {
     assert(matchSpecial(kCatalog[size_t(i)].title,
                         kCatalog[size_t(i)].artist) == i);
   }
-  assert(titles.size() == 30 && envs.size() == 30 && motifs.size() == 30);
+  assert(titles.size() == 31 && envs.size() == 31 && motifs.size() == 31);
 
   // Distinct signature palettes (exact tuple + primary colour distance).
   for (int i = 0; i < kCount; ++i)
@@ -140,6 +158,19 @@ int main() {
   assert(matchSpecial("Remember Me", "Miguel") == 27);
   assert(matchSpecial("Remember Me", "Coco") == 27);
   assert(matchSpecial("Remember Me", "Blue Boy") == -1);
+  // Beta7 Incursion: generic title, artist required, Avengers
+  // "(From ...)" soundtrack variant handled.
+  assert(kCatalog[30].generic);
+  assert(matchSpecial("The End Of The World", "Sienna Spiro") == 30);
+  assert(matchSpecial("The End of the World (From Avengers: Doomsday)",
+                      "Sienna Spiro") == 30);
+  assert(matchSpecial("Sienna Spiro - The End Of The World "
+                      "(From \"Avengers: Doomsday\")", "") == 30);
+  assert(matchSpecial("The End Of The World (Avengers: Doomsday)",
+                      "Avengers") == 30);
+  assert(matchSpecial("The End Of The World", "Someone Else") == -1);
+  assert(matchSpecial("The End Of The World", "") == -1);
+  assert(matchSpecial("End Of The World", "Sienna Spiro") == -1);
 
   // ---- Recognition: similar / partial titles never trigger ----------------
   assert(matchSpecial("Moonlight", "Beethoven") == -1);
@@ -164,6 +195,7 @@ int main() {
   assert(serializeSettings(s) == "SPENV1");
   s[0].intensity = 150; s[0].color = 3; s[15].particleDensity = 0;
   s[29].speed = 200; s[29].distance = 50; s[7].beat = 0; s[7].size = 200;
+  s[30].intensity = 150; s[30].particleDensity = 200;
   const std::string blob = serializeSettings(s);
   assert(parseSettings(blob) == s);
   // Tolerant parse: garbage / out-of-range / unknown version.
@@ -226,7 +258,7 @@ int main() {
   assert(ctl.shown == 3 && ctl.forceOffOthers);
   ctl.takeToasts();
 
-  // Preview overrides the song, works with master off, ends back to song.
+  // Preview overrides the song and ends back to the song.
   ctl.setPreview(24);
   assert(ctl.shown == 24 && ctl.forceOffOthers);
   toasts = ctl.takeToasts();
@@ -234,15 +266,36 @@ int main() {
   ctl.setPreview(-1);
   assert(ctl.shown == 3 && ctl.forceOffOthers);
   ctl.takeToasts();
-  ctl.setMaster(false);
+  // Beta7: master off blocks preview too. Turning master off during
+  // a preview ends it with one Restored toast naming the preview;
+  // setPreview while off is not stored, and master back on returns
+  // to the recognised song, never the stale preview.
+  ctl.setPreview(30);
+  assert(ctl.shown == 30 && ctl.target() == 30);
   ctl.takeToasts();
+  ctl.setMaster(false);
+  assert(ctl.shown == -1 && ctl.preview == -1 && ctl.target() == -1);
+  assert(!ctl.forceOffOthers);
+  toasts = ctl.takeToasts();
+  assert(toasts.size() == 1 && toasts[0].type == ToastEvent::Type::Restored);
+  assert(toasts[0].index == 30 && !toasts[0].preview);
   ctl.setPreview(0);
+  assert(ctl.preview == -1 && ctl.shown == -1 && !ctl.forceOffOthers);
+  assert(ctl.takeToasts().empty());  // blocked preview: silent
+  ctl.setMaster(true);
+  assert(ctl.shown == 3 && ctl.forceOffOthers);  // song, not preview
+  ctl.takeToasts();
+  ctl.setPreview(0);  // preview works again with master on
   assert(ctl.shown == 0 && ctl.forceOffOthers);
   ctl.takeToasts();
   ctl.setPreview(-1);
+  assert(ctl.shown == 3 && ctl.forceOffOthers);
+  ctl.takeToasts();
+  ctl.setMaster(false);
   assert(ctl.shown == -1 && !ctl.forceOffOthers);
   toasts = ctl.takeToasts();
   assert(toasts.size() == 1 && toasts[0].type == ToastEvent::Type::Restored);
+  assert(toasts[0].index == 3);
 
   // Paused catalog song keeps its scene; playback stop restores.
   ctl.setMaster(true);
@@ -308,14 +361,15 @@ int main() {
     assert(std::abs(p.x - 10.f) < .01f && std::abs(p.z + 2.f) < .01f);
   }
 
-  // ---- Scenes: budgets for all 30 x tiers, visible at every tier ----------
+  // ---- Scenes: budgets for all 31 x tiers, visible at every tier ----------
   int totalLow = 0, totalUltra = 0;
   for (int i = 0; i < kCount; ++i) {
     int prev = -1;
     for (int tier = 0; tier < 4; ++tier) {
       const int n = emittedQuads(i, tier);
       assert(n >= 18);                          // never an empty scene
-      assert(n <= lp::sceneQuadBudget(tier));
+      assert(n <= (isIncursion(i) ? kIncursionBudget
+                                  : lp::sceneQuadBudget(tier)));
       assert(n >= prev - 4);                    // detail grows with tier
       prev = n;
       if (tier == 0) totalLow += n;
@@ -334,7 +388,7 @@ int main() {
          emittedQuads(8, 2, Variant::Normal, 1.f, phaseScale(Phase::Intro)));
 
   // Compact cave/underwater variant stays near the player.
-  for (int i : {0, 3, 8, 13, 18, 24, 29}) {
+  for (int i : {0, 3, 8, 13, 18, 24, 29, 30}) {
     float normalFar = 0, caveFar = 0, waterFar = 0;
     emittedQuads(i, 2, Variant::Normal, 1.f, 1.f, nullptr, &normalFar);
     const int cave = emittedQuads(i, 2, Variant::Cave, 1.f, 1.f, nullptr,
@@ -351,7 +405,8 @@ int main() {
   for (int i = 0; i < kCount; ++i)
     for (int tier = 0; tier < 4; ++tier)
       assert(emittedQuads(i, tier, Variant::Normal, 1.f, 1.16f, &maxed) <=
-             lp::sceneQuadBudget(tier));
+             (isIncursion(i) ? kIncursionBudget
+                             : lp::sceneQuadBudget(tier)));
   EnvSettings muted{0, 0, 0, 0, 50, 50, 0};
   assert(emittedQuads(8, 2, Variant::Normal, 1.f, 1.f, &muted) == 0);
 
@@ -554,7 +609,7 @@ int main() {
     assert(out.playerDistance > 2.8f + 6.f);
   }
 
-  // ---- Beta2: alpha cap + budget per quality, all 30 scenes ---------------
+  // ---- Beta2: alpha cap + budget per quality, all 31 scenes ---------------
   {
     auto render = [](int index, int tier, GlobalSettings g,
                      EnvSettings set, bool cover = false) {
@@ -571,7 +626,8 @@ int main() {
             for (float a : alpha) { sum += a; assert(a <= 1.f); }
           });
       assert(r.emitted <= r.budget);
-      assert(r.budget == lp::sceneQuadBudget(tier));
+      assert(r.budget == (isIncursion(index) ? kIncursionBudget
+                                             : lp::sceneQuadBudget(tier)));
       assert(r.phase == Phase2::Chorus);
       return std::pair<SceneReport, double>(r, sum);
     };
@@ -589,7 +645,9 @@ int main() {
     for (int i = 0; i < kCount; ++i)
       for (int tier = 0; tier < 4; ++tier) {
         const auto r = render(i, tier, maxed, defaultSettings(i)).first;
-        assert(r.emitted >= 18 && r.emitted <= lp::sceneQuadBudget(tier));
+        assert(r.emitted >= 18 &&
+               r.emitted <= (isIncursion(i) ? kIncursionBudget
+                                            : lp::sceneQuadBudget(tier)));
         assert(r.sceneAlpha <=
                std::min(1.f, 0.82f * float(defaultSettings(i).intensity) / 100.f) + 1e-4f);
       }
@@ -640,7 +698,8 @@ int main() {
           });
       assert(r.emitted <= r.budget);
       static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
-  assert(r.budget == kBeta3Budgets[tier]);  // 88% cap
+      assert(r.budget == (isIncursion(index) ? kIncursionBudget
+                                             : kBeta3Budgets[tier]));
       // Split hero/domain/particle 40/40/20 (Low 30/50/20), Beta6.
       assert(r.heroQuads >= 0 && r.domainQuads >= 0 && r.particleQuads >= 0);
       assert(r.heroQuads + r.domainQuads + r.particleQuads <= r.budget);
@@ -701,7 +760,7 @@ int main() {
     assert(std::abs(specialLyricClearance(0.f, 1.f) - 0.18f) < 1e-6f);
     assert(std::abs(specialCenterDim(0.f, 0.f) - 0.22f) < 1e-6f);
     assert(std::abs(specialNearPlaneFade(0.f, 2.8f, 1.f) - 0.15f) < 1e-6f);
-    // All 30 scenes x tiers respect the split with domain maxed.
+    // All 31 scenes x tiers respect the split with domain maxed.
     GlobalSettings maxed = on;
     maxed.domainRadius = 300; maxed.heroDistance = 300;
     maxed.festivity = 200; maxed.glowLuxury = 200;
@@ -811,7 +870,7 @@ int main() {
     }
   }
 
-  // ---- Beta5: baseY contract, all 30 motifs ------------------------------
+  // ---- Beta5: baseY contract, all 31 motifs ------------------------------
   for (int i = 0; i < kCount; ++i) {
     const SceneInfo& info = sceneInfo(i);
     assert(info.baseY <= 0.f && info.baseY > -4.5f);
@@ -836,7 +895,8 @@ int main() {
         assert(std::abs(r.domainCenter.y) < 0.02f);
         assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
         assert(r.innerFloorQuads > 0 && r.steppingStoneQuads > 0);
-        assert(r.emitted <= lp::sceneQuadBudget(tier));
+        assert(r.emitted <= (isIncursion(i) ? kIncursionBudget
+                                            : lp::sceneQuadBudget(tier)));
         const lp::BudgetSplit split = lp::budgetSplit(r.budget);
         assert(r.heroQuads <= split.hero + 2);
         assert(r.domainQuads <= split.domain + 2);
@@ -910,7 +970,8 @@ int main() {
       const SceneReport r = renderScene(
           p, [](const std::array<Vec, 4>&, Color,
                 const std::array<float, 4>&) {});
-      assert(r.emitted <= r.budget && r.qualityTier == tier);
+      assert(r.emitted <= r.budget &&
+             r.qualityTier == (isIncursion(index) ? 3 : tier));
       return r;
     };
     // Untouched radius/hero grow with tier; report carries effective.
@@ -969,6 +1030,152 @@ int main() {
                   r.playerDistance);
     }
     std::printf("\n");
+  }
+
+
+  // ---- Beta7: Incursion always Ultra-massive ------------------------------
+  {
+    auto renderInc = [](int tier, Variant variant = Variant::Normal,
+                        float progress = 0.5f, float energy = 0.9f,
+                        GlobalSettings g = GlobalSettings{},
+                        const EnvSettings* set = nullptr,
+                        int budgetOverride = -1, bool preview = false,
+                        bool cover = false, double* sumOut = nullptr) {
+      SceneParams p;
+      p.index = kIncursionIndex; p.tier = tier; p.time = 3.7f;
+      p.beat = 0.8f; p.energy = energy; p.progress = progress;
+      p.settings = set ? *set : defaultSettings(kIncursionIndex);
+      p.global = g; p.variant = variant;
+      p.budgetOverride = budgetOverride; p.preview = preview;
+      p.hasCover = cover; p.coverAccent = {1, 0, 0};
+      p.eye = {0, kEyeHeight, 0}; p.camera = p.eye; p.hasCamera = true;
+      p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+      double sum = 0;
+      const SceneReport r = renderScene(
+          p, [&](const std::array<Vec, 4>& pts, Color c,
+                 const std::array<float, 4>& alpha) {
+            for (const Vec& v : pts)
+              assert(std::isfinite(v.x) && std::isfinite(v.y) &&
+                     std::isfinite(v.z));
+            for (float ch : c) { sum += ch; assert(ch >= 0.f && ch <= 1.f); }
+            for (float a : alpha) { sum += a; assert(a >= 0.f && a <= 1.f); }
+          });
+      if (sumOut) *sumOut = sum;
+      assert(r.incursion && r.motif == Motif::Incursion);
+      assert(r.qualityTier == 3);  // effective tier, any caller tier
+      assert(r.emitted <= r.budget);
+      return r;
+    };
+    // Tier 0 caller (and preview) still gets the full Ultra scene:
+    // budget 3600 (not 3168), emitted above the old Ultra budget,
+    // domain R~72 at chorus, hero 36-40 blocks, ~2.2x hero scale.
+    for (int tier = 0; tier < 4; ++tier) {
+      const SceneReport r = renderInc(tier);
+      assert(r.budget == 3600 && r.emitted > 3168 && r.emitted <= 3600);
+      assert(r.domainRadius > 68.f && r.domainRadius < 76.f);
+      assert(r.playerDistance >= 36.f && r.playerDistance <= 40.f);
+      assert(r.heroScale / sceneInfo(30).scale > 2.0f);
+      assert(r.heroScale / sceneInfo(30).scale < 2.9f);
+      assert(r.effectiveDomainRadiusPct == kIncursionLockedPct);
+      assert(r.effectiveHeroDistancePct == kIncursionLockedPct);
+      assert(r.phase == Phase2::Chorus);
+      assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
+      // Lyric-protection alpha cap preserved (0.82 * intensity).
+      assert(std::abs(r.sceneAlpha -
+                      0.82f * float(defaultSettings(30).intensity) /
+                          100.f) < 1e-4f);
+    }
+    const SceneReport preview = renderInc(0, Variant::Normal, 0.5f, 0.9f,
+                                          {}, nullptr, -1, true);
+    assert(preview.budget == 3600 && preview.emitted > 3168);
+    assert(preview.domainRadius > 68.f);
+    // Crossfade budgetOverride respected, capped at 3600.
+    const SceneReport half = renderInc(0, Variant::Normal, 0.5f, 0.9f,
+                                       {}, nullptr, 1800);
+    assert(half.budget == 1800 && half.emitted <= 1800 &&
+           half.emitted > 1000 && half.qualityTier == 3);
+    assert(renderInc(0, Variant::Normal, 0.5f, 0.9f, {}, nullptr, 9999)
+               .budget == 3600);
+    // Stored distance/size ignored (not mutated), festivity/density
+    // floored: tiny stored values still render massive, not thin.
+    GlobalSettings tiny;
+    tiny.domainRadius = 50; tiny.heroDistance = 50; tiny.festivity = 0;
+    EnvSettings shrunk = defaultSettings(30);
+    shrunk.size = 25; shrunk.distance = 50; shrunk.particleDensity = 0;
+    const SceneReport locked = renderInc(0, Variant::Normal, 0.5f, 0.9f,
+                                         tiny, &shrunk);
+    assert(locked.domainRadius > 68.f && locked.emitted > 3168);
+    assert(locked.playerDistance >= 36.f && locked.playerDistance <= 40.f);
+    assert(locked.heroScale / sceneInfo(30).scale > 2.0f);
+    assert(tiny.domainRadius == 50 && tiny.heroDistance == 50 &&
+           tiny.festivity == 0);
+    assert(shrunk.size == 25 && shrunk.distance == 50 &&
+           shrunk.particleDensity == 0);
+    // heroOffset / anchor desired hero agree, stored distance ignored.
+    const Vec off = heroOffset(30, Variant::Normal, 2.8f, 50, 50);
+    assert(off.z >= 36.f && off.z <= 40.f && off.x == 0.f);
+    assert(heroOffset(30, Variant::Normal, 2.8f, 200, 300).z == off.z);
+    {
+      AnchorState a;
+      auto in = anchorInput(30, {0, 0, 0}, {0, 0, 1}, 0);
+      in.envDistancePct = 50;
+      in.global.heroDistance = 50;
+      in.global.domainRadius = 50;
+      const auto out = a.update(in);
+      assert(out.playerDistance >= 36.f && out.playerDistance <= 41.f);
+    }
+    // Cover colour excluded: identical render with/without cover.
+    double sumPlain = 0, sumCover = 0;
+    renderInc(0, Variant::Normal, 0.5f, 0.9f, {}, nullptr, -1, false,
+              false, &sumPlain);
+    renderInc(0, Variant::Normal, 0.5f, 0.9f, {}, nullptr, -1, false,
+              true, &sumCover);
+    assert(std::abs(sumPlain - sumCover) < 1e-6);
+    // Intensity respected through the alpha cap.
+    EnvSettings half2 = defaultSettings(30);
+    half2.intensity = 50;
+    assert(std::abs(renderInc(0, Variant::Normal, 0.5f, 0.9f, {}, &half2)
+                        .sceneAlpha -
+                    0.41f) < 1e-4f);
+    // Compact cave/underwater: Ultra tier/budget, compact caps.
+    const SceneReport normal = renderInc(0);
+    for (Variant v : {Variant::Cave, Variant::Underwater}) {
+      const SceneReport r = renderInc(0, v);
+      assert(r.budget == 3600 && r.qualityTier == 3);
+      assert(r.emitted > 2500 && r.emitted <= 3600);
+      assert(r.domainRadius <= 6.8f);
+      assert(r.playerDistance < 10.f);
+      assert(r.heroScale < normal.heroScale * 0.35f);
+      assert(heroOffset(30, v, 2.8f, 200, 300).z <= 6.5f);
+    }
+    // Distinct phases: radius and emitted grow intro -> chorus,
+    // bridge sits between verse and chorus, outro recedes.
+    const SceneReport intro = renderInc(0, Variant::Normal, 0.02f, 0.2f);
+    const SceneReport verse = renderInc(0, Variant::Normal, 0.25f, 0.3f);
+    const SceneReport chorus = renderInc(0, Variant::Normal, 0.5f, 0.9f);
+    const SceneReport bridge = renderInc(0, Variant::Normal, 0.64f, 0.4f);
+    const SceneReport outro = renderInc(0, Variant::Normal, 0.95f, 0.9f);
+    assert(intro.phase == Phase2::Intro && verse.phase == Phase2::Verse);
+    assert(chorus.phase == Phase2::Chorus);
+    assert(bridge.phase == Phase2::Bridge && outro.phase == Phase2::Outro);
+    assert(intro.domainRadius < outro.domainRadius);
+    assert(outro.domainRadius < verse.domainRadius);
+    assert(verse.domainRadius < bridge.domainRadius);
+    assert(bridge.domainRadius < chorus.domainRadius);
+    assert(chorus.emitted > intro.emitted);
+    assert(chorus.heroScale > intro.heroScale);
+    for (const SceneReport* r : {&intro, &verse, &chorus, &bridge, &outro})
+      assert(r->playerDistance >= 36.f && r->playerDistance <= 40.f);
+    std::printf("beta7 incursion R intro/verse/chorus/bridge/outro = "
+                "%.1f/%.1f/%.1f/%.1f/%.1f emitted chorus=%d/%d\n",
+                intro.domainRadius, verse.domainRadius, chorus.domainRadius,
+                bridge.domainRadius, outro.domainRadius, chorus.emitted,
+                chorus.budget);
+    // Other scenes unchanged: tier/budget still follow the caller.
+    assert(emittedQuads(8, 0) <= 264 && emittedQuads(29, 0) <= 264);
+    assert(emittedQuads(8, 3) <= 3168);
+    // Fade 0 still emits nothing for Incursion.
+    assert(emittedQuads(30, 0, Variant::Normal, 0.f) == 0);
   }
 
   std::printf("special_environment_smoke: ALL PASS "

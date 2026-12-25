@@ -2220,7 +2220,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineTrackAmbient","Track ambient intensity (%)",25,0,100,false},
     {"cineTrackStyle","Track transition style (0 Ambient, 1 Zoom, 2 Minimal)",25,0,2,false},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
-    {"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true},
+    {"specialEnvEnabled","Special Environment (31 song scenes)",17,0,1,true},
     {"specialAnchorMode","Special anchor (0 World, 1 Follow, 2 Orbit)",17,0,2,false},
     {"specialFollowDistance","Special follow distance",17,8,32,false},
     {"specialFestivity","Special festivity (%)",17,0,200,false},
@@ -3804,6 +3804,10 @@ public:
                  ",\"innerFloorQuads\":"+std::to_string(sp.innerFloorQuads)+
                  ",\"steppingStoneQuads\":"+std::to_string(sp.steppingStoneQuads)+
                  ",\"qualityTier\":"+std::to_string(sp.qualityTier)+
+                 ",\"incursionUltraLocked\":"+std::string(boolean(sp.incursionUltraLocked))+
+                 ",\"effRadius\":"+diagFloat(sp.effRadiusM)+
+                 ",\"effHero\":"+diagFloat(sp.effHeroM)+
+                 ",\"budget\":"+std::to_string(sp.budget)+
                  ",\"effDomainRadius\":"+std::to_string(sp.effDomainPct)+
                  ",\"effHeroDistance\":"+std::to_string(sp.effHeroPct)+
                  ",\"compClusters\":"+std::to_string(sp.compClusters)+
@@ -5143,7 +5147,12 @@ private:
             {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
         }
         const std::string enabled=optString(env,root,"specialEnvEnabled");
-        if(enabled=="true"||enabled=="false")setConfig("specialEnvEnabled",enabled);
+        if(enabled=="true"||enabled=="false"){
+            deferSettingWrites_=true; // bulk apply: no toggle toast
+            setConfig("specialEnvEnabled",enabled);
+            deferSettingWrites_=false;
+            {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
+        }
     }
     // Returns added track count, or -1 when the backup is missing/invalid.
     int importBackup(JNIEnv* env){
@@ -6471,12 +6480,26 @@ private:
         } else if(k=="ambientNightEnv") {
             try{ambientNightEnv_=std::clamp(std::stoi(std::string(v)),0,1);persistSetting(k,std::to_string(ambientNightEnv_.load()));}catch(...){}
         } else if(k=="specialEnvEnabled") {
-            const bool on=v=="true"||v=="1";specialEnvEnabled_=on;
+            const bool on=v=="true"||v=="1";
+            const bool changed=specialEnvEnabled_.exchange(on)!=on;
             lm_world3d::specialSetMaster(on);
             persistSetting(k,on?"true":"false");
             if(on)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+            // Beta7 global-toggle toast via the same update-toast
+            // popup (state.specialEnv.toast* / Classic info line).
+            // Only on a real change, and never while restoring on
+            // load or during bulk writes (backup import / page
+            // reset set deferSettingWrites_), so no load spam.
+            if(changed&&!restoringSettings_&&!deferSettingWrites_){
+                std::lock_guard lock(mu_);
+                specialToastTitle_=on?"Special Environment on":
+                                      "Special Environment off";
+                specialToastSub_=on?"31 song scenes - Incursion runs at Ultra":
+                                    "Song scenes paused - your environment stays";
+                ++specialToastSeq_;info_=specialToastTitle_;
+            }
         } else if(k=="specialEnvPreview") {
-            // Transient studio preview: 0=stop, 1..30=index+1. Never persisted.
+            // Transient studio preview: 0=stop, 1..31=index+1. Never persisted.
             try{size_t used=0;const int n=std::stoi(std::string(v),&used);
                 if(used==v.size()&&n>=0&&n<=lyra_special::kCount){
                     lm_world3d::specialSetPreview(n-1);

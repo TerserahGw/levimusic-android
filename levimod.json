@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-Beta6-arm64-v8a.levipack": "Beta6 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-Beta7-arm64-v8a.levipack": "Beta7 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Beta6 Komposisi: Special Environment composition spread with a hero focus. Objects are spread evenly around the domain in per-motif layouts while gate, stepping stones and floor light lines keep the hero as the focus. Domain-radius and hero-distance defaults per quality tier Low 100 / Medium 150 / High 200 / Ultra 250, step 50, slider maximum 300; a value set by the user always wins over tier defaults and is never overwritten by quality changes. Beta5 footing (feet-calibrated floor, inner floor, stepping stones, uniform motif base) and the calm, session-persistent Cosmetic Studio are preserved, inside the unchanged 88% scene budget and the unchanged 304000 WebUI budget. See docs/1.9.9-BETA6.md."
+  "changelog": "1.9.9 Beta7 Incursion Ultra: one global Special Environment on/off switch in the Cosmetic Studio category header (off stops every scene including preview, with a toast). New 31st pairing: The End Of The World by Sienna Spiro gets Incursion, two colliding universes split by a segmented crack, and it is locked to a massive Ultra profile on every quality tier (domain radius about 72 blocks at chorus, hero 36-40 blocks, full 3600-quad budget; stored radius/distance/size values are ignored for this song only and never overwritten; cave/underwater keeps compact scale). Cinematic AFK frames a shown Special Environment specially, focusing the incursion line with phase-aware push-in inside the existing verified camera bounds and letterbox. WebUI budget raised 304000 -> 308000. See docs/1.9.9-BETA7.md."
 }

@@ -1,5 +1,19 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta5 "Pijakan": the 30 Special Environment scenes.
+// Aurelis Lyra 1.9.9 Beta7 "Incursion": the 31 Special Environment
+// scenes. Song 31 (index 30) is ALWAYS Ultra-massive in renderScene
+// regardless of the caller's tier (preview included): effective tier
+// 3, full 3600-quad budget (an explicit crossfade budgetOverride is
+// respected, capped at 3600), ~72-block domain radius at chorus,
+// hero 36-40 blocks ahead at ~2.2x hero scale. Stored global
+// domain/hero distance and per-env size/distance are ignored for
+// Incursion's scale/radius/hero (never mutated; effective percents
+// report locked 300/300), cover colour is excluded, and festivity /
+// particle-density are floored so it never renders thin. Master
+// on/off (Controller) and intensity (alpha cap) are still respected,
+// as are the domain on/off, glow, intro/chorus-moment and other
+// toggles. Cave/underwater keep the Ultra tier/budget but the
+// compact scale/radius/hero caps. Other scenes are unchanged.
+// Beta5 "Pijakan": the original 30 Special Environment scenes.
 // Beta3 split every scene into a hero model 10-14 blocks ahead and a
 // Beta6: composition spread (stratified motif clusters in every
 // quadrant, hero kept as focus by gate/stones/floor light lines and a
@@ -62,7 +76,7 @@ enum class Motif {
   NeonHighway, DiscoOrbit, GoldenCarousel, MidnightMirror, BloomField,
   StarlightDance, RainyPiano, FallenKingdom, StarVault, EmberHeart,
   PainForge, PaperSky, LostCity, DesertRoad, IcePalace, CoralStage,
-  MagicCarpet, MarigoldBridge, CasitaRooms, GoldenStage
+  MagicCarpet, MarigoldBridge, CasitaRooms, GoldenStage, Incursion
 };
 enum class Placement { Stage, Surround, Overhead };
 enum class Variant { Normal, Cave, Underwater };
@@ -116,7 +130,23 @@ inline constexpr std::array<SceneInfo, kCount> kScenes{{
     {Motif::MarigoldBridge, {{{1.f,.55f,.08f},{1.f,.78f,.20f},{.85f,.25f,.45f},{.28f,.10f,.16f}}}, Placement::Stage, 17, 2.6f, 1.1f, -2.9f},
     {Motif::CasitaRooms, {{{.95f,.55f,.30f},{.30f,.80f,.65f},{.95f,.80f,.35f},{.35f,.20f,.14f}}}, Placement::Stage, 16, 3.0f, 1.1f, -2.35f},
     {Motif::GoldenStage, {{{1.f,.78f,.22f},{1.f,.95f,.65f},{.90f,.55f,.15f},{.32f,.20f,.06f}}}, Placement::Stage, 16, 3.2f, 1.1f, -2.56f},
+    // Incursion: two colliding universes over a segmented crack
+    // horizon. distance/height/scale here are the locked nominal
+    // values; renderScene applies the ~2.2x hero multiplier and the
+    // 38-block hero / 72-block domain overrides (heroOffset below).
+    {Motif::Incursion, {{{.42f,.28f,1.f},{.25f,.90f,1.f},{1.f,.38f,.62f},{.03f,.02f,.10f}}}, Placement::Stage, 38, 2.8f, 1.1f, -2.6f},
 }};
+
+// Beta7 Incursion locked presentation constants (renderScene only;
+// stored settings are never rewritten to these).
+inline constexpr int kIncursionTier = 3;
+inline constexpr int kIncursionBudget = 3600;      // full Ultra cap
+inline constexpr float kIncursionDomainRadius = 72.f;  // chorus, normal
+inline constexpr float kIncursionHeroDistance = 38.f;  // within 36..40
+inline constexpr float kIncursionHeroScaleMul = 2.2f;
+inline constexpr int kIncursionLockedPct = 300;  // reported eff. pct
+inline constexpr int kIncursionFestivityFloor = 100;
+inline constexpr int kIncursionDensityFloor = 100;
 
 inline const SceneInfo& sceneInfo(int index) {
   return kScenes[size_t(std::clamp(index, 0, kCount - 1))];
@@ -259,8 +289,9 @@ inline const char* phase2Name(Phase2 p) {
   return "?";
 }
 
-enum class MotifGroup { Piano, Sky, Stage, Surround, Journey };
+enum class MotifGroup { Piano, Sky, Stage, Surround, Journey, Incursion };
 inline MotifGroup motifGroup(int index) {
+  if (isIncursion(index)) return MotifGroup::Incursion;
   switch (std::clamp(index, 0, kCount - 1)) {
     case 0: case 1: case 16: return MotifGroup::Piano;
     case 3: case 6: case 7: case 11: case 18: case 21:
@@ -280,6 +311,18 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
                       int envDistancePct, int heroDistancePct) {
   const SceneInfo& info = sceneInfo(index);
   const bool compact = variant != Variant::Normal;
+  if (isIncursion(index)) {
+    // Locked hero placement: stored env/global distance is ignored
+    // (not mutated). Normal: centred 38 blocks ahead (36..40 even
+    // with a large lyric distance), grounded on the domain floor
+    // via the baseY contract. Compact cave/underwater keeps the
+    // chamber caps despite the Ultra tier/budget.
+    const float groundedY = -info.baseY * info.scale;
+    if (compact) return {0.f, groundedY * 0.42f, 6.5f};
+    const float dist = std::clamp(
+        std::max(kIncursionHeroDistance, lyricDistance + 3.5f), 36.f, 40.f);
+    return {0.f, groundedY, dist};
+  }
   const MotifGroup group = motifGroup(index);
   if (info.placement == Placement::Surround) {
     // Beta5 baseY contract: surround heroes ring the player from the
@@ -712,6 +755,9 @@ struct SceneReport {
   float compositionSpread = 0;    // mean cluster radius / domain R
   float compositionBackShare = 0; // clusters behind player / total
   float compositionFocus = 0;     // front/back mean cluster scale (>1)
+  // Beta7 diagnostics.
+  float heroScale = 0;   // actual hero root scale used
+  bool incursion = false;  // locked Ultra-massive presentation used
 };
 
 namespace detail {
@@ -1126,6 +1172,30 @@ struct Ctx {
         ringFace(0, .8f, 1.f, 4.6f, 5.0f, gold(), .7f * chorus,
                  u * lp::kPi, lp::kPi * 1.2f, u * lp::kTau);
         break;
+      case MotifGroup::Incursion: {  // segmented crack shockwave
+        for (int ring = 0; ring < 3; ++ring) {
+          const float rr = 2.2f + u * (4.5f + float(ring) * 2.2f);
+          const int segs = 14 + ring * 6;
+          for (int i = 0; i < segs; ++i) {
+            if ((i + ring) % 4 == 3) continue;  // fractured gaps
+            const float a0 = lp::kTau * float(i) / float(segs);
+            const float a1 = lp::kTau * float(i + 1) / float(segs);
+            lineFade(std::cos(a0) * rr, .9f + std::sin(a0) * rr * .62f,
+                     2.6f, std::cos(a1) * rr,
+                     .9f + std::sin(a1) * rr * .62f, 2.6f, .10f,
+                     i % 2 ? C(2) : C(1), .85f * chorus, .85f * chorus);
+          }
+        }
+        for (int i = 0; i < n; ++i) {  // debris flung from the crack
+          const float a = lp::kTau * float(i) / float(std::max(1, n));
+          lineFade(std::cos(a) * (1.f + u * 2.f),
+                   .9f + std::sin(a) * (1.f + u * 2.f), 2.2f,
+                   std::cos(a) * (2.6f + u * 5.f),
+                   .9f + std::sin(a) * (2.6f + u * 5.f), 2.2f, .08f,
+                   i % 2 ? C(0) : C(2), .9f * chorus, 0.f);
+        }
+        break;
+      }
       case MotifGroup::Stage:  // confetti fall + spotlight sweep
         for (int i = 0; i < n; ++i) {
           const float h1 = hash(uint32_t(700 + i * 3));
@@ -1313,7 +1383,7 @@ struct Ctx {
   // ---- Beta3 domain layers (root = domainRoot, player at origin) -------
   enum class PropKind { Pillar, Candelabra, Tree, Crystal, LanternPost,
                         NeonPost, Mirror, Coral, Cactus, Brazier, Buoy,
-                        SketchPost };
+                        SketchPost, RiftShard };
   static PropKind propKindFor(int index) {
     static constexpr PropKind kKinds[kCount] = {
         PropKind::Candelabra, PropKind::Tree,       PropKind::Pillar,
@@ -1325,7 +1395,8 @@ struct Ctx {
         PropKind::Crystal,    PropKind::Brazier,    PropKind::Brazier,
         PropKind::Tree,       PropKind::LanternPost, PropKind::Cactus,
         PropKind::Crystal,    PropKind::Coral,      PropKind::LanternPost,
-        PropKind::Candelabra, PropKind::Tree,       PropKind::Pillar};
+        PropKind::Candelabra, PropKind::Tree,       PropKind::Pillar,
+        PropKind::RiftShard};
     return kKinds[size_t(std::clamp(index, 0, kCount - 1))];
   }
   // One thematic perimeter prop. Shape family is per motif group/kind,
@@ -1426,6 +1497,20 @@ struct Ctx {
         ringFlatS(x, h * .55f, z, .34f, .46f, C(1), .5f + .4f * pulse, segP);
         mote(x, h + .3f, z, moteSize * 1.4f, C(1), topA);
         break;
+      case PropKind::RiftShard: {
+        // Segmented fractured shard: two sheared crystal halves with
+        // a glowing crack seam, alternating universe tint by pulse.
+        coneS(x, h * .42f, z, .46f, h * .84f, C(0), .92f, segP, .16f, true);
+        coneS(x + .34f, h * .58f, z + .12f, .30f, h * .72f, C(2), .90f,
+              segP, -.34f, true);
+        if (tier >= 2 && !farLod)
+          ringFlatS(x, h * .66f, z, .52f, .64f, C(1),
+                    .45f + .4f * pulse, segP);
+        lineFade(x - .3f, h * .12f, z, x + .38f, h * .92f, z, .05f,
+                 C(1), .25f, .55f + .45f * pulse);
+        mote(x, h + .28f, z, moteSize * 1.3f, C(1), topA);
+        break;
+      }
       case PropKind::SketchPost:
         if (tier >= 1) {
           const float w2 = .34f;
@@ -1535,6 +1620,27 @@ struct Ctx {
                     goldMat(.8f), .35f + .35f * pulse, std::max(6, segS / 2));
         starCross(x, y + h * .62f, z, .30f * compactF * scale, C(1),
                   .45f + .5f * pulse);
+      } else if (group == MotifGroup::Incursion) {
+        // Fractured universe-zone cluster: sheared twin shards (the
+        // two universe tints), a broken orbit ring and a crack seam
+        // running to the floor. Sector placement above spreads the
+        // zones through every quadrant of the 72-block domain.
+        const float y = (2.4f + h2 * 3.2f) * compactF;
+        const int shardSeg = farLod ? 5 : std::min(segS, 10);
+        coneS(x, y, z, .52f * compactF * scale, h * 1.05f, C(0), .92f,
+              shardSeg, .22f * std::sin(t + h1 * 8.f), true);
+        coneS(x + .8f * compactF, y + h * .18f, z + .3f * compactF,
+              .36f * compactF * scale, h * .8f, C(2), .90f, shardSeg,
+              -.38f, true);
+        if (tier >= 1 && !farLod)
+          ringFlatS(x, y - h * .30f, z, .85f * compactF, 1.0f * compactF,
+                    C(1), .35f + .4f * pulse, std::max(6, segS / 2));
+        lineFade(x, y - h * .45f, z, x + .5f * compactF, .08f, z,
+                 .06f * compactF, C(1), .55f + .35f * pulse, .06f);
+        starCross(x, y + h * .72f, z, .34f * compactF * scale, C(1),
+                  .45f + .5f * pulse);
+        layeredMote(x - .9f * compactF, y + h * .3f, z,
+                    .16f * compactF, C(2), .5f + .45f * pulse);
       } else {
         perimeterProp(index, x, z, yaw, h, pulse * (.5f + .5f * beat),
                       farLod);
@@ -2108,9 +2214,13 @@ struct Ctx {
         layeredMote(std::cos(a) * r, y + lift, std::sin(a) * r,
                     .09f * pScale * (1.f + .3f * beat), materialMat(i, .7f), alpha);
       else
+        // Incursion particles keep their universe zone tint (left
+        // violet/cyan, right magenta) instead of alternating.
         mote(std::cos(a) * r, y + lift, std::sin(a) * r,
              .07f * pScale * (.7f + .6f * h2) * (1.f + .3f * beat + .2f * treble),
-             C(i & 1 ? 1 : 0), alpha);
+             isIncursion(index) ? C(std::cos(a) < 0.f ? 1 : 2)
+                                : C(i & 1 ? 1 : 0),
+             alpha);
     }
   }
 };
@@ -2762,6 +2872,172 @@ inline void buildScene(Ctx& c, int index) {
       c.particles(Ctx::ParticleMode::Fall, 7.f, 8.f, .09f, 1, 0, .9f);
       break;
     }
+    case 30: {  // Incursion: two universes colliding over a crack
+      // Phase staging is distinct per song phase: intro universes
+      // apart with a hairline crack, verse closing in, chorus at
+      // closest approach with the crack torn wide and the bridge
+      // whole, bridge sheared/fractured, outro separating again.
+      float sep = 1.f, crack = .7f, bright = .85f, debrisF = .7f;
+      float bridgeF = .6f, shear = 0.f;
+      switch (c.phase2) {
+        case Phase2::Intro:
+          sep = 1.35f; crack = .35f; bright = .55f; debrisF = .35f;
+          bridgeF = .15f; break;
+        case Phase2::Verse:
+          sep = 1.05f; crack = .65f; bright = .80f; debrisF = .65f;
+          bridgeF = .55f; break;
+        case Phase2::Chorus:
+          sep = .72f; crack = 1.f; bright = 1.f; debrisF = 1.f;
+          bridgeF = 1.f; break;
+        case Phase2::Bridge:
+          sep = .92f; crack = .80f; bright = .72f; debrisF = .80f;
+          bridgeF = .45f; shear = .85f; break;
+        case Phase2::Outro:
+          sep = 1.50f; crack = .45f; bright = .60f; debrisF = .50f;
+          bridgeF = .25f; break;
+      }
+      const float pulse = 1.f + .06f * beat * crack;
+      const float ax = -3.6f * sep, ay = 2.3f, az = 2.6f;
+      const float bx = 3.8f * sep + shear, by = 2.9f + shear * .4f;
+      const float bz = 3.6f;
+      // Universe zones: gradient veils tinting each half of the sky.
+      c.gradPanel(ax, ay + .4f, az + 2.4f, 7.5f, 7.f, c.C(0),
+                  .24f * bright, 0.f, .18f);
+      c.gradPanel(bx, by + .4f, bz + 2.4f, 7.f, 6.6f, c.C(2),
+                  .24f * bright, 0.f, -.18f);
+      // The two universe bodies (segmented spheres, terminator alt).
+      const Color altA = c.C(1), altB = c.C(1);
+      c.sphere(ax, ay, az, 2.25f * pulse, c.C(0), .98f, true, &altA);
+      c.sphere(bx, by, bz, 1.85f * pulse, c.C(2), .98f, true, &altB);
+      c.sphereS(ax - 2.9f, ay + 2.2f, az + 1.f, .62f, c.C(1), .95f, true);
+      c.sphereS(bx + 2.7f, by + 1.9f, bz + .8f, .5f, c.C(0), .95f, true);
+      // Broken segmented orbit rings around each universe.
+      for (int uni = 0; uni < 2; ++uni) {
+        const float cx = uni ? bx : ax, cy = uni ? by : ay;
+        const float cz = uni ? bz : az;
+        const float rr = (uni ? 2.75f : 3.25f) * pulse;
+        const int segs = 22;
+        for (int i = 0; i < segs; ++i) {
+          if ((i + uni * 3) % 5 == 4) continue;  // fractured gaps
+          const float a0 = lp::kTau * float(i) / float(segs) +
+                           t * (uni ? -.14f : .11f);
+          const float a1 = lp::kTau * float(i + 1) / float(segs) +
+                           t * (uni ? -.14f : .11f);
+          const float tilt = uni ? -.42f : .34f;
+          c.lineFade(cx + std::cos(a0) * rr,
+                     cy + std::sin(a0) * rr * std::sin(tilt), cz +
+                         std::sin(a0) * rr * std::cos(tilt) * .55f,
+                     cx + std::cos(a1) * rr,
+                     cy + std::sin(a1) * rr * std::sin(tilt), cz +
+                         std::sin(a1) * rr * std::cos(tilt) * .55f,
+                     .07f, uni ? c.C(2) : c.C(1),
+                     (.45f + .5f * bright) * (.7f + .3f * beat),
+                     (.45f + .5f * bright) * (.7f + .3f * beat));
+        }
+        // Orbiting fractured shards in each universe's zone.
+        const int shards = 9;
+        for (int i = 0; i < shards; ++i) {
+          const float a = lp::kTau * float(i) / float(shards) +
+                          t * (uni ? -.22f : .18f) + float(uni);
+          const float r = rr + .55f + c.hash(uint32_t(uni * 40 + i)) * .8f;
+          c.coneS(cx + std::cos(a) * r,
+                  cy + std::sin(a) * r * .55f +
+                      std::sin(t * 1.3f + float(i) * 2.f) * .18f,
+                  cz + std::sin(a) * r * .4f, .20f, .85f,
+                  uni ? c.C(2) : c.C(0), .92f, 6,
+                  .35f * std::sin(t + float(i)), true);
+        }
+      }
+      // Segmented crack horizon: jagged glowing fault across the
+      // whole hero, widening/brightening with the phase, with
+      // branching fractures and joint glow.
+      const int crackSegs = 28;
+      float prevX = -8.5f, prevY = .55f;
+      for (int i = 1; i <= crackSegs; ++i) {
+        const float x = -8.5f + 17.f * float(i) / float(crackSegs);
+        const float y = .55f + (c.hash(uint32_t(300 + i)) - .5f) * .85f +
+                        std::sin(float(i) * 1.7f + t * .6f) * .12f;
+        c.lineFade(prevX, prevY, 4.8f, x, y, 4.8f,
+                   .045f + .085f * crack, i % 2 ? c.C(1) : c.C(2),
+                   bright * (.75f + .25f * beat),
+                   bright * (.75f + .25f * beat));
+        c.lineFade(prevX, prevY - .38f, 4.6f, x, y - .38f, 4.6f,
+                   .03f + .05f * crack, c.C(0), bright * .5f, bright * .5f);
+        if (i % 4 == 0) {  // branch fracture up/down from the fault
+          const float dir = (i % 8 == 0) ? 1.f : -1.f;
+          c.lineFade(x, y, 4.8f, x + .55f * dir, y + 1.15f * dir, 4.7f,
+                     .04f, c.C(1), bright * .8f, 0.f);
+        }
+        if (i % 3 == 0)
+          c.layeredMote(x, y, 4.7f, .15f, c.C(1),
+                        bright * (.6f + .4f * beat));
+        prevX = x; prevY = y;
+      }
+      // Segmented bridge between the universes: deck slabs that are
+      // whole at chorus and fractured/missing in other phases, edge
+      // chase lights, pillars rooted on the base, broken arch.
+      const int slabs = 11;
+      for (int i = 0; i < slabs; ++i) {
+        const float u = float(i) / float(slabs - 1);
+        const float x = -5.f + u * 10.f;
+        const float y = -1.05f + std::sin(u * lp::kPi) * .55f;
+        if (c.hash(uint32_t(400 + i)) > bridgeF + .12f) continue;
+        c.box(x, y, 1.2f, .92f, .22f, 1.5f,
+              i % 2 ? c.C(3) : c.C(0), .97f, 0, 0,
+              (c.hash(uint32_t(410 + i)) - .5f) * .16f * (1.f - bridgeF));
+        c.lineFade(x - .45f, y + .16f, .42f, x + .45f, y + .16f, .42f,
+                   .05f, c.C(1), bright * (.55f + .45f * beat),
+                   bright * (.55f + .45f * beat));
+        c.mote(x, y + .34f, .45f, .09f, i % 2 ? c.C(2) : c.C(1),
+               bright * (.5f + .5f * std::abs(std::sin(
+                   t * 2.4f - u * 9.f))));
+      }
+      for (int px : {-4, 0, 4})
+        c.cylS(float(px), -1.85f, 1.2f, .30f, 1.5f, c.C(3), .97f, 8);
+      for (int i = 0; i < 16; ++i) {  // broken arch over the bridge
+        if (i % 4 == 3 && bridgeF < .9f) continue;
+        const float a0 = lp::kPi * float(i) / 16.f;
+        const float a1 = lp::kPi * float(i + 1) / 16.f;
+        c.lineFade(std::cos(a0) * 5.6f, -1.f + std::sin(a0) * 3.4f, 1.9f,
+                   std::cos(a1) * 5.6f, -1.f + std::sin(a1) * 3.4f, 1.9f,
+                   .06f, c.C(1), bright * .65f, bright * .65f);
+      }
+      // Fractured ground slabs: the authored base (bottom = baseY).
+      for (int i = 0; i < 9; ++i) {
+        const float x = -7.2f + float(i) * 1.8f;
+        c.box(x, -2.48f, 1.4f, 1.7f, .24f, 3.4f,
+              i % 2 ? c.C(3) : c.C(0), .97f, 0, 0,
+              (c.hash(uint32_t(500 + i)) - .5f) * .10f);
+        c.lineFade(x - .8f, -2.34f, -.2f, x + .8f, -2.34f, -.2f, .045f,
+                   x < 0 ? c.C(1) : c.C(2), bright * .6f, bright * .6f);
+      }
+      // Debris field between/around the universes, zone-tinted,
+      // density follows the phase.
+      const int debris = int(46.f * debrisF);
+      for (int i = 0; i < debris; ++i) {
+        const float h1 = c.hash(uint32_t(600 + i * 3));
+        const float h2 = c.hash(uint32_t(601 + i * 3));
+        const float h3 = c.hash(uint32_t(602 + i * 3));
+        const float x = (h1 - .5f) * 16.f;
+        const float y = -1.8f + h2 * 7.f +
+                        std::sin(t * .8f + h1 * 12.f) * .25f;
+        const float z = -1.f + h3 * 6.f;
+        const Color mat = x < 0 ? c.C(0) : c.C(2);
+        if (i % 3 == 0)
+          c.coneS(x, y, z, .14f + .16f * h3, .55f + .6f * h2, mat,
+                  .92f, 5, t * .4f + h1 * 6.f, true);
+        else if (i % 3 == 1)
+          c.box(x, y, z, .30f + .3f * h3, .22f + .2f * h2, .30f, mat,
+                .95f, t * .3f + h1 * 6.f, 0, h2, true);
+        else
+          c.layeredMote(x, y, z, .10f + .08f * h3, c.C(1),
+                        bright * (.45f + .55f * h2));
+      }
+      c.stars(64, 16.f, 1.f, .10f);
+      c.particles(Ctx::ParticleMode::Orbit, 8.f, 6.f, .09f, 1, 2, 1.2f);
+      c.particles(Ctx::ParticleMode::Sparkle, 8.5f, 8.f, .08f, 0, 2);
+      break;
+    }
     default:
       break;
   }
@@ -3117,8 +3393,52 @@ inline void buildLuxury(Ctx& c, int index) {
       }
       break;
     }
+    case 30: {  // Incursion: crack glow, rims, bridge chase, trails
+      // Second segmented crack line above the horizon fault.
+      float px = -8.5f, py = 1.65f;
+      for (int i = 1; i <= 24; ++i) {
+        const float x = -8.5f + 17.f * float(i) / 24.f;
+        const float y = 1.65f + (c.hash(uint32_t(700 + i)) - .5f) * .7f;
+        c.lineFade(px, py, 5.4f, x, y, 5.4f, .04f,
+                   i % 2 ? c.C(2) : c.C(1), .55f + .35f * beat,
+                   .55f + .35f * beat);
+        px = x; py = y;
+      }
+      // Segmented rim arcs facing the player around both universes.
+      for (int uni = 0; uni < 2; ++uni) {
+        const float cx = uni ? 2.8f : -2.7f;
+        const float cy = uni ? 2.9f : 2.3f;
+        const float rr = uni ? 2.15f : 2.55f;
+        for (int i = 0; i < 18; ++i) {
+          if (i % 6 == 5) continue;
+          const float a0 = lp::kTau * float(i) / 18.f + t * .07f;
+          const float a1 = lp::kTau * float(i + 1) / 18.f + t * .07f;
+          c.lineFade(cx + std::cos(a0) * rr, cy + std::sin(a0) * rr,
+                     1.4f, cx + std::cos(a1) * rr,
+                     cy + std::sin(a1) * rr, 1.4f, .055f,
+                     uni ? c.C(2) : c.C(1), .5f + .4f * beat,
+                     .5f + .4f * beat);
+        }
+      }
+      // Bridge edge chase lights + debris trails falling to the base.
+      for (int i = 0; i < 13; ++i) {
+        const float u = float(i) / 12.f;
+        const float x = -5.4f + u * 10.8f;
+        const float y = -.55f + std::sin(u * lp::kPi) * .55f;
+        c.layeredMote(x, y, .35f, .11f, i % 2 ? c.C(2) : c.C(1),
+                      .45f + .55f * std::abs(std::sin(t * 3.f - u * 11.f)));
+      }
+      for (int i = 0; i < 16; ++i) {
+        const float h1 = c.hash(uint32_t(800 + i * 3));
+        const float x = (h1 - .5f) * 15.f;
+        const float y = .5f + c.hash(uint32_t(801 + i * 3)) * 4.5f;
+        c.lineFade(x, y, 2.f, x + .7f, y - 1.1f, 2.f, .045f,
+                   x < 0 ? c.C(1) : c.C(2), .65f, 0.f);
+      }
+      break;
+    }
     default:
-      break;  // all 30 motifs have specific detail above (no fallback)
+      break;  // all 31 motifs have specific detail above (no fallback)
   }
   if (!c.domainOn && c.global.floorReflection &&
       sceneInfo(index).placement == Placement::Stage)
@@ -3267,6 +3587,34 @@ inline void buildHeroDetail(Ctx& c, int index) {
       }
       break;
     }
+    case MotifGroup::Incursion: {
+      // Segmented vertical crack spokes + bridge light chase.
+      const int spokes2 = lp::segmentsFor(c.tier, 8, 12, 18, 26);
+      for (int i = 0; i < spokes2; ++i) {
+        const float x = -8.f + 16.f * float(i) / float(spokes2 - 1);
+        const float lag = c.beatPhase >= 0.f
+            ? .5f + .5f * std::sin((c.beatPhase - float(i) * .05f) *
+                                   lp::kTau)
+            : .5f;
+        c.lineFade(x, baseY + .15f, 3.2f,
+                   x + (c.hash(uint32_t(900 + i)) - .5f) * 1.2f,
+                   baseY + 2.2f + lag * 2.6f + beat * .8f, 3.2f, .05f,
+                   i % 2 ? c.C(2) : c.C(1),
+                   (.25f + .65f * lag) * c.luxury, .03f);
+        if (i % 2 == 0)
+          c.layeredMote(x, baseY + 2.3f + lag * 2.6f, 3.1f, .12f,
+                        c.C(1), (.4f + .6f * lag) * c.luxury);
+      }
+      for (int i = 0; i < 11; ++i) {
+        const float u = float(i) / 10.f;
+        c.layeredMote(-5.f + u * 10.f,
+                      -.62f + std::sin(u * lp::kPi) * .55f, .4f, .13f,
+                      i % 2 ? c.C(2) : c.C(1),
+                      (.4f + .6f * std::abs(std::sin(t * 2.6f - u * 10.f))) *
+                          c.luxury);
+      }
+      break;
+    }
     case MotifGroup::Stage: {
       const int lights = lp::segmentsFor(c.tier, 5, 7, 11, 15);
       for (int i = 0; i < lights; ++i) {
@@ -3401,29 +3749,57 @@ inline void buildFx(Ctx& c, int index) {
 inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   const int index = std::clamp(p.index, 0, kCount - 1);
   const SceneInfo& info = sceneInfo(index);
-  const EnvSettings set = clampSettings(p.settings);
+  const bool incursion = isIncursion(index);
+  EnvSettings set = clampSettings(p.settings);
   GlobalSettings global = clampGlobal(p.global);
-  const int tier = std::clamp(p.tier, 0, 3);
+  // Beta7 Incursion: always Ultra-massive regardless of p.tier,
+  // preview included. Only the local copies are locked/floored;
+  // stored settings (p.settings / p.global) are never mutated.
+  const int tier = incursion ? kIncursionTier : std::clamp(p.tier, 0, 3);
+  if (incursion) {
+    // Stored size/distance do not shrink or pull in the hero;
+    // festivity/density floors keep it from rendering thin.
+    // Intensity, speed, beat and colour stay respected.
+    set.size = 100;
+    set.distance = 100;
+    set.particleDensity =
+        std::max(set.particleDensity, kIncursionDensityFloor);
+    global.festivity =
+        std::max(global.festivity, kIncursionFestivityFloor);
+  }
   // Beta6: untouched radius/hero resolve to the per-quality default
   // for this scene tier; explicit user values always win. Everything
   // downstream (anchor, domain, gate, stones) sees effective percents.
-  const int effDomainPct = effectiveDomainRadiusPct(global, tier);
-  const int effHeroPct = effectiveHeroDistancePct(global, tier);
+  // Incursion ignores stored global distance entirely and reports
+  // the locked percents; radius/hero blocks are overridden below.
+  const int effDomainPct = incursion
+      ? kIncursionLockedPct
+      : effectiveDomainRadiusPct(global, tier);
+  const int effHeroPct = incursion
+      ? kIncursionLockedPct
+      : effectiveHeroDistancePct(global, tier);
   global.domainRadius = effDomainPct;
   global.heroDistance = effHeroPct;
   // Budget: scene keeps 88% of the ambient cap per quality (other
   // environments are force-suppressed); split hero/domain/particle
   // 40/40/20 below. Crossfade callers halve via budgetOverride, which
-  // splits the shared domain cost across both scenes.
+  // splits the shared domain cost across both scenes. Incursion
+  // takes the full 3600 Ultra cap (not the 88% 3168) when no
+  // override is given; an override is respected, capped at 3600.
   const int budget = p.budgetOverride >= 0
-                         ? std::min(p.budgetOverride, lp::quadCap(tier))
-                         : lp::sceneQuadBudget(tier);
+                         ? std::min(p.budgetOverride,
+                                    incursion ? kIncursionBudget
+                                              : lp::quadCap(tier))
+                         : incursion ? kIncursionBudget
+                                     : lp::sceneQuadBudget(tier);
 
   detail::Ctx c;
   c.b = Builder(p.eye, budget);
   c.b.flipWinding = true;  // right=cross(forward,up): determinant -1 basis
   c.pal = paletteFor(index, set.color, p.variant);
-  if (global.coverColor && p.hasCover) {
+  // Cover colour is excluded for Incursion: its two-universe
+  // signature palette is never tinted by cover art.
+  if (!incursion && global.coverColor && p.hasCover) {
     // Cover-art palette accent: signature stays dominant, cover tints it.
     c.pal[2] = lp::blendColor(c.pal[2], p.coverAccent, .45f);
     c.pal[0] = lp::blendColor(c.pal[0], p.coverAccent, .16f);
@@ -3486,8 +3862,12 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     c.phase2 = phase2For(p.progress, c.energy, p.playing || p.preview);
     // Stateless: honour the caller's phaseScale, but let a chorus
     // estimate grow the domain even when phaseScale is left at 1.
-    c.phase = std::clamp(std::max(p.phaseScale, phase2Scale(c.phase2)),
-                         .4f, 1.4f);
+    // Incursion phases must stay distinct (radius/scale/fill), so it
+    // uses the Phase2 scale directly, like the anchored path.
+    c.phase = incursion
+        ? phase2Scale(c.phase2)
+        : std::clamp(std::max(p.phaseScale, phase2Scale(c.phase2)),
+                     .4f, 1.4f);
     c.intro = 1.f;
     c.introAge = 99.f;
   }
@@ -3539,8 +3919,15 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   float domainR = lp::domainRadiusForTier(tier) *
                   domainScaleForPct(global.domainRadius) * phaseFactor *
                   introGrow;
+  if (incursion && !compact) {
+    // Locked ~72 blocks at chorus (phaseFactor 1, intro complete);
+    // intro/verse/bridge/outro scale it down distinctly. The
+    // generic 58 cap does not apply. Compact keeps the cap below.
+    domainR = kIncursionDomainRadius * phaseFactor * introGrow;
+  }
   domainR = compact ? std::clamp(domainR, 5.6f, 6.8f)
-                    : std::min(domainR, kDomainRadiusCap);
+                    : incursion ? domainR
+                                : std::min(domainR, kDomainRadiusCap);
   c.domainOn = domainOn;
   c.domainR = domainOn ? domainR : 0.f;
   c.heroLocal = heroLocal;
@@ -3558,10 +3945,18 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
                       (.82f + .18f * c.intro);
   float scale = info.scale * float(set.size) / 100.f *
                 (compact ? 0.38f : 1.f) * pulse * (0.82f + 0.18f * c.phase);
-  // Beta6: a farther hero grows partly with distance so it stays the
-  // focus instead of shrinking to a speck at 250/300 percent.
-  if (!compact && info.placement != Placement::Surround)
+  if (incursion && !compact) {
+    // ~2.2x hero scale (set.size already locked to 100 above).
+    // Compact cave/underwater keeps the plain 0.38 compact scale
+    // cap (no 2.2x) so the authored scene still fits a chamber,
+    // while tier/budget stay Ultra.
+    scale *= kIncursionHeroScaleMul;
+  } else if (!compact && info.placement != Placement::Surround) {
+    // Beta6: a farther hero grows partly with distance so it stays
+    // the focus instead of shrinking to a speck at 250/300 percent.
+    // (Incursion's hero distance is locked, so no growth factor.)
     scale *= std::pow(heroScaleForPct(global.heroDistance), 0.45f);
+  }
   if (info.placement == Placement::Surround && !compact) {
     // Surround hero ring (r~13 local) stays outside the lyric plane.
     const float wantRadius = p.lyricDistance + 3.5f;
@@ -3656,7 +4051,9 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   report.heroBaseY = c.heroRoot.pos.y + info.baseY * c.heroRoot.scale.y;
   report.innerFloorQuads = c.innerFloorQuads;
   report.steppingStoneQuads = c.steppingStoneQuads;
-  report.qualityTier = tier;
+  report.qualityTier = tier;  // Incursion: always 3, any p.tier
+  report.heroScale = c.heroRoot.scale.y;
+  report.incursion = incursion;
   report.effectiveDomainRadiusPct = effDomainPct;
   report.effectiveHeroDistancePct = effHeroPct;
   report.compositionClusters = c.compClusters;

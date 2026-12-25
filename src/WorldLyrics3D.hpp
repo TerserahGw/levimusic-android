@@ -326,6 +326,13 @@ inline std::atomic<int> specialDiagQualityTier{0},
     specialDiagCompClusters{0};
 inline std::atomic<float> specialDiagCompSpread{0.f},
     specialDiagCompBackShare{0.f},specialDiagCompFocus{0.f};
+// Beta7 Incursion diagnostics: Ultra lock (tier3/budget3600 forced
+// by caller+scene regardless of quality), effective domain radius
+// and hero distance in metres, and the caller quad budget granted.
+inline std::atomic<bool> specialDiagIncursionUltraLocked{false};
+inline std::atomic<float> specialDiagEffRadiusM{0.f},
+    specialDiagEffHeroM{0.f};
+inline std::atomic<int> specialDiagBudget{0};
 inline const char* specialMaterialName(int i){
  static constexpr const char* names[]={"name_tag_depth_tested",
   "name_tag_depth_tested_with_backface","selection_box"};
@@ -390,6 +397,8 @@ struct SpecialSnapshot{
  int innerFloorQuads=0,steppingStoneQuads=0;
  int qualityTier=0,effDomainPct=100,effHeroPct=100,compClusters=0;
  float compSpread=0.f,compBackShare=0.f,compFocus=0.f;
+ bool incursionUltraLocked=false;
+ float effRadiusM=0.f,effHeroM=0.f;int budget=0;
  std::string envName,song,artist,material;
 };
 inline SpecialSnapshot specialSnapshot(){
@@ -427,6 +436,10 @@ inline SpecialSnapshot specialSnapshot(){
  out.compSpread=specialDiagCompSpread.load();
  out.compBackShare=specialDiagCompBackShare.load();
  out.compFocus=specialDiagCompFocus.load();
+ out.incursionUltraLocked=specialDiagIncursionUltraLocked.load();
+ out.effRadiusM=specialDiagEffRadiusM.load();
+ out.effHeroM=specialDiagEffHeroM.load();
+ out.budget=specialDiagBudget.load();
  return out;
 }
 inline std::vector<lyra_special::ToastEvent> specialTakeToasts(){
@@ -684,7 +697,12 @@ inline std::string ambientDiagnostics(){
    " phase "+std::string(lyra_special::phase2Name(lyra_special::Phase2(std::clamp(special.phase,0,4))))+
    " "+std::to_string(special.quads)+" quads mat "+special.material+
    " sceneA "+std::to_string(special.sceneAlphaPct)+"% lyricA "+std::to_string(special.lyricAlphaPct)+
-   "% anchor "+std::to_string(special.anchorDist)+"m chorus "+std::to_string(special.chorusPct)+"%"
+   "% anchor "+std::to_string(special.anchorDist)+"m chorus "+std::to_string(special.chorusPct)+"%"+
+   " tier "+std::to_string(special.qualityTier)+
+   " effR "+std::to_string(int(special.effRadiusM+.5f))+"m effHero "+
+   std::to_string(int(special.effHeroM+.5f))+"m budget "+
+   std::to_string(special.budget)+
+   (special.incursionUltraLocked?" incursionUltraLocked":"")
    :special.master?"idle":"off");
  if(!ambientEnvironment.load()&&!special.active)return "Environment: disabled"+specialLine;
  const auto s=lm_immersive::snapshot();
@@ -1738,7 +1756,10 @@ struct ColorGuard{
 };
 // Separate local-only pass: no entities, block lookups, shader or world writes.
 inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now){
- if((!ambientEnvironment.load()&&!specialPreviewWanted.load())||!installed.load(std::memory_order_acquire)||!profile||!valid(renderer)||!valid(ctx))return;
+ // Beta7: a shown/leaving/preview special scene renders even when
+ // Ambient Environment is off; the special master toggle is the
+ // sole gate for song scenes (preview already bypassed ambient).
+ if((!ambientEnvironment.load()&&!specialRenderWanted.load())||!installed.load(std::memory_order_acquire)||!profile||!valid(renderer)||!valid(ctx))return;
  if(!view.world||!view.time||now-view.time>1500)return;
  if(native26703Active.load(std::memory_order_relaxed)&&!currentPose26703(view,now))return;
  auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
@@ -1989,9 +2010,36 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    const bool preview=ctrl.preview>=0;
    const bool both=ctrl.shown>=0&&ctrl.leaving>=0;
    const int sceneBudget=lyra_special::lp::sceneQuadBudget(f.tier);
+   // Beta7 Incursion Ultra lock (caller side): shown/leaving/preview
+   // Incursion always gets the Ultra cap/budget 3600, never f.tier.
+   // Crossfade pool stays <=3600 total special quads (Incursion
+   // 2700 + other 900); a leaving-only Incursion shares 1800/1800
+   // with the resuming ambient pass, or the full 3600 when Ambient
+   // Environment is off (nothing resumes underneath). The 3600
+   // tess array bound is preserved by spCap + per-scene emit quota
+   // below, even though renderScene also forces 3600 internally.
+   const bool incShown=lyra_special::isIncursion(ctrl.shown);
+   const bool incLeaving=lyra_special::isIncursion(ctrl.leaving);
+   const bool anyIncursion=incShown||incLeaving;
+   const bool ambientOn=ambientEnvironment.load();
+   const size_t spCap=anyIncursion?size_t(3600):cap;
+   const size_t normalLimit=limit;
+   int shownBudget=0,leavingBudget=0;
+   if(both){
+    const int pool=anyIncursion?3600:sceneBudget;
+    if(incShown&&!incLeaving){shownBudget=2700;leavingBudget=pool-2700;}
+    else if(incLeaving&&!incShown){leavingBudget=2700;shownBudget=pool-2700;}
+    else{shownBudget=pool/2;leavingBudget=pool-pool/2;}
+   }else if(ctrl.shown>=0){
+    shownBudget=incShown?3600:sceneBudget;
+   }else{
+    leavingBudget=incLeaving?(ambientOn?1800:3600):sceneBudget;
+   }
    // Shown scene owns the whole cap; a leaving-only scene shares it
    // with the resuming normal pass (reserves stay mostly intact).
-   limit=ctrl.shown>=0?cap:std::max(limit,std::min(cap,count+size_t(sceneBudget/2)));
+   limit=ctrl.shown>=0?spCap:
+       std::max(limit,std::min(spCap,count+size_t(
+           incLeaving?leavingBudget:sceneBudget/2)));
    lyra_special::Variant variant=lyra_special::Variant::Normal;
    if(water||(environment.waterKnown&&environment.inWater)||
       environment.terrain.kind==lyra_terrain::Kind::Underwater)
@@ -2040,9 +2088,15 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     if(visibleCue>.05f)gain*=.92f;
     return std::clamp(gain,.15f,1.f);
    };
+   // Per-scene emit quota: renderScene(Incursion) forces budget
+   // 3600 internally, so the caller quota is what guarantees the
+   // crossfade split and total special emission <=3600.
+   int spQuota=0,spQuotaUsed=0;
    lyra_lowpoly::EmitFn emitSpecial=
     [&](const std::array<lyra_lowpoly::Vec,4>& p,lyra_lowpoly::Color rgb,
         const std::array<float,4>& alpha){
+     if(spQuotaUsed>=spQuota)return;
+     ++spQuotaUsed;
      // Per-corner gain: large quads crossing the lyric area fade across
      // their surface instead of only by centroid.
      std::array<float,4> guarded{};
@@ -2053,14 +2107,18 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
                   {rgb[0],rgb[1],rgb[2]},guarded,rgb,false,true);
     };
    lyra_special::SceneReport spReport;
-   auto renderSpecial=[&](int index,float fade,lyra_special::AnchorState& anchorState){
+   auto renderSpecial=[&](int index,float fade,lyra_special::AnchorState& anchorState,
+                          int budget,lyra_special::SceneReport* out=nullptr){
     if(index<0||fade<=.004f)return 0;
     lyra_special::SceneParams params;
     params.index=index;params.time=f.t;
     params.beat=preview&&!spPlaying?0.f:f.beat;
     params.energy=preview?std::max(f.energy,.55f):f.energy;
     params.fade=fade;params.phaseScale=ctrl.phaseScaleSmooth;
-    params.tier=f.tier;params.settings=spSettings[index];
+    // Incursion is Ultra-locked at the caller too, not only inside
+    // renderScene: tier 3 regardless of the ambient quality tier.
+    params.tier=lyra_special::isIncursion(index)?3:f.tier;
+    params.settings=spSettings[index];
     params.eye={visualCam.x,visualCam.y,visualCam.z};
     params.anchor={view.position.x,view.position.y,view.position.z};
     // Beta5: raw camera (not the cinematic visualCam) calibrates the
@@ -2069,7 +2127,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     params.camera={cam.x,cam.y,cam.z};params.hasCamera=true;
     params.forward={basis.forward.x,basis.forward.y,basis.forward.z};
     params.variant=variant;
-    params.budgetOverride=both?sceneBudget/2:sceneBudget;
+    params.budgetOverride=budget;
     params.global=specialGlobalSettings();
     params.anchorState=&anchorState;
     params.dt=dt;params.playing=spPlaying;params.preview=preview;
@@ -2084,11 +2142,19 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      }}
     {const auto cover=lm_lyrics_fx::fromArgb(lyricCoverColors[2].load());
      params.coverAccent={cover[0],cover[1],cover[2]};params.hasCover=true;}
+    spQuota=budget;spQuotaUsed=0;
     spReport=lyra_special::renderScene(params,emitSpecial);
+    if(out)*out=spReport;
     return spReport.emitted;
    };
-   int emitted=renderSpecial(ctrl.leaving,ctrl.leavingFade,f.spAnchorLeaving);
-   emitted+=renderSpecial(ctrl.shown,ctrl.shownFade,f.spAnchorShown);
+   lyra_special::SceneReport shownReport;bool shownRendered=false;
+   int emitted=renderSpecial(ctrl.leaving,ctrl.leavingFade,f.spAnchorLeaving,
+                             leavingBudget);
+   if(ctrl.shown>=0&&ctrl.shownFade>.004f){
+    emitted+=renderSpecial(ctrl.shown,ctrl.shownFade,f.spAnchorShown,
+                           shownBudget,&shownReport);
+    shownRendered=true;
+   }
    specialDiagIndex=ctrl.shown>=0?ctrl.shown:ctrl.leaving;
    specialDiagQuads=emitted;specialDiagPhase=int(spReport.phase);
    specialDiagSceneAlpha=int(spReport.sceneAlpha*100.f+.5f);
@@ -2116,7 +2182,35 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    specialDiagCompBackShare=spReport.compositionBackShare;
    specialDiagCompFocus=spReport.compositionFocus;
    specialDiagHeld=ctrl.shown>=0&&!preview&&!spPlaying&&spMatched>=0;
-   if(ctrl.shown>=0){
+   // Beta7 diagnostics + cinematic focus. Focus publishes only for
+   // a SHOWN song scene (not preview, not leaving-only); anything
+   // else publishes inactive so the AFK director eases to neutral.
+   {const auto& diagReport=shownRendered?shownReport:spReport;
+    specialDiagIncursionUltraLocked=anyIncursion;
+    specialDiagEffRadiusM=diagReport.domainRadius;
+    specialDiagEffHeroM=diagReport.playerDistance;
+    specialDiagBudget=shownBudget+leavingBudget;
+    if(shownRendered&&!preview){
+     lyra_camera::SpecialFocus focus;
+     focus.active=true;focus.incursion=incShown;focus.index=ctrl.shown;
+     focus.phase=int(shownReport.phase);
+     focus.centerX=shownReport.domainCenter.x;
+     focus.centerY=shownReport.domainCenter.y;
+     focus.centerZ=shownReport.domainCenter.z;
+     focus.heroX=shownReport.anchorPos.x;
+     focus.heroY=shownReport.anchorPos.y;
+     focus.heroZ=shownReport.anchorPos.z;
+     focus.bearing=std::atan2(focus.heroX-focus.centerX,
+                              focus.heroZ-focus.centerZ);
+     focus.heroDistance=shownReport.playerDistance;
+     focus.domainRadius=shownReport.domainRadius;
+     focus.chorus=shownReport.chorus;
+     lyra_camera::publishSpecialFocus(focus);
+    }else lyra_camera::publishSpecialFocus({});
+   }
+   if(ctrl.shown>=0||!ambientOn){
+    // Ambient off + leaving-only also flushes here: no normal pass
+    // resumes underneath, the master toggle is the sole gate.
     // Older environments: ease their fades/reactions down while
     // suppressed so restore crossfades in from silence instead of
     // popping back with a stale beat ring (bounded 1.9.9 improvement).
@@ -2124,7 +2218,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      lyra_newenv::fadeStep(e,false,dt);lyra_newenv::reactionDecay(e,dt);
     }
     lyra_newenv::activeParticles=0;
-    ambientDiagnosticBudget=(unsigned(curtain.cap)<<16)|unsigned(count);
+    ambientDiagnosticBudget=(unsigned(spCap)<<16)|unsigned(count);
     ambientDiagnosticSky=0;ambientDiagnosticScene=int(f.musicDirector.current);
     ambientDiagnosticStamp=now;
     if(!count)return;
@@ -2135,7 +2229,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     alignas(8) char texture[0x58]{};nativeTrace26703(46,"mesh begin");renderMesh(ctx,tess,&material,texture);nativeTrace26703(47,"mesh returned");
     return;
    }
-   // Leaving only: normal pass continues with the shared quad limit.
+   // Leaving only (ambient on): normal pass resumes, but only up
+   // to its own pre-special limit -- the Incursion 1800 share must
+   // not let a low-tier ambient pass fill the tess array. When the
+   // leaving scene already exceeds that limit, ambient waits out
+   // the short fade instead of popping over the cap.
+   if(anyIncursion)limit=std::max(normalLimit,std::min(spCap,count));
   }else{
    specialDiagIndex=-1;specialDiagQuads=0;specialDiagHeld=false;
    specialDiagDomainRadius=0.f;specialDiagHeroQuads=0;
@@ -2143,6 +2242,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    specialDiagInnerFloorQuads=0;specialDiagSteppingStoneQuads=0;
    specialDiagCompClusters=0;specialDiagCompSpread=0.f;
    specialDiagCompBackShare=0.f;specialDiagCompFocus=0.f;
+   specialDiagIncursionUltraLocked=false;specialDiagEffRadiusM=0.f;
+   specialDiagEffHeroM=0.f;specialDiagBudget=0;
+   lyra_camera::publishSpecialFocus({});
   }
  }
  const int vocal=ambientVocal.load();
@@ -3676,7 +3778,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool visualActive=globalAdaptivePerformance.load()&&(cuePlaying.load()||ambientPlaying.load()||holoEnabled.load()||cosmeticActive());
     if(!visualActive||pressureWorld!=view.world){frameFilter={};lastPressureFrame=0;pressureWorld=view.world;renderPressure=0;renderPressureStamp=0;}
     if(visualActive&&(!lastPressureFrame||now-lastPressureFrame>=5)){const float interval=lastPressureFrame?float(now-lastPressureFrame):0.f;lastPressureFrame=now;renderPressure=frameFilter.update(interval,true);renderPressureStamp=now;}
-    if(ambientEnvironment.load()||specialPreviewWanted.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
+    if(ambientEnvironment.load()||specialRenderWanted.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
     // Beta5: player cosmetics removed; Cosmetic Studio now manages Environment Visuals.
     renderHolo(renderer,ctx,view,now);
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)

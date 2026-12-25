@@ -1,12 +1,12 @@
 // Aurelis Lyra 1.9.9 Beta5 "Pijakan" — Special Environment WebUI smoke.
 // Beta5: stable render signature (volatile diagnostics excluded, no
 // 650ms rebuild), in-place banner/diag text, scroll/focus/slider-drag
-// preservation, and Cosmetic Studio session persistence. The 226-key
+// preservation, and Cosmetic Studio session persistence. The 233-key
 // contract is unchanged; webui is 303834 bytes, over the old 302000
-// budget (guard here raised to 304000; other guards are the parent's).
+// budget (guard here raised to 308000; other guards are the parent's).
 // Keys contract (native must register the same):
 //   specialEnvEnabled  bool, default true (master toggle)
-//   specialEnvPreview  int via command('setting'): 0=stop, 1..30=preview index+1
+//   specialEnvPreview  int via command('setting'): 0=stop, 1..31=preview index+1
 //   Beta2 globals (LUXURY STAGE): specialAnchorMode 0 [World,Follow,Orbit],
 //     specialFollowDistance 18 [8,32] (native clamp 6..48),
 //     specialFestivity 100 [0,200], specialGlowLuxury 100 [0,200],
@@ -25,8 +25,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 304000, 'webui over 304000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 304000 in Beta5; Beta4 actual 301977)');
+assert(Buffer.byteLength(html, 'utf8') < 308000, 'webui over 308000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 308000 in Beta7; actual 304643)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -65,7 +65,7 @@ vm.runInContext([
   pick('function studioCapture('),
 ].join('\n'), ctx);
 
-// --- Exactly the 30 fixed pairings, in order ---
+// --- Exactly the 31 fixed pairings, in order ---
 const expected = [
   ['Moonlight Sonata', 'Beethoven', 'Moonlight Piano'],
   ['River Flows in You', 'Yiruma', 'Sakura Piano'],
@@ -97,17 +97,18 @@ const expected = [
   ['Remember Me', 'Miguel & Benjamin Bratt', 'Marigold Bridge'],
   ["We Don't Talk About Bruno", 'Encanto Cast', 'Casita Rooms'],
   ['Golden', 'HUNTR/X', 'Golden Stage'],
+  ['The End Of The World', 'Sienna Spiro', 'Incursion'],
 ];
-assert.strictEqual(ctx.spData.length, 30, 'must be exactly 30 special environments');
+assert.strictEqual(ctx.spData.length, 31, 'must be exactly 31 special environments');
 ctx.spData.forEach((e, i) => {
   assert.deepStrictEqual([e[0], e[1], e[2]], expected[i], 'pairing ' + i);
   assert(Number.isInteger(e[3]) && e[3] >= 0 && e[3] < 360, 'hue param ' + i);
 });
-assert.strictEqual(new Set(ctx.spData.map((e) => e[3])).size, 30, 'distinct hue per card art');
+assert.strictEqual(new Set(ctx.spData.map((e) => e[3])).size, 31, 'distinct hue per card art');
 
 // --- Search filter logic (title / artist / env name) ---
 const count = (q) => ctx.spData.filter((e) => ctx.spMatch(e, q)).length;
-assert.strictEqual(count(''), 30);
+assert.strictEqual(count(''), 31);
 assert.strictEqual(count('moonlight'), 1);
 assert.strictEqual(count('yiruma'), 1);
 assert.strictEqual(count('sakura piano'), 1);
@@ -125,11 +126,11 @@ vm.runInContext(html.slice(regStart, regEnd), ctx);
 const spec = (k) => ctx.allSettings.get(k);
 assert.deepStrictEqual(Array.from(spec('specialEnvEnabled')), ['specialEnvEnabled', 'Special Environment', true],
   'master toggle default on');
-assert.deepStrictEqual(Array.from(spec('specialEnvPreview').slice(2)), [0, 30, 0], 'preview spec 0..30');
+assert.deepStrictEqual(Array.from(spec('specialEnvPreview').slice(2)), [0, 31, 0], 'preview spec 0..31');
 const suffixes = ['Int', 'Col', 'Spd', 'Beat', 'Size', 'Dist', 'Part'];
 assert.deepStrictEqual(Array.from(ctx.spSuffix), suffixes);
 const ranges = { Int: [100, 200, 0], Spd: [100, 200, 0], Beat: [100, 200, 0], Size: [100, 250, 25], Dist: [100, 200, 50], Part: [100, 200, 0] };
-for (let i = 0; i < 30; i++) {
+for (let i = 0; i < 31; i++) {
   suffixes.forEach((suf, j) => {
     const key = 'sp' + i + suf;
     assert.strictEqual(ctx.spKey(i, j), key);
@@ -142,10 +143,10 @@ for (let i = 0; i < 30; i++) {
     }
   });
 }
-assert.strictEqual([...ctx.allSettings.keys()].filter((k) => /^sp\d+(Int|Col|Spd|Beat|Size|Dist|Part)$/.test(k)).length, 210,
-  '30 envs x 7 settings');
+assert.strictEqual([...ctx.allSettings.keys()].filter((k) => /^sp\d+(Int|Col|Spd|Beat|Size|Dist|Part)$/.test(k)).length, 217,
+  '31 envs x 7 settings');
 
-// --- Beta2 + Beta3 global settings: exact specs/defaults (226 keys) ---
+// --- Beta2 + Beta3 global settings: exact specs/defaults (233 keys) ---
 assert.deepStrictEqual(JSON.parse(JSON.stringify(spec('specialAnchorMode').slice(2))), [0, ['World', 'Follow', 'Orbit']], 'anchor mode spec');
 assert.deepStrictEqual(Array.from(spec('specialFollowDistance').slice(2)), [18, 32, 8], 'follow distance spec');
 assert.deepStrictEqual(Array.from(spec('specialFestivity').slice(2)), [100, 200, 0], 'festivity spec');
@@ -163,8 +164,8 @@ const globalKeys = ['specialAnchorMode', 'specialFollowDistance', 'specialFestiv
   'specialDomain', 'specialDomainRadius', 'specialHeroDistance',
   'specialPerimeterWave', 'specialFootsteps'];
 assert.strictEqual(globalKeys.filter((k) => spec(k)).length, 14, '9 Beta2 + 5 Beta3 globals registered');
-assert.strictEqual([...ctx.allSettings.keys()].filter((k) => k.startsWith('special') || /^sp\d/.test(k)).length, 226,
-  'master + preview + 14 globals + 210 per-env = 226');
+assert.strictEqual([...ctx.allSettings.keys()].filter((k) => k.startsWith('special') || /^sp\d/.test(k)).length, 233,
+  'master + preview + 14 globals + 217 per-env = 233');
 
 // --- Preview command + stop semantics ---
 commands.length = 0;
@@ -394,7 +395,7 @@ assert.strictEqual(sctx.studioCategory, 'all', 'unknown category rejected (not i
 assert.strictEqual(sctx.studioStatus, 'all', 'unknown status rejected');
 assert.strictEqual(sctx.studioSelected, 'aurora', 'unknown selection rejected');
 assert.strictEqual(sctx.studioQuery.length, 80);
-assert.strictEqual(sctx.spSel, 29, 'spSel clamped to 29');
+assert.strictEqual(sctx.spSel, 30, 'spSel clamped to 30');
 assert.deepStrictEqual(JSON.parse(JSON.stringify(sctx.studioScroll)), { left: 0, right: 0 });
 restore({ spSel: -4 });
 assert.strictEqual(sctx.spSel, 0, 'spSel clamped to 0');
@@ -404,4 +405,4 @@ assert.strictEqual(sctx.spSel, 3, 'spSel floored');
 assert(renderLine.includes('sessionRestoring=false;saveSession(false);'),
   'every rebuild (category/selection/status/spSel click) saves the session');
 
-console.log('beta199 Beta5 special environment UI smoke passed (226 keys)');
+console.log('beta199 Beta7 special environment UI smoke passed (233 keys)');

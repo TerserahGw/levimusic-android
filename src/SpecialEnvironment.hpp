@@ -1,7 +1,9 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta1: Special Environment core (pure logic).
+// Aurelis Lyra 1.9.9 Beta7 "Incursion": Special Environment core.
 //
-// 30 fixed songs each own a dedicated environment. When a catalog song is
+// 31 fixed songs each own a dedicated environment (Beta1-6: 30 songs;
+// Beta7 appends song 31, "The End Of The World" -> Incursion, at the
+// stable index 30; see kIncursionIndex / isIncursion). When a catalog song is
 // recognised the special environment activates and every other environment
 // is force-suppressed (Controller::forceOffOthers) WITHOUT touching the
 // user's stored settings; when the song ends / master is toggled off /
@@ -18,7 +20,8 @@
 //  - Artist is OPTIONAL for distinctive titles, so any cover/remix-artist
 //    upload of e.g. "Bohemian Rhapsody" triggers.
 //  - GENERIC titles (Perfect, Flowers, Golden, Demons, Happier, Faded,
-//    Experience, Remember Me) additionally REQUIRE an artist match
+//    Experience, Remember Me, The End Of The World) additionally
+//    REQUIRE an artist match
 //    (artist field or the "Artist - Title" prefix), because exact-title
 //    songs by other artists are common and would false-positive. A cover
 //    of a generic title therefore only triggers when the original artist
@@ -35,7 +38,13 @@
 
 namespace lyra_special {
 
-inline constexpr int kCount = 30;
+inline constexpr int kCount = 31;
+// Beta7 Incursion is always appended last so indices 0..29 (settings
+// array + serialize format) never move.
+inline constexpr int kIncursionIndex = 30;
+inline constexpr bool isIncursion(int index) {
+  return index == kIncursionIndex;
+}
 
 struct CatalogEntry {
   std::string_view title;
@@ -88,6 +97,12 @@ inline constexpr std::array<CatalogEntry, kCount> kCatalog{{
      "encanto|carolina gaitan|mauro castillo", ""},
     {"Golden", "HUNTR/X", "Golden Stage", true,
      "huntrix|kpop demon hunters", ""},
+    // Beta7 song 31. Generic title (many same-title songs), so the
+    // artist is required; the "(From Avengers: ...)" soundtrack
+    // decoration is stripped by isDecoration and an Avengers credit
+    // is accepted as the credited variant.
+    {"The End Of The World", "Sienna Spiro", "Incursion", true,
+     "avengers", ""},
 }};
 
 // ---------------------------------------------------------------------------
@@ -168,12 +183,12 @@ inline bool containsWord(std::string_view haystack, std::string_view word) {
 // Decoration keywords: a bracketed group or trailing dash segment naming
 // one of these is metadata, not part of the song title.
 inline bool isDecoration(std::string_view normalizedSegment) {
-  static constexpr std::array<std::string_view, 29> kWords{
+  static constexpr std::array<std::string_view, 30> kWords{
       "official", "audio", "video", "lyrics", "lyric", "remastered",
       "remaster", "feat", "ft", "featuring", "cover", "version", "remix",
       "live", "acoustic", "piano", "instrumental", "karaoke", "sped",
       "slowed", "reverb", "extended", "radio", "edit", "soundtrack", "ost",
-      "visualizer", "mv", "theme"};
+      "visualizer", "mv", "theme", "avengers"};
   for (std::string_view w : kWords)
     if (containsWord(normalizedSegment, w)) return true;
   // "(From Encanto)", "(From \"Coco\")" style soundtrack credits.
@@ -309,7 +324,7 @@ inline bool titleMatches(const CatalogEntry& e,
 
 }  // namespace detail
 
-// Returns catalog index 0..29 or -1. See header comment for the policy.
+// Returns catalog index 0..30 or -1. See header comment for the policy.
 inline int matchSpecial(std::string_view title, std::string_view artist) {
   if (title.empty()) return -1;
   std::string prefixArtist;
@@ -330,7 +345,7 @@ inline int matchSpecial(std::string_view title, std::string_view artist) {
 }
 
 // ---------------------------------------------------------------------------
-// Per-environment settings (>=7 fields), array[30] with defaults, backup
+// Per-environment settings (>=7 fields), array[31] with defaults, backup
 // serialize/parse. Values are percents / indices like NewEnvironments.hpp.
 // ---------------------------------------------------------------------------
 struct EnvSettings {
@@ -414,6 +429,8 @@ inline EnvSettings defaultSettings(int index) {
       {110,0,85,100,105,100,130},  // Marigold Bridge
       {110,0,95,115,105,100,100},  // Casita Rooms
       {115,0,110,130,110,105,130}, // Golden Stage
+      {115,0,70,90,100,100,140},   // Incursion (size/distance locked
+                                   // in renderScene; see SpecialScenes)
   }};
   if (index < 0 || index >= kCount) return {};
   return kDefaults[size_t(index)];
@@ -552,18 +569,41 @@ struct Controller {
   std::vector<ToastEvent> toasts;  // drain with takeToasts()
 
   int target() const {
-    if (preview >= 0) return preview;  // preview works even if master off
-    return masterEnabled ? active : -1;
+    // Beta7: master off blocks EVERYTHING, studio preview included.
+    if (!masterEnabled) return -1;
+    return preview >= 0 ? preview : active;
   }
   bool anyShown() const { return shown >= 0 || leaving >= 0; }
 
   void setMaster(bool on) {
-    if (masterEnabled == on) return;
-    masterEnabled = on;
+    if (!on) {
+      // Turning master off ends any preview for good (it does not
+      // resume when master returns; the recognised song does), and
+      // retarget() emits one sane Restored toast naming the scene
+      // that was showing (preview or song) if suppression was on.
+      const bool hadPreview = preview >= 0;
+      preview = -1;
+      if (!masterEnabled && !hadPreview) return;
+      masterEnabled = false;
+      retarget();
+      return;
+    }
+    if (masterEnabled) return;
+    masterEnabled = true;
     retarget();
   }
   void setPreview(int index) {
     index = (index >= 0 && index < kCount) ? index : -1;
+    if (!masterEnabled) {
+      // Preview is blocked while master is off: the request is not
+      // stored, so turning master back on shows the song, never a
+      // stale preview. Clearing here also covers a preview field set
+      // directly; retarget() restores with a toast if one was shown.
+      if (preview < 0) return;
+      preview = -1;
+      retarget();
+      return;
+    }
     if (preview == index) return;
     preview = index;
     retarget();
