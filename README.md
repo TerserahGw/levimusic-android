@@ -16,6 +16,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
+## 1.9.9 Beta1 (in development)
+
+- **Special Environment:** 30 fixed songs each activate a dedicated low-poly
+  environment (for example Moonlight Sonata → Moonlight Piano, Let It Go →
+  Ice Palace, Golden → Golden Stage). Other environments are suppressed while
+  it plays and restored afterwards; per-environment settings and preview live
+  in Cosmetic Studio. See [docs/1.9.9-BETA1.md](docs/1.9.9-BETA1.md).
+
 ## 1.9.8 Stable
 
 - **Local Profiles:** up to three separate libraries, histories, and recommendations, switchable from Library and Settings.

@@ -45,8 +45,11 @@ enum class Context : int {
     OpenSky = 3,
     Night = 4,
     CinematicAfk = 5,
+    // 1.9.9: Special Environment plays, secondary flag like AFK (never
+    // primary, not a mix). Appended so old serialized counts stay valid.
+    Special = 6,
 };
-inline constexpr int kContextCount = 6;
+inline constexpr int kContextCount = 7;
 // Mixes exposed as auto playlists (AFK is a secondary flag, not a mix).
 inline constexpr int kMixCount = 5;
 inline constexpr std::size_t kMaxTracks = 5000;
@@ -64,6 +67,7 @@ inline std::string_view contextId(Context context) {
         case Context::OpenSky: return "open";
         case Context::Night: return "night";
         case Context::CinematicAfk: return "afk";
+        case Context::Special: return "special";
     }
     return "open";
 }
@@ -75,6 +79,7 @@ inline std::string_view contextLabel(Context context) {
         case Context::OpenSky: return "Open Sky";
         case Context::Night: return "Night";
         case Context::CinematicAfk: return "Cinematic AFK";
+        case Context::Special: return "Special Environment";
     }
     return "Open Sky";
 }
@@ -101,6 +106,7 @@ struct Signals {
     bool gliding = false;
     bool night = false;
     bool cinematicAfk = false;
+    bool special = false;  // 1.9.9 Special Environment was active
 };
 
 // Primary context priority: underwater > cave > flight > night > open.
@@ -141,6 +147,7 @@ struct Event {
     int context = -1;  // primary Context value (0..4), or -1 when unknown
     int hour = 0;      // local hour 0..23 at play time
     bool cinematicAfk = false;
+    bool special = false;
     bool operator==(const Event&) const = default;
 };
 
@@ -200,11 +207,15 @@ public:
     bool record(std::string_view id, std::string_view title,
                 std::string_view artist, std::string_view art,
                 std::optional<Context> primary, bool cinematicAfk,
-                std::int64_t tsMs, int hour) {
+                std::int64_t tsMs, int hour, bool special = false) {
         if (id.empty() || id.size() > 350) return false;
         if (primary == Context::CinematicAfk) {  // AFK is never primary
             primary = std::nullopt;
             cinematicAfk = true;
+        }
+        if (primary == Context::Special) {  // Special is never primary
+            primary = std::nullopt;
+            special = true;
         }
         if (tsMs <= 0) tsMs = 1;
         hour = std::clamp(hour, 0, 23);
@@ -226,9 +237,10 @@ public:
         entry.lastPlayedMs = std::max(entry.lastPlayedMs, tsMs);
         if (primary) bump(entry, *primary);
         if (cinematicAfk) bump(entry, Context::CinematicAfk);
+        if (special) bump(entry, Context::Special);
         events_.push_back(Event{tsMs, entry.id,
                                 primary ? static_cast<int>(*primary) : -1,
-                                hour, cinematicAfk});
+                                hour, cinematicAfk, special});
         prune(tsMs);
         return true;
     }
@@ -293,7 +305,8 @@ public:
         for (const Event& event : events_) {
             out << "event " << event.tsMs << ' ' << std::quoted(event.trackId)
                 << ' ' << event.context << ' ' << event.hour << ' '
-                << (event.cinematicAfk ? 1 : 0) << '\n';
+                << (event.cinematicAfk ? 1 : 0) << ' '
+                << (event.special ? 1 : 0) << '\n';
         }
         return out.str();
     }
@@ -328,15 +341,25 @@ public:
                           detail::readQuoted(input, entry.title) &&
                           detail::readQuoted(input, entry.artist) &&
                           detail::readQuoted(input, entry.art);
-                for (int i = 0; ok && i < kContextCount; ++i) {
-                    std::int64_t n = 0;
-                    ok = detail::readInt(input, n, 0, kMaxCount);
-                    entry.counts[std::size_t(i)] = static_cast<int>(n);
-                }
+                // Counts then first/last: pre-1.9.9 lines carry 6
+                // counts, current lines 7 (Special appended).
+                std::vector<std::int64_t> numbers;
+                std::int64_t number = 0;
+                while (ok && detail::readInt(input, number, 0, INT64_MAX / 2))
+                    numbers.push_back(number);
+                ok = ok && detail::atEnd(input) &&
+                     (numbers.size() == std::size_t(kContextCount) + 2 ||
+                      numbers.size() == std::size_t(kContextCount) + 1);
                 std::int64_t first = 0, last = 0;
-                ok = ok && detail::readInt(input, first, 0, INT64_MAX / 2) &&
-                     detail::readInt(input, last, 0, INT64_MAX / 2) &&
-                     detail::atEnd(input);
+                if (ok) {
+                    const std::size_t counts = numbers.size() - 2;
+                    for (std::size_t i = 0; i < counts; ++i) {
+                        if (numbers[i] > kMaxCount) ok = false;
+                        entry.counts[i] = static_cast<int>(numbers[i]);
+                    }
+                    first = numbers[counts];
+                    last = numbers[counts + 1];
+                }
                 if (!ok || entry.id.empty() || entry.id.size() > 350 ||
                     entry.title.size() > 300 || entry.artist.size() > 200 ||
                     entry.art.size() > 600) {
@@ -370,19 +393,26 @@ public:
                 }
             } else if (op == "event") {
                 Event event;
-                std::int64_t ts = 0, context = -1, hour = 0, afk = 0;
-                if (detail::readInt(input, ts, 1, INT64_MAX / 2) &&
+                std::int64_t ts = 0, context = -1, hour = 0, afk = 0, sp = 0;
+                const bool headOk =
+                    detail::readInt(input, ts, 1, INT64_MAX / 2) &&
                     detail::readQuoted(input, event.trackId) &&
                     detail::readInt(input, context, -1, kMixCount - 1) &&
                     detail::readInt(input, hour, 0, 23) &&
-                    detail::readInt(input, afk, 0, 1) &&
-                    detail::atEnd(input) && !event.trackId.empty() &&
+                    detail::readInt(input, afk, 0, 1);
+                // Trailing Special flag is optional (pre-1.9.9 lines).
+                const bool tailOk = headOk &&
+                    (detail::atEnd(input) ||
+                     (detail::readInt(input, sp, 0, 1) &&
+                      detail::atEnd(input)));
+                if (tailOk && !event.trackId.empty() &&
                     event.trackId.size() <= 350 &&
                     store.events_.size() < kMaxEvents) {
                     event.tsMs = ts;
                     event.context = static_cast<int>(context);
                     event.hour = static_cast<int>(hour);
                     event.cinematicAfk = afk != 0;
+                    event.special = sp != 0;
                     store.events_.push_back(std::move(event));
                 }
             }
@@ -436,6 +466,7 @@ struct Recap {
     int peakHour = -1;            // local hour with most plays, -1 if none
     int newTracks = 0;            // first played inside the window
     int afkPlays = 0;             // cinematic-AFK plays inside the window
+    int specialPlays = 0;         // Special Environment plays in window
     std::array<int, kContextCount> contextPlays{};
 };
 
@@ -463,6 +494,10 @@ inline Recap recap(const Store& store, std::int64_t nowMs, int windowDays,
         if (event.cinematicAfk) {
             out.contextPlays[std::size_t(Context::CinematicAfk)]++;
             ++out.afkPlays;
+        }
+        if (event.special) {
+            out.contextPlays[std::size_t(Context::Special)]++;
+            ++out.specialPlays;
         }
         seenInWindow[event.trackId] = true;
         trackPlays[event.trackId]++;

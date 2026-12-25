@@ -3,7 +3,7 @@
 import pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 13
+assert (root / "VERSION").read_text().strip() != "1.9.8" or int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 13  # 1.9.9+ inherits
 # Beta14: levimod label moves on; letterbox rules below still hold
 cine = (root / "src/LyraCinematic.cpp").read_text(encoding="utf-8")
 layout = (root / "src/LetterboxLayout.hpp").read_text(encoding="utf-8")
@@ -16,5 +16,5 @@ assert "Minimal" in glow
 defaults = (root / "src/DefaultSettings.hpp").read_text(encoding="utf-8")
 assert '{"cineLetterDuration","true"}' in defaults
 assert (root / "tests/letterbox_dynamic_smoke.cpp").exists()
-assert len(web.encode("utf-8")) < 292000, "webui over 292000 budget"
+assert len(web.encode("utf-8")) < 302000, "webui over 302000 budget"
 print("beta13_letterbox_smoke OK")

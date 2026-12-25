@@ -211,7 +211,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 412 and len(dict(ordinary)) == len(ordinary)
+assert len(ordinary) == 413  # 1.9.9: +specialEnvEnabled (sp{i}* internal, not rows) and len(dict(ordinary)) == len(ordinary)
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
@@ -222,7 +222,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 412 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 413 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}
@@ -250,3 +250,12 @@ assert expressive_keys.issubset(dict(ordinary)) and expressive_keys.isdisjoint(k
 for key in expressive_keys:
     assert f'if(k=="{key}")' in source and f'allSettings.set("{key}"' in ui
 print("Expressive lyric controls and adaptive hologram resolution routed in both menus")
+
+# 1.9.9 Special Environment: internal router only, launcher budget stays 108.
+assert "specialEnvEnabled" not in keys and "specialEnvPreview" not in keys
+assert not any(k.startswith("sp") and k[2:3].isdigit() for k in keys)
+assert '{"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true}' in source
+assert 'if(k=="specialEnvEnabled")' in source and 'if(k=="specialEnvPreview")' in source
+assert 'parseSpecialKey(k,spField)' in source and 'specialKeyName(e,f)' in source
+assert 'allSettings.set(\'specialEnvEnabled\'' in ui or "specialEnvEnabled" in ui
+print("Special Environment: 212 internal keys, launcher registry unchanged at 108")

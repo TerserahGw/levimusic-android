@@ -2,7 +2,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 new vm.Script(script); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 292000, 'webui over 292000 budget: ' + Buffer.byteLength(html, 'utf8'));
+assert(Buffer.byteLength(html, 'utf8') < 302000, 'webui over 302000 budget: ' + Buffer.byteLength(html, 'utf8'));
 
 // --- Avatar: root cause was .choice span:first-child{flex:1} beating .avatar{flex:none}
 assert(html.includes('.choice span:first-child:not(.avatar),.switch-row span:not(.avatar){flex:1;min-width:0}'),
@@ -74,7 +74,7 @@ for (const token of [
 
 // --- Stream status/retry toast + diagnostics fields (consumed only if present)
 for (const token of ['state.streamStatus', 'state.streamRetries', 'state.streamResolveMs',
-  'state.streamFirstSoundMs', 'state.streamPath', 'streamToast();syncQuality()',
+  'state.streamFirstSoundMs', 'state.streamPath', 'streamToast();specialToast();syncQuality()' /* 1.9.9 special toast, same popup */,
   "'Retrying stream'", "showToast('stream'"])
   assert(html.includes(token), 'stream token missing: ' + token);
 
@@ -123,4 +123,4 @@ dctx.state = { settings: {} }; copied = ''; dctx.copyDiagnostics();
 assert(!copied.includes('Stream resolve'), 'absent stream fields must be omitted');
 
 console.log('Beta15 UI smoke passed (avatar, sheet/shade, footer, Aurelis API removal, offline/stream states, diagnostics, budget ' +
-  Buffer.byteLength(html, 'utf8') + '/292000)');
+  Buffer.byteLength(html, 'utf8') + '/302000)');

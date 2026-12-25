@@ -85,6 +85,27 @@ int libraryGroup(const std::string& name,const std::set<std::string>& albums){
     return 4;
 }
 constexpr std::array<std::string_view,5> LibraryGroups{{"@personal","@smart","@device","@playlists","@albums"}};
+// 1.9.9 Beta1 Special Environment keys: internal router only (never
+// launcher .config, so the 108/128 registry budget is unchanged).
+// sp{i}Int/Col/Spd/Beat/Size/Dist/Part map to EnvSettings fields 0..6.
+constexpr std::array<std::string_view,7> SpecialSuffixes{{"Int","Col","Spd","Beat","Size","Dist","Part"}};
+inline std::string specialKeyName(int env,int field){
+    return "sp"+std::to_string(env)+std::string(SpecialSuffixes[size_t(field)]);
+}
+inline int parseSpecialKey(std::string_view k,int& field){
+    field=-1;
+    if(k.size()<4||k[0]!='s'||k[1]!='p')return -1;
+    size_t at=2;int env=0;
+    if(!std::isdigit(static_cast<unsigned char>(k[at])))return -1;
+    while(at<k.size()&&std::isdigit(static_cast<unsigned char>(k[at]))){
+        env=env*10+(k[at]-'0');++at;if(env>99)return -1;
+    }
+    if(env>=lyra_special::kCount)return -1;
+    const std::string_view suffix=k.substr(at);
+    for(int f=0;f<7;++f)if(suffix==SpecialSuffixes[size_t(f)]){field=f;return env;}
+    return -1;
+}
+
 std::vector<std::string> visibleLibrary(const std::vector<std::string>& names,const std::string& folder,const std::set<std::string>& albums){
     std::vector<std::string> out;std::set<std::string> seen;
     const std::string root="Local Storage";
@@ -2199,6 +2220,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineTrackAmbient","Track ambient intensity (%)",25,0,100,false},
     {"cineTrackStyle","Track transition style (0 Ambient, 1 Zoom, 2 Minimal)",25,0,2,false},
     {"ambientEnvironment","Ambient Environment",17,0,1,true},
+    {"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,10,false},
     {"ambientComposition","Environment preset",17,0,14,false},
     {"ambientAutoTheme","Environment auto-theme (cave/water)",17,0,1,true},
@@ -2852,6 +2874,8 @@ class LeviMusic {
     std::string offlineQueueJson_="[]"; // Beta10 pending downloads [{id,title,artist,art}], mu_
     std::atomic<bool> offlineBusy_{false},offlinePaused_{false};
     std::atomic<bool> ambientAutoTheme_{false},ambientLivingBeat_{false},autoThemeBaselineDirty_{false};
+    std::atomic<bool> specialEnvEnabled_{true};
+    std::string specialToastTitle_,specialToastSub_;int specialToastSeq_=0;bool specialToastSongShown_=false;int specialToastIndex_=-1; // mu_
     std::atomic<int> ambientCaveEnv_{0},ambientWaterEnv_{0},ambientNightEnv_{0};
     std::atomic<int> ambientCaveTheme_{3},ambientWaterTheme_{5},autoThemeAppliedEnv_{-1},accentHue_{-1},cosmeticPresetSlot_{1},hudCardShape_{0};
     std::atomic<int> sleepRemainingSec_{-1};std::atomic<bool> sleepEndOfTrack_{false};
@@ -3131,6 +3155,7 @@ class LeviMusic {
             lm_world3d::motionDiagnosticGlide.load()==1;
         signals.night=lyra_context::isNightHour(lm_world3d::seasonClock().hour);
         signals.cinematicAfk=lyra_camera::view().valid;
+        signals.special=lm_world3d::specialActiveForContext();
         return signals;
     }
     void recordContextPlay(const Track& track){
@@ -3140,7 +3165,11 @@ class LeviMusic {
             std::chrono::system_clock::now().time_since_epoch()).count();
         if(contextStore_.record(track.id,track.title,track.artist,track.art,
                 lyra_context::classify(signals),signals.cinematicAfk,now,
-                lm_world3d::seasonClock().hour)){
+                lm_world3d::seasonClock().hour,
+                // Match the recorded track directly: paint() feed may
+                // not have recognised it yet at track start.
+                specialEnvEnabled_.load()&&
+                    lyra_special::matchSpecial(track.title,track.artist)>=0)){
             saveContextMoments();refreshContextJson();}
     }
     std::vector<Track> contextMixTracks(lyra_context::Context context)const{
@@ -3187,7 +3216,8 @@ class LeviMusic {
                 ",\"favoriteContext\":"+jsonQuoted(r.favoriteContext)+
                 ",\"peakHour\":"+std::to_string(r.peakHour)+
                 ",\"newTracks\":"+std::to_string(r.newTracks)+
-                ",\"afkPlays\":"+std::to_string(r.afkPlays)+"}";};
+                ",\"afkPlays\":"+std::to_string(r.afkPlays)+
+                ",\"specialPlays\":"+std::to_string(r.specialPlays)+"}";};
         std::string recapJson="{\"weekly\":"+recap(7)+",\"monthly\":"+recap(30)+"}";
         {std::lock_guard lock(profileExtraMu_);
         contextMixesJson_=std::move(mixes);momentsJson_=std::move(moments);
@@ -3224,7 +3254,7 @@ class LeviMusic {
         {std::lock_guard lock(mu_);moment.lyric=lyric_;}
         moment.profileName=profiles_.active().name;
         moment.context=primary?std::string(lyra_context::contextId(*primary))
-            :signals.cinematicAfk?"afk":"";
+            :signals.special?"special":signals.cinematicAfk?"afk":"";
         if(!momentsStore_.add(std::move(moment)))return false;
         saveContextMoments();refreshContextJson();return true;
     }
@@ -3736,6 +3766,17 @@ public:
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Embedded unavailable")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+offlineQueueJson+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
+        if(web){const auto sp=lm_world3d::specialSnapshot();
+            std::string toastTitle,toastSub;int toastSeq;
+            {std::lock_guard lock(mu_);toastTitle=specialToastTitle_;toastSub=specialToastSub_;toastSeq=specialToastSeq_;}
+            out+=",\"specialEnv\":{\"active\":"+std::string(boolean(sp.active))+
+                 ",\"envName\":"+jsonQuoted(sp.envName)+",\"song\":"+jsonQuoted(sp.song)+
+                 ",\"artist\":"+jsonQuoted(sp.artist)+",\"held\":"+boolean(sp.held)+
+                 ",\"preview\":"+boolean(sp.preview)+",\"master\":"+boolean(sp.master)+
+                 ",\"index\":"+std::to_string(sp.index)+",\"phase\":"+std::to_string(sp.phase)+
+                 ",\"quads\":"+std::to_string(sp.quads)+
+                 ",\"toastSeq\":"+std::to_string(toastSeq)+
+                 ",\"toastTitle\":"+jsonQuoted(toastTitle)+",\"toastSub\":"+jsonQuoted(toastSub)+"}";}
         if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load())+",\"quadsPerFrame\":"+std::to_string(lyra_newenv::diagQuadsPerFrame.load())+",\"renderCacheHits\":"+std::to_string(lyra_newenv::diagCacheHitsPerFrame.load())+",\"renderCacheMisses\":"+std::to_string(lyra_newenv::diagCacheMissesPerFrame.load())+",\"renderCulled\":"+std::to_string(lyra_newenv::diagCulledPerFrame.load());
         if(web){out+=",\"activeProfile\":"+jsonQuoted(profiles_.activeId())+",\"profiles\":[";
             bool first=true;for(const auto& pr:profiles_.profiles()){if(!first)out+=',';first=false;
@@ -3817,6 +3858,13 @@ public:
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
         }
+        // 1.9.9 Special Environment per-env settings (internal keys).
+        {const auto spSettings=lm_world3d::specialSettingsSnapshot();
+         const auto spSnap=lm_world3d::specialSnapshot();
+         out+=",\"specialEnvPreview\":"+std::to_string(spSnap.preview?spSnap.index+1:0);
+         for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
+            out+=","+jsonQuoted(specialKeyName(e,f))+":"+
+                 std::to_string(lyra_special::getField(spSettings[e],f));}
         if(web){
             {std::lock_guard lock(settingsFileMu_); for(const auto& option:lyra_glass::options){
                 const auto it=savedSettings_.find(option.key);
@@ -4032,6 +4080,18 @@ public:
                 if(setting=="panelTop"||setting=="worldTextScript"){try{size_t n=0;int v=std::stoi(value,&n);int lo=setting=="panelTop"?12:0,hi=setting=="panelTop"?32:1;if(n==value.size()&&v>=lo&&v<=hi){setConfig(setting,value);return true;}}catch(...){}return false;}
             }
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
+            if(web&&setting=="specialEnvPreview"){
+                try{size_t n=0;int v=std::stoi(value,&n);
+                    if(n==value.size()&&v>=0&&v<=lyra_special::kCount){setConfig(setting,value);return true;}}catch(...){}
+                return false;
+            }
+            if(web){int spField=0;const int spEnv=parseSpecialKey(setting,spField);
+                if(spEnv>=0){
+                    try{size_t n=0;int v=std::stoi(value,&n);
+                        if(n==value.size()&&v>=lyra_special::kSettingLows[size_t(spField)]&&
+                           v<=lyra_special::kSettingHighs[size_t(spField)]){setConfig(setting,value);return true;}}catch(...){}
+                    return false;
+                }}
             for(const auto& row:quickSettings)if(setting==row.key){
                 if(setting.starts_with("cine")&&!lyra_camera::compatible())return false;
                 if(setting=="cineEnabled"&&value=="true"&&!lyra_camera::available())return false;
@@ -4240,6 +4300,13 @@ public:
                 const int v=lyra_newenv::defaultFor(e,f);
                 savedSettings_.try_emplace(key,lyra_newenv::toggles[size_t(f)]?(v?"true":"false"):std::to_string(v));
             }
+            // 1.9.9 Special Environment: master on; per-env keys seeded
+            // with signature defaults (try_emplace keeps stored values).
+            savedSettings_.try_emplace("specialEnvEnabled","true");
+            for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
+                savedSettings_.try_emplace(specialKeyName(e,f),
+                    std::to_string(lyra_special::getField(lyra_special::defaultSettings(e),f)));
+            savedSettings_.erase("specialEnvPreview"); // transient, never restored
             savedSettings_.try_emplace("ambientCaveEnv","0");
             savedSettings_.try_emplace("ambientWaterEnv","0");
             savedSettings_.try_emplace("ambientNightEnv","0");
@@ -4983,6 +5050,10 @@ private:
              for(const auto& [k,v]:savedSettings_){if(k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback")continue;if(!first)out+=',';first=false;
                 out+="{\"k\":"+jsonQuoted(k)+",\"v\":"+jsonQuoted(v)+"}";}}
             out+="]";
+            // 1.9.9: explicit Special Environment backup (also in settings[]).
+            out+=",\"specialEnvEnabled\":"+std::string(specialEnvEnabled_.load()?"true":"false")+
+                 ",\"specialEnv\":"+jsonQuoted(lyra_special::serializeSettings(
+                     lm_world3d::specialSettingsSnapshot()));
             if(!allProfiles){
                 out+=",\"playlists\":"+playlistsJson(localPlaylists_,false)+
                      profileExtrasJson(profiles_.activeId())+"}";
@@ -5011,6 +5082,23 @@ private:
             if(!file)return false;file.close();if(!file)return false;
             std::filesystem::rename(tmp,path);return true;
         }catch(...){return false;}
+    }
+    // 1.9.9: apply explicit Special Environment backup fields when
+    // present; old backups without them restore via settings[] only.
+    void importSpecialBackup(JNIEnv* env,jobject root){
+        const std::string text=optString(env,root,"specialEnv");
+        if(text.rfind("SPENV1",0)==0&&text.size()<=8192){
+            const auto settings=lyra_special::parseSettings(text);
+            lm_world3d::specialApplySettings(settings);
+            deferSettingWrites_=true;
+            for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
+                persistSetting(specialKeyName(e,f),
+                    std::to_string(lyra_special::getField(settings[e],f)));
+            deferSettingWrites_=false;
+            {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
+        }
+        const std::string enabled=optString(env,root,"specialEnvEnabled");
+        if(enabled=="true"||enabled=="false")setConfig("specialEnvEnabled",enabled);
     }
     // Returns added track count, or -1 when the backup is missing/invalid.
     int importBackup(JNIEnv* env){
@@ -5155,6 +5243,7 @@ private:
                     deferSettingWrites_=false;
                     {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
                 }
+                importSpecialBackup(env,root);
                 env->DeleteLocalRef(cls0);
                 return int(totalAdded);
             }
@@ -5215,6 +5304,7 @@ private:
                 deferSettingWrites_=false;
                 {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
             }
+            importSpecialBackup(env,root);
             return int(added);
         }catch(...){return -1;}
     }
@@ -5445,15 +5535,23 @@ private:
     }
     bool resetOrdinarySettings(std::string_view selection,int page=-1){
         // Native whitelist; never accept reset values from the WebView.
+        // 1.9.9: sp{i}* keys reset to signature defaults here (they are
+        // internal keys, not ordinary-reset rows); page 17 reset also
+        // resets them. Selection cap raised for the 210 special keys.
+        std::vector<std::pair<int,int>> specialReset;
+        if(page==17)for(int e=0;e<lyra_special::kCount;++e)
+            for(int f=0;f<lyra_special::kSettingFields;++f)specialReset.emplace_back(e,f);
         std::vector<const SettingRow*> selected;
         if(page>=0){
             for(const auto& row:quickSettings)
                 if(row.page==page&&!lm_defaults::ordinaryResetValue(row.key).empty())selected.push_back(&row);
         }else{
-            if(selection.empty()||selection.size()>2048)return false;
+            if(selection.empty()||selection.size()>8192)return false;
             while(!selection.empty()){
                 const auto comma=selection.find(',');
                 const auto key=selection.substr(0,comma);
+                {int spField=0;const int spEnv=parseSpecialKey(key,spField);
+                 if(spEnv>=0)specialReset.emplace_back(spEnv,spField);}
                 if(!lm_defaults::ordinaryResetValue(key).empty()){
                     const auto it=std::find_if(quickSettings.begin(),quickSettings.end(),[&](const SettingRow& row){return key==row.key;});
                     if(it!=quickSettings.end()&&std::find(selected.begin(),selected.end(),&*it)==selected.end())selected.push_back(&*it);
@@ -5462,10 +5560,13 @@ private:
                 selection.remove_prefix(comma+1);
             }
         }
-        if(selected.empty()||selected.size()>64||deferSettingWrites_)return false;
+        if((selected.empty()&&specialReset.empty())||selected.size()>(page>=0?160u:64u)||deferSettingWrites_)return false; // page reset covers all page rows (17 has >64)
         bool ok=true;
         deferSettingWrites_=true;
         try{
+            for(const auto& [e,f]:specialReset)
+                setConfig(specialKeyName(e,f),
+                    std::to_string(lyra_special::getField(lyra_special::defaultSettings(e),f)));
             for(const auto* row:selected){
                 const auto v=lm_defaults::ordinaryResetValue(row->key);
                 const int n=row->toggle?int(v=="true"):std::stoi(std::string(v));
@@ -6315,6 +6416,22 @@ private:
             try{ambientWaterEnv_=std::clamp(std::stoi(std::string(v)),0,1);persistSetting(k,std::to_string(ambientWaterEnv_.load()));}catch(...){}
         } else if(k=="ambientNightEnv") {
             try{ambientNightEnv_=std::clamp(std::stoi(std::string(v)),0,1);persistSetting(k,std::to_string(ambientNightEnv_.load()));}catch(...){}
+        } else if(k=="specialEnvEnabled") {
+            const bool on=v=="true"||v=="1";specialEnvEnabled_=on;
+            lm_world3d::specialSetMaster(on);
+            persistSetting(k,on?"true":"false");
+            if(on)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+        } else if(k=="specialEnvPreview") {
+            // Transient studio preview: 0=stop, 1..30=index+1. Never persisted.
+            try{size_t used=0;const int n=std::stoi(std::string(v),&used);
+                if(used==v.size()&&n>=0&&n<=lyra_special::kCount){
+                    lm_world3d::specialSetPreview(n-1);
+                    if(n>0)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
+                }}catch(...){}
+        } else if(int spField=0,spEnv=parseSpecialKey(k,spField);spEnv>=0) {
+            try{const int value=std::stoi(std::string(v));
+                persistSetting(k,std::to_string(lm_world3d::specialSetSetting(spEnv,spField,value)));
+            }catch(...){}
         } else if(int envField=0,envIndex=lyra_newenv::parseKey(k,envField);envIndex>=0) {
             try{
                 const int value=lyra_newenv::toggles[size_t(envField)]?(v=="true"||v=="1"?1:0):std::stoi(std::string(v));
@@ -6811,7 +6928,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","ambientAuroraMode","ambientEnvironment","specialEnvEnabled","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -7196,6 +7313,9 @@ private:
         if(k=="ambientSkyAltitude")return lm_world3d::ambientSkyAltitude;
         if(k=="ambientSkyEnvironment")return lm_world3d::ambientSkyEnvironment;
         if(k=="ambientLivingWind")return lm_world3d::ambientLivingWind.load();
+        if(k=="specialEnvEnabled")return specialEnvEnabled_.load();
+        if(k=="specialEnvPreview"){const auto snap=lm_world3d::specialSnapshot();return snap.preview?snap.index+1:0;}
+        {int spField=0;const int spEnv=parseSpecialKey(k,spField);if(spEnv>=0)return lm_world3d::specialGetSetting(spEnv,spField);}
         if(k=="ambientAutoTheme")return ambientAutoTheme_.load();
         if(k=="ambientCaveTheme")return ambientCaveTheme_.load();
         if(k=="ambientWaterTheme")return ambientWaterTheme_.load();
@@ -8090,6 +8210,29 @@ private:
         if(paletteReady||paletteKey.empty()||visualNow-palettePendingSince_>=8000){
             const auto& targetPalette=paletteReady?readyPalette:lm_oreui::Palette{"#808080","#808080","#808080"};
             lyra_ambient::Palette target{};for(size_t i=0;i<3;++i)target[i]=lm_lyrics_fx::fromArgb(paletteColor(targetPalette[i]));lm_world3d::publishAmbientPalette(target);
+        }
+        // 1.9.9 Special Environment feed + toast drain (same update-toast
+        // popup in Modern UI via state.specialEnv.toast*; Classic info line).
+        lm_world3d::specialOnSong(title,artist,playing,elapsed,total);
+        for(const auto& event:lm_world3d::specialTakeToasts()){
+            if(event.index<0||event.index>=lyra_special::kCount)continue;
+            const auto& entry=lyra_special::kCatalog[size_t(event.index)];
+            std::lock_guard lock(mu_);
+            if(event.type==lyra_special::ToastEvent::Type::Activated&&!event.preview){
+                // Returning from preview to the same song scene: no re-toast.
+                if(!(specialToastSongShown_&&specialToastIndex_==event.index)){
+                    specialToastTitle_="Special Environment: "+std::string(entry.environment);
+                    specialToastSub_=std::string(entry.title)+" - "+std::string(entry.artist);
+                    ++specialToastSeq_;info_=specialToastTitle_;
+                }
+                specialToastSongShown_=true;specialToastIndex_=event.index;
+            }else if(event.type==lyra_special::ToastEvent::Type::Restored&&
+                     specialToastSongShown_&&specialToastIndex_==event.index){
+                specialToastTitle_="Special Environment ended";
+                specialToastSub_=std::string(entry.environment)+" restored your environment";
+                ++specialToastSeq_;specialToastSongShown_=false;specialToastIndex_=-1;
+                info_=specialToastSub_;
+            }
         }
         if(lm_world3d::ambientEnvironment.load()||lm_world3d::holoEnabled.load()){
             int vocal=-1;

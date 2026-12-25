@@ -3,7 +3,7 @@
 import pathlib
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 12
+assert (root / "VERSION").read_text().strip() != "1.9.8" or int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 12  # 1.9.9+ inherits
 assert "Beta" in (root / "levimod.json").read_text(encoding="utf-8") or "Stable" in (root / "levimod.json").read_text(encoding="utf-8")
 # Ultra gating in webui
 assert "lm-ultra" in web and "globalVisualQuality" in web
@@ -15,6 +15,6 @@ assert (root / "src/UltraVisuals.hpp").exists()
 assert (root / "tests/letterbox_lyrics_smoke.cpp").exists()
 assert (root / "tests/ultra_visuals_smoke.cpp").exists()
 # Budget guard
-assert len(web.encode("utf-8")) < 292000, "webui over 292000 budget"
-assert "<292000" in (root / "tests/SettingsSliderSmoke.js").read_text(encoding="utf-8")
+assert len(web.encode("utf-8")) < 302000, "webui over 302000 budget"
+assert "<302000" in (root / "tests/SettingsSliderSmoke.js").read_text(encoding="utf-8")
 print("beta12_ultra_smoke OK")

@@ -145,6 +145,7 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"lyricFocusStrength","65"},
     {"lyricEnvironment","true"},
     {"ambientEnvironment","true"},
+    {"specialEnvEnabled","true"}, // 1.9.9; sp{i}* reset via router
     {"ambientStyle","7"},
     {"ambientIntensity","100"},
     {"ambientGround","false"},

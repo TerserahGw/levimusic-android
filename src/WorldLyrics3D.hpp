@@ -35,6 +35,7 @@
 #include "CelestialRework.hpp"
 #include "LivingEnvironment.hpp"
 #include "NewEnvironments.hpp"
+#include "SpecialScenes.hpp"
 #include "GroundResonance.hpp"
 #include "WorldMusicExperience.hpp"
 #include "ExpressiveLyrics.hpp"
@@ -204,6 +205,103 @@ inline void publishAmbientPalette(const lyra_ambient::Palette& p){std::lock_guar
 // -1 unknown, 0 instrumental/gap estimate, 1 active timed vocal.
 inline std::atomic<int> ambientVocal{-1},ambientSongPosition{-1},ambientSongDuration{0};
 inline std::atomic<uint64_t> ambientTrackKey{0};
+
+// 1.9.9 Beta1 Special Environment: mutex-guarded controller + settings,
+// fed by LeviMusic (song/master/preview/settings) and advanced only on
+// the render thread (fades/phase). Stored user environment settings are
+// never touched: suppression is render-pass only, so restore is exact.
+struct SpecialState{
+ lyra_special::Controller controller;
+ lyra_special::Settings settings;
+ std::string title,artist;
+ bool playing=false;
+ float progress=0.f;
+ int matched=-1;
+};
+inline std::mutex specialMutex;
+inline SpecialState specialState;
+inline std::atomic<bool> specialRenderWanted{false}; // shown, leaving or preview
+inline std::atomic<bool> specialPreviewWanted{false};
+inline std::atomic<int> specialDiagIndex{-1},specialDiagQuads{0},specialDiagPhase{0};
+inline std::atomic<bool> specialDiagHeld{false};
+inline void specialPublishWantedLocked(){
+ const auto& c=specialState.controller;
+ specialRenderWanted=c.forceOffOthers||c.leaving>=0||c.preview>=0;
+ specialPreviewWanted=c.preview>=0;
+}
+inline void specialSetMaster(bool on){
+ std::lock_guard lock(specialMutex);
+ specialState.controller.setMaster(on);specialPublishWantedLocked();
+}
+inline void specialSetPreview(int index){
+ std::lock_guard lock(specialMutex);
+ specialState.controller.setPreview(index);specialPublishWantedLocked();
+}
+inline int specialSetSetting(int env,int field,int value){
+ std::lock_guard lock(specialMutex);
+ if(env<0||env>=lyra_special::kCount)return value;
+ lyra_special::setField(specialState.settings[env],field,value);
+ return lyra_special::getField(specialState.settings[env],field);
+}
+inline int specialGetSetting(int env,int field){
+ std::lock_guard lock(specialMutex);
+ if(env<0||env>=lyra_special::kCount)return 0;
+ return lyra_special::getField(specialState.settings[env],field);
+}
+inline lyra_special::Settings specialSettingsSnapshot(){
+ std::lock_guard lock(specialMutex);return specialState.settings;
+}
+inline void specialApplySettings(const lyra_special::Settings& settings){
+ std::lock_guard lock(specialMutex);specialState.settings=settings;
+}
+// Feed from LeviMusic paint(): title/artist/playing/elapsed/total.
+// Recognition runs only when title/artist/playing changes. A paused
+// catalog song keeps its environment (held); stop (not playing and
+// position reset) or a non-catalog track restores the previous one.
+inline void specialOnSong(const std::string& title,const std::string& artist,
+                          bool playing,int elapsedMs,int totalMs){
+ std::lock_guard lock(specialMutex);
+ auto& st=specialState;
+ st.progress=totalMs>0?std::clamp(float(elapsedMs)/float(totalMs),0.f,1.f):0.f;
+ if(st.title==title&&st.artist==artist&&st.playing==playing)return;
+ st.title=title;st.artist=artist;st.playing=playing;
+ // Ended (position at duration) counts as stopped, not held-paused.
+ const bool stopped=!playing&&(title.empty()||elapsedMs<=0||
+     (totalMs>0&&elapsedMs>=totalMs-500));
+ st.matched=stopped?-1:lyra_special::matchSpecial(title,artist);
+ if(stopped)st.controller.onPlaybackStopped();
+ else st.controller.onSong(st.matched,playing);
+ specialPublishWantedLocked();
+}
+struct SpecialSnapshot{
+ bool active=false,held=false,preview=false,master=true,playing=false;
+ int index=-1,matched=-1,phase=0,quads=0;
+ std::string envName,song,artist;
+};
+inline SpecialSnapshot specialSnapshot(){
+ SpecialSnapshot out;
+ {std::lock_guard lock(specialMutex);
+  const auto& c=specialState.controller;
+  out.master=c.masterEnabled;out.preview=c.preview>=0;
+  out.index=c.target();out.matched=specialState.matched;
+  out.playing=specialState.playing;
+  out.active=out.index>=0;
+  out.held=out.active&&!out.preview&&!specialState.playing;
+  out.song=specialState.title;out.artist=specialState.artist;
+  if(out.active)out.envName=std::string(lyra_special::kCatalog[size_t(out.index)].environment);
+ }
+ out.phase=specialDiagPhase.load();out.quads=specialDiagQuads.load();
+ return out;
+}
+inline std::vector<lyra_special::ToastEvent> specialTakeToasts(){
+ std::lock_guard lock(specialMutex);
+ return specialState.controller.takeToasts();
+}
+inline bool specialActiveForContext(){
+ std::lock_guard lock(specialMutex);
+ const auto& c=specialState.controller;
+ return c.masterEnabled&&c.active>=0;
+}
 inline std::atomic<int> ambientDensity{100},ambientRadius{100},ambientAuroraRadius{100},ambientSpread{100},ambientSize{100},ambientGroundRadius{24};
 inline std::atomic<int> ambientMusicMode{2},ambientMusicStrength{60},ambientMusicSensitivity{50},ambientMusicSmoothing{75};
 inline std::atomic<bool> ambientAtmosphereDirector{true},ambientBeatWaves{true};
@@ -444,13 +542,19 @@ inline std::atomic<int64_t> ambientDiagnosticStamp{0};
 inline std::atomic<unsigned> ambientDiagnosticBudget{0};
 inline std::atomic<int> ambientDiagnosticSky{-1},ambientDiagnosticScene{0},ambientDiagnosticPhase{0};
 inline std::string ambientDiagnostics(){
- if(!ambientEnvironment.load())return "Environment: disabled";
+ const auto special=specialSnapshot();
+ const std::string specialLine=std::string(" | Special: ")+
+  (special.active?special.envName+(special.preview?" (preview)":special.held?" (held)":" (active)")+
+   " phase "+std::to_string(special.phase)+" "+std::to_string(special.quads)+" quads"
+   :special.master?"idle":"off");
+ if(!ambientEnvironment.load()&&!special.active)return "Environment: disabled"+specialLine;
  const auto s=lm_immersive::snapshot();
  std::string out=std::string("Terrain: ")+lyra_terrain::name(s.terrain.kind)+" | BlockSource: "+(lm_immersive::supported.load()?(s.sampled?"sampled":"waiting"):"unsupported");
  out+=" | Ground: "+(s.groundKnown?std::to_string(s.groundY):std::string("fallback"));
  const auto stamp=ambientDiagnosticStamp.load();
  if(stamp&&nowMs()-stamp<1500){const auto b=ambientDiagnosticBudget.load();out+=" | Sky "+std::to_string(ambientDiagnosticSky.load())+"% | "+std::to_string(b&65535U)+"/"+std::to_string(b>>16)+" quads";}
  else out+=" | Waiting for render";
+ out+=specialLine;
  if(ambientReactivity.load()&&ambientMusicMode.load()!=0){const int scene=stamp&&nowMs()-stamp<1500?ambientDiagnosticScene.load():0;out+=std::string(" | PCM: ")+(scene==1?"Quiet":scene==2?"Steady":scene==3?"Peak":"waiting");const int phase=stamp&&nowMs()-stamp<1500?ambientDiagnosticPhase.load():0;if(phase)out+=std::string(" | ")+(phase==1?"Intro estimate":phase==2?"Lyric cue":phase==3?"Lyric gap":"Outro estimate");}
  return out;
 }
@@ -936,7 +1040,7 @@ inline void tickHook(void* player){
     // The original profiles keep their prior monitor behavior.
     if(!exact26703){lastPlayerTick=nowMs();lastPlayerWorld=world;}
     const bool actorReady=world&&valid(reinterpret_cast<void*>(ecs));
-    const bool ambientProbe=ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||ambientGround.load()||ambientLivingAdaptive.load());
+    const bool ambientProbe=(ambientEnvironment.load()&&ambientPlaying.load()&&(ambientSkyEnvironment.load()||ambientGround.load()||ambientLivingAdaptive.load()))||specialRenderWanted.load();
     const bool cinematicProbe=exact26703&&lyra_camera::cameraNeeded()!=0;
     // A tick-local sample controls query radius; never carry motion across actors/worlds.
     static thread_local uintptr_t terrainActor=0,terrainWorld=0;
@@ -950,7 +1054,7 @@ inline void tickHook(void* player){
     if(exact26703)nativeTrace26703(7,"terrain/water sample begin");
     lm_immersive::observePlayer(player,position.x,position.y,position.z,world,adaptive?effectivePressure():0,ambientProbe||cinematicProbe,terrainMoving,actorReady,terrainNow,ambientProbe&&ambientGround.load()&&ambientAdaptiveGround.load(),cinematicProbe);
     if(exact26703)nativeTrace26703(8,"terrain/water sample returned");
-    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load()){
+    if(!enabled.load(std::memory_order_relaxed)&&!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load()&&!specialRenderWanted.load(std::memory_order_relaxed)){
         if(exact26703){lastPlayerActor26703=reinterpret_cast<uintptr_t>(player);lastPlayerWorld=world;lastPlayerTick=nowMs();}
         return;
     }
@@ -966,7 +1070,7 @@ inline void tickHook(void* player){
         next.onGround=nativeOnGround(static_cast<const char*>(player)+0x8);
         if(exact26703)nativeTrace26703(11,"ground query returned");
     }
-    if(actorReady&&ambientEnvironment.load()&&ambientGround.load()&&ambientGroundHideWater.load()){
+    if(actorReady&&((ambientEnvironment.load()&&ambientGround.load()&&ambientGroundHideWater.load())||specialRenderWanted.load())){
         const auto env=lm_immersive::snapshot(next.player,world);next.waterKnown=env.waterKnown;next.inWater=env.inWater;
     }
     std::unique_lock lock(poseMutex,std::try_to_lock);
@@ -1493,7 +1597,7 @@ struct ColorGuard{
 };
 // Separate local-only pass: no entities, block lookups, shader or world writes.
 inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now){
- if(!ambientEnvironment.load()||!installed.load(std::memory_order_acquire)||!profile||!valid(renderer)||!valid(ctx))return;
+ if((!ambientEnvironment.load()&&!specialPreviewWanted.load())||!installed.load(std::memory_order_acquire)||!profile||!valid(renderer)||!valid(ctx))return;
  if(!view.world||!view.time||now-view.time>1500)return;
  if(native26703Active.load(std::memory_order_relaxed)&&!currentPose26703(view,now))return;
  auto* rp=read<void*>(renderer,profile->rendererPlayer);auto* tess=read<void*>(ctx,profile->tessellator);auto* colors=read<float*>(ctx,0x30);
@@ -1532,7 +1636,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  const bool flight=glide||f.gate.air>1.15f;
  f.flightShape=lyra_ambient::approach(f.flightShape,flight&&ambientFlightAura.load()?1.f:0.f,dt,.55f);
  f.alpha=lyra_ambient::visibility(f.alpha,ambientPlaying.load(),dt);
- if(f.alpha<.005f&&!ambientPlaying.load()){f.count=0;lyra_newenv::activeParticles=0;return;}
+ if(f.alpha<.005f&&!ambientPlaying.load()&&!specialRenderWanted.load()){f.count=0;lyra_newenv::activeParticles=0;return;}
  const int musicMode=ambientMusicMode.load();
  const bool trackChanged=f.trackTransition.changed(ambientTrackKey.load());
  if(trackChanged){f.reactive={};f.musicDirector={};f.groundBeat=0.f;f.bands={};}
@@ -1716,6 +1820,95 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
  };
  auto emit=[&](Vec3 a,Vec3 b,Vec3 c,Vec3 d,lm_lyrics_fx::Color rgb,float alpha){emitGradient(a,b,c,d,rgb,{alpha,alpha,alpha,alpha});};
  auto billboard=[&](Vec3 pos,float size,float aspect,lm_lyrics_fx::Color rgb,float a){const Vec3 r=basis.right*size,u=basis.up*(size*aspect);emit(pos-r-u,pos+r-u,pos+r+u,pos-r+u,rgb,a);};
+
+ // 1.9.9 Beta1 Special Environment. When a catalog song (or studio
+ // preview) owns the scene, render ONLY the special scene(s): every
+ // other environment (particles, new environments, sky, ground, auto
+ // theme, waves, seasonal) is suppressed for this frame without
+ // touching stored settings. Lyrics/HUD/hologram are separate passes.
+ // Preview renders even when music is stopped (alpha bypass above and
+ // in renderHook); a paused catalog song stays held. During restore
+ // (leaving only) the fading scene is drawn first and the normal pass
+ // continues underneath it, so the previous environment crossfades in.
+ {
+  lyra_special::Controller ctrl;lyra_special::Settings spSettings;
+  bool spPlaying=false;float spProgress=0.f;int spMatched=-1;
+  {std::lock_guard lock(specialMutex);
+   ctrl=specialState.controller;spSettings=specialState.settings;
+   spPlaying=specialState.playing;spProgress=specialState.progress;
+   spMatched=specialState.matched;
+   if(ctrl.anyShown()||ctrl.forceOffOthers){
+    const bool preview=ctrl.preview>=0;
+    specialState.controller.update(dt,preview?.5f:spProgress,
+        preview?std::max(f.energy,.55f):f.energy,preview||spPlaying);
+    ctrl=specialState.controller;specialPublishWantedLocked();
+   }
+  }
+  if(ctrl.shown>=0||ctrl.leaving>=0){
+   const bool preview=ctrl.preview>=0;
+   const bool both=ctrl.shown>=0&&ctrl.leaving>=0;
+   const int sceneBudget=lyra_special::lp::sceneQuadBudget(f.tier);
+   // Shown scene owns the whole cap; a leaving-only scene shares it
+   // with the resuming normal pass (reserves stay mostly intact).
+   limit=ctrl.shown>=0?cap:std::max(limit,std::min(cap,count+size_t(sceneBudget/2)));
+   lyra_special::Variant variant=lyra_special::Variant::Normal;
+   if(water||(environment.waterKnown&&environment.inWater)||
+      environment.terrain.kind==lyra_terrain::Kind::Underwater)
+    variant=lyra_special::Variant::Underwater;
+   else if(environment.enclosed||
+           environment.terrain.kind==lyra_terrain::Kind::Cave)
+    variant=lyra_special::Variant::Cave;
+   lyra_lowpoly::EmitFn emitSpecial=
+    [&](const std::array<lyra_lowpoly::Vec,4>& p,lyra_lowpoly::Color rgb,
+        const std::array<float,4>& alpha){
+     emitGradient({p[0].x,p[0].y,p[0].z},{p[1].x,p[1].y,p[1].z},
+                  {p[2].x,p[2].y,p[2].z},{p[3].x,p[3].y,p[3].z},
+                  {rgb[0],rgb[1],rgb[2]},alpha,rgb,false,true);
+    };
+   auto renderSpecial=[&](int index,float fade){
+    if(index<0||fade<=.004f)return 0;
+    lyra_special::SceneParams params;
+    params.index=index;params.time=f.t;
+    params.beat=preview&&!spPlaying?0.f:f.beat;
+    params.energy=preview?std::max(f.energy,.55f):f.energy;
+    params.fade=fade;params.phaseScale=ctrl.phaseScaleSmooth;
+    params.tier=f.tier;params.settings=spSettings[index];
+    params.eye={visualCam.x,visualCam.y,visualCam.z};
+    params.anchor={view.position.x,view.position.y,view.position.z};
+    params.forward={basis.forward.x,basis.forward.y,basis.forward.z};
+    params.variant=variant;
+    params.budgetOverride=both?sceneBudget/2:sceneBudget;
+    return lyra_special::renderScene(params,emitSpecial).emitted;
+   };
+   int emitted=renderSpecial(ctrl.leaving,ctrl.leavingFade);
+   emitted+=renderSpecial(ctrl.shown,ctrl.shownFade);
+   specialDiagIndex=ctrl.shown>=0?ctrl.shown:ctrl.leaving;
+   specialDiagQuads=emitted;specialDiagPhase=int(ctrl.phase);
+   specialDiagHeld=ctrl.shown>=0&&!preview&&!spPlaying&&spMatched>=0;
+   if(ctrl.shown>=0){
+    // Older environments: ease their fades/reactions down while
+    // suppressed so restore crossfades in from silence instead of
+    // popping back with a stale beat ring (bounded 1.9.9 improvement).
+    for(int e=0;e<lyra_newenv::kCount;++e){
+     lyra_newenv::fadeStep(e,false,dt);lyra_newenv::reactionDecay(e,dt);
+    }
+    lyra_newenv::activeParticles=0;
+    ambientDiagnosticBudget=(unsigned(curtain.cap)<<16)|unsigned(count);
+    ambientDiagnosticSky=0;ambientDiagnosticScene=int(f.musicDirector.current);
+    ambientDiagnosticStamp=now;
+    if(!count)return;
+    ColorGuard guard(colors);
+    nativeTrace26703(44,"tessellator begin");tessBegin(tess,nullptr,1,int(count*4),0);nativeTrace26703(45,"tessellator returned");
+    {float lastAlpha=-1.f;lm_lyrics_fx::Color lastRgb{-1.f,-1.f,-1.f};
+    for(size_t i=0;i<count;++i){const auto& q=quads[i];const std::array<Vec3,4> points{q.a,q.b,q.c,q.d};for(size_t j=0;j<4;++j){const auto& rgb=j<2?q.rgb:q.rgbTop;if(q.alpha[j]!=lastAlpha||rgb!=lastRgb){lastAlpha=q.alpha[j];lastRgb=rgb;tessColor(tess,rgb[0],rgb[1],rgb[2],lastAlpha);}const auto& v=points[j];tessVertex(tess,v.x,v.y,v.z);}}}
+    alignas(8) char texture[0x58]{};nativeTrace26703(46,"mesh begin");renderMesh(ctx,tess,&material,texture);nativeTrace26703(47,"mesh returned");
+    return;
+   }
+   // Leaving only: normal pass continues with the shared quad limit.
+  }else{
+   specialDiagIndex=-1;specialDiagQuads=0;specialDiagHeld=false;
+  }
+ }
  const int vocal=ambientVocal.load();
  const auto phase=lyra_music::songPhase(ambientSongPosition.load(),ambientSongDuration.load(),vocal,ambientPlaying.load());
  const float phaseTarget=lyra_music::phaseGain(phase,fresh?musicMode:0,ambientMusicStrength.load());
@@ -3215,7 +3408,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Scene owns the expanded CPU geometry; retire it on the render thread,
         // not from the UI/worker that toggled the feature.
         if(!scene.panels.empty()||!scene.previous.empty()||!scene.words.empty())scene=Scene{};
-        if(!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load()&&!cosmeticActive())return;
+        if(!ambientEnvironment.load(std::memory_order_relaxed)&&!holoEnabled.load()&&!cosmeticActive()&&!specialRenderWanted.load(std::memory_order_relaxed))return;
     }
     if(exact26703){
         nativeTrace26703(13,"original render returned");
@@ -3223,9 +3416,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const auto guardNow=nowMs();
         if(!installed.load(std::memory_order_acquire)||!lastPlayerWorld.load()||
            !tick||guardNow<tick||guardNow-tick>1000)return;
-        if(!enabled.load()&&!ambientEnvironment.load()&&!holoEnabled.load()&&!cosmeticActive())return;
+        if(!enabled.load()&&!ambientEnvironment.load()&&!holoEnabled.load()&&!cosmeticActive()&&!specialRenderWanted.load())return;
         // Do not resolve materials just because a loading/world frame ran.
-        if(!material&&!cuePlaying.load()&&!ambientPlaying.load()&&!holoEnabled.load()&&!cosmeticActive())return;
+        if(!material&&!cuePlaying.load()&&!ambientPlaying.load()&&!holoEnabled.load()&&!cosmeticActive()&&!specialRenderWanted.load())return;
         if(!valid(renderer)||!valid(ctx)||!nativeRenderContext26703(renderer,ctx))return;
     }
     // Both render passes consume one coherent pose. For the exact native
@@ -3247,7 +3440,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool visualActive=globalAdaptivePerformance.load()&&(cuePlaying.load()||ambientPlaying.load()||holoEnabled.load()||cosmeticActive());
     if(!visualActive||pressureWorld!=view.world){frameFilter={};lastPressureFrame=0;pressureWorld=view.world;renderPressure=0;renderPressureStamp=0;}
     if(visualActive&&(!lastPressureFrame||now-lastPressureFrame>=5)){const float interval=lastPressureFrame?float(now-lastPressureFrame):0.f;lastPressureFrame=now;renderPressure=frameFilter.update(interval,true);renderPressureStamp=now;}
-    if(ambientEnvironment.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
+    if(ambientEnvironment.load()||specialPreviewWanted.load()){lyra_perf::Scope timing(lyra_perf::Environment);renderAmbient(renderer,ctx,view,now);}
     // Beta5: player cosmetics removed; Cosmetic Studio now manages Environment Visuals.
     renderHolo(renderer,ctx,view,now);
     if(!enabled.load(std::memory_order_relaxed)||!installed.load(std::memory_order_acquire)
@@ -5486,6 +5679,7 @@ inline void shutdown(){
     motionDiagnosticStamp=0;renderPressure=0;renderPressureStamp=0;
     holoEnabled=false;{std::lock_guard lock(holoMutex);holoCue={};holoCovers={};holoCoverCursor=0;holoPinnedArt=0;}
     ambientEnvironment=false;ambientPlaying=false;ambientVocal=-1;++ambientEpoch;
+    {std::lock_guard lock(specialMutex);specialState.controller.setPreview(-1);specialState.controller.onPlaybackStopped();specialState.title.clear();specialState.artist.clear();specialState.playing=false;specialState.matched=-1;specialPublishWantedLocked();}
     request(false,false);publish("");lastPlayerTick=0;lastPlayerWorld=0;lastPlayerActor26703=0;
     lm_immersive::request(false);
     std::lock_guard lock(lifecycle);

@@ -73,8 +73,8 @@ assert.deepStrictEqual(setting('ambientRealAuroraDistance').slice(2),[384,768,12
 assert(html.includes("i!==6||(state.settings||{}).cineCompatible"));
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
-// WebUI budget guard (Beta12: 288000 -> 292000 for Ultra animation tier + ColorReact sliders/preview; actual ~290127).
-assert(Buffer.byteLength(html,'utf8')<292000);
+// WebUI budget guard (Beta12: 288000 -> 292000; 1.9.9 Beta1: 292000 -> 302000 for Special Environment studio (actual ~300027) for Ultra animation tier + ColorReact sliders/preview; actual ~290127).
+assert(Buffer.byteLength(html,'utf8')<302000);
 console.log('Stable camera settings coverage and Classic/Modern parity passed');
 assert.deepStrictEqual(setting('modernBackgroundTransparency').slice(2),[100,100,0]);
 const live=[],saved=[];const bg=env.slider('Background transparency',35,100,0,v=>saved.push(v),v=>live.push(v)),bgRail=bg.children[1].children[1];

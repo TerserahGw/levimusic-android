@@ -7,7 +7,7 @@ smokes (beta10_environments, context_mix, moments).
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
-assert int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 10
+assert (root / "VERSION").read_text().strip() != "1.9.8" or int((root / "BETA_ITERATION").read_text().strip()) in (0,) or int((root / "BETA_ITERATION").read_text().strip()) >= 10  # 1.9.9+ inherits
 
 native = (root / "src/LeviMusic.cpp").read_text()
 web = (root / "webui/index.html").read_text()
@@ -61,8 +61,8 @@ for token in ("sleepEndOfPlaylist", "sleepTracksLeft"):
     assert token in native and token in web, f"sleep state missing: {token}"
 assert "End of playlist" in web
 
-# Web UI budget guard (Beta12: 288000 -> 292000, actual ~290127).
-assert len(web.encode("utf-8")) < 292000, "webui over 292000 budget"
-assert "<292000" in (root / "tests/SettingsSliderSmoke.js").read_text()
+# Web UI budget guard (Beta12: 288000 -> 292000; 1.9.9 Beta1: 292000 -> 302000 for Special Environment studio (actual ~300027), actual ~290127).
+assert len(web.encode("utf-8")) < 302000, "webui over 302000 budget"
+assert "<302000" in (root / "tests/SettingsSliderSmoke.js").read_text()
 
 print("Beta10 world/moments boundaries passed")

@@ -7,7 +7,7 @@ fail = []
 def check(cond, msg):
     if not cond: fail.append(msg)
 
-check(int(read("BETA_ITERATION").strip()) in (0,) or int(read("BETA_ITERATION").strip()) >= 15, "BETA_ITERATION < 15")
+check(read("VERSION").strip() != "1.9.8" or int(read("BETA_ITERATION").strip()) in (0,) or int(read("BETA_ITERATION").strip()) >= 15, "BETA_ITERATION < 15")
 check("Beta15" in read("docs/1.9.8-BETA15.md"), "Beta15 doc missing")
 
 # Aurelis API (hosted) removed; brand/package names may remain.
@@ -32,7 +32,7 @@ for k in ["streamResolveMs", "streamFirstSoundMs", "streamRetries", "streamPath"
 check((root/"src/StreamPolicy.hpp").exists(), "StreamPolicy.hpp missing")
 check((root/"embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/StreamReliability.java").exists(),
       "StreamReliability.java missing")
-check(len(web.encode()) < 292000, "webui over 292000 budget")
+check(len(web.encode()) < 302000, "webui over 302000 budget")
 
 if fail:
     print("beta15_fix_stream_smoke FAIL:"); [print(" -", f) for f in fail]; sys.exit(1)

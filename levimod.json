@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.8",
+  "version": "1.9.9",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.8-arm64-v8a.levipack": "Stable — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-Beta1-arm64-v8a.levipack": "Beta1 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.8 Stable: local profiles, Context Mix, nine new environments, Moments and listening recaps, reworked Cinematic AFK letterbox, improved Ultra visuals, faster loading across all quality levels, hosted Aurelis API removed in favor of the embedded engine with automatic retry. See release-notes/v1.9.8.md."
+  "changelog": "1.9.9 Beta1: Special Environment — 30 fixed songs each activate a dedicated low-poly environment (Moonlight Piano, Sakura Piano, Wedding Aisle, Event Horizon, Storm Deck, Rising Tide, Lunar Orbit, Planet Drift, Opera Stage, Sketch World, Neon Highway, Disco Orbit, Golden Carousel, Midnight Mirror, Bloom Field, Starlight Dance, Rainy Piano, Fallen Kingdom, Star Vault, Ember Heart, Pain Forge, Paper Sky, Lost City, Desert Road, Ice Palace, Coral Stage, Magic Carpet, Marigold Bridge, Casita Rooms, Golden Stage), force-suppressing other environments and restoring them afterwards; per-environment settings and studio preview in Cosmetic Studio. See docs/1.9.9-BETA1.md."
 }
