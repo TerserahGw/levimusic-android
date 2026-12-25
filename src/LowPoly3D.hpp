@@ -126,11 +126,16 @@ using EmitFn = std::function<void(const std::array<Vec, 4>&, Color,
 inline constexpr std::array<int, 4> kQuadCaps{300, 900, 1600, 3600};
 inline int quadCap(int tier) { return kQuadCaps[size_t(std::clamp(tier, 0, 3))]; }
 inline int sceneQuadBudget(int tier) { return quadCap(tier) * 88 / 100; }
-// Explicit split of a scene budget: hero model 45%, player-centred
-// domain layers 35%, particles/fx 20% (remainder to the hero). Beta4
-// keeps the split but fills each share to ~92% with layered detail
-// (scaled by festivity / particle density / song phase), so the 88%
-// cap is actually used instead of sitting sparse at high tiers.
+// Explicit split of a scene budget: hero model 40%, player-centred
+// domain layers 40%, particles/fx 20% (remainder to the hero). Beta4
+// filled each share to ~92% with layered detail (scaled by festivity
+// / particle density / song phase), so the 88% cap is actually used
+// instead of sitting sparse at high tiers. Beta6 moves 5 points from
+// hero fill to the domain: the authored hero model is built first and
+// unchanged, only its companion/detail fill thins, while the domain
+// gains room for composition clusters at every tier (at the old
+// 45/35 split the domain core alone exhausted its share at tier<=2
+// and perimeter/sky/composition were budget-dropped).
 // Beta4 domain floor radius by quality tier (blocks, before the
 // domainRadius setting / phase / intro factors): Low compact, Medium
 // wide, High wider, Ultra largest.
@@ -147,7 +152,9 @@ struct BudgetSplit { int hero = 0, domain = 0, particle = 0; };
 inline BudgetSplit budgetSplit(int total) {
   total = std::max(0, total);
   BudgetSplit b;
-  b.domain = total * 35 / 100;
+  // Low (264) domain core alone nearly fills 40%; give it 50% there
+  // (hero fill thins, authored hero model unchanged).
+  b.domain = total * (total <= 300 ? 50 : 40) / 100;
   b.particle = total * 20 / 100;
   b.hero = total - b.domain - b.particle;
   return b;

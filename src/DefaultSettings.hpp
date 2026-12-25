@@ -100,10 +100,37 @@ inline constexpr const char* specialGlobalProfile[][2]={
     {"specialDomain","1"},
     {"specialDomainRadius","100"},
     {"specialHeroDistance","100"},
+    {"specialDomainRadiusUserSet","0"},
+    {"specialHeroDistanceUserSet","0"},
     {"specialPerimeterWave","1"},
     {"specialFootsteps","1"}
 };
+// Beta6 migration for the per-quality domain/hero defaults. Runs
+// before the profile seed so a pre-Beta6 stored value can be told
+// apart from the seed: marker absent + stored value present and
+// != "100" => explicit user choice (marker 1, value wins at every
+// quality). Marker absent + value "100"/absent/invalid => untouched
+// (marker 0, quality default applies). Caveat: a pre-Beta6 explicit
+// 100 is indistinguishable from the old seeded 100 and becomes
+// untouched; setting 100 again after Beta6 stores marker 1 and is
+// then preserved exactly. Idempotent: a present marker never changes.
+inline void migrateSpecialDomainDefaults(
+    std::map<std::string,std::string>& settings){
+    const char* pairs[][2]={{"specialDomainRadius",
+                             "specialDomainRadiusUserSet"},
+                            {"specialHeroDistance",
+                             "specialHeroDistanceUserSet"}};
+    for(const auto& pair:pairs){
+        if(settings.count(pair[1]))continue;
+        const auto it=settings.find(pair[0]);
+        const bool userSet=it!=settings.end()&&it->second!="100"&&
+            !it->second.empty()&&
+            it->second.find_first_not_of("0123456789")==std::string::npos;
+        settings.emplace(pair[1],userSet?"1":"0");
+    }
+}
 inline void seedSpecialGlobals(std::map<std::string,std::string>& settings){
+    migrateSpecialDomainDefaults(settings);
     for(const auto& row:specialGlobalProfile)settings.try_emplace(row[0],row[1]);
 }
 inline void seedCamera(std::map<std::string,std::string>& settings){
@@ -341,6 +368,8 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"specialDomain","1"},
         {"specialDomainRadius","100"},
         {"specialHeroDistance","100"},
+        {"specialDomainRadiusUserSet","0"},
+        {"specialHeroDistanceUserSet","0"},
         {"specialPerimeterWave","1"},
         {"specialFootsteps","1"},
     };

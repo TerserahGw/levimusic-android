@@ -2,7 +2,7 @@
 #include <cassert>
 int main(){
  std::map<std::string,std::string> fresh;lm_defaults::seedFresh(fresh);
- assert(fresh.size()==213&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
+ assert(fresh.size()==215&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
  assert(fresh.at("holoEnabled")=="false"&&fresh.at("holoStyle")=="1"&&fresh.at("holoIntro")=="true");
  assert(fresh.at("holoCinematicMode")=="0"&&fresh.at("holoResolution")=="0"&&fresh.at("lyricExpressiveStyle")=="0"&&fresh.at("lyricExpressiveReactive")=="true");
  assert(fresh.at("hudKaraokeStyle")=="3"&&fresh.at("ambientEnvironment")=="true"&&fresh.at("ambientAuroraRadius")=="175"&&fresh.at("ambientFlightAura")=="false"&&fresh.at("ambientGroundOffset")=="-16"&&fresh.at("ambientGroundStyle")=="3");
@@ -51,11 +51,11 @@ int main(){
  std::map<std::string,std::string> envExisting{{"ambientAuroraEnabled","false"},{"ambientNebula","false"}};lm_defaults::seedFresh(envExisting);assert(envExisting.size()==2&&envExisting.at("ambientAuroraEnabled")=="false"&&envExisting.at("ambientNebula")=="false");
  std::map<std::string,std::string> camera{{"cineSpeed","123"},{"cineEnabled","true"},{"hudLyricSize","99"}};
  lm_defaults::seedCamera(camera);
- assert(camera.size()==88&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
+ assert(camera.size()==90&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
  std::map<std::string,std::string> defaults;lm_defaults::seedCamera(defaults);
  // Beta13: untouched/fresh gets Cinematic AFK ON (Beta8 intent); the
  // reset profile row stays "false" so a camera-page reset disarms.
- assert(defaults.size()==87&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
+ assert(defaults.size()==89&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
  assert(std::string(lm_defaults::cameraProfile[0][0])=="cineEnabled"&&std::string(lm_defaults::cameraProfile[0][1])=="false");
  // Existing user who never touched cinematic settings: key absent from
  // persisted settings, so the load default turns it on.
@@ -65,7 +65,7 @@ int main(){
  // Explicit saved off is respected, never overwritten by seeding.
  std::map<std::string,std::string> explicitOff{{"cineEnabled","false"}};
  lm_defaults::seedCamera(explicitOff);
- assert(explicitOff.at("cineEnabled")=="false"&&explicitOff.size()==87);
+ assert(explicitOff.at("cineEnabled")=="false"&&explicitOff.size()==89);
  // Explicit saved on likewise preserved (also covered by camera above).
  // 1.9.9 Beta2/Beta3 globals: seeded fresh + existing installs, stored wins.
  assert(fresh.at("specialDomain")=="1"&&fresh.at("specialDomainRadius")=="100"&&fresh.at("specialHeroDistance")=="100"&&fresh.at("specialPerimeterWave")=="1"&&fresh.at("specialFootsteps")=="1");
@@ -75,6 +75,23 @@ int main(){
  std::map<std::string,std::string> storedGlobal{{"specialAnchorMode","2"},{"specialIntro","0"}};
  lm_defaults::seedCamera(storedGlobal);
  assert(storedGlobal.at("specialAnchorMode")=="2"&&storedGlobal.at("specialIntro")=="0"&&storedGlobal.at("specialFestivity")=="100");
+ // Beta6 markers: fresh/seeded untouched; migration infers user-set
+ // only from a stored value !=100 (explicit pre-Beta6 100 caveat).
+ assert(fresh.at("specialDomainRadiusUserSet")=="0"&&fresh.at("specialHeroDistanceUserSet")=="0");
+ assert(defaults.at("specialDomainRadiusUserSet")=="0"&&defaults.at("specialHeroDistanceUserSet")=="0");
+ std::map<std::string,std::string> legacy100{{"specialDomainRadius","100"},{"specialHeroDistance","100"}};
+ lm_defaults::seedCamera(legacy100);
+ assert(legacy100.at("specialDomainRadiusUserSet")=="0"&&legacy100.at("specialHeroDistanceUserSet")=="0");
+ std::map<std::string,std::string> legacyUser{{"specialDomainRadius","175"},{"specialHeroDistance","60"}};
+ lm_defaults::seedCamera(legacyUser);
+ assert(legacyUser.at("specialDomainRadiusUserSet")=="1"&&legacyUser.at("specialHeroDistanceUserSet")=="1");
+ assert(legacyUser.at("specialDomainRadius")=="175"&&legacyUser.at("specialHeroDistance")=="60");
+ std::map<std::string,std::string> beta6Explicit100{{"specialDomainRadius","100"},{"specialDomainRadiusUserSet","1"}};
+ lm_defaults::seedCamera(beta6Explicit100);
+ assert(beta6Explicit100.at("specialDomainRadiusUserSet")=="1");
+ std::map<std::string,std::string> legacyBad{{"specialDomainRadius","abc"}};
+ lm_defaults::migrateSpecialDomainDefaults(legacyBad);
+ assert(legacyBad.at("specialDomainRadiusUserSet")=="0");
  std::map<std::string,std::string> explicitOn{{"cineEnabled","true"}};
  lm_defaults::seedCamera(explicitOn);
  assert(explicitOn.at("cineEnabled")=="true");

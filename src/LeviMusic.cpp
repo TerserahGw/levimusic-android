@@ -2231,8 +2231,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"specialCoverColor","Special cover color",17,0,1,true},
     {"specialAnimSpeed","Special anim speed (%)",17,25,200,false},
     {"specialDomain","Special domain",17,0,1,true},
-    {"specialDomainRadius","Special domain radius (%)",17,50,200,false},
-    {"specialHeroDistance","Special hero distance (%)",17,50,150,false},
+    {"specialDomainRadius","Special domain radius (%)",17,50,300,false},
+    {"specialHeroDistance","Special hero distance (%)",17,50,300,false},
     {"specialPerimeterWave","Special perimeter wave",17,0,1,true},
     {"specialFootsteps","Special footsteps",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,10,false},
@@ -3803,6 +3803,13 @@ public:
                  ",\"eyeCalibrated\":"+std::string(boolean(sp.eyeCalibrated))+
                  ",\"innerFloorQuads\":"+std::to_string(sp.innerFloorQuads)+
                  ",\"steppingStoneQuads\":"+std::to_string(sp.steppingStoneQuads)+
+                 ",\"qualityTier\":"+std::to_string(sp.qualityTier)+
+                 ",\"effDomainRadius\":"+std::to_string(sp.effDomainPct)+
+                 ",\"effHeroDistance\":"+std::to_string(sp.effHeroPct)+
+                 ",\"compClusters\":"+std::to_string(sp.compClusters)+
+                 ",\"compSpread\":"+diagFloat(sp.compSpread)+
+                 ",\"compBackShare\":"+diagFloat(sp.compBackShare)+
+                 ",\"compFocus\":"+diagFloat(sp.compFocus)+
                  ",\"toastSeq\":"+std::to_string(toastSeq)+
                  ",\"toastTitle\":"+jsonQuoted(toastTitle)+",\"toastSub\":"+jsonQuoted(toastSub)+"}";}
         if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load())+",\"quadsPerFrame\":"+std::to_string(lyra_newenv::diagQuadsPerFrame.load())+",\"renderCacheHits\":"+std::to_string(lyra_newenv::diagCacheHitsPerFrame.load())+",\"renderCacheMisses\":"+std::to_string(lyra_newenv::diagCacheMissesPerFrame.load())+",\"renderCulled\":"+std::to_string(lyra_newenv::diagCulledPerFrame.load());
@@ -4116,7 +4123,12 @@ public:
             if(web&&lm_world3d::specialIsGlobalKey(setting)){
                 const std::string canon=lm_world3d::specialSetGlobalSetting(setting,value);
                 if(canon.empty())return false;
-                persistSetting(setting,canon);return true;
+                persistSetting(setting,canon);
+                if(setting=="specialDomainRadius")
+                    persistSetting("specialDomainRadiusUserSet","1");
+                else if(setting=="specialHeroDistance")
+                    persistSetting("specialHeroDistanceUserSet","1");
+                return true;
             }
             if(web){int spField=0;const int spEnv=parseSpecialKey(setting,spField);
                 if(spEnv>=0){
@@ -5606,6 +5618,15 @@ private:
                 if(n<row->low||n>row->high){ok=false;continue;}
                 if(quickValue(*row)!=n)setConfig(row->key,v);
             }
+            // Beta6: resetting radius/hero returns them to untouched
+            // (per-quality default), not to an explicit 100. Runs even
+            // when the displayed value already equals 100.
+            for(const auto* row:selected){
+                if(std::string_view(row->key)=="specialDomainRadius")
+                    setConfig("specialDomainRadiusUserSet","0");
+                if(std::string_view(row->key)=="specialHeroDistance")
+                    setConfig("specialHeroDistanceUserSet","0");
+            }
         }catch(...){ok=false;}
         deferSettingWrites_=false;
         {std::lock_guard lock(settingsFileMu_);if(settingsWritePending_)writeSettingsLocked();}
@@ -6463,7 +6484,15 @@ private:
                 }}catch(...){}
         } else if(lm_world3d::specialIsGlobalKey(k)) {
             const std::string canon=lm_world3d::specialSetGlobalSetting(k,v);
-            if(!canon.empty())persistSetting(k,canon);
+            if(!canon.empty()){
+                persistSetting(k,canon);
+                // Beta6: persist the user-set marker with the value so
+                // an explicit choice (incl. 100) survives restart.
+                if(k=="specialDomainRadius")
+                    persistSetting("specialDomainRadiusUserSet","1");
+                else if(k=="specialHeroDistance")
+                    persistSetting("specialHeroDistanceUserSet","1");
+            }
         } else if(int spField=0,spEnv=parseSpecialKey(k,spField);spEnv>=0) {
             try{const int value=std::stoi(std::string(v));
                 persistSetting(k,std::to_string(lm_world3d::specialSetSetting(spEnv,spField,value)));
@@ -7360,8 +7389,23 @@ private:
         if(k=="specialCoverColor")return lm_world3d::specialCoverColor.load();
         if(k=="specialAnimSpeed")return lm_world3d::specialAnimSpeed.load();
         if(k=="specialDomain")return lm_world3d::specialDomain.load();
-        if(k=="specialDomainRadius")return lm_world3d::specialDomainRadius.load();
-        if(k=="specialHeroDistance")return lm_world3d::specialHeroDistance.load();
+        // Beta6: untouched sliders display the per-quality default for
+        // the nominal scene tier (globalVisualQuality presets/Custom
+        // resolve through lyricQualityProfile/lyricFxQuality; the
+        // render diagnostics report the adaptive tier actually used).
+        if(k=="specialDomainRadius"||k=="specialHeroDistance"){
+            const bool radius=k=="specialDomainRadius";
+            const int stored=radius?lm_world3d::specialDomainRadius.load()
+                                   :lm_world3d::specialHeroDistance.load();
+            const int userSet=radius
+                ?lm_world3d::specialDomainRadiusUserSet.load()
+                :lm_world3d::specialHeroDistanceUserSet.load();
+            if(userSet)return stored;
+            const int tier=lm_lyrics_fx::qualityTier(
+                lm_world3d::lyricQualityProfile.load(),
+                lm_world3d::lyricFxQuality.load());
+            return lyra_special::qualityDefaultPct(tier);
+        }
         if(k=="specialPerimeterWave")return lm_world3d::specialPerimeterWave.load();
         if(k=="specialFootsteps")return lm_world3d::specialFootsteps.load();
         if(k=="specialEnvPreview"){const auto snap=lm_world3d::specialSnapshot();return snap.preview?snap.index+1:0;}

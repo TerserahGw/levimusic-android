@@ -234,6 +234,13 @@ inline std::atomic<int> specialAnchorMode{0},specialFollowDistance{18},
 // 1.9.9 Beta3 "Domain" globals (same contract/defaults as Beta2 set).
 inline std::atomic<int> specialDomain{1},specialDomainRadius{100},
     specialHeroDistance{100},specialPerimeterWave{1},specialFootsteps{1};
+// Beta6 user-set markers: 0 = untouched (per-quality default applies
+// at render), 1 = explicit user value always wins. Seeded/migrated in
+// DefaultSettings (stored !=100 inferred user-set; a pre-Beta6
+// explicit 100 is indistinguishable from the old seed and becomes
+// untouched -- the documented caveat).
+inline std::atomic<int> specialDomainRadiusUserSet{0},
+    specialHeroDistanceUserSet{0};
 inline lyra_special::GlobalSettings specialGlobalSettings(){
  lyra_special::GlobalSettings g;
  g.anchorMode=specialAnchorMode.load();g.followDistance=specialFollowDistance.load();
@@ -243,6 +250,8 @@ inline lyra_special::GlobalSettings specialGlobalSettings(){
  g.animSpeed=specialAnimSpeed.load();
  g.domain=specialDomain.load();g.domainRadius=specialDomainRadius.load();
  g.heroDistance=specialHeroDistance.load();
+ g.domainRadiusUserSet=specialDomainRadiusUserSet.load();
+ g.heroDistanceUserSet=specialHeroDistanceUserSet.load();
  g.perimeterWave=specialPerimeterWave.load();g.footsteps=specialFootsteps.load();
  return lyra_special::clampGlobal(g);
 }
@@ -263,10 +272,16 @@ inline std::string specialSetGlobalSetting(std::string_view key,std::string_view
  else if(key=="specialDomain")slot=&specialDomain;
  else if(key=="specialDomainRadius")slot=&specialDomainRadius;
  else if(key=="specialHeroDistance")slot=&specialHeroDistance;
+ else if(key=="specialDomainRadiusUserSet")slot=&specialDomainRadiusUserSet;
+ else if(key=="specialHeroDistanceUserSet")slot=&specialHeroDistanceUserSet;
  else if(key=="specialPerimeterWave")slot=&specialPerimeterWave;
  else if(key=="specialFootsteps")slot=&specialFootsteps;
  else return {};
  *slot=n;
+ // Beta6: writing a value is an explicit user choice; writing a
+ // marker (reset/migration/backup) sets untouched state directly.
+ if(key=="specialDomainRadius")specialDomainRadiusUserSet=1;
+ else if(key=="specialHeroDistance")specialHeroDistanceUserSet=1;
  const auto g=specialGlobalSettings(); // clamp + write back canonical
  specialAnchorMode=g.anchorMode;specialFollowDistance=g.followDistance;
  specialFestivity=g.festivity;specialGlowLuxury=g.glowLuxury;
@@ -275,6 +290,8 @@ inline std::string specialSetGlobalSetting(std::string_view key,std::string_view
  specialAnimSpeed=g.animSpeed;
  specialDomain=g.domain;specialDomainRadius=g.domainRadius;
  specialHeroDistance=g.heroDistance;
+ specialDomainRadiusUserSet=g.domainRadiusUserSet;
+ specialHeroDistanceUserSet=g.heroDistanceUserSet;
  specialPerimeterWave=g.perimeterWave;specialFootsteps=g.footsteps;
  return std::to_string(slot->load());
 }
@@ -284,7 +301,8 @@ inline bool specialIsGlobalKey(std::string_view key){
   key=="specialChorusMoment"||key=="specialFloorReflection"||
   key=="specialCoverColor"||key=="specialAnimSpeed"||
   key=="specialDomain"||key=="specialDomainRadius"||
-  key=="specialHeroDistance"||key=="specialPerimeterWave"||
+  key=="specialHeroDistance"||key=="specialDomainRadiusUserSet"||
+  key=="specialHeroDistanceUserSet"||key=="specialPerimeterWave"||
   key=="specialFootsteps";
 }
 // Beta2 diagnostics: resolved material, alphas, anchor, chorus.
@@ -302,6 +320,12 @@ inline std::atomic<float> specialDiagEyeOffset{1.62f};
 inline std::atomic<bool> specialDiagEyeCalibrated{false};
 inline std::atomic<int> specialDiagInnerFloorQuads{0},
     specialDiagSteppingStoneQuads{0};
+// Beta6 diagnostics: scene tier, effective percents, composition.
+inline std::atomic<int> specialDiagQualityTier{0},
+    specialDiagEffDomainPct{100},specialDiagEffHeroPct{100},
+    specialDiagCompClusters{0};
+inline std::atomic<float> specialDiagCompSpread{0.f},
+    specialDiagCompBackShare{0.f},specialDiagCompFocus{0.f};
 inline const char* specialMaterialName(int i){
  static constexpr const char* names[]={"name_tag_depth_tested",
   "name_tag_depth_tested_with_backface","selection_box"};
@@ -364,6 +388,8 @@ struct SpecialSnapshot{
  float eyeOffset=1.62f;bool eyeCalibrated=false;
  int heroQuads=0,domainQuads=0,particleQuads=0;
  int innerFloorQuads=0,steppingStoneQuads=0;
+ int qualityTier=0,effDomainPct=100,effHeroPct=100,compClusters=0;
+ float compSpread=0.f,compBackShare=0.f,compFocus=0.f;
  std::string envName,song,artist,material;
 };
 inline SpecialSnapshot specialSnapshot(){
@@ -394,6 +420,13 @@ inline SpecialSnapshot specialSnapshot(){
  out.eyeCalibrated=specialDiagEyeCalibrated.load();
  out.innerFloorQuads=specialDiagInnerFloorQuads.load();
  out.steppingStoneQuads=specialDiagSteppingStoneQuads.load();
+ out.qualityTier=specialDiagQualityTier.load();
+ out.effDomainPct=specialDiagEffDomainPct.load();
+ out.effHeroPct=specialDiagEffHeroPct.load();
+ out.compClusters=specialDiagCompClusters.load();
+ out.compSpread=specialDiagCompSpread.load();
+ out.compBackShare=specialDiagCompBackShare.load();
+ out.compFocus=specialDiagCompFocus.load();
  return out;
 }
 inline std::vector<lyra_special::ToastEvent> specialTakeToasts(){
@@ -2075,6 +2108,13 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    specialDiagEyeCalibrated=spReport.eyeCalibrated;
    specialDiagInnerFloorQuads=spReport.innerFloorQuads;
    specialDiagSteppingStoneQuads=spReport.steppingStoneQuads;
+   specialDiagQualityTier=spReport.qualityTier;
+   specialDiagEffDomainPct=spReport.effectiveDomainRadiusPct;
+   specialDiagEffHeroPct=spReport.effectiveHeroDistancePct;
+   specialDiagCompClusters=spReport.compositionClusters;
+   specialDiagCompSpread=spReport.compositionSpread;
+   specialDiagCompBackShare=spReport.compositionBackShare;
+   specialDiagCompFocus=spReport.compositionFocus;
    specialDiagHeld=ctrl.shown>=0&&!preview&&!spPlaying&&spMatched>=0;
    if(ctrl.shown>=0){
     // Older environments: ease their fades/reactions down while
@@ -2101,6 +2141,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    specialDiagDomainRadius=0.f;specialDiagHeroQuads=0;
    specialDiagDomainQuads=0;specialDiagParticleQuads=0;
    specialDiagInnerFloorQuads=0;specialDiagSteppingStoneQuads=0;
+   specialDiagCompClusters=0;specialDiagCompSpread=0.f;
+   specialDiagCompBackShare=0.f;specialDiagCompFocus=0.f;
   }
  }
  const int vocal=ambientVocal.load();

@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-Beta5-arm64-v8a.levipack": "Beta5 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-Beta6-arm64-v8a.levipack": "Beta6 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Beta5 Pijakan: Special Environment footing and menu calm. The domain floor now lands at the player's feet on any profile via eye-offset auto-calibration applied only to the domain anchor, with a readable inner floor under the player, stepping stones to the hero, and a uniform motif baseY contract so no hero sinks or floats. The Cosmetic Studio Special Environment page no longer reloads on every diagnostics poll, and the studio category, selection, search and scroll survive closing and reopening the menu within the same game session. Model and animation detail is layered further inside the unchanged 88% scene budget. WebUI budget raised 302000 to 304000. See docs/1.9.9-BETA5.md."
+  "changelog": "1.9.9 Beta6 Komposisi: Special Environment composition spread with a hero focus. Objects are spread evenly around the domain in per-motif layouts while gate, stepping stones and floor light lines keep the hero as the focus. Domain-radius and hero-distance defaults per quality tier Low 100 / Medium 150 / High 200 / Ultra 250, step 50, slider maximum 300; a value set by the user always wins over tier defaults and is never overwritten by quality changes. Beta5 footing (feet-calibrated floor, inner floor, stepping stones, uniform motif base) and the calm, session-persistent Cosmetic Studio are preserved, inside the unchanged 88% scene budget and the unchanged 304000 WebUI budget. See docs/1.9.9-BETA6.md."
 }

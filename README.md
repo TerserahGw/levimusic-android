@@ -16,7 +16,7 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9 Beta5 (in development)
+## 1.9.9 Beta6 (in development)
 
 - **Special Environment:** 30 fixed songs each activate a dedicated low-poly
   environment (for example Moonlight Sonata → Moonlight Piano, Let It Go →
@@ -32,6 +32,7 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
   dressing and reactive footsteps — plus a model pass (bevel, lathe,
   extrude, terminator shading, piano keys to 52) and an 88% scene budget
   split hero/domain/particle. See [docs/1.9.9-BETA3.md](docs/1.9.9-BETA3.md).
+- **Beta6 "Komposisi":** Special Environment objects spread evenly around the domain with a hero focus; domain-radius/hero-distance defaults per quality tier ( Low 100 / Medium 150 / High 200 / Ultra 250, step 50, maximum 300; a user-set value always wins over tier defaults). See [docs/1.9.9-BETA6.md](docs/1.9.9-BETA6.md).
 - **Beta5 "Pijakan":** domain floor calibrated to the player's feet on any profile, readable inner floor and stepping stones, uniform motif base, Cosmetic Studio no longer reloads on diagnostics polls and remembers its place within a game session. See [docs/1.9.9-BETA5.md](docs/1.9.9-BETA5.md).
 - **Beta4 grounding & lyric clarity:** the flat lyric backplate is gone
   (readability comes from scene dimming/clearance plus the normal user

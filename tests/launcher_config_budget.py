@@ -211,12 +211,15 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 427  # 413 + 9 Beta2 + 5 Beta3 domain globals (sp{i}* internal, not rows)
+assert len(ordinary) == 429  # 413 + 9 Beta2 + 5 Beta3 domain globals + 2 Beta6 user-set markers (sp{i}* internal, not rows)
 assert len(dict(ordinary)) == len(ordinary)
 assert {"specialAnchorMode","specialFollowDistance","specialFestivity","specialGlowLuxury","specialIntro","specialChorusMoment","specialFloorReflection","specialCoverColor","specialAnimSpeed","specialDomain","specialDomainRadius","specialHeroDistance","specialPerimeterWave","specialFootsteps"}.issubset(dict(ordinary))
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
+    if k in ("specialDomainRadiusUserSet","specialHeroDistanceUserSet"):
+        assert v == "0" and k not in registered and k not in keys  # Beta6 internal markers, cleared by reset handler
+        continue
     assert k in registered, f"reset key {k} has no registered row: reset cannot apply it"
     lo,hi,t = registered[k]
     n = int(v=="true") if t=="true" else int(v)
@@ -224,7 +227,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 427 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 429 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}

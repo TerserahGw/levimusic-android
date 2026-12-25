@@ -158,6 +158,8 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"specialDomain","1"},
     {"specialDomainRadius","100"},
     {"specialHeroDistance","100"},
+    {"specialDomainRadiusUserSet","0"}, // Beta6: reset = untouched
+    {"specialHeroDistanceUserSet","0"},
     {"specialPerimeterWave","1"},
     {"specialFootsteps","1"},
     {"ambientStyle","7"},

@@ -1,6 +1,11 @@
 #pragma once
 // Aurelis Lyra 1.9.9 Beta5 "Pijakan": the 30 Special Environment scenes.
 // Beta3 split every scene into a hero model 10-14 blocks ahead and a
+// Beta6: composition spread (stratified motif clusters in every
+// quadrant, hero kept as focus by gate/stones/floor light lines and a
+// front size/brightness gradient) + per-quality domain/hero defaults
+// (untouched: Low 100 / Medium 150 / High 200 / Ultra 250 percent,
+// sliders to 300, soft-compressed block scaling, see below).
 // player-centred domain (floor disc, 360-degree perimeter props, sky
 // dome, particle volume, gate arch). Beta4 grounded it on the wrong
 // origin: view.position is not feet (device screenshot: floor at head
@@ -21,7 +26,7 @@
 // Ultra double perimeter ring, big gradient dome, dense stars/nebula,
 // companion moon/planet, shooting stars and a concentric/radial floor
 // motif with reflection + footsteps. Budget split hero/domain/
-// particle = 45/35/20 of the 88% scene budget, each share filled to
+// particle = 40/40/20 of the 88% scene budget, each share filled to
 // ~92% with layered detail (see LowPoly3D.hpp).
 // Each catalog song gets a visually distinct low-poly scene (own palette,
 // geometry and motif) built from LowPoly3D primitives into the existing
@@ -154,10 +159,15 @@ struct GlobalSettings {
   int animSpeed = 100;      // 25..200 global animation speed
   // Beta3 "Domain" (settings wiring uses these exact names).
   int domain = 1;           // player-centred domain layers on/off
-  int domainRadius = 100;   // 50..200 percent domain radius scale
-  int heroDistance = 100;   // 50..150 percent hero offset scale
+  int domainRadius = 100;   // 50..300 percent domain radius scale
+  int heroDistance = 100;   // 50..300 percent hero offset scale
   int perimeterWave = 1;    // light wave travelling the perimeter
   int footsteps = 1;        // footstep ripples at the player's feet
+  // Beta6 user-set markers. 1 (default for direct callers) = the value
+  // above is explicit and always wins. 0 = untouched: renderScene
+  // resolves the per-quality default for the scene tier instead.
+  int domainRadiusUserSet = 1;
+  int heroDistanceUserSet = 1;
   bool operator==(const GlobalSettings&) const = default;
 };
 inline GlobalSettings clampGlobal(GlobalSettings g) {
@@ -171,12 +181,47 @@ inline GlobalSettings clampGlobal(GlobalSettings g) {
   g.coverColor = g.coverColor ? 1 : 0;
   g.animSpeed = std::clamp(g.animSpeed, 25, 200);
   g.domain = g.domain ? 1 : 0;
-  g.domainRadius = std::clamp(g.domainRadius, 50, 200);
-  g.heroDistance = std::clamp(g.heroDistance, 50, 150);
+  g.domainRadius = std::clamp(g.domainRadius, 50, 300);
+  g.heroDistance = std::clamp(g.heroDistance, 50, 300);
   g.perimeterWave = g.perimeterWave ? 1 : 0;
   g.footsteps = g.footsteps ? 1 : 0;
+  g.domainRadiusUserSet = g.domainRadiusUserSet ? 1 : 0;
+  g.heroDistanceUserSet = g.heroDistanceUserSet ? 1 : 0;
   return g;
 }
+
+// Beta6 per-quality defaults: untouched domain radius / hero distance
+// follow the scene tier (0 Low .. 3 Ultra) in 50-point steps; the old
+// flat 100 default becomes the Low default. The scene tier already
+// encodes globalVisualQuality (presets write lyricQualityProfile /
+// lyricFxQuality; Custom=3 resolves through those sub-settings, Ultra
+// =4 maps to tier 3), and adaptive pressure may lower the tier -- an
+// untouched domain then shrinks with the budget, which is intended.
+inline constexpr std::array<int, 4> kQualityDefaultPct{100, 150, 200, 250};
+inline int qualityDefaultPct(int tier) {
+  return kQualityDefaultPct[size_t(std::clamp(tier, 0, 3))];
+}
+inline int effectiveDomainRadiusPct(const GlobalSettings& g, int tier) {
+  return g.domainRadiusUserSet ? std::clamp(g.domainRadius, 50, 300)
+                                : qualityDefaultPct(tier);
+}
+inline int effectiveHeroDistancePct(const GlobalSettings& g, int tier) {
+  return g.heroDistanceUserSet ? std::clamp(g.heroDistance, 50, 300)
+                                : qualityDefaultPct(tier);
+}
+// Soft-compressed block scaling: percent stays monotonic and every
+// 50-point step is felt, but 250/300 do not push the perimeter/hero
+// past readable range (linear Ultra 250 would be a 67-block radius
+// and a ~30-block hero). Factors: domain 100/150/200/250/300 ->
+// 1.00/1.34/1.65/1.93/2.20; hero -> 1.00/1.29/1.54/1.76/1.98.
+inline float domainScaleForPct(int pct) {
+  return std::pow(float(std::clamp(pct, 50, 300)) / 100.f, 0.72f);
+}
+inline float heroScaleForPct(int pct) {
+  return std::pow(float(std::clamp(pct, 50, 300)) / 100.f, 0.62f);
+}
+inline constexpr float kDomainRadiusCap = 58.f;  // was 38 (Beta5)
+inline constexpr float kHeroDistanceCap = 30.f;  // was 22 (Beta5)
 
 // Song phase with a bridge estimate (Beta2): progress + energy only, like
 // the Beta1 Phase in SpecialEnvironment.hpp, plus a mid-song energy dip
@@ -245,9 +290,11 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
     return {0, height, 0};
   }
   float dist = std::clamp(info.distance * 0.72f, 10.f, 14.f) *
-               float(std::clamp(heroDistancePct, 50, 150)) / 100.f *
+               heroScaleForPct(heroDistancePct) *
                float(envDistancePct) / 100.f;
-  dist = std::clamp(dist, lyricDistance + 3.5f, 22.f);
+  // Lyric plane protection unchanged (lower bound); cap raised so
+  // 250/300 percent (and env distance) still move the hero.
+  dist = std::clamp(dist, lyricDistance + 3.5f, kHeroDistanceCap);
   // Beta5 baseY contract: every grounded hero roots at -baseY*scale
   // so its authored base (piano ring, stage floor, road plane, ship
   // hull, wave wall, bridge candles, carpet palace foot, ember halo
@@ -655,6 +702,16 @@ struct SceneReport {
   float heroBaseY = 0;           // world Y of the hero authored base
   int innerFloorQuads = 0;       // readable r~3 disc under the player
   int steppingStoneQuads = 0;    // feet -> hero plinth stones
+  // Beta6 diagnostics: resolved defaults + composition spread.
+  int qualityTier = 0;                  // scene tier actually used
+  int effectiveDomainRadiusPct = 100;   // after user-set/default resolve
+  int effectiveHeroDistancePct = 100;
+  int compositionClusters = 0;          // motif clusters emitted
+  int compositionQuads = 0;
+  std::array<int, 4> compositionQuadrants{0, 0, 0, 0};  // FL,FR,BL,BR
+  float compositionSpread = 0;    // mean cluster radius / domain R
+  float compositionBackShare = 0; // clusters behind player / total
+  float compositionFocus = 0;     // front/back mean cluster scale (>1)
 };
 
 namespace detail {
@@ -677,16 +734,21 @@ struct Ctx {
   // Beta3 domain state. `root` is switched per budget phase: heroRoot
   // for the hero model, domainRoot (scale 1, player origin) for domain
   // layers. Particles/stars requested during the hero phase are deferred
-  // and replayed in the particle phase so the 45/35/20 split is real.
+  // and replayed in the particle phase so the 40/40/20 split is real.
   Transform heroRoot, domainRoot;
   // Beta4: beat-phase animation + budget-fill targets (absolute quad
-  // counts in the builder for each 45/35/20 share, set by renderScene).
+  // counts in the builder for each 40/40/20 share, set by renderScene).
   float beatPhase = -1;   // 0..1 toward next beat, -1 unknown
   float luxury = 1;       // glowLuxury factor 0..1.5
   float secondary = 0;    // slow secondary breathing 0..1
   int heroTarget = 0, domainTarget = 0, particleTarget = 0;
   bool domainOn = false;
   float domainR = 0;      // floor-disc radius actually built
+  // Beta6 composition diagnostics (filled by compositionLayer).
+  int compClusters = 0, compQuads = 0;
+  std::array<int, 4> compQuadrants{0, 0, 0, 0};
+  float compRadiusSum = 0, compFrontScale = 0, compBackScale = 0;
+  int compFront = 0, compBack = 0;
   int innerFloorQuads = 0, steppingStoneQuads = 0;  // Beta5 footing
   Vec heroLocal{};        // hero offset in the domain frame
   int segD = 18;          // domain ring segments by tier
@@ -966,10 +1028,10 @@ struct Ctx {
       const float shell = float(i % 3);
       const float a = lp::kTau * float(i) / float(std::max(1, want)) +
                       t * (.10f + .04f * shell) + shell * .7f;
-      const float r = 4.6f + shell * 1.5f + hash(uint32_t(i * 7)) * 1.1f;
+      const float r = 5.2f + shell * 1.9f + hash(uint32_t(i * 7)) * 1.3f;
       const float lag = beatPhase >= 0.f
           ? std::sin((beatPhase - float(i) * .045f) * lp::kTau) : 0.f;
-      const float x = std::cos(a) * r, z = std::sin(a) * r * .66f + .8f;
+      const float x = std::cos(a) * r, z = std::sin(a) * r * .82f + .6f;
       float y = -1.6f + shell * 1.7f +
                 hash(uint32_t(i * 7 + 1)) * 2.2f +
                 std::sin(t * 1.3f + float(i) * 1.9f) *
@@ -1268,13 +1330,15 @@ struct Ctx {
   }
   // One thematic perimeter prop. Shape family is per motif group/kind,
   // tint + height vary per motif; `pulse` is the perimeter-wave light.
+  // `simple` = far-object LOD (Beta6 large domains): short profile,
+  // no tier>=2 extras, fewer segments; silhouette + light stay.
   void perimeterProp(int index, float x, float z, float yaw, float h,
-                     float pulse) {
-    const int segP = lp::segmentsFor(tier, 4, 5, 6, 8);
+                     float pulse, bool farLod = false) {
+    const int segP = farLod ? 4 : lp::segmentsFor(tier, 4, 5, 6, 8);
     const float topA = .55f + .45f * pulse + .25f * beat;
     auto prof = [&](std::vector<std::array<float, 2>> full,
                     std::vector<std::array<float, 2>> simple) {
-      return tier == 0 ? simple : full;
+      return (tier == 0 || farLod) ? simple : full;
     };
     const float moteSize = .15f + .13f * pulse;
     switch (propKindFor(index)) {
@@ -1284,7 +1348,7 @@ struct Ctx {
                      {{.34f,0},{.24f,h*.6f},{.4f,h}}),
                 segP, C(1), .95f, false, yaw, 0, 0, 1, 1, false);
         box(x, h + .16f, z, .8f, .3f, .8f, goldMat(), .95f, yaw, 0, 0, true);
-        if (tier >= 2)
+        if (tier >= 2 && !farLod)
           ringFlatS(x, h + .34f, z, .30f, .44f, goldMat(.9f),
                     .5f + .4f * pulse, segP);
         mote(x, h + .55f, z, moteSize, goldMat(.9f), topA);
@@ -1305,13 +1369,13 @@ struct Ctx {
         cylS(x, h * .3f, z, .13f, h * .6f, C(3), 1.f, segP);
         coneS(x, h * .78f, z, h * .30f, h * .62f, C(index == 1 ? 0 : 2), .92f,
               segP);
-        if (tier >= 2)
+        if (tier >= 2 && !farLod)
           coneS(x, h * .98f, z, h * .20f, h * .4f, C(0), .9f, segP);
         mote(x, h * 1.12f, z, moteSize, C(1), topA);
         break;
       case PropKind::Crystal:
         coneS(x, h * .5f, z, .42f, h, crystalMat(), .9f, segP, .12f, true);
-        if (tier >= 2)
+        if (tier >= 2 && !farLod)
           coneS(x + .45f, h * .3f, z + .2f, .26f, h * .6f, C(0), .85f, segP,
                 -.3f, true);
         mote(x, h + .25f, z, moteSize, crystalMat(.95f), topA);
@@ -1375,6 +1439,152 @@ struct Ctx {
     }
   }
 
+
+  // Beta6 composition layer: objects spread evenly around the whole
+  // domain instead of clustering on the hero point. Stratified motif
+  // clusters occupy every quadrant (back/sides alive) in radius bands
+  // with breathing space between them; loose symmetry (mirror pairs
+  // for piano/stage, sector stratification for sky/surround, a winding
+  // waypoint spiral for journey) and a tall-short-medium rhythm keep
+  // it composed rather than random. The hero stays the focus through
+  // the gate, stepping stones, converging floor light lines and a
+  // size/brightness gradient (front clusters larger and brighter,
+  // back clusters smaller/dimmer but present). Runs inside the domain
+  // budget share, replacing part of the unstructured domain fill.
+  void compositionLayer(int index) {
+    const float R = domainR;
+    if (R <= 0.f) return;
+    const bool surround = sceneInfo(index).placement == Placement::Surround;
+    const MotifGroup group = motifGroup(index);
+    const float compactF = std::clamp(R / 21.f, .42f, 2.35f);
+    const int beforeAll = int(b.quads.size());
+    // Floor light lines: converging guides feet -> hero plinth (the
+    // stepping stones sit between them); surround gets equal radial
+    // guides, since its hero is the ring around the player.
+    if (!surround) {
+      const float hx = heroLocal.x, hz = heroLocal.z;
+      for (int side = -1; side <= 1; side += 2) {
+        lineFade(float(side) * 1.9f * compactF, .08f, 1.1f,
+                 hx + float(side) * 2.7f * compactF, .08f, hz * .94f,
+                 .075f * compactF, goldMat(.85f),
+                 .55f + .30f * beat, .16f);
+        lineFade(float(side) * 3.1f * compactF, .08f, .4f,
+                 hx + float(side) * 4.3f * compactF, .08f, hz * .90f,
+                 .05f * compactF, materialMat(side + 2, .7f), .30f, .08f);
+      }
+    } else {
+      for (int i = 0; i < 4; ++i) {
+        const float a = lp::kPi / 4.f + float(i) * lp::kPi / 2.f;
+        lineFade(std::cos(a) * 3.2f, .08f, std::sin(a) * 3.2f,
+                 std::cos(a) * R * .72f, .08f, std::sin(a) * R * .72f,
+                 .06f * compactF, goldMat(.8f), .45f + .25f * beat, .10f);
+      }
+    }
+    const int count = lp::segmentsFor(tier, 4, 6, 8, 10);
+    static constexpr float kRhythm[3] = {1.16f, .80f, .98f};
+    float prevX = 0, prevZ = 0;
+    bool havePrev = false;
+    for (int i = 0; i < count; ++i) {
+      const float h1 = hash(uint32_t(4200 + i * 11));
+      const float h2 = hash(uint32_t(4201 + i * 11));
+      float a = 0, rFrac = .55f;
+      switch (group) {
+        case MotifGroup::Piano:
+        case MotifGroup::Stage: {
+          // Mirror pairs flanking the hero aisle: front pair, side
+          // pairs, back pair (loose symmetry via height/radius jitter).
+          const int pairs = std::max(1, count / 2);
+          const int pair = i / 2;
+          const float u = pairs > 1 ? float(pair) / float(pairs - 1) : 0.f;
+          const float off = .62f + u * 2.13f;  // .62 .. 2.75 rad
+          a = lp::kPi / 2.f + (i % 2 ? off : -off) + (h1 - .5f) * .07f;
+          rFrac = .46f + .34f * u;
+          break;
+        }
+        case MotifGroup::Journey: {
+          // Winding waypoint spiral around the player.
+          a = lp::kPi / 2.f + float(i) * 1.35f + (h1 - .5f) * .12f;
+          rFrac = .36f + .44f * float(i) / float(std::max(1, count - 1));
+          break;
+        }
+        default:  // Sky / Surround: one cluster per sector.
+          a = (float(i) + .5f) * lp::kTau / float(count) + .39f +
+              (h1 - .5f) * .18f;
+          rFrac = (i % 2 ? .68f : .48f) + .08f * h2;
+          break;
+      }
+      rFrac = std::clamp(rFrac + (h2 - .5f) * .06f, .34f, .84f);
+      const float r = R * rFrac;
+      const float x = std::cos(a) * r, z = std::sin(a) * r;
+      const float front = surround ? .5f : .5f + .5f * std::sin(a);
+      const float scale = surround ? 1.f : .72f + .55f * front;
+      const float pulse = .22f + .78f * front;
+      const float h = (2.6f + h1 * 1.5f) * compactF * scale *
+                      kRhythm[i % 3];
+      const float yaw = std::atan2(-std::cos(a), -std::sin(a));
+      const bool farLod = r > 34.f || tier <= 1;  // budget LOD
+      const int before = int(b.quads.size());
+      if (group == MotifGroup::Sky) {
+        // Floating crystal shard + halo + sparkle (sky motifs dress
+        // the air, not just the floor).
+        const float y = (2.0f + h2 * 2.4f) * compactF;
+        coneS(x, y, z, .34f * compactF * scale, h * .9f, crystalMat(),
+              .88f, farLod ? 4 : std::min(segS, 10), .18f * std::sin(t + h1 * 8.f), true);
+        if (tier >= 1 && !farLod)
+          ringFlatS(x, y - h * .32f, z, .55f * compactF, .68f * compactF,
+                    goldMat(.8f), .35f + .35f * pulse, std::max(6, segS / 2));
+        starCross(x, y + h * .62f, z, .30f * compactF * scale, C(1),
+                  .45f + .5f * pulse);
+      } else {
+        perimeterProp(index, x, z, yaw, h, pulse * (.5f + .5f * beat),
+                      farLod);
+        if (tier >= 1) {
+          // Motif-specific companion dressing at the cluster base.
+          const float tx = -std::sin(a), tz = std::cos(a);  // tangent
+          switch (group) {
+            case MotifGroup::Piano:
+              for (int sd = -1; sd <= 1; sd += 2) {
+                const float cx = x + tx * float(sd) * .8f * compactF;
+                const float cz = z + tz * float(sd) * .8f * compactF;
+                const float ch = (sd < 0 ? .65f : .85f) * compactF * scale;
+                cylS(cx, ch / 2, cz, .09f * compactF, ch, C(1), .95f, 5);
+                mote(cx, ch + .16f * compactF, cz, .13f * compactF,
+                     goldMat(.95f), .55f + .45f * pulse);
+              }
+              break;
+            case MotifGroup::Journey:
+              lantern(x + tx * 1.1f * compactF, 1.15f * compactF,
+                      z + tz * 1.1f * compactF, .26f * compactF, C(1));
+              break;
+            case MotifGroup::Surround:
+              ringFlatS(x, .07f, z, .95f * compactF, 1.12f * compactF,
+                        materialMat(i, .8f), .35f + .3f * beat, std::max(6, segS / 2));
+              break;
+            default:  // Stage footlight toward the centre.
+              layeredMote(x - std::cos(a) * 1.2f * compactF,
+                          .35f * compactF,
+                          z - std::sin(a) * 1.2f * compactF,
+                          .17f * compactF * scale, goldMat(.9f),
+                          .45f + .5f * pulse);
+              break;
+          }
+        }
+      }
+      if (group == MotifGroup::Journey && havePrev && tier >= 1)
+        lineFade(prevX, .08f, prevZ, x, .08f, z, .055f * compactF,
+                 materialMat(i, .75f), .12f, .38f + .3f * beat);
+      prevX = x; prevZ = z; havePrev = true;
+      if (int(b.quads.size()) > before) {  // emitted, not budget-dropped
+        ++compClusters;
+        compQuadrants[size_t((z < 0 ? 2 : 0) + (x < 0 ? 0 : 1))]++;
+        compRadiusSum += rFrac;
+        if (front >= .5f) { compFrontScale += scale; ++compFront; }
+        else { compBackScale += scale; ++compBack; }
+      }
+    }
+    compQuads = int(b.quads.size()) - beforeAll;
+  }
+
   // Full domain: floor disc + depth/beat rings, footstep ripples, hero
   // contact shadow + reflection sheen, 360-degree perimeter props, gate
   // arch toward the hero, perimeter wave, overhead depth rings, sky-dome
@@ -1382,7 +1592,7 @@ struct Ctx {
   void buildDomain(int index) {
     const float R = domainR;
     const bool surround = sceneInfo(index).placement == Placement::Surround;
-    const float compactF = std::clamp(R / 21.f, .42f, 1.30f);
+    const float compactF = std::clamp(R / 21.f, .42f, 2.35f);  // Beta6 large R
     const int segHalf = std::max(6, segD / 2);
     // Beta5 footing first (never starved by perimeter/sky): a readable
     // inner floor disc r~3 under the player at much higher alpha and
@@ -1392,7 +1602,7 @@ struct Ctx {
     {
       const int before = int(b.quads.size());
       const float rIn = std::min(3.0f, R * .62f);
-      const int segIn = lp::segmentsFor(tier, 8, 10, 12, 14);
+      const int segIn = lp::segmentsFor(tier, 6, 8, 10, 14);
       b.discFlat(root, {0, .045f, 0}, rIn, segIn,
                  lp::blendColor(C(3), C(1), .48f),
                  alpha * (.60f + .22f * beat), .30f, true);
@@ -1415,7 +1625,7 @@ struct Ctx {
                   goldMat(.9f), alpha * (1.f - bph) * (.45f + .45f * beat),
                   alpha * .05f, true);
       // Radial ticks + centre medallion: orientation you can stand on.
-      const int ticks = lp::segmentsFor(tier, 6, 8, 10, 12);
+      const int ticks = lp::segmentsFor(tier, 4, 6, 8, 12);
       for (int i = 0; i < ticks; ++i) {
         const float a = lp::kTau * float(i) / float(ticks);
         const float pulse = .5f + .5f * std::sin(
@@ -1444,7 +1654,7 @@ struct Ctx {
       // get a ring of stones around the inner floor instead. Scene
       // alpha based, inside the domain share (fill backfills less).
       const int before = int(b.quads.size());
-      const int stoneSeg = lp::segmentsFor(tier, 6, 6, 8, 10);
+      const int stoneSeg = lp::segmentsFor(tier, 5, 5, 6, 10);
       auto stone = [&](float x, float z, float travel, int i) {
         const float r = .60f * compactF;
         const float y = .055f + .03f * travel;
@@ -1490,6 +1700,9 @@ struct Ctx {
       }
       steppingStoneQuads = int(b.quads.size()) - before;
     }
+    // Low budget: composition right after footing/stones, or the
+    // floor/gate core exhausts the domain share before any spread.
+    if (tier == 0) compositionLayer(index);
     // Wide floor disc at the player's feet (domain centre y = feet)
     // with concentric motif rings and radial spokes. Ultra gets the
     // full concentric/radial motif; lower tiers scale counts down.
@@ -1497,19 +1710,19 @@ struct Ctx {
               .20f + .10f * bass, .04f);
     floorDisc(0, .03f, 0, R * .45f, lp::blendColor(C(3), C(1), .30f),
               .16f + .08f * bass, .10f, segHalf);
-    const int motifRings = lp::segmentsFor(tier, 2, 3, 5, 6);
+    const int motifRings = lp::segmentsFor(tier, 1, 3, 4, 6);
     for (int i = 0; i < motifRings; ++i) {
       const float r = R * (.16f + .84f * float(i + 1) / float(motifRings + 1));
       const float wave = .5f + .5f * std::sin(
           (beatPhase >= 0.f ? beatPhase : t * .25f) * lp::kTau -
           float(i) * .8f);
       b.ringAlpha(root, {0, .05f + .012f * float(i), 0}, r - .10f, r + .10f,
-                  i == motifRings - 1 ? segHalf : std::max(8, segD / 3),
+                  i == motifRings - 1 ? segHalf : std::max(6, segD / 3),
                   materialMat(i, .55f + .3f * wave),
                   glow * (.16f + .30f * beat + .18f * wave),
                   glow * (.05f + .10f * beat), true);
     }
-    const int spokes = lp::segmentsFor(tier, 0, 10, 18, 28);
+    const int spokes = lp::segmentsFor(tier, 0, 8, 12, 20);
     for (int i = 0; i < spokes; ++i) {
       const float a = lp::kTau * float(i) / float(spokes) + t * .015f;
       const float pulse = .5f + .5f * std::sin(t * 1.4f - float(i) * .55f);
@@ -1534,7 +1747,7 @@ struct Ctx {
         const float on = side < 0 ? (stepPh < .5f ? 1.f : .25f)
                                   : (stepPh < .5f ? .25f : 1.f);
         b.ringAlpha(root, {float(side) * .24f, .07f, side < 0 ? .10f : -.10f},
-                    .10f, .24f, 10, C(1),
+                    .10f, .24f, lp::segmentsFor(tier, 6, 8, 10, 10), C(1),
                     glow * (.25f + .55f * on * (.4f + .6f * beat)), 0.f,
                     true);
       }
@@ -1554,7 +1767,7 @@ struct Ctx {
     if (global.floorReflection) {
       floorDisc(hx, .05f, hz * .82f, 5.2f * compactF, glassMat(),
                 .18f + .16f * bass, 0.f, segHalf);
-      const int strips = lp::segmentsFor(tier, 0, 3, 5, 7);
+      const int strips = lp::segmentsFor(tier, 0, 2, 3, 7);
       for (int i = 0; i < strips; ++i) {
         const float x = hx + (float(i) - float(strips - 1) * .5f) *
                                  1.15f * compactF;
@@ -1564,6 +1777,10 @@ struct Ctx {
                       3);
       }
     }
+    // Beta6: composition clusters are funded before gate/perimeter/
+    // sky/fill so spread exists at every tier, not only Ultra;
+    // perimeter counts trim slightly to pay for them (same budget).
+    if (tier > 0) compositionLayer(index);
     // Gate arch toward the hero.
     {
       const float gz = std::max(heroLocal.z * .52f, R * .42f);
@@ -1576,7 +1793,7 @@ struct Ctx {
                     : std::vector<std::array<float, 2>>{
                           {.44f*gs,0},{.26f*gs,2.4f*gs},{.32f*gs,4.4f*gs},
                           {.5f*gs,5.0f*gs}},
-                lp::segmentsFor(tier, 4, 6, 9, 11), C(1), .95f, false, 0, 0,
+                lp::segmentsFor(tier, 4, 5, 6, 11), C(1), .95f, false, 0, 0,
                 0, 1, 1, false);
       b.ring(at(0, 5.0f * gs, gz, 0, lp::kPi / 2), {}, 3.25f * gs,
              3.58f * gs, segHalf, goldMat(), glow * (.65f + .3f * beat), true,
@@ -1588,7 +1805,7 @@ struct Ctx {
         const float ly = (5.0f + std::sqrt(std::max(
                                      0.f, 1.f - float(i * i) * .25f)) *
                                      3.2f - 1.1f) * gs;
-        if (tier == 0) mote(float(i) * 1.7f * gs, ly, gz, .2f, C(1), .9f);
+        if (tier < 3) mote(float(i) * 1.7f * gs, ly, gz, .2f, C(1), .9f);
         else lantern(float(i) * 1.7f * gs, ly, gz, .30f * gs,
                      C(i % 2 ? 1 : 0));
       }
@@ -1601,6 +1818,8 @@ struct Ctx {
     auto propRing = [&](float radius, int count, float heightScale,
                         float angleOff, int seedOff) {
       count = int(float(count) * (.65f + .35f * std::min(1.f, festivity())));
+      // Beta6 far LOD: outer ring of a large domain is silhouette-only.
+      const bool farLod = radius > 34.f;
       for (int i = 0; i < count; ++i) {
         const float a = lp::kTau * float(i) / float(std::max(1, count)) +
                         angleOff + hash(uint32_t(seedOff + i * 13)) * .10f;
@@ -1612,16 +1831,22 @@ struct Ctx {
           if (d < -lp::kPi) d += lp::kTau;
           pulse = std::exp(-d * d * 2.2f) * (.35f + .65f * beat);
         }
+        // Rhythm (tall-short-medium) + loose symmetry jitter, and a
+        // size gradient toward the hero (+Z front taller/brighter;
+        // surround stays even, its hero is the ring itself).
+        static constexpr float kRhythm[3] = {1.18f, .78f, .98f};
+        const float front = surround ? .5f : .5f + .5f * std::sin(a);
         const float h = (3.1f + hash(uint32_t(seedOff + i * 13 + 5)) * 1.9f) *
                         compactF * heightScale * (1.f + .06f * pulse) *
-                        (1.f + .05f * secondary);
+                        (1.f + .05f * secondary) * kRhythm[i % 3] *
+                        (.80f + .40f * front);
         perimeterProp(index, x, z, std::atan2(-std::cos(a), -std::sin(a)), h,
-                      pulse);
+                      pulse * (.55f + .45f * front) + .18f * front, farLod);
       }
     };
-    propRing(R * .90f, lp::segmentsFor(tier, 5, 8, 11, 14), 1.f, 0.f, index);
-    if (tier >= 3) propRing(R * .74f, 10, .58f, .26f, 900 + index);
-    else if (tier == 2) propRing(R * .76f, 5, .55f, .30f, 900 + index);
+    propRing(R * .90f, lp::segmentsFor(tier, 4, 7, 9, 12), 1.f, 0.f, index);
+    if (tier >= 3) propRing(R * .74f, 8, .58f, .26f, 900 + index);
+    else if (tier == 2) propRing(R * .76f, 4, .55f, .30f, 900 + index);
     // Perimeter wave: light band travelling around the prop ring.
     if (global.perimeterWave) {
       const int waveSeg = lp::segmentsFor(tier, 8, 14, 22, 32);
@@ -1648,7 +1873,7 @@ struct Ctx {
     // Sky: big gradient dome shell + meridian arcs, dense stars,
     // nebula veils, companion moon/planet and shooting stars. Ultra
     // gets the full sky; lower tiers scale every count down.
-    const float Rd = std::min(R * 1.30f, 38.f);
+    const float Rd = std::min(R * 1.30f, 72.f);  // Beta6: was 38
     const int domeBands = lp::segmentsFor(tier, 1, 2, 3, 3);
     for (int band = 0; band < domeBands; ++band) {
       const float e0 = .06f + float(band) * .30f;
@@ -1683,7 +1908,8 @@ struct Ctx {
                  materialMat(m, .6f), .20f + .25f * beat, .05f);
       }
     }
-    const int domeStars = lp::segmentsFor(tier, 12, 34, 72, 140);
+    const float skyScale = std::clamp(Rd / 35.f, 1.f, 1.9f);
+    const int domeStars = lp::segmentsFor(tier, 10, 24, 44, 90);
     for (int i = 0; i < domeStars; ++i) {
       const float h1 = hash(uint32_t(3100 + i * 3));
       const float h2 = hash(uint32_t(3101 + i * 3));
@@ -1694,11 +1920,11 @@ struct Ctx {
       const float sz = std::sin(a) * std::cos(el) * Rd;
       const float tw = .30f + .65f * std::abs(std::sin(t * 1.7f + h1 * 24.f));
       if (tier >= 2 && i % 9 == 0)
-        starCross(sx, sy, sz, .42f, i % 18 ? C(1) : goldMat(.9f), tw);
+        starCross(sx, sy, sz, .42f * skyScale, i % 18 ? C(1) : goldMat(.9f), tw);
       else
-        mote(sx, sy, sz, .09f + .09f * h2, i % 3 ? C(1) : goldMat(.9f), tw);
+        mote(sx, sy, sz, (.09f + .09f * h2) * skyScale, i % 3 ? C(1) : goldMat(.9f), tw);
     }
-    const int nebulae = lp::segmentsFor(tier, 0, 2, 4, 6);
+    const int nebulae = lp::segmentsFor(tier, 0, 1, 3, 4);
     for (int i = 0; i < nebulae; ++i) {
       const float a = hash(uint32_t(3400 + i * 7)) * lp::kTau + .6f;
       const float el = .45f + hash(uint32_t(3401 + i * 7)) * .65f;
@@ -1714,7 +1940,7 @@ struct Ctx {
       const float mx = std::cos(a) * std::cos(el) * Rd * .90f;
       const float my = 2.f + std::sin(el) * Rd * .64f;
       const float mz = std::sin(a) * std::cos(el) * Rd * .90f;
-      const float mr = tier >= 3 ? 2.6f : 1.7f;
+      const float mr = (tier >= 3 ? 2.6f : 1.7f) * skyScale;
       const Color alt = C(2);
       b.sphereTerminator(at(mx, my, mz), {}, mr,
                          lp::segmentsFor(tier, 0, 0, 14, 18),
@@ -1788,7 +2014,7 @@ struct Ctx {
   // dressing so cave crystals / bubbles are never starved.
   void domainFill(int index) {
     const float R = domainR;
-    const float Rd = std::min(R * 1.30f, 38.f);
+    const float Rd = std::min(R * 1.30f, 72.f);  // Beta6: was 38
     int attempts = 0;
     for (int i = 0; int(b.quads.size()) < domainTarget && attempts < 900;
          ++i, ++attempts) {
@@ -1796,10 +2022,13 @@ struct Ctx {
       const float h2 = hash(uint32_t(6101 + i * 7));
       const float h3 = hash(uint32_t(6102 + i * 7));
       const Color mat = materialMat(i, .4f + .45f * h3);
-      const float a = h1 * lp::kTau + t * .02f;
+      // Beta6: golden-angle stratification (even spread, no clumps)
+      // with hash jitter; radius bands cycle for breathing space.
+      const float a = float(i) * 2.39996f + h1 * .35f + t * .02f;
+      const float band = .30f + .22f * float(i % 3);
       switch (i % 5) {
         case 0: {  // floor motif dot on a motif ring
-          const float r = R * (.18f + .78f * h2);
+          const float r = R * std::clamp(band + .18f * h2, .16f, .96f);
           floorDisc(std::cos(a) * r, .065f, std::sin(a) * r,
                     .16f + .22f * h3, mat,
                     (.20f + .45f * std::abs(std::sin(t * 1.8f + h1 * 17.f))) *
@@ -1827,7 +2056,7 @@ struct Ctx {
           break;
         }
         case 3: {  // floating crystal shard in the domain volume
-          const float r = R * (.35f + .5f * h2);
+          const float r = R * std::clamp(band + .12f * h2, .2f, .92f);
           coneS(std::cos(a) * r, .8f + h3 * 4.5f + secondary * .4f,
                 std::sin(a) * r, .20f, .85f, mat, .85f * luxury, segS,
                 .25f * std::sin(t + h1 * 9.f), true);
@@ -1854,13 +2083,14 @@ struct Ctx {
                    (.55f + .45f * phase) * compact);
     want = std::min(want, b.remaining());
     const float Rp = domainR * .68f;
-    const float height = std::min(8.5f, domainR * .5f);
+    const float height = std::min(11.f, domainR * .5f);
+    const float pScale = std::clamp(domainR / 21.f, 1.f, 2.f);
     for (int i = 0; i < want; ++i) {
       const float h1 = hash(uint32_t(5200 + i * 4));
       const float h2 = hash(uint32_t(5201 + i * 4));
       const float h3 = hash(uint32_t(5202 + i * 4));
       const float cycle = std::fmod(h3 + t * .04f * (.6f + .8f * h1), 1.f);
-      const float a = h1 * lp::kTau + t * .05f;
+      const float a = float(i) * 2.39996f + h1 * .4f + t * .05f;
       const float r = Rp * std::sqrt(h2);
       float y = .3f + height * cycle;
       float alpha = .7f * std::sin(cycle * lp::kPi);
@@ -1876,10 +2106,10 @@ struct Ctx {
           (phase2 == Phase2::Chorus ? .3f : 0.f);
       if (i % 7 == 0)
         layeredMote(std::cos(a) * r, y + lift, std::sin(a) * r,
-                    .09f * (1.f + .3f * beat), materialMat(i, .7f), alpha);
+                    .09f * pScale * (1.f + .3f * beat), materialMat(i, .7f), alpha);
       else
         mote(std::cos(a) * r, y + lift, std::sin(a) * r,
-             .07f * (.7f + .6f * h2) * (1.f + .3f * beat + .2f * treble),
+             .07f * pScale * (.7f + .6f * h2) * (1.f + .3f * beat + .2f * treble),
              C(i & 1 ? 1 : 0), alpha);
     }
   }
@@ -3172,11 +3402,18 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   const int index = std::clamp(p.index, 0, kCount - 1);
   const SceneInfo& info = sceneInfo(index);
   const EnvSettings set = clampSettings(p.settings);
-  const GlobalSettings global = clampGlobal(p.global);
+  GlobalSettings global = clampGlobal(p.global);
   const int tier = std::clamp(p.tier, 0, 3);
+  // Beta6: untouched radius/hero resolve to the per-quality default
+  // for this scene tier; explicit user values always win. Everything
+  // downstream (anchor, domain, gate, stones) sees effective percents.
+  const int effDomainPct = effectiveDomainRadiusPct(global, tier);
+  const int effHeroPct = effectiveHeroDistancePct(global, tier);
+  global.domainRadius = effDomainPct;
+  global.heroDistance = effHeroPct;
   // Budget: scene keeps 88% of the ambient cap per quality (other
   // environments are force-suppressed); split hero/domain/particle
-  // 45/35/20 below. Crossfade callers halve via budgetOverride, which
+  // 40/40/20 below. Crossfade callers halve via budgetOverride, which
   // splits the shared domain cost across both scenes.
   const int budget = p.budgetOverride >= 0
                          ? std::min(p.budgetOverride, lp::quadCap(tier))
@@ -3300,10 +3537,10 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   // High 21, Ultra 27 blocks at chorus/intro-complete, before the
   // domainRadius setting). Compact cave/underwater stays chamber-fit.
   float domainR = lp::domainRadiusForTier(tier) *
-                  float(global.domainRadius) / 100.f * phaseFactor *
+                  domainScaleForPct(global.domainRadius) * phaseFactor *
                   introGrow;
   domainR = compact ? std::clamp(domainR, 5.6f, 6.8f)
-                    : std::min(domainR, 38.f);
+                    : std::min(domainR, kDomainRadiusCap);
   c.domainOn = domainOn;
   c.domainR = domainOn ? domainR : 0.f;
   c.heroLocal = heroLocal;
@@ -3321,6 +3558,10 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
                       (.82f + .18f * c.intro);
   float scale = info.scale * float(set.size) / 100.f *
                 (compact ? 0.38f : 1.f) * pulse * (0.82f + 0.18f * c.phase);
+  // Beta6: a farther hero grows partly with distance so it stays the
+  // focus instead of shrinking to a speck at 250/300 percent.
+  if (!compact && info.placement != Placement::Surround)
+    scale *= std::pow(heroScaleForPct(global.heroDistance), 0.45f);
   if (info.placement == Placement::Surround && !compact) {
     // Surround hero ring (r~13 local) stays outside the lyric plane.
     const float wantRadius = p.lyricDistance + 3.5f;
@@ -3352,7 +3593,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.domainRoot.forward = fwd;
   c.domainRoot.scale = {1, 1, 1};
 
-  // Budget phases: strict hero 45% / domain 35% / particle 20% caps.
+  // Budget phases: strict hero/domain/particle caps (40/40/20).
   // Domain off gives the hero the domain share too (Beta2-like) and
   // variant dressing counts as hero, so domainQuads stays 0. Beta4
   // fills each share to ~92% with layered detail; the fill target
@@ -3415,6 +3656,22 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   report.heroBaseY = c.heroRoot.pos.y + info.baseY * c.heroRoot.scale.y;
   report.innerFloorQuads = c.innerFloorQuads;
   report.steppingStoneQuads = c.steppingStoneQuads;
+  report.qualityTier = tier;
+  report.effectiveDomainRadiusPct = effDomainPct;
+  report.effectiveHeroDistancePct = effHeroPct;
+  report.compositionClusters = c.compClusters;
+  report.compositionQuads = c.compQuads;
+  report.compositionQuadrants = c.compQuadrants;
+  if (c.compClusters > 0) {
+    report.compositionSpread = c.compRadiusSum / float(c.compClusters);
+    report.compositionBackShare =
+        float(c.compQuadrants[2] + c.compQuadrants[3]) /
+        float(c.compClusters);
+  }
+  if (c.compFront > 0 && c.compBack > 0)
+    report.compositionFocus =
+        (c.compFrontScale / float(c.compFront)) /
+        (c.compBackScale / float(c.compBack));
   report.sceneAlpha = c.alpha;
   report.intro = c.intro;
   report.chorus = c.chorus;

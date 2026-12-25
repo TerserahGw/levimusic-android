@@ -14,7 +14,9 @@
 //     specialCoverColor bool true (stored native as 1),
 //     specialAnimSpeed 100 [25,200]
 //   Beta3 domain globals: specialDomain bool true (stored native as 1),
-//     specialDomainRadius 100 [50,200], specialHeroDistance 100 [50,150],
+//     specialDomainRadius 100 [50,300], specialHeroDistance 100 [50,300]
+//     (Beta6: untouched follows per-quality default 100/150/200/250
+//     via native effective display value; spec default stays 100),
 //     specialPerimeterWave/specialFootsteps bool true (stored native as 1)
 //   per env i=0..29: sp{i}Int 100 [0,200], sp{i}Col 0 [Theme,Warm,Cool,Vivid,Pastel,Mono],
 //     sp{i}Spd 100 [0,200], sp{i}Beat 100 [0,200], sp{i}Size 100 [25,250],
@@ -151,8 +153,8 @@ assert.deepStrictEqual(Array.from(spec('specialGlowLuxury').slice(2)), [100, 200
 assert.deepStrictEqual(Array.from(spec('specialAnimSpeed').slice(2)), [100, 200, 25], 'anim speed spec');
 for (const k of ['specialIntro', 'specialChorusMoment', 'specialFloorReflection', 'specialCoverColor'])
   assert.strictEqual(spec(k)[2], true, k + ' default on');
-assert.deepStrictEqual(Array.from(spec('specialDomainRadius').slice(2)), [100, 200, 50], 'domain radius spec');
-assert.deepStrictEqual(Array.from(spec('specialHeroDistance').slice(2)), [100, 150, 50], 'hero distance spec');
+assert.deepStrictEqual(Array.from(spec('specialDomainRadius').slice(2)), [100, 300, 50], 'domain radius spec');
+assert.deepStrictEqual(Array.from(spec('specialHeroDistance').slice(2)), [100, 300, 50], 'hero distance spec');
 for (const k of ['specialDomain', 'specialPerimeterWave', 'specialFootsteps'])
   assert.strictEqual(spec(k)[2], true, k + ' default on');
 const globalKeys = ['specialAnchorMode', 'specialFollowDistance', 'specialFestivity',
@@ -292,6 +294,15 @@ assert.strictEqual(dot.className, 'state-dot ');
 assert.strictEqual(bannerSpan.className, 'muted');
 assert(bannerSpan.textContent.includes('Special Environment is off'), bannerSpan.textContent);
 assert(bannerSpan.textContent.includes('Anchor: Follow'), bannerSpan.textContent);
+// Beta6: banner shows effective domain/hero %; diag carries tier,
+// effective percents and composition diagnostics when native sends them.
+ctx.state = { settings: { specialDomainRadius: 250, specialHeroDistance: 250 },
+  specialEnv: { ...baseEnv, qualityTier: 3, effDomainRadius: 250,
+    effHeroDistance: 250, compClusters: 10, compBackShare: 0.5, compFocus: 1.4 } };
+assert(ctx.spBannerText().includes('Domain: 250%'), ctx.spBannerText());
+assert(ctx.spBannerText().includes('Hero: 250%'), ctx.spBannerText());
+for (const tok of ['q=3', 'er=250', 'eh=250', 'comp=10', 'back=0.5', 'focus=1.4'])
+  assert(ctx.spDiag().includes(tok), 'diag missing ' + tok + ': ' + ctx.spDiag());
 ctx.root = null; ctx.spLiveUpdate(); // no root is safe
 assert(html.includes("node('p','muted sp-diag',spDiag())"), 'diagnostics popup line is sp-diag');
 assert(html.includes("banner.appendChild(node('span',se.active?'sp-live':'muted',spBannerText()))"),

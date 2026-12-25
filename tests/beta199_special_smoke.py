@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta5 Special Environment integration guards.
+"""1.9.9 Beta6 Special Environment integration guards.
 
 Pins metadata, the fixed 30-song catalog, the 226 internal setting keys
 (master + preview + 30x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -37,24 +37,23 @@ def check(cond, msg):
 # --- Metadata 1.9.9 Beta5 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "5", "BETA_ITERATION != 5")
+check(read("BETA_ITERATION").strip() == "6", "BETA_ITERATION != 6")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta5" in a for a in labels), "levimod label not Beta5")
-check("Beta5" in levimod["changelog"] and "Pijakan" in levimod["changelog"]
-      and "eye-offset" in levimod["changelog"]
+check(any("1.9.9-Beta6" in a for a in labels), "levimod label not Beta6")
+check("Beta6" in levimod["changelog"] and "Komposisi" in levimod["changelog"]
       and "304000" in levimod["changelog"],
-      "levimod changelog missing Beta5 Pijakan/calibration/budget")
+      "levimod changelog missing Beta6 Komposisi/budget")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
 check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
 check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
 check((root / "docs/1.9.9-BETA4.md").exists(), "docs/1.9.9-BETA4.md missing")
 check((root / "docs/1.9.9-BETA5.md").exists(), "docs/1.9.9-BETA5.md missing")
-check("1.9.9 Beta5" in read("README.md"), "README missing 1.9.9 Beta5")
+check("1.9.9 Beta6" in read("README.md"), "README missing 1.9.9 Beta6")
 
 # --- Catalog: exactly 30 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -145,6 +144,36 @@ for key, val in GLOBALS.items():
     check(f'"{key}"' in world, f"{key} missing from WorldLyrics3D router")
     check(f"'{key}'" in web, f"{key} missing from webui")
 check("seedSpecialGlobals(settings)" in defaults, "seedSpecialGlobals not called")
+# Beta6 user-set markers: seeded in both DefaultSettings profiles,
+# reset profile, router; never webui/launcher keys.
+for marker in ("specialDomainRadiusUserSet", "specialHeroDistanceUserSet"):
+    check(defaults.count(f'{{"{marker}","0"}}') == 2,
+          f"{marker} not seeded in both DefaultSettings profiles")
+    check(f'{{"{marker}","0"}}' in reset, f"{marker} missing from reset")
+    check(f'"{marker}"' in world, f"{marker} missing from router")
+    check(marker not in web, f"{marker} leaked into webui")
+    check(marker not in launcher_keys, f"{marker} leaked into launcher")
+check("migrateSpecialDomainDefaults" in defaults,
+      "Beta6 marker migration missing")
+check('setConfig("specialDomainRadiusUserSet","0")' in native and
+      'setConfig("specialHeroDistanceUserSet","0")' in native,
+      "reset does not return radius/hero to untouched")
+# Beta6 ranges/defaults/composition/split guards.
+for token in ('{"specialDomainRadius","Special domain radius (%)",17,50,300,false}',
+              '{"specialHeroDistance","Special hero distance (%)",17,50,300,false}'):
+    check(token in native, f"Classic slider max not 300: {token}")
+for token in ("['specialDomainRadius','Domain radius %',100,300,50]",
+              "['specialHeroDistance','Hero distance %',100,300,50]"):
+    check(token in web, f"webui slider max not 300: {token}")
+for token in ("kQualityDefaultPct{100, 150, 200, 250}",
+              "effectiveDomainRadiusPct", "effectiveHeroDistancePct",
+              "domainScaleForPct", "heroScaleForPct",
+              "kDomainRadiusCap = 58", "kHeroDistanceCap = 30",
+              "compositionLayer", "compositionQuadrants",
+              "compositionBackShare", "compositionFocus"):
+    check(token in scenes, f"Beta6 scene token missing: {token}")
+check("b.domain = total * (total <= 300 ? 50 : 40) / 100" in read("src/LowPoly3D.hpp"),
+      "Beta6 budget split 40/40/20 (Low 30/50/20) missing")
 check("specialSetGlobalSetting" in world and "specialIsGlobalKey" in world,
       "WorldLyrics3D global setter/predicate missing")
 check("params.global=specialGlobalSettings()" in world,
@@ -163,7 +192,7 @@ for token in ("spAnchorShown", "spAnchorLeaving", "specialLyricClearance",
 for token in ("Phase2", "phase2For", "AnchorState", "clampGlobal",
               "buildLuxury", "chorusBurst", "titleGlyphs"):
     check(token in scenes, f"SpecialScenes Beta2 missing {token}")
-# --- Beta3 domain contract: fields, report, budget 88% split 45/35/20 ---
+# --- Beta3 domain contract: fields, report, budget 88% split (Beta6 40/40/20) ---
 for token in ("domain", "domainRadius", "heroDistance", "perimeterWave",
               "footsteps"):
     check(token in scenes, f"SpecialScenes GlobalSettings missing {token}")
@@ -306,9 +335,9 @@ if caps:
     check([c * 88 // 100 for c in cap_vals] == [264, 792, 1408, 3168],
           f"88% budgets from caps {cap_vals} != 264/792/1408/3168")
 split_fn = re.search(r"budgetSplit\(int total\) \{.*?\n\}", lowpoly, re.S)
-check(split_fn is not None and "35" in split_fn.group(0)
+check(split_fn is not None and "40" in split_fn.group(0)
       and "20" in split_fn.group(0),
-      "budgetSplit not hero/domain/particle 45/35/20")
+      "budgetSplit not hero/domain/particle 40/40/20")
 
 # --- Budget raised 302000 -> 304000 everywhere (Beta5) ---
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",

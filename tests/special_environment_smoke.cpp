@@ -3,8 +3,12 @@
 // alpha cap, Phase2 staging (intro/verse/chorus/bridge/outro), chorus
 // moment, special-to-special transition glide, 9 global settings.
 // Beta3: player-centred domain (floor/perimeter/sky/volume, gate/wave/
-// footsteps), model pass, 88% budget split hero 45/domain 35/particle 20
+// footsteps), model pass, 88% budget split hero 40/domain 40/particle 20
 // (264/792/1408/3168), and the 5 domain globals' render effect.
+// Beta6: composition spread (quadrant occupancy/back share/focus
+// gradient), per-quality untouched defaults 100/150/200/250 with
+// user-set markers, sliders to 300, soft-compressed scaling, budget
+// split hero/domain/particle 40/40/20 (Low 30/50/20).
 // Beta5 "Pijakan": eye-offset auto-calibration (feet vs eye position
 // both land the domain floor at the feet, third person keeps the last
 // good offset), readable inner floor disc + stepping stones, uniform
@@ -380,12 +384,13 @@ int main() {
     // Beta3 domain globals: defaults + clamping (appended fields).
     assert(g.domain == 1 && g.domainRadius == 100 && g.heroDistance == 100 &&
            g.perimeterWave == 1 && g.footsteps == 1);
+    assert(g.domainRadiusUserSet == 1 && g.heroDistanceUserSet == 1);
     GlobalSettings dg;
     dg.domain = 7; dg.domainRadius = 999; dg.heroDistance = 999;
     dg.perimeterWave = 3; dg.footsteps = 0;
     const GlobalSettings dhi = clampGlobal(dg);
-    assert(dhi.domain == 1 && dhi.domainRadius == 200 &&
-           dhi.heroDistance == 150 && dhi.perimeterWave == 1 &&
+    assert(dhi.domain == 1 && dhi.domainRadius == 300 &&
+           dhi.heroDistance == 300 && dhi.perimeterWave == 1 &&
            dhi.footsteps == 0);
     dg.domain = 0; dg.domainRadius = 0; dg.heroDistance = 0;
     dg.perimeterWave = 0; dg.footsteps = 5;
@@ -636,13 +641,14 @@ int main() {
       assert(r.emitted <= r.budget);
       static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
   assert(r.budget == kBeta3Budgets[tier]);  // 88% cap
-      // Split hero 45% / domain 35% / particle 20% of the scene budget.
+      // Split hero/domain/particle 40/40/20 (Low 30/50/20), Beta6.
       assert(r.heroQuads >= 0 && r.domainQuads >= 0 && r.particleQuads >= 0);
       assert(r.heroQuads + r.domainQuads + r.particleQuads <= r.budget);
       if (g.domain) {
-        assert(r.heroQuads <= r.budget * 45 / 100 + 2);
-        assert(r.domainQuads <= r.budget * 35 / 100 + 2);
-        assert(r.particleQuads <= r.budget * 20 / 100 + 2);
+        const lp::BudgetSplit sp = lp::budgetSplit(r.budget);
+        assert(r.heroQuads <= sp.hero + 2);
+        assert(r.domainQuads <= sp.domain + 2);
+        assert(r.particleQuads <= sp.particle + 2);
       }
       return r;
     };
@@ -697,7 +703,7 @@ int main() {
     assert(std::abs(specialNearPlaneFade(0.f, 2.8f, 1.f) - 0.15f) < 1e-6f);
     // All 30 scenes x tiers respect the split with domain maxed.
     GlobalSettings maxed = on;
-    maxed.domainRadius = 200; maxed.heroDistance = 150;
+    maxed.domainRadius = 300; maxed.heroDistance = 300;
     maxed.festivity = 200; maxed.glowLuxury = 200;
     for (int i = 0; i < kCount; ++i)
       for (int tier = 0; tier < 4; ++tier) {
@@ -862,6 +868,107 @@ int main() {
                     r.heroQuads, r.domainQuads, r.particleQuads,
                     r.emitted, r.budget);
     }
+  }
+
+  // ---- Beta6: per-quality defaults, markers, scaling, composition ----
+  {
+    // Untouched defaults step 50 per tier; explicit always wins.
+    assert(qualityDefaultPct(0) == 100 && qualityDefaultPct(1) == 150 &&
+           qualityDefaultPct(2) == 200 && qualityDefaultPct(3) == 250);
+    GlobalSettings untouched;
+    untouched.domainRadiusUserSet = 0;
+    untouched.heroDistanceUserSet = 0;
+    for (int tier = 0; tier < 4; ++tier) {
+      assert(effectiveDomainRadiusPct(untouched, tier) ==
+             100 + 50 * tier);
+      assert(effectiveHeroDistancePct(untouched, tier) == 100 + 50 * tier);
+    }
+    GlobalSettings explicit100 = untouched;
+    explicit100.domainRadius = 100;
+    explicit100.domainRadiusUserSet = 1;
+    assert(effectiveDomainRadiusPct(explicit100, 3) == 100);
+    // Soft compression: monotonic, 300 still moves past 250, caps sane.
+    assert(domainScaleForPct(50) < domainScaleForPct(100));
+    assert(domainScaleForPct(250) < domainScaleForPct(300));
+    assert(heroScaleForPct(250) < heroScaleForPct(300));
+    assert(std::abs(domainScaleForPct(100) - 1.f) < 1e-6f);
+    assert(heroOffset(8, Variant::Normal, 2.8f, 100, 300).z <=
+           kHeroDistanceCap + 1e-4f);
+    assert(heroOffset(8, Variant::Normal, 2.8f, 100, 300).z >
+           heroOffset(8, Variant::Normal, 2.8f, 100, 150).z);
+    assert(heroOffset(8, Variant::Normal, 2.8f, 100, 50).z >= 2.8f + 3.5f);
+
+    auto renderB6 = [](int index, int tier, GlobalSettings g,
+                       Variant variant = Variant::Normal) {
+      SceneParams p;
+      p.index = index; p.tier = tier; p.time = 3.7f; p.beat = 0.8f;
+      p.energy = 0.9f; p.progress = 0.5f;
+      p.settings = defaultSettings(index); p.global = g;
+      p.eye = {0, kEyeHeight, 0}; p.camera = p.eye; p.hasCamera = true;
+      p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+      p.variant = variant;
+      const SceneReport r = renderScene(
+          p, [](const std::array<Vec, 4>&, Color,
+                const std::array<float, 4>&) {});
+      assert(r.emitted <= r.budget && r.qualityTier == tier);
+      return r;
+    };
+    // Untouched radius/hero grow with tier; report carries effective.
+    float prevR = 0, prevHero = 0;
+    for (int tier = 0; tier < 4; ++tier) {
+      const SceneReport r = renderB6(8, tier, untouched);
+      assert(r.effectiveDomainRadiusPct == 100 + 50 * tier);
+      assert(r.effectiveHeroDistancePct == 100 + 50 * tier);
+      assert(r.domainRadius > prevR && r.playerDistance > prevHero);
+      assert(r.domainRadius <= kDomainRadiusCap + 1e-4f);
+      prevR = r.domainRadius; prevHero = r.playerDistance;
+    }
+    // Explicit 100 at Ultra stays the old Ultra size (user wins).
+    const SceneReport expUltra = renderB6(8, 3, explicit100);
+    assert(expUltra.effectiveDomainRadiusPct == 100);
+    assert(expUltra.domainRadius < renderB6(8, 3, untouched).domainRadius);
+    // 300 > 250 at Ultra for both radius and hero; cave stays compact.
+    GlobalSettings max300;
+    max300.domainRadius = 300; max300.heroDistance = 300;
+    GlobalSettings at250;
+    at250.domainRadius = 250; at250.heroDistance = 250;
+    assert(renderB6(8, 3, max300).domainRadius >
+           renderB6(8, 3, at250).domainRadius);
+    assert(renderB6(8, 3, max300).playerDistance >
+           renderB6(8, 3, at250).playerDistance);
+    assert(renderB6(8, 3, max300, Variant::Cave).domainRadius <= 6.8f);
+    // Composition: every scene x tier spreads into all quadrants with
+    // a live back side and mid-domain spread; non-surround scenes keep
+    // a front size gradient (hero focus), surround stays even.
+    for (int i = 0; i < kCount; ++i) {
+      for (int tier = 0; tier < 4; ++tier) {
+        const SceneReport r = renderB6(i, tier, untouched);
+        assert(r.compositionClusters >= 4);
+        for (int q = 0; q < 4; ++q)
+          assert(r.compositionQuadrants[size_t(q)] > 0);
+        assert(r.compositionBackShare >= 0.25f &&
+               r.compositionBackShare <= 0.75f);
+        assert(r.compositionSpread >= 0.4f &&
+               r.compositionSpread <= 0.85f);
+        assert(r.compositionQuads > 0 &&
+               r.compositionQuads <= r.domainQuads);
+        if (sceneInfo(i).placement == Placement::Surround)
+          assert(r.compositionFocus == 0.f);
+        else
+          assert(r.compositionFocus > 1.15f);
+        // Feet/lyric invariants unchanged at the new defaults.
+        assert(std::abs(r.domainCenter.y) < 0.02f);
+        if (heroGrounded(i))
+          assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
+      }
+    }
+    std::printf("beta6 untouched R/hero by tier:");
+    for (int tier = 0; tier < 4; ++tier) {
+      const SceneReport r = renderB6(8, tier, untouched);
+      std::printf(" t%d=%.1f/%.1f", tier, r.domainRadius,
+                  r.playerDistance);
+    }
+    std::printf("\n");
   }
 
   std::printf("special_environment_smoke: ALL PASS "
