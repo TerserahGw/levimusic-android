@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta2 Special Environment integration guards.
+"""1.9.9 Beta3 "Domain" Special Environment integration guards.
 
-Pins metadata, the fixed 30-song catalog, the 221 internal setting keys
-(master + preview + 30x7 per-env + 9 Beta2 globals), anchor/lyric-
-protection wiring,
+Pins metadata, the fixed 30-song catalog, the 226 internal setting keys
+(master + preview + 30x7 per-env + 9 Beta2 globals + 5 Beta3 domain
+globals), anchor/lyric-protection wiring, the player-centred domain
+contract and the 88% hero/domain/particle budget split,
 force-off-others render wiring, toast/state/backup/reset/context hooks
 and the raised WebUI budget so the integration cannot silently regress.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
@@ -29,23 +30,24 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta2 ---
+# --- Metadata 1.9.9 Beta3 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "2", "BETA_ITERATION != 2")
+check(read("BETA_ITERATION").strip() == "3", "BETA_ITERATION != 3")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta2" in a for a in labels), "levimod label not Beta2")
-check("Beta2" in levimod["changelog"] and "anchor" in levimod["changelog"]
+check(any("1.9.9-Beta3" in a for a in labels), "levimod label not Beta3")
+check("Beta3" in levimod["changelog"] and "Domain" in levimod["changelog"]
       and "lyric protection" in levimod["changelog"],
-      "levimod changelog missing Beta2 anchor/lyric protection")
+      "levimod changelog missing Beta3 Domain/lyric protection")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
 check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
-check("1.9.9 Beta2" in read("README.md"), "README missing 1.9.9 Beta2")
+check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
+check("1.9.9 Beta3" in read("README.md"), "README missing 1.9.9 Beta3")
 
 # --- Catalog: exactly 30 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -114,13 +116,17 @@ check("Special = 6" in context and "kContextCount = 7" in context,
       "ContextMix special tag missing")
 
 
-# --- Beta2 globals: defaults/reset/native/webui/router/state/backup ---
+# --- Beta2 + Beta3 globals: defaults/reset/native/webui/router/backup ---
 GLOBALS = {  # key: stored default (numeric; toggles are 1/0)
     "specialAnchorMode": "0", "specialFollowDistance": "18",
     "specialFestivity": "100", "specialGlowLuxury": "100",
     "specialIntro": "1", "specialChorusMoment": "1",
     "specialFloorReflection": "1", "specialCoverColor": "1",
     "specialAnimSpeed": "100",
+    # Beta3 "Domain" globals.
+    "specialDomain": "1", "specialDomainRadius": "100",
+    "specialHeroDistance": "100", "specialPerimeterWave": "1",
+    "specialFootsteps": "1",
 }
 defaults = read("src/DefaultSettings.hpp")
 reset = read("src/SettingsReset.hpp")
@@ -141,7 +147,7 @@ check("params.global=specialGlobalSettings()" in world,
 # to accept, apply, persist, emit, reset and back them up (via settings[]).
 for token in ("specialIsGlobalKey", "specialSetGlobalSetting"):
     check(token in native,
-          f"LeviMusic.cpp never calls {token}: Beta2 globals not routed")
+          f"LeviMusic.cpp never calls {token}: Beta2/Beta3 globals not routed")
 # Anchor slots + lyric/instrument protection + outline/backplate wiring.
 for token in ("spAnchorShown", "spAnchorLeaving", "specialLyricClearance",
               "specialCenterDim", "specialNearPlaneFade",
@@ -150,14 +156,34 @@ for token in ("spAnchorShown", "spAnchorLeaving", "specialLyricClearance",
 for token in ("Phase2", "phase2For", "AnchorState", "clampGlobal",
               "buildLuxury", "chorusBurst", "titleGlyphs"):
     check(token in scenes, f"SpecialScenes Beta2 missing {token}")
+# --- Beta3 domain contract: fields, report, budget 88% split 45/35/20 ---
+for token in ("domain", "domainRadius", "heroDistance", "perimeterWave",
+              "footsteps"):
+    check(token in scenes, f"SpecialScenes GlobalSettings missing {token}")
+for token in ("domainCenter", "domainRadius", "heroQuads", "domainQuads",
+              "particleQuads"):
+    check(token in scenes, f"SceneReport missing {token}")
+for token in ("bevel", "lathe", "extrude", "terminator"):
+    check(token in scenes.lower() or token in read("src/LowPoly3D.hpp").lower(),
+          f"model improvement {token} missing from native")
+lowpoly = read("src/LowPoly3D.hpp")
+budget_fn = re.search(r"sceneQuadBudget\(int tier\) \{[^}]*\}", lowpoly)
+check(budget_fn is not None and "88" in budget_fn.group(0),
+      "sceneQuadBudget not raised to 88% of ambient cap")
+for budget in (264, 792, 1408, 3168):  # 88% of caps 300/900/1600/3600
+    check(str(budget) in read("docs/1.9.9-BETA3.md"),
+          f"docs/1.9.9-BETA3.md missing budget {budget}")
 # Docs must describe the shipped keys/defaults and the unchanged budget.
-doc = read("docs/1.9.9-BETA2.md")
+doc = read("docs/1.9.9-BETA3.md")
 for key in GLOBALS:
-    check(key in doc, f"docs/1.9.9-BETA2.md missing {key}")
-check("302000" in doc and "312000" not in doc,
-      "docs budget must stay 302000 (actual 301949), not 312000")
+    check(key in doc, f"docs/1.9.9-BETA3.md missing {key}")
+for token in ("Domain", "domainCenter", "specialDomainRadius",
+              "50–200", "50–150", "88%", "hero 45", "domain 35",
+              "particle 20", "302000", "10909", "52"):
+    check(token in doc, f"docs/1.9.9-BETA3.md missing {token}")
+check("312000" not in doc, "docs budget must stay 302000, not 312000")
 
-# --- Budget stays 302000 everywhere it guards the webui (Beta2) ---
+# --- Budget stays 302000 everywhere it guards the webui (Beta3) ---
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
              "tests/beta11_ui_smoke.py", "tests/beta12_ultra_smoke.py",
@@ -172,5 +198,5 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK (30 catalog, 221 internal keys, "
+print(f"beta199_special_smoke OK (30 catalog, 226 internal keys, "
       f"webui {len(web.encode())}/302000)")

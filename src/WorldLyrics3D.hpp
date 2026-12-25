@@ -231,6 +231,9 @@ inline std::atomic<int> specialAnchorMode{0},specialFollowDistance{18},
     specialFestivity{100},specialGlowLuxury{100},specialIntro{1},
     specialChorusMoment{1},specialFloorReflection{1},specialCoverColor{1},
     specialAnimSpeed{100};
+// 1.9.9 Beta3 "Domain" globals (same contract/defaults as Beta2 set).
+inline std::atomic<int> specialDomain{1},specialDomainRadius{100},
+    specialHeroDistance{100},specialPerimeterWave{1},specialFootsteps{1};
 inline lyra_special::GlobalSettings specialGlobalSettings(){
  lyra_special::GlobalSettings g;
  g.anchorMode=specialAnchorMode.load();g.followDistance=specialFollowDistance.load();
@@ -238,6 +241,9 @@ inline lyra_special::GlobalSettings specialGlobalSettings(){
  g.intro=specialIntro.load();g.chorusMoment=specialChorusMoment.load();
  g.floorReflection=specialFloorReflection.load();g.coverColor=specialCoverColor.load();
  g.animSpeed=specialAnimSpeed.load();
+ g.domain=specialDomain.load();g.domainRadius=specialDomainRadius.load();
+ g.heroDistance=specialHeroDistance.load();
+ g.perimeterWave=specialPerimeterWave.load();g.footsteps=specialFootsteps.load();
  return lyra_special::clampGlobal(g);
 }
 // Returns canonical stored value, or empty string for an unknown key.
@@ -254,6 +260,11 @@ inline std::string specialSetGlobalSetting(std::string_view key,std::string_view
  else if(key=="specialFloorReflection")slot=&specialFloorReflection;
  else if(key=="specialCoverColor")slot=&specialCoverColor;
  else if(key=="specialAnimSpeed")slot=&specialAnimSpeed;
+ else if(key=="specialDomain")slot=&specialDomain;
+ else if(key=="specialDomainRadius")slot=&specialDomainRadius;
+ else if(key=="specialHeroDistance")slot=&specialHeroDistance;
+ else if(key=="specialPerimeterWave")slot=&specialPerimeterWave;
+ else if(key=="specialFootsteps")slot=&specialFootsteps;
  else return {};
  *slot=n;
  const auto g=specialGlobalSettings(); // clamp + write back canonical
@@ -262,19 +273,30 @@ inline std::string specialSetGlobalSetting(std::string_view key,std::string_view
  specialIntro=g.intro;specialChorusMoment=g.chorusMoment;
  specialFloorReflection=g.floorReflection;specialCoverColor=g.coverColor;
  specialAnimSpeed=g.animSpeed;
+ specialDomain=g.domain;specialDomainRadius=g.domainRadius;
+ specialHeroDistance=g.heroDistance;
+ specialPerimeterWave=g.perimeterWave;specialFootsteps=g.footsteps;
  return std::to_string(slot->load());
 }
 inline bool specialIsGlobalKey(std::string_view key){
  return key=="specialAnchorMode"||key=="specialFollowDistance"||
   key=="specialFestivity"||key=="specialGlowLuxury"||key=="specialIntro"||
   key=="specialChorusMoment"||key=="specialFloorReflection"||
-  key=="specialCoverColor"||key=="specialAnimSpeed";
+  key=="specialCoverColor"||key=="specialAnimSpeed"||
+  key=="specialDomain"||key=="specialDomainRadius"||
+  key=="specialHeroDistance"||key=="specialPerimeterWave"||
+  key=="specialFootsteps";
 }
 // Beta2 diagnostics: resolved material, alphas, anchor, chorus.
 inline std::atomic<int> specialDiagMaterial{-1}; // index into candidate names
 inline std::atomic<int> specialDiagSceneAlpha{0},specialDiagLyricAlpha{0};
 inline std::atomic<int> specialDiagAnchorDist{0},specialDiagChorus{0};
 inline std::atomic<float> specialDiagAnchorX{0.f},specialDiagAnchorY{0.f},specialDiagAnchorZ{0.f};
+// Beta3 domain diagnostics: centre/radius + hero/domain/particle quads.
+inline std::atomic<float> specialDiagDomainX{0.f},specialDiagDomainY{0.f},
+    specialDiagDomainZ{0.f},specialDiagDomainRadius{0.f};
+inline std::atomic<int> specialDiagHeroQuads{0},specialDiagDomainQuads{0},
+    specialDiagParticleQuads{0};
 inline const char* specialMaterialName(int i){
  static constexpr const char* names[]={"name_tag_depth_tested",
   "name_tag_depth_tested_with_backface","selection_box"};
@@ -333,6 +355,8 @@ struct SpecialSnapshot{
  bool active=false,held=false,preview=false,master=true,playing=false;
  int index=-1,matched=-1,phase=0,quads=0;
  int sceneAlphaPct=0,lyricAlphaPct=0,anchorDist=0,chorusPct=0;
+ float domainX=0.f,domainY=0.f,domainZ=0.f,domainRadius=0.f;
+ int heroQuads=0,domainQuads=0,particleQuads=0;
  std::string envName,song,artist,material;
 };
 inline SpecialSnapshot specialSnapshot(){
@@ -353,6 +377,12 @@ inline SpecialSnapshot specialSnapshot(){
  out.anchorDist=specialDiagAnchorDist.load();
  out.chorusPct=specialDiagChorus.load();
  out.material=specialMaterialName(specialDiagMaterial.load());
+ out.domainX=specialDiagDomainX.load();out.domainY=specialDiagDomainY.load();
+ out.domainZ=specialDiagDomainZ.load();
+ out.domainRadius=specialDiagDomainRadius.load();
+ out.heroQuads=specialDiagHeroQuads.load();
+ out.domainQuads=specialDiagDomainQuads.load();
+ out.particleQuads=specialDiagParticleQuads.load();
  return out;
 }
 inline std::vector<lyra_special::ToastEvent> specialTakeToasts(){
@@ -2019,6 +2049,13 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    specialDiagAnchorX=spReport.anchorPos.x;specialDiagAnchorY=spReport.anchorPos.y;
    specialDiagAnchorZ=spReport.anchorPos.z;
    specialDiagChorus=int(spReport.chorus*100.f+.5f);
+   specialDiagDomainX=spReport.domainCenter.x;
+   specialDiagDomainY=spReport.domainCenter.y;
+   specialDiagDomainZ=spReport.domainCenter.z;
+   specialDiagDomainRadius=spReport.domainRadius;
+   specialDiagHeroQuads=spReport.heroQuads;
+   specialDiagDomainQuads=spReport.domainQuads;
+   specialDiagParticleQuads=spReport.particleQuads;
    specialDiagHeld=ctrl.shown>=0&&!preview&&!spPlaying&&spMatched>=0;
    if(ctrl.shown>=0){
     // Older environments: ease their fades/reactions down while
@@ -2042,6 +2079,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    // Leaving only: normal pass continues with the shared quad limit.
   }else{
    specialDiagIndex=-1;specialDiagQuads=0;specialDiagHeld=false;
+   specialDiagDomainRadius=0.f;specialDiagHeroQuads=0;
+   specialDiagDomainQuads=0;specialDiagParticleQuads=0;
   }
  }
  const int vocal=ambientVocal.load();

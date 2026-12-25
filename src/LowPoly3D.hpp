@@ -65,6 +65,35 @@ inline Color blendColor(Color a, Color b, float t) {
                      a[2] + (b[2] - a[2]) * t});
 }
 
+// Beta3 materials: deep/base/highlight gradient triples. Scenes shade
+// with gradientColor(material, u) so gold/silver/crystal/glass read as
+// materials instead of flat tints; rim glow rings use `hi`.
+struct Material { Color deep, base, hi; };
+inline Material goldMaterial() {
+  return {{{.45f,.26f,.05f}},{{1.f,.78f,.30f}},{{1.f,.95f,.72f}}};
+}
+inline Material silverMaterial() {
+  return {{{.32f,.36f,.46f}},{{.88f,.92f,1.f}},{{1.f,1.f,1.f}}};
+}
+inline Material crystalMaterial() {
+  return {{{.10f,.30f,.55f}},{{.45f,.85f,1.f}},{{.90f,.99f,1.f}}};
+}
+inline Material glassMaterial() {
+  return {{{.12f,.30f,.42f}},{{.62f,.90f,1.f}},{{.95f,1.f,1.f}}};
+}
+inline Color gradientColor(const Material& m, float u) {
+  u = std::clamp(u, 0.f, 1.f);
+  return u < .5f ? blendColor(m.deep, m.base, u * 2.f)
+                 : blendColor(m.base, m.hi, (u - .5f) * 2.f);
+}
+// Vertex-gradient shading factor: smooth terminator from dot(normal,
+// light). `phase` 0..1 shifts the terminator (moon phase: 1 = full).
+inline float terminatorShade(float ndotl, float phase = 1.f) {
+  const float shift = (std::clamp(phase, 0.f, 1.f) - .5f) * 1.15f;
+  const float u = std::clamp((ndotl + .28f + shift) / .72f, 0.f, 1.f);
+  return u * u * (3.f - 2.f * u);
+}
+
 struct Quad {
   std::array<Vec, 4> p{};
   Color rgb{1, 1, 1};
@@ -76,13 +105,26 @@ using EmitFn = std::function<void(const std::array<Vec, 4>&, Color,
                                   const std::array<float, 4>&)>;
 
 // Quad caps mirror AmbientEnvironment.hpp curtainPlan caps (300/900/1600/
-// 3600 for tiers 0..3). A special scene reserves 70% so HUD/lyric-protection
-// and diagnostic quads keep headroom even while other environments are
-// force-suppressed; the parent may pass a smaller explicit budget when
-// sharing the frame (e.g. during a crossfade render both scenes with half).
+// 3600 for tiers 0..3). Beta3 "Domain": a special scene reserves 88% of
+// the ambient cap (264/792/1408/3168) because every other environment is
+// force-suppressed while it shows; HUD/lyric-protection quads keep the
+// remaining 12%. The parent may pass a smaller explicit budget when
+// sharing the frame (crossfade: both scenes render with half, so the
+// shared domain layers are budget-split, never double-drawn at full cost).
 inline constexpr std::array<int, 4> kQuadCaps{300, 900, 1600, 3600};
 inline int quadCap(int tier) { return kQuadCaps[size_t(std::clamp(tier, 0, 3))]; }
-inline int sceneQuadBudget(int tier) { return quadCap(tier) * 7 / 10; }
+inline int sceneQuadBudget(int tier) { return quadCap(tier) * 88 / 100; }
+// Explicit Beta3 split of a scene budget: hero model 45%, player-centred
+// domain layers 35%, particles/fx 20% (remainder to the hero).
+struct BudgetSplit { int hero = 0, domain = 0, particle = 0; };
+inline BudgetSplit budgetSplit(int total) {
+  total = std::max(0, total);
+  BudgetSplit b;
+  b.domain = total * 35 / 100;
+  b.particle = total * 20 / 100;
+  b.hero = total - b.domain - b.particle;
+  return b;
+}
 // Tessellation ladder per tier; scenes pick from this instead of hardcoding.
 inline int segmentsFor(int tier, int low, int mid, int high, int ultra) {
   const std::array<int, 4> v{low, mid, high, ultra};
@@ -364,81 +406,456 @@ struct Builder {
               {alphaA, alphaB, alphaB, alphaA}, emissive, true);
   }
 
-  // Grand piano: body, open lid, keyboard with beat-lit keys, legs, pedals.
-  // Local space: keyboard front faces -Z, lid hinges on +X, Y up. `size` is
-  // the body length; width/depth derive from it. Key count scales by tier.
+
+  // ---- Beta3 primitives -------------------------------------------------
+  // Emit a convex polygon (fan) oriented so its normal points away from
+  // `center` (the solid's interior reference). Lets lathe/extrude/bevel
+  // skip hand-winding; flipWinding is honoured for mirrored bases.
+  void polyOutward(std::vector<Vec> pts, Vec center, Color rgb, float alpha,
+                   bool emissive = false) {
+    if (pts.size() < 3) return;
+    if (pts.size() == 4) {
+      quadOutward(pts[0], pts[1], pts[2], pts[3], center, rgb, alpha,
+                  emissive);
+      return;
+    }
+    Vec centroid{};
+    for (const Vec& v : pts) centroid = centroid + v;
+    centroid = centroid / float(pts.size());
+    const Vec n = cross(pts[1] - pts[0], pts.back() - pts[0]);
+    if (dot(n, centroid - center) < 0.f)
+      std::reverse(pts.begin(), pts.end());
+    if (flipWinding) std::reverse(pts.begin(), pts.end());
+    for (size_t i = 1; i + 1 < pts.size(); ++i)
+      tri(pts[0], pts[i], pts[i + 1], rgb, alpha, emissive);
+  }
+  void quadOutward(Vec a, Vec b, Vec c, Vec d, Vec center, Color rgb,
+                   float alpha, bool emissive = false) {
+    const Vec centroid = (a + b + c + d) * .25f;
+    const bool flip = (dot(cross(b - a, d - a), centroid - center) < 0.f) !=
+                      flipWinding;
+    if (flip) quad(d, c, b, a, rgb, alpha, emissive);
+    else quad(a, b, c, d, rgb, alpha, emissive);
+  }
+  // Vertex-gradient quad: colour+alpha interpolate from edge a-b to edge
+  // d-c across `strips` sub-quads (the pipeline has per-corner alpha but
+  // one RGB, so gradients are strip-subdivided). Double-sided.
+  void gradQuad(Vec a, Vec b, Vec c, Vec d, Color colA, Color colB,
+                float alphaA, float alphaB, int strips = 4,
+                bool emissive = true) {
+    strips = std::clamp(strips, 1, 16);
+    for (int i = 0; i < strips; ++i) {
+      const float u0 = float(i) / float(strips), u1 = float(i + 1) / strips;
+      const Color col = blendColor(colA, colB, (u0 + u1) * .5f);
+      quadAlpha(lerp(a, d, u0), lerp(b, c, u0), lerp(b, c, u1),
+                lerp(a, d, u1), col,
+                {alphaA + (alphaB - alphaA) * u0,
+                 alphaA + (alphaB - alphaA) * u0,
+                 alphaA + (alphaB - alphaA) * u1,
+                 alphaA + (alphaB - alphaA) * u1},
+                emissive, true);
+    }
+  }
+  // Flat disc in the local XZ plane (floor discs, contact shadows).
+  void discFlat(const Transform& t, Vec center, float radius, int segments,
+                Color rgb, float alpha, float rimAlpha = 0.f,
+                bool emissive = true) {
+    segments = std::clamp(segments, 4, 72);
+    const Vec c = t.apply(center);
+    for (int i = 0; i < segments; ++i) {
+      const float a0 = kTau * float(i) / float(segments);
+      const float a1 = kTau * float(i + 1) / float(segments);
+      const Vec p0 = t.apply({center.x + std::cos(a0) * radius, center.y,
+                              center.z + std::sin(a0) * radius});
+      const Vec p1 = t.apply({center.x + std::cos(a1) * radius, center.y,
+                              center.z + std::sin(a1) * radius});
+      quadAlpha(p0, p1, c, c, rgb,
+                {alpha * rimAlpha, alpha * rimAlpha, alpha, alpha}, emissive,
+                true);
+    }
+  }
+  // Soft contact shadow disc grounding a hero model on the domain floor.
+  void contactShadow(const Transform& t, Vec center, float radius,
+                     int segments, float alpha) {
+    discFlat(t, center, radius, segments, Color{.015f, .015f, .035f}, alpha,
+             0.f, true);
+  }
+  // Chamfered box: inset faces + edge bevels + corner facets.
+  void bevelBox(const Transform& t, Vec center, Vec size, float bevel,
+                Color rgb, float alpha, bool emissive = false) {
+    const Vec h{size.x * .5f, size.y * .5f, size.z * .5f};
+    const float b = std::clamp(bevel, 0.f,
+                               .45f * std::min({h.x, h.y, h.z}));
+    if (b <= 1e-4f) { box(t, center, size, rgb, alpha, emissive); return; }
+    const Vec wc = t.apply(center);
+    auto P = [&](float x, float y, float z) {
+      return t.apply({center.x + x, center.y + y, center.z + z});
+    };
+    const float ix = h.x - b, iy = h.y - b, iz = h.z - b;
+    // 6 inset faces.
+    polyOutward({P(h.x,-iy,-iz),P(h.x,iy,-iz),P(h.x,iy,iz),P(h.x,-iy,iz)}, wc, rgb, alpha, emissive);
+    polyOutward({P(-h.x,-iy,-iz),P(-h.x,iy,-iz),P(-h.x,iy,iz),P(-h.x,-iy,iz)}, wc, rgb, alpha, emissive);
+    polyOutward({P(-ix,h.y,-iz),P(ix,h.y,-iz),P(ix,h.y,iz),P(-ix,h.y,iz)}, wc, rgb, alpha, emissive);
+    polyOutward({P(-ix,-h.y,-iz),P(ix,-h.y,-iz),P(ix,-h.y,iz),P(-ix,-h.y,iz)}, wc, rgb, alpha, emissive);
+    polyOutward({P(-ix,-iy,h.z),P(ix,-iy,h.z),P(ix,iy,h.z),P(-ix,iy,h.z)}, wc, rgb, alpha, emissive);
+    polyOutward({P(-ix,-iy,-h.z),P(ix,-iy,-h.z),P(ix,iy,-h.z),P(-ix,iy,-h.z)}, wc, rgb, alpha, emissive);
+    // 12 edge bevels (4 per axis pair).
+    for (float sy : {-1.f, 1.f}) for (float sz : {-1.f, 1.f})
+      polyOutward({P(-ix,sy*h.y,sz*iz),P(ix,sy*h.y,sz*iz),P(ix,sy*iy,sz*h.z),P(-ix,sy*iy,sz*h.z)}, wc, rgb, alpha, emissive);
+    for (float sx : {-1.f, 1.f}) for (float sz : {-1.f, 1.f})
+      polyOutward({P(sx*h.x,-iy,sz*iz),P(sx*h.x,iy,sz*iz),P(sx*ix,iy,sz*h.z),P(sx*ix,-iy,sz*h.z)}, wc, rgb, alpha, emissive);
+    for (float sx : {-1.f, 1.f}) for (float sy : {-1.f, 1.f})
+      polyOutward({P(sx*h.x,sy*iy,-iz),P(sx*h.x,sy*iy,iz),P(sx*ix,sy*h.y,iz),P(sx*ix,sy*h.y,-iz)}, wc, rgb, alpha, emissive);
+    // 8 corner facets.
+    for (float sx : {-1.f, 1.f}) for (float sy : {-1.f, 1.f})
+      for (float sz : {-1.f, 1.f})
+        polyOutward({P(sx*h.x,sy*iy,sz*iz),P(sx*ix,sy*h.y,sz*iz),
+                     P(sx*ix,sy*iy,sz*h.z)}, wc, rgb, alpha, emissive);
+  }
+  // Revolve a (radius, y) profile around the local Y axis (towers, legs,
+  // candelabra, vases, hulls with non-uniform Transform scale). Profile
+  // runs bottom to top; open ends with radius > 0 are capped.
+  void lathe(const Transform& t, Vec center,
+             const std::vector<std::array<float, 2>>& profile, int segments,
+             Color rgb, float alpha, bool emissive = false,
+             const Color* alt = nullptr, bool capped = true) {
+    if (profile.size() < 2) return;
+    segments = std::clamp(segments, 3, 48);
+    auto P = [&](int seg, size_t ring) {
+      const float a = kTau * float(seg) / float(segments);
+      return t.apply({center.x + std::cos(a) * profile[ring][0],
+                      center.y + profile[ring][1],
+                      center.z + std::sin(a) * profile[ring][0]});
+    };
+    for (size_t r = 0; r + 1 < profile.size(); ++r) {
+      const float yMid = center.y + (profile[r][1] + profile[r + 1][1]) * .5f;
+      const Vec axis = t.apply({center.x, yMid, center.z});
+      for (int i = 0; i < segments; ++i) {
+        const Color c = (alt && ((r + size_t(i)) & 1)) ? *alt : rgb;
+        quadOutward(P(i, r), P(i + 1, r), P(i + 1, r + 1), P(i, r + 1), axis,
+                    c, alpha, emissive);
+      }
+    }
+    for (int end = 0; capped && end < 2; ++end) {
+      const size_t ring = end ? profile.size() - 1 : 0;
+      if (profile[ring][0] <= .01f) continue;
+      const Vec axis = t.apply({center.x, center.y + profile[ring][1],
+                                center.z});
+      const Vec inside = t.apply({center.x, center.y + profile[ring][1] +
+                                  (end ? -1.f : 1.f), center.z});
+      for (int i = 0; i < segments; ++i)
+        polyOutward({P(i, ring), P(i + 1, ring), axis}, inside, rgb, alpha,
+                    emissive);
+    }
+  }
+  // Ear-clipping triangulation of a simple 2D polygon (indices out).
+  static std::vector<std::array<int, 3>> earClip(
+      const std::vector<std::array<float, 2>>& poly) {
+    std::vector<std::array<int, 3>> tris;
+    const int n = int(poly.size());
+    if (n < 3) return tris;
+    float area2 = 0;
+    for (int i = 0; i < n; ++i) {
+      const auto& a = poly[size_t(i)];
+      const auto& b = poly[size_t((i + 1) % n)];
+      area2 += a[0] * b[1] - b[0] * a[1];
+    }
+    std::vector<int> idx;
+    for (int i = 0; i < n; ++i) idx.push_back(area2 >= 0 ? i : n - 1 - i);
+    auto cross2 = [&](int a, int b, int c) {
+      const auto& A = poly[size_t(a)]; const auto& B = poly[size_t(b)];
+      const auto& C = poly[size_t(c)];
+      return (B[0]-A[0])*(C[1]-A[1]) - (B[1]-A[1])*(C[0]-A[0]);
+    };
+    auto inTri = [&](int p, int a, int b, int c) {
+      return cross2(a, b, p) >= 0 && cross2(b, c, p) >= 0 &&
+             cross2(c, a, p) >= 0;
+    };
+    int guard = n * n * 4;
+    while (idx.size() > 3 && guard-- > 0) {
+      bool clipped = false;
+      for (size_t i = 0; i < idx.size(); ++i) {
+        const int a = idx[(i + idx.size() - 1) % idx.size()];
+        const int b = idx[i];
+        const int c = idx[(i + 1) % idx.size()];
+        if (cross2(a, b, c) <= 0) continue;  // reflex
+        bool ear = true;
+        for (int p : idx)
+          if (p != a && p != b && p != c && inTri(p, a, b, c)) {
+            ear = false; break;
+          }
+        if (!ear) continue;
+        tris.push_back({a, b, c});
+        idx.erase(idx.begin() + int(i));
+        clipped = true;
+        break;
+      }
+      if (!clipped) break;
+    }
+    if (idx.size() == 3) tris.push_back({idx[0], idx[1], idx[2]});
+    if (tris.empty())  // degenerate fallback: fan
+      for (int i = 1; i + 1 < n; ++i) tris.push_back({0, i, i + 1});
+    return tris;
+  }
+  // Extrude a 2D XY polygon along local Z (horse silhouettes, hearts,
+  // paper planes, shields), centred on `center`.
+  void extrude(const Transform& t, Vec center,
+               const std::vector<std::array<float, 2>>& poly, float depth,
+               Color rgb, float alpha, bool emissive = false) {
+    if (poly.size() < 3) return;
+    const Vec wc = t.apply(center);
+    auto P = [&](size_t i, float z) {
+      return t.apply({center.x + poly[i][0], center.y + poly[i][1],
+                      center.z + z});
+    };
+    const float hz = depth * .5f;
+    for (size_t i = 0; i < poly.size(); ++i) {
+      const size_t j = (i + 1) % poly.size();
+      quadOutward(P(i, -hz), P(j, -hz), P(j, hz), P(i, hz), wc, rgb, alpha,
+                  emissive);
+    }
+    for (const auto& tr : earClip(poly)) {
+      polyOutward({P(size_t(tr[0]), hz), P(size_t(tr[1]), hz),
+                   P(size_t(tr[2]), hz)}, wc, rgb, alpha, emissive);
+      polyOutward({P(size_t(tr[0]), -hz), P(size_t(tr[1]), -hz),
+                   P(size_t(tr[2]), -hz)}, wc, rgb, alpha, emissive);
+    }
+  }
+  // Extrude a 2D XZ polygon (top-view outline) vertically (piano rim,
+  // carpet, stage platforms), centred at height center.y.
+  void extrudeXZ(const Transform& t, Vec center,
+                 const std::vector<std::array<float, 2>>& poly, float height,
+                 Color rgb, float alpha, bool emissive = false) {
+    if (poly.size() < 3) return;
+    const Vec wc = t.apply(center);
+    auto P = [&](size_t i, float y) {
+      return t.apply({center.x + poly[i][0], center.y + y,
+                      center.z + poly[i][1]});
+    };
+    const float hy = height * .5f;
+    for (size_t i = 0; i < poly.size(); ++i) {
+      const size_t j = (i + 1) % poly.size();
+      quadOutward(P(i, -hy), P(j, -hy), P(j, hy), P(i, hy), wc, rgb, alpha,
+                  emissive);
+    }
+    for (const auto& tr : earClip(poly)) {
+      polyOutward({P(size_t(tr[0]), hy), P(size_t(tr[1]), hy),
+                   P(size_t(tr[2]), hy)}, wc, rgb, alpha, emissive);
+      polyOutward({P(size_t(tr[0]), -hy), P(size_t(tr[1]), -hy),
+                   P(size_t(tr[2]), -hy)}, wc, rgb, alpha, emissive);
+    }
+  }
+  // Sphere with a real terminator: per-quad dot(normal, light) blends
+  // dark->lit (moon phase via `phase`, planet day/night, disco facets
+  // when alt is set). Dark side stays faintly visible, never black.
+  void sphereTerminator(const Transform& t, Vec center, float radius,
+                        int segments, int rings, Color lit, Color dark,
+                        float alpha, float phase = 1.f,
+                        const Color* alt = nullptr) {
+    segments = std::clamp(segments, 4, 64);
+    rings = std::clamp(rings, 2, 32);
+    auto P = [&](int seg, int ring) {
+      const float phi = kPi * float(ring) / float(rings);
+      const float th = kTau * float(seg) / float(segments);
+      const float sp = std::sin(phi);
+      return t.apply({center.x + radius * sp * std::cos(th),
+                      center.y + radius * std::cos(phi),
+                      center.z + radius * sp * std::sin(th)});
+    };
+    auto N = [&](int seg, int ring) {  // unit normal at cell centre
+      const float phi = kPi * (float(ring) + .5f) / float(rings);
+      const float th = kTau * (float(seg) + .5f) / float(segments);
+      const float sp = std::sin(phi);
+      return t.applyDir({sp * std::cos(th), std::cos(phi),
+                         sp * std::sin(th)});
+    };
+    for (int r = 0; r < rings; ++r)
+      for (int s = 0; s < segments; ++s) {
+        const float shade = terminatorShade(dot(N(s, r), lightDir), phase);
+        Color base = (alt && ((r + s) & 1)) ? *alt : lit;
+        const Color c = blendColor(dark, base, .12f + .88f * shade);
+        const float a = alpha * (.45f + .55f * shade);
+        if (r == 0)
+          tri(P(s + 1, 1), P(s, 1), P(s, 0), c, a, true);
+        else if (r == rings - 1)
+          tri(P(s + 1, r), P(s, r), P(s, rings), c, a, true);
+        else
+          quad(P(s, r), P(s + 1, r), P(s + 1, r + 1), P(s, r + 1), c, a,
+               true);
+      }
+  }
+  // Silhouette outline: thick polyline through world points (sketch
+  // strokes, rim glow, gate arches, constellation lines).
+  void polyline(const std::vector<Vec>& pts, float width, Color rgb,
+                float alpha, bool closed = false) {
+    if (pts.size() < 2) return;
+    const size_t n = closed ? pts.size() : pts.size() - 1;
+    for (size_t i = 0; i < n; ++i)
+      line(pts[i], pts[(i + 1) % pts.size()], width, rgb, alpha, true);
+  }
+  void outlineBox(const Transform& t, Vec center, Vec size, float width,
+                  Color rgb, float alpha) {
+    const Vec h{size.x * .5f, size.y * .5f, size.z * .5f};
+    auto P = [&](float sx, float sy, float sz) {
+      return t.apply({center.x + sx * h.x, center.y + sy * h.y,
+                      center.z + sz * h.z});
+    };
+    const Vec c[8] = {P(-1,-1,-1),P(1,-1,-1),P(1,1,-1),P(-1,1,-1),
+                      P(-1,-1,1),P(1,-1,1),P(1,1,1),P(-1,1,1)};
+    static constexpr int kEdges[12][2] = {{0,1},{1,2},{2,3},{3,0},{4,5},
+        {5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+    for (const auto& e : kEdges) line(c[e[0]], c[e[1]], width, rgb, alpha);
+  }
+
+  // Grand piano (Beta3): curved-rim body/lid extruded from the top-view
+  // outline, lathe legs, pedal lyre, candelabra, gold rim outline.
+  // Local space: keyboard front faces -Z, lid hinges on +X, Y up. `size`
+  // is the body length. White keys by tier: 18/26/36/52.
   void piano(const Transform& t, float size, Color body, Color trim,
              float alpha, int tier, float lidOpen /*0..1*/, float keyGlow) {
     const float w = size * 0.62f, d = size, h = size * 0.16f;
     const float legH = size * 0.42f;
     const float bodyY = legH + h * .5f;
-    box(t, {0, bodyY, 0}, {w, h, d}, body, alpha);
-    box(t, {0, bodyY + h * .55f, d * .06f}, {w * .94f, h * .18f, d * .9f},
-        trim, alpha);  // soundboard rim
-    // Lid: thin slab hinged along the +X edge, lifted by lidOpen.
-    {
-      Transform lid = t.translated({w * .5f, bodyY + h * .62f, d * .04f});
-      lid.roll = -lidOpen * 0.85f;
-      box(lid, {-w * .47f, 0, 0}, {w * .94f, h * .12f, d * .88f}, body, alpha);
-    }
-    // Keyboard shelf + keys at the -Z front.
+    const Color gold = gradientColor(goldMaterial(), .75f);
+    // Top-view outline (x, z): straight keyboard front, curved bentside
+    // sweeping into the tail. `xoff`/`shrink` derive lid/soundboard.
+    auto outline = [&](float xoff, float shrink) {
+      std::vector<std::array<float, 2>> pts;
+      auto add = [&](float x, float z) {
+        pts.push_back({xoff + x * shrink, z * shrink});
+      };
+      add(-w * .5f, -d * .5f);
+      add(w * .5f, -d * .5f);
+      add(w * .5f, -d * .08f);
+      for (int i = 1; i <= 5; ++i) {  // quadratic bentside curve
+        const float u = float(i) / 5.f;
+        const float x = (1-u)*(1-u)*w*.5f + 2*(1-u)*u*w*.52f + u*u*(-w*.08f);
+        const float z = (1-u)*(1-u)*(-d*.08f) + 2*(1-u)*u*(d*.38f) +
+                        u*u*(d*.5f);
+        add(x, z);
+      }
+      add(-w * .5f, d * .30f);
+      return pts;
+    };
+    extrudeXZ(t, {0, bodyY, 0}, outline(0, 1.f), h, body, alpha);
+    // Keyboard shelf + keys at the -Z front (before lid/legs so the
+    // keyboard is never starved at low tier).
     const float keyY = bodyY - h * .1f, keyZ = -d * .5f - size * .07f;
     box(t, {0, keyY - h * .18f, keyZ}, {w * .92f, h * .3f, size * .16f}, body,
         alpha);
-    const int whites = segmentsFor(tier, 7, 10, 14, 18);
+    const int whites = segmentsFor(tier, 18, 26, 36, 52);
     const float kw = w * .86f / float(whites);
+    auto keyPanels = [&](float x, float y, float z, float keyW, float keyH,
+                         float keyD, Color col) {
+      const float x0 = x - keyW * .5f, x1 = x + keyW * .5f;
+      const float zf = z - keyD * .5f, zb = z + keyD * .5f;
+      quad(t.apply({x0, y + keyH * .5f, zb}), t.apply({x1, y + keyH * .5f, zb}),
+           t.apply({x1, y + keyH * .5f, zf}), t.apply({x0, y + keyH * .5f, zf}),
+           col, alpha, true, true);  // top
+      quad(t.apply({x1, y - keyH * .5f, zf}), t.apply({x0, y - keyH * .5f, zf}),
+           t.apply({x0, y + keyH * .5f, zf}), t.apply({x1, y + keyH * .5f, zf}),
+           scaleColor(col, .82f), alpha, true, true);  // front
+    };
     for (int i = 0; i < whites; ++i) {
       const float x = -w * .43f + kw * (float(i) + .5f);
       const float glow = keyGlow * (0.35f + 0.65f * hash01(uint32_t(i * 37 + 11)));
       const Color key = blendColor(Color{0.96f, 0.95f, 0.92f}, trim,
                                    std::clamp(glow, 0.f, 1.f));
-      box(t, {x, keyY, keyZ}, {kw * .88f, h * .16f, size * .13f}, key, alpha,
-          glow > 0.05f);
-      // Black key between whites, skipping the E-F / B-C gaps (pattern of 7).
-      const int step = i % 7;
+      keyPanels(x, keyY, keyZ, kw * .88f, h * .16f, size * .13f, key);
+      const int step = i % 7;  // black keys, skipping E-F / B-C gaps
       if (i + 1 < whites && step != 2 && step != 6)
-        box(t, {x + kw * .5f, keyY + h * .16f, keyZ - size * .025f},
-            {kw * .5f, h * .2f, size * .08f}, Color{0.05f, 0.05f, 0.07f},
-            alpha);
+        keyPanels(x + kw * .5f, keyY + h * .16f, keyZ - size * .025f,
+                  kw * .5f, h * .2f, size * .08f, Color{0.05f, 0.05f, 0.07f});
     }
-    // Beta2 luxury: second (upper) key layer set back + raised, gold
-    // fallboard strip and lid prop stick. Cheap boxes, tier-gated count.
+    // Gold fallboard strip + sheet-music gradient panel.
+    box(t, {0, keyY + h * .52f, keyZ + size * .10f},
+        {w * .88f, h * .10f, size * .02f}, gold, alpha, true);
     {
-      const int upper = segmentsFor(tier, 5, 8, 11, 14);
-      const float uw = w * .80f / float(upper);
-      for (int i = 0; i < upper; ++i) {
-        const float x = -w * .40f + uw * (float(i) + .5f);
-        const float glow =
-            keyGlow * (0.3f + 0.7f * hash01(uint32_t(i * 53 + 7)));
-        box(t, {x, keyY + h * .34f, keyZ + size * .055f},
-            {uw * .82f, h * .13f, size * .085f},
-            blendColor(Color{0.90f, 0.88f, 0.82f}, trim,
-                       std::clamp(glow, 0.f, 1.f)),
-            alpha, glow > 0.05f);
-      }
-      const Color gold{1.f, .78f, .30f};
-      box(t, {0, keyY + h * .52f, keyZ + size * .10f},
-          {w * .88f, h * .10f, size * .02f}, gold, alpha, true);
-      // Lid prop stick from soundboard to raised lid.
+      const Transform desk = t.translated({0, bodyY + h * .95f, -d * .34f});
+      const Vec a = desk.apply({-w*.26f, -size*.10f, 0});
+      const Vec b = desk.apply({w*.26f, -size*.10f, 0});
+      const Vec cc = desk.apply({w*.26f, size*.10f, 0});
+      const Vec dd = desk.apply({-w*.26f, size*.10f, 0});
+      gradQuad(a, b, cc, dd, trim, Color{.97f,.95f,.90f}, alpha * .55f,
+               alpha * .95f, 3, true);
+      if (tier >= 2)
+        outlineBox(desk, {0, 0, 0}, {w * .54f, size * .22f, h * .06f},
+                   size * .012f, gold, alpha * .8f);
+    }
+    // Lid: same curved outline, hinged along the +X edge, gold rim line.
+    {
+      Transform lid = t.translated({w * .5f, bodyY + h * .62f, 0});
+      lid.roll = -lidOpen * 0.85f;
+      extrudeXZ(lid, {0, 0, 0}, outline(-w * .5f, .99f), h * .12f, body,
+                alpha);
+      std::vector<Vec> rim;
+      for (const auto& pt : outline(-w * .5f, .99f))
+        rim.push_back(lid.apply({pt[0], h * .08f, pt[1]}));
+      if (tier >= 1) polyline(rim, size * .014f, gold, alpha * .85f, true);
+      // Prop stick from soundboard to raised lid.
       Transform prop = t.translated({w * .18f, bodyY + h * .6f, d * .05f});
       prop.roll = -lidOpen * .55f;
       box(prop, {0, size * .16f, 0}, {size * .025f, size * .34f, size * .025f},
           gold, alpha, true);
     }
-    // Music desk + three legs + pedal lyre.
-    box(t, {0, bodyY + h * .9f, -d * .34f}, {w * .5f, size * .2f, h * .1f},
-        trim, alpha);
+    // Soundboard + strings under the open lid.
+    if (tier >= 1)
+      extrudeXZ(t, {0, bodyY + h * .56f, d * .03f}, outline(0, .92f),
+                h * .14f, blendColor(trim, gold, .35f), alpha);
+    if (tier >= 1) {
+      const int strings = segmentsFor(tier, 0, 6, 9, 13);
+      for (int i = 0; i < strings; ++i) {
+        const float x = -w * .34f + w * .68f * float(i) /
+                                       float(std::max(1, strings - 1));
+        line(t.apply({x, bodyY + h * .66f, -d * .30f}),
+             t.apply({x * .55f, bodyY + h * .66f, d * .36f}),
+             size * .008f, gold, alpha * (.45f + .4f * keyGlow), true);
+      }
+    }
+    // Lathe-turned legs (tapered profile with a collar).
+    const int legSeg = segmentsFor(tier, 5, 6, 8, 10);
+    const float lr = size * .045f;
+    const std::vector<std::array<float, 2>> legProfile =
+        tier == 0 ? std::vector<std::array<float, 2>>{
+                        {lr * 1.1f, 0}, {lr * .65f, legH * .5f},
+                        {lr * 1.05f, legH}}
+                  : std::vector<std::array<float, 2>>{
+                        {lr * 1.15f, 0}, {lr * .62f, legH * .18f},
+                        {lr * .95f, legH * .45f}, {lr * .60f, legH * .80f},
+                        {lr * 1.05f, legH}};
     const float lx = w * .4f, lz = d * .4f;
-    for (Vec leg : {Vec{-lx, legH * .5f, -lz}, Vec{lx, legH * .5f, -lz},
-                    Vec{lx * .7f, legH * .5f, lz}})
-      box(t, leg, {size * .07f, legH, size * .07f}, body, alpha);
-    box(t, {0, legH * .32f, -d * .18f}, {size * .16f, legH * .6f, size * .05f},
-        trim, alpha);
-    // Three brass pedals on the lyre base.
+    for (Vec leg : {Vec{-lx, 0, -lz}, Vec{lx, 0, -lz}, Vec{lx * .7f, 0, lz}})
+      lathe(t, leg, legProfile, legSeg, body, alpha);
+    // Pedal lyre: twin lathe posts, base, three brass pedals.
+    for (float sx : {-1.f, 1.f}) if (tier >= 1)
+      lathe(t, {sx * size * .055f, legH * .08f, -d * .18f},
+            {{lr * .7f, 0}, {lr * .45f, legH * .30f}, {lr * .7f, legH * .55f}},
+            legSeg, trim, alpha);
+    box(t, {0, legH * .10f, -d * .20f},
+        {size * .17f, legH * .10f, size * .10f}, body, alpha);
     for (int i = -1; i <= 1; ++i)
-      box(t, {float(i) * size * .055f, legH * .10f, -d * .22f},
-          {size * .035f, size * .02f, size * .09f},
-          Color{1.f, .78f, .30f}, alpha, true);
+      box(t, {float(i) * size * .055f, legH * .10f, -d * .27f},
+          {size * .035f, size * .02f, size * .09f}, gold, alpha, true);
+    // Candelabra on the tail: lathe stem, three arms, flame tips.
+    if (tier >= 1) {
+      const Vec base{-w * .30f, bodyY + h * .62f, d * .30f};
+      lathe(t, base, {{lr * 1.2f, 0}, {lr * .5f, size * .10f},
+                      {lr * .8f, size * .16f}, {lr * .45f, size * .24f}},
+            legSeg, gold, alpha, true);
+      for (int i = -1; i <= 1; ++i) {
+        const Vec tip{base.x + float(i) * size * .11f,
+                      base.y + size * (.30f - std::abs(float(i)) * .045f),
+                      base.z};
+        line(t.apply({base.x, base.y + size * .20f, base.z}),
+             t.apply(tip), size * .012f, gold, alpha, true);
+        box(t, {tip.x, tip.y + size * .035f, tip.z},
+            {size * .028f, size * .07f, size * .028f},
+            Color{1.f, .85f, .45f}, alpha, true);
+      }
+    }
+    if (tier >= 1)
+      contactShadow(t, {0, .03f, 0}, w * .78f, segmentsFor(tier, 10, 14, 18, 24),
+                    alpha * .38f);
   }
 
   static float hash01(uint32_t x) {

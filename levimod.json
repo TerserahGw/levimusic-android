@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-Beta2-arm64-v8a.levipack": "Beta2 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-Beta3-arm64-v8a.levipack": "Beta3 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Beta2: Special Environment refined — scene anchor fix so dedicated low-poly scenes stay correctly placed relative to the player, lyric protection so scene geometry and particles never cover or fight the floating lyrics, luxury scene pass with richer materials, lighting accents and set dressing across the 30 catalog environments, clearer intro/chorus staging (calm intro build, fuller chorus peak, gentle outro settle), and expanded per-environment settings in Cosmetic Studio. Builds on Beta1's 30 fixed-song Special Environments with force-suppression and restore of other environments. See docs/1.9.9-BETA2.md (and docs/1.9.9-BETA1.md for the catalog)."
+  "changelog": "1.9.9 Beta3 \"Domain\": Special Environment becomes a domain centred on the player — themed floor, perimeter ring, sky dome and volume dressing in every direction, with a motif gate, a beat-driven perimeter wave and reactive footstep marks on the domain floor. Model pass: bevelled hero edges, lathed turned profiles, extruded motif shapes, planet terminator shading and piano keyboards up to 52 white keys. Scene quad budget rises to 88% of the ambient cap (264/792/1408/3168 by tier), split hero 45% / domain 35% / particle 20%. New globals: domain on/off, domain radius (50-200), hero distance (50-150), perimeter wave and footsteps. Lyric protection is unchanged and applies to domain geometry exactly as to the hero set. Builds on Beta2's world-locked anchor, lyric protection and luxury scenes and Beta1's 30 fixed-song Special Environments with force-suppression and restore of other environments. See docs/1.9.9-BETA3.md (docs/1.9.9-BETA2.md and docs/1.9.9-BETA1.md for the earlier betas and catalog)."
 }

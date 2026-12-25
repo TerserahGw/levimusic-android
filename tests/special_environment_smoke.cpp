@@ -1,8 +1,10 @@
-// Aurelis Lyra 1.9.9 Beta2 Special Environment smoke test (standalone).
+// Aurelis Lyra 1.9.9 Beta3 "Domain" Special Environment smoke (standalone).
 // Beta2: world-locked/follow/orbit anchor, lyric+instrument protection,
-// alpha cap, per-quality budget for all 30 scenes, Phase2 staging
-// (intro/verse/chorus/bridge/outro), chorus moment, special-to-special
-// transition glide, and the 9 global settings' render effect.
+// alpha cap, Phase2 staging (intro/verse/chorus/bridge/outro), chorus
+// moment, special-to-special transition glide, 9 global settings.
+// Beta3: player-centred domain (floor/perimeter/sky/volume, gate/wave/
+// footsteps), model pass, 88% budget split hero 45/domain 35/particle 20
+// (264/792/1408/3168), and the 5 domain globals' render effect.
 // Build: g++ -std=c++20 -Wall -Wextra -Werror -O2
 //   //   tests/special_environment_smoke.cpp -o /tmp/special_environment_smoke
 #include "../src/SpecialScenes.hpp"
@@ -48,8 +50,10 @@ static int emittedQuads(int index, int tier, Variant variant = Variant::Normal,
       });
   assert(r.emitted == count);
   assert(r.emitted <= r.budget);
-  assert(r.budget == lp::sceneQuadBudget(tier));  // 70% of ambient cap
-  assert(r.budget == lp::quadCap(tier) * 7 / 10);
+  assert(r.budget == lp::sceneQuadBudget(tier));  // 88% of ambient cap
+  assert(r.budget == lp::quadCap(tier) * 88 / 100);
+  static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
+  assert(r.budget == kBeta3Budgets[tier]);
   if (maxDist) *maxDist = far;
   return count;
 }
@@ -368,6 +372,22 @@ int main() {
     assert(g.anchorMode == 0 && g.followDistance == 18 && g.festivity == 100 &&
            g.glowLuxury == 100 && g.intro == 1 && g.chorusMoment == 1 &&
            g.floorReflection == 1 && g.coverColor == 1 && g.animSpeed == 100);
+    // Beta3 domain globals: defaults + clamping (appended fields).
+    assert(g.domain == 1 && g.domainRadius == 100 && g.heroDistance == 100 &&
+           g.perimeterWave == 1 && g.footsteps == 1);
+    GlobalSettings dg;
+    dg.domain = 7; dg.domainRadius = 999; dg.heroDistance = 999;
+    dg.perimeterWave = 3; dg.footsteps = 0;
+    const GlobalSettings dhi = clampGlobal(dg);
+    assert(dhi.domain == 1 && dhi.domainRadius == 200 &&
+           dhi.heroDistance == 150 && dhi.perimeterWave == 1 &&
+           dhi.footsteps == 0);
+    dg.domain = 0; dg.domainRadius = 0; dg.heroDistance = 0;
+    dg.perimeterWave = 0; dg.footsteps = 5;
+    const GlobalSettings dlo = clampGlobal(dg);
+    assert(dlo.domain == 0 && dlo.domainRadius == 50 &&
+           dlo.heroDistance == 50 && dlo.perimeterWave == 0 &&
+           dlo.footsteps == 1);
     const GlobalSettings hi = clampGlobal({9, 999, 999, 999, 7, -3, 2, 5, 999});
     assert(hi.anchorMode == 2 && hi.followDistance == 48 &&
            hi.festivity == 200 && hi.glowLuxury == 200 && hi.intro == 1 &&
@@ -579,6 +599,101 @@ int main() {
     const double slow = render(8, 3, g, opera).second;
     g.animSpeed = 200;
     assert(std::abs(render(8, 3, g, opera).second - slow) > 0.5);
+  }
+
+
+  // ---- Beta3: Domain centred on the player --------------------------------
+  {
+    auto renderDomain = [](int index, int tier, GlobalSettings g,
+                           Variant variant = Variant::Normal,
+                           float progress = 0.5f, float energy = 0.9f) {
+      SceneParams p;
+      p.index = index; p.tier = tier; p.time = 3.7f; p.beat = 0.8f;
+      p.energy = energy; p.progress = progress;
+      p.settings = defaultSettings(index); p.global = g;
+      p.eye = {10, 65.6f, -5};       // camera at the player
+      p.anchor = {10, 64, -5};       // player origin (domain centre)
+      p.forward = {0, 0, 1};
+      p.variant = variant;
+      const SceneReport r = renderScene(
+          p, [](const std::array<Vec, 4>& pts, Color,
+                const std::array<float, 4>& alpha) {
+            for (const Vec& v : pts)
+              assert(std::isfinite(v.x) && std::isfinite(v.y) &&
+                     std::isfinite(v.z));
+            for (float a : alpha) assert(a >= 0.f && a <= 1.f);
+          });
+      assert(r.emitted <= r.budget);
+      static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
+  assert(r.budget == kBeta3Budgets[tier]);  // 88% cap
+      // Split hero 45% / domain 35% / particle 20% of the scene budget.
+      assert(r.heroQuads >= 0 && r.domainQuads >= 0 && r.particleQuads >= 0);
+      assert(r.heroQuads + r.domainQuads + r.particleQuads <= r.budget);
+      if (g.domain) {
+        assert(r.heroQuads <= r.budget * 45 / 100 + 2);
+        assert(r.domainQuads <= r.budget * 35 / 100 + 2);
+        assert(r.particleQuads <= r.budget * 20 / 100 + 2);
+      }
+      return r;
+    };
+    const GlobalSettings on;  // domain on, radius/hero 100, wave+steps on
+    // Centre == player origin (within follow tolerance), every tier/scene
+    // sample; radius meets the per-tier scaled target and grows with tier.
+    const float tierFloor[4] = {5.f, 7.f, 9.f, 12.f};
+    for (int i : {0, 8, 18, 24, 29}) {
+      float prevRadius = 0;
+      for (int tier = 0; tier < 4; ++tier) {
+        const SceneReport r = renderDomain(i, tier, on);
+        const float dx = r.domainCenter.x - 10.f;
+        const float dz = r.domainCenter.z - (-5.f);
+        assert(std::sqrt(dx * dx + dz * dz) <= 1.f);   // centred on player
+        assert(std::abs(r.domainCenter.y - 64.f) <= 2.f);
+        assert(r.domainRadius >= tierFloor[tier]);     // scaled target
+        assert(r.domainRadius >= prevRadius - 0.01f);  // never shrinks w/ tier
+        assert(r.domainQuads > 0 && r.heroQuads > 0);  // domain really drawn
+        prevRadius = r.domainRadius;
+      }
+    }
+    // Radius setting scales the domain; hero distance moves the hero set.
+    GlobalSettings g = on; g.domainRadius = 50;
+    const float smallR = renderDomain(8, 2, g).domainRadius;
+    g.domainRadius = 200;
+    const float bigR = renderDomain(8, 2, g).domainRadius;
+    assert(bigR > smallR * 1.5f);
+    g = on; g.heroDistance = 50;
+    const float nearHero = renderDomain(8, 2, g).playerDistance;
+    g.heroDistance = 150;
+    assert(renderDomain(8, 2, g).playerDistance > nearHero);
+    // Phase grow/shrink: chorus domain is wider than intro domain.
+    const float introR = renderDomain(8, 2, on, Variant::Normal, 0.02f, 0.2f)
+                             .domainRadius;
+    const float chorusR = renderDomain(8, 2, on, Variant::Normal, 0.5f, 0.9f)
+                              .domainRadius;
+    assert(chorusR > introR);
+    // Compact cave domain fits: smaller than normal, still present.
+    const SceneReport cave = renderDomain(8, 2, on, Variant::Cave);
+    assert(cave.domainQuads > 0);
+    assert(cave.domainRadius < renderDomain(8, 2, on).domainRadius);
+    assert(cave.domainRadius <= 12.f);
+    // Domain off = no domain quads (Beta2 hero-only scene), hero remains.
+    g = on; g.domain = 0;
+    const SceneReport off = renderDomain(8, 2, g);
+    assert(off.domainQuads == 0 && off.heroQuads > 0 && off.emitted > 0);
+    // Lyric-protection invariant: domain on/off never changes the gains.
+    using namespace lyra_ambient;
+    assert(renderDomain(8, 2, on).sceneAlpha == off.sceneAlpha);
+    assert(std::abs(specialLyricClearance(0.f, 1.f) - 0.18f) < 1e-6f);
+    assert(std::abs(specialCenterDim(0.f, 0.f) - 0.22f) < 1e-6f);
+    assert(std::abs(specialNearPlaneFade(0.f, 2.8f, 1.f) - 0.15f) < 1e-6f);
+    // All 30 scenes x tiers respect the split with domain maxed.
+    GlobalSettings maxed = on;
+    maxed.domainRadius = 200; maxed.heroDistance = 150;
+    maxed.festivity = 200; maxed.glowLuxury = 200;
+    for (int i = 0; i < kCount; ++i)
+      for (int tier = 0; tier < 4; ++tier) {
+        const SceneReport r = renderDomain(i, tier, maxed);
+        assert(r.emitted >= 18 && r.domainQuads > 0);
+      }
   }
 
   std::printf("special_environment_smoke: ALL PASS "

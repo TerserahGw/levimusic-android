@@ -211,9 +211,9 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 422  # 413 + 9 Beta2 special globals (sp{i}* internal, not rows)
+assert len(ordinary) == 427  # 413 + 9 Beta2 + 5 Beta3 domain globals (sp{i}* internal, not rows)
 assert len(dict(ordinary)) == len(ordinary)
-assert {"specialAnchorMode","specialFollowDistance","specialFestivity","specialGlowLuxury","specialIntro","specialChorusMoment","specialFloorReflection","specialCoverColor","specialAnimSpeed"}.issubset(dict(ordinary))
+assert {"specialAnchorMode","specialFollowDistance","specialFestivity","specialGlowLuxury","specialIntro","specialChorusMoment","specialFloorReflection","specialCoverColor","specialAnimSpeed","specialDomain","specialDomainRadius","specialHeroDistance","specialPerimeterWave","specialFootsteps"}.issubset(dict(ordinary))
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
 registered = {k:(int(lo),int(hi),t) for k,p,lo,hi,t in re.findall(r'\{"([^"]+)","[^"]+",(\d+),(-?\d+),(-?\d+),(true|false)\}',source)}
 for k,v in ordinary:
@@ -224,7 +224,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 422 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 427 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}
@@ -260,4 +260,4 @@ assert '{"specialEnvEnabled","Special Environment (30 song scenes)",17,0,1,true}
 assert 'if(k=="specialEnvEnabled")' in source and 'if(k=="specialEnvPreview")' in source
 assert 'parseSpecialKey(k,spField)' in source and 'specialKeyName(e,f)' in source
 assert 'allSettings.set(\'specialEnvEnabled\'' in ui or "specialEnvEnabled" in ui
-print("Special Environment: 212 internal keys, launcher registry unchanged at 108")
+print("Special Environment: 226 internal keys, launcher registry unchanged at 108")

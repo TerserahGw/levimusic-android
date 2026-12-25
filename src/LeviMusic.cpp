@@ -2230,6 +2230,11 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"specialFloorReflection","Special floor reflection",17,0,1,true},
     {"specialCoverColor","Special cover color",17,0,1,true},
     {"specialAnimSpeed","Special anim speed (%)",17,25,200,false},
+    {"specialDomain","Special domain",17,0,1,true},
+    {"specialDomainRadius","Special domain radius (%)",17,50,200,false},
+    {"specialHeroDistance","Special hero distance (%)",17,50,150,false},
+    {"specialPerimeterWave","Special perimeter wave",17,0,1,true},
+    {"specialFootsteps","Special footsteps",17,0,1,true},
     {"ambientStyle","Atmosphere style",17,0,10,false},
     {"ambientComposition","Environment preset",17,0,14,false},
     {"ambientAutoTheme","Environment auto-theme (cave/water)",17,0,1,true},
@@ -3752,6 +3757,7 @@ public:
         }
         std::string offlineStatus,offlineActiveId,offlineQueuedIds,offlineQueueJson,catalogSource,catalogTitle,catalogSubtitle,catalogArt,catalogError,catalogQuery,hintQuery,hintJson;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;offlineActiveId=offlineActiveId_;offlineQueuedIds=offlineQueuedIds_;offlineQueueJson=offlineQueueJson_;catalogSource=catalogSource_;catalogTitle=catalogTitle_;catalogSubtitle=catalogSubtitle_;catalogArt=catalogArt_;catalogError=catalogError_;catalogQuery=catalogQuery_;hintQuery=hintQuery_;hintJson=hintJson_;}
         auto boolean=[](bool v){return v?"true":"false";};
+        auto diagFloat=[](float v){char buf[32];std::snprintf(buf,sizeof(buf),"%.1f",double(std::isfinite(v)?v:0.f));return std::string(buf);};
         auto list=[](const std::vector<Track>& tracks){
             std::string out="[";
             for(size_t i=0;i<std::min<size_t>(tracks.size(),5000);++i){
@@ -3784,6 +3790,15 @@ public:
                  ",\"preview\":"+boolean(sp.preview)+",\"master\":"+boolean(sp.master)+
                  ",\"index\":"+std::to_string(sp.index)+",\"phase\":"+std::to_string(sp.phase)+
                  ",\"quads\":"+std::to_string(sp.quads)+
+                 ",\"anchorMode\":"+std::to_string(lm_world3d::specialAnchorMode.load())+
+                 ",\"anchorDistance\":"+std::to_string(sp.anchorDist)+
+                 ",\"chorus\":"+std::to_string(sp.chorusPct)+
+                 ",\"material\":"+jsonQuoted(sp.material)+
+                 ",\"domainCenter\":["+diagFloat(sp.domainX)+","+diagFloat(sp.domainY)+","+diagFloat(sp.domainZ)+"]"+
+                 ",\"domainRadius\":"+diagFloat(sp.domainRadius)+
+                 ",\"heroQuads\":"+std::to_string(sp.heroQuads)+
+                 ",\"domainQuads\":"+std::to_string(sp.domainQuads)+
+                 ",\"particleQuads\":"+std::to_string(sp.particleQuads)+
                  ",\"toastSeq\":"+std::to_string(toastSeq)+
                  ",\"toastTitle\":"+jsonQuoted(toastTitle)+",\"toastSub\":"+jsonQuoted(toastSub)+"}";}
         if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load())+",\"quadsPerFrame\":"+std::to_string(lyra_newenv::diagQuadsPerFrame.load())+",\"renderCacheHits\":"+std::to_string(lyra_newenv::diagCacheHitsPerFrame.load())+",\"renderCacheMisses\":"+std::to_string(lyra_newenv::diagCacheMissesPerFrame.load())+",\"renderCulled\":"+std::to_string(lyra_newenv::diagCulledPerFrame.load());
@@ -7340,6 +7355,11 @@ private:
         if(k=="specialFloorReflection")return lm_world3d::specialFloorReflection.load();
         if(k=="specialCoverColor")return lm_world3d::specialCoverColor.load();
         if(k=="specialAnimSpeed")return lm_world3d::specialAnimSpeed.load();
+        if(k=="specialDomain")return lm_world3d::specialDomain.load();
+        if(k=="specialDomainRadius")return lm_world3d::specialDomainRadius.load();
+        if(k=="specialHeroDistance")return lm_world3d::specialHeroDistance.load();
+        if(k=="specialPerimeterWave")return lm_world3d::specialPerimeterWave.load();
+        if(k=="specialFootsteps")return lm_world3d::specialFootsteps.load();
         if(k=="specialEnvPreview"){const auto snap=lm_world3d::specialSnapshot();return snap.preview?snap.index+1:0;}
         {int spField=0;const int spEnv=parseSpecialKey(k,spField);if(spEnv>=0)return lm_world3d::specialGetSetting(spEnv,spField);}
         if(k=="ambientAutoTheme")return ambientAutoTheme_.load();

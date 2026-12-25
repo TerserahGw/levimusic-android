@@ -83,7 +83,7 @@ inline constexpr const char* cameraProfile[][2]={
     {"cineTrackAmbient","65"},
     {"cineTrackStyle","0"}
 };
-// 1.9.9 Beta2 Special Environment global settings (internal contract).
+// 1.9.9 Beta2/Beta3 Special Environment global settings (internal contract).
 // Numeric values (toggles are 1/0) so the settings router, backup and
 // reset all share one representation. seedSpecialGlobals() is load-time
 // try_emplace: existing installs gain the defaults, stored values win.
@@ -96,7 +96,12 @@ inline constexpr const char* specialGlobalProfile[][2]={
     {"specialChorusMoment","1"},
     {"specialFloorReflection","1"},
     {"specialCoverColor","1"},
-    {"specialAnimSpeed","100"}
+    {"specialAnimSpeed","100"},
+    {"specialDomain","1"},
+    {"specialDomainRadius","100"},
+    {"specialHeroDistance","100"},
+    {"specialPerimeterWave","1"},
+    {"specialFootsteps","1"}
 };
 inline void seedSpecialGlobals(std::map<std::string,std::string>& settings){
     for(const auto& row:specialGlobalProfile)settings.try_emplace(row[0],row[1]);
@@ -333,6 +338,11 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"specialFloorReflection","1"},
         {"specialCoverColor","1"},
         {"specialAnimSpeed","100"},
+        {"specialDomain","1"},
+        {"specialDomainRadius","100"},
+        {"specialHeroDistance","100"},
+        {"specialPerimeterWave","1"},
+        {"specialFootsteps","1"},
     };
     for(const auto& row:profile)settings.emplace(row[0],row[1]);
 }

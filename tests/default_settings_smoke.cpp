@@ -2,7 +2,7 @@
 #include <cassert>
 int main(){
  std::map<std::string,std::string> fresh;lm_defaults::seedFresh(fresh);
- assert(fresh.size()==208&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
+ assert(fresh.size()==213&&fresh.at("lyricGlobalScale")=="135"&&fresh.at("lyricTrackingMode")=="4"&&fresh.at("hudLyricSize")=="68"&&fresh.at("lyricFlightStabilizer")=="100");
  assert(fresh.at("holoEnabled")=="false"&&fresh.at("holoStyle")=="1"&&fresh.at("holoIntro")=="true");
  assert(fresh.at("holoCinematicMode")=="0"&&fresh.at("holoResolution")=="0"&&fresh.at("lyricExpressiveStyle")=="0"&&fresh.at("lyricExpressiveReactive")=="true");
  assert(fresh.at("hudKaraokeStyle")=="3"&&fresh.at("ambientEnvironment")=="true"&&fresh.at("ambientAuroraRadius")=="175"&&fresh.at("ambientFlightAura")=="false"&&fresh.at("ambientGroundOffset")=="-16"&&fresh.at("ambientGroundStyle")=="3");
@@ -51,11 +51,11 @@ int main(){
  std::map<std::string,std::string> envExisting{{"ambientAuroraEnabled","false"},{"ambientNebula","false"}};lm_defaults::seedFresh(envExisting);assert(envExisting.size()==2&&envExisting.at("ambientAuroraEnabled")=="false"&&envExisting.at("ambientNebula")=="false");
  std::map<std::string,std::string> camera{{"cineSpeed","123"},{"cineEnabled","true"},{"hudLyricSize","99"}};
  lm_defaults::seedCamera(camera);
- assert(camera.size()==83&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
+ assert(camera.size()==88&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
  std::map<std::string,std::string> defaults;lm_defaults::seedCamera(defaults);
  // Beta13: untouched/fresh gets Cinematic AFK ON (Beta8 intent); the
  // reset profile row stays "false" so a camera-page reset disarms.
- assert(defaults.size()==82&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
+ assert(defaults.size()==87&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
  assert(std::string(lm_defaults::cameraProfile[0][0])=="cineEnabled"&&std::string(lm_defaults::cameraProfile[0][1])=="false");
  // Existing user who never touched cinematic settings: key absent from
  // persisted settings, so the load default turns it on.
@@ -65,9 +65,11 @@ int main(){
  // Explicit saved off is respected, never overwritten by seeding.
  std::map<std::string,std::string> explicitOff{{"cineEnabled","false"}};
  lm_defaults::seedCamera(explicitOff);
- assert(explicitOff.at("cineEnabled")=="false"&&explicitOff.size()==82);
+ assert(explicitOff.at("cineEnabled")=="false"&&explicitOff.size()==87);
  // Explicit saved on likewise preserved (also covered by camera above).
- // 1.9.9 Beta2 globals: seeded fresh + on existing installs, stored wins.
+ // 1.9.9 Beta2/Beta3 globals: seeded fresh + existing installs, stored wins.
+ assert(fresh.at("specialDomain")=="1"&&fresh.at("specialDomainRadius")=="100"&&fresh.at("specialHeroDistance")=="100"&&fresh.at("specialPerimeterWave")=="1"&&fresh.at("specialFootsteps")=="1");
+ assert(defaults.at("specialDomain")=="1"&&defaults.at("specialDomainRadius")=="100"&&defaults.at("specialFootsteps")=="1");
  assert(fresh.at("specialAnchorMode")=="0"&&fresh.at("specialFollowDistance")=="18"&&fresh.at("specialFestivity")=="100"&&fresh.at("specialGlowLuxury")=="100"&&fresh.at("specialIntro")=="1"&&fresh.at("specialChorusMoment")=="1"&&fresh.at("specialFloorReflection")=="1"&&fresh.at("specialCoverColor")=="1"&&fresh.at("specialAnimSpeed")=="100");
  assert(defaults.at("specialAnchorMode")=="0"&&defaults.at("specialAnimSpeed")=="100");
  std::map<std::string,std::string> storedGlobal{{"specialAnchorMode","2"},{"specialIntro","0"}};

@@ -1,4 +1,4 @@
-// Aurelis Lyra 1.9.9 Beta2 — Special Environment WebUI smoke.
+// Aurelis Lyra 1.9.9 Beta3 "Domain" — Special Environment WebUI smoke.
 // Keys contract (native must register the same):
 //   specialEnvEnabled  bool, default true (master toggle)
 //   specialEnvPreview  int via command('setting'): 0=stop, 1..30=preview index+1
@@ -8,6 +8,9 @@
 //     specialIntro/specialChorusMoment/specialFloorReflection/
 //     specialCoverColor bool true (stored native as 1),
 //     specialAnimSpeed 100 [25,200]
+//   Beta3 domain globals: specialDomain bool true (stored native as 1),
+//     specialDomainRadius 100 [50,200], specialHeroDistance 100 [50,150],
+//     specialPerimeterWave/specialFootsteps bool true (stored native as 1)
 //   per env i=0..29: sp{i}Int 100 [0,200], sp{i}Col 0 [Theme,Warm,Cool,Vivid,Pastel,Mono],
 //     sp{i}Spd 100 [0,200], sp{i}Beat 100 [0,200], sp{i}Size 100 [25,250],
 //     sp{i}Dist 100 [50,200], sp{i}Part 100 [0,200]
@@ -16,7 +19,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
 assert(Buffer.byteLength(html, 'utf8') < 302000, 'webui over 302000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 302000, unchanged in Beta2; actual 301949)');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 302000, unchanged in Beta3; Beta2 actual 301949)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -125,7 +128,7 @@ for (let i = 0; i < 30; i++) {
 assert.strictEqual([...ctx.allSettings.keys()].filter((k) => /^sp\d+(Int|Col|Spd|Beat|Size|Dist|Part)$/.test(k)).length, 210,
   '30 envs x 7 settings');
 
-// --- Beta2 global settings: exact specs/defaults (221 internal keys) ---
+// --- Beta2 + Beta3 global settings: exact specs/defaults (226 keys) ---
 assert.deepStrictEqual(JSON.parse(JSON.stringify(spec('specialAnchorMode').slice(2))), [0, ['World', 'Follow', 'Orbit']], 'anchor mode spec');
 assert.deepStrictEqual(Array.from(spec('specialFollowDistance').slice(2)), [18, 32, 8], 'follow distance spec');
 assert.deepStrictEqual(Array.from(spec('specialFestivity').slice(2)), [100, 200, 0], 'festivity spec');
@@ -133,12 +136,18 @@ assert.deepStrictEqual(Array.from(spec('specialGlowLuxury').slice(2)), [100, 200
 assert.deepStrictEqual(Array.from(spec('specialAnimSpeed').slice(2)), [100, 200, 25], 'anim speed spec');
 for (const k of ['specialIntro', 'specialChorusMoment', 'specialFloorReflection', 'specialCoverColor'])
   assert.strictEqual(spec(k)[2], true, k + ' default on');
+assert.deepStrictEqual(Array.from(spec('specialDomainRadius').slice(2)), [100, 200, 50], 'domain radius spec');
+assert.deepStrictEqual(Array.from(spec('specialHeroDistance').slice(2)), [100, 150, 50], 'hero distance spec');
+for (const k of ['specialDomain', 'specialPerimeterWave', 'specialFootsteps'])
+  assert.strictEqual(spec(k)[2], true, k + ' default on');
 const globalKeys = ['specialAnchorMode', 'specialFollowDistance', 'specialFestivity',
   'specialGlowLuxury', 'specialIntro', 'specialChorusMoment',
-  'specialFloorReflection', 'specialCoverColor', 'specialAnimSpeed'];
-assert.strictEqual(globalKeys.filter((k) => spec(k)).length, 9, '9 Beta2 globals registered');
-assert.strictEqual([...ctx.allSettings.keys()].filter((k) => k.startsWith('special') || /^sp\d/.test(k)).length, 221,
-  'master + preview + 9 globals + 210 per-env = 221');
+  'specialFloorReflection', 'specialCoverColor', 'specialAnimSpeed',
+  'specialDomain', 'specialDomainRadius', 'specialHeroDistance',
+  'specialPerimeterWave', 'specialFootsteps'];
+assert.strictEqual(globalKeys.filter((k) => spec(k)).length, 14, '9 Beta2 + 5 Beta3 globals registered');
+assert.strictEqual([...ctx.allSettings.keys()].filter((k) => k.startsWith('special') || /^sp\d/.test(k)).length, 226,
+  'master + preview + 14 globals + 210 per-env = 226');
 
 // --- Preview command + stop semantics ---
 commands.length = 0;
@@ -197,10 +206,14 @@ for (const token of [
   'function spAnchor(',                                    // anchor label helper
   'function spDiag(',                                      // diagnostics line (defensive)
   "spAnchor(se.anchorMode!=null?se.anchorMode:envValue('specialAnchorMode'))",
+  // Beta3 domain controls: keys wired into the studio panel.
+  "'specialDomain'", "'specialDomainRadius'", "'specialHeroDistance'",
+  "'specialPerimeterWave'", "'specialFootsteps'",
 ]) assert(html.includes(token), 'missing token: ' + token);
+assert(/DOMAIN/.test(html), 'missing DOMAIN section label');
 
 // Fixed pairing: no add/edit/remove UI for special envs.
 for (const bad of ['spAdd', 'spRemove', 'spEdit', 'specialEnvAdd', 'specialEnvRemove'])
   assert(!html.includes(bad), 'fixed pairing must not expose ' + bad);
 
-console.log('beta199 Beta2 special environment UI smoke passed (221 keys)');
+console.log('beta199 Beta3 Domain special environment UI smoke passed (226 keys)');
