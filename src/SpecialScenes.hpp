@@ -1,5 +1,5 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta8 "Incursion Sky Event": the 31 Special
+// Aurelis Lyra 1.9.9 Beta9 "Incursion Impact": the 31 Special
 // Environment scenes. Song 31 (index 30, Placement::SkyEvent) bypasses
 // the stage/domain entirely -- no hero, plinth, stepping stones, gate,
 // perimeter, composition, inner floor or floor disc. It is a
@@ -136,23 +136,25 @@ inline constexpr std::array<SceneInfo, kCount> kScenes{{
     {Motif::MarigoldBridge, {{{1.f,.55f,.08f},{1.f,.78f,.20f},{.85f,.25f,.45f},{.28f,.10f,.16f}}}, Placement::Stage, 17, 2.6f, 1.1f, -2.9f},
     {Motif::CasitaRooms, {{{.95f,.55f,.30f},{.30f,.80f,.65f},{.95f,.80f,.35f},{.35f,.20f,.14f}}}, Placement::Stage, 16, 3.0f, 1.1f, -2.35f},
     {Motif::GoldenStage, {{{1.f,.78f,.22f},{1.f,.95f,.65f},{.90f,.55f,.15f},{.32f,.20f,.06f}}}, Placement::Stage, 16, 3.2f, 1.1f, -2.56f},
-    // Incursion (Beta8 sky event): distance/height are the nominal
-    // collision point (46 ahead, 27 up, ~53 blocks away); scale/baseY
-    // are nominal only -- there is no hero model or grounded base.
-    {Motif::Incursion, {{{.42f,.28f,1.f},{.25f,.90f,1.f},{1.f,.38f,.62f},{.03f,.02f,.10f}}}, Placement::SkyEvent, 53.3f, 27.f, 1.0f, -2.6f},
+    // Incursion (Beta9 sky event): distance/height are the nominal
+    // chorus collision point (46 ahead, 30 up, ~55 blocks away);
+    // scale/baseY are nominal only -- no hero model or grounded base.
+    {Motif::Incursion, {{{.42f,.28f,1.f},{.25f,.90f,1.f},{1.f,.38f,.62f},{.03f,.02f,.10f}}}, Placement::SkyEvent, 54.9f, 30.f, 1.0f, -2.6f},
 }};
 
-// Beta8 Incursion sky-event constants (renderScene only; stored
-// settings are never rewritten to these). Planet radii 22 / 18.5 with
-// the collision point 46 ahead / 27 up put each centre ~56 blocks
-// from the player at contact: angular diameters ~46 / ~38 degrees.
+// Beta9 Incursion sky-event constants (renderScene only; stored
+// settings are never rewritten to these). Peak planet radii 28 / 24;
+// the timeline starts them tiny/far (angular diameter ~4 degrees,
+// perspective-scaled, centres ~85 blocks out so fog cannot eat a
+// literal hundreds-of-blocks approach) and grows them exponentially
+// to ~51 / ~43 degrees at the chorus collision (46 ahead / 30 up).
 inline constexpr int kIncursionTier = 3;
 inline constexpr int kIncursionBudget = 3600;      // full Ultra cap
 inline constexpr float kIncursionSkyRadius = 78.f;  // sky dome radius
-inline constexpr float kIncursionPlanetRadius = 22.f;   // primary
-inline constexpr float kIncursionPlanetRadiusB = 18.5f; // secondary
+inline constexpr float kIncursionPlanetRadius = 28.f;   // primary peak
+inline constexpr float kIncursionPlanetRadiusB = 24.f;  // secondary peak
 inline constexpr float kIncursionCollisionAhead = 46.f;
-inline constexpr float kIncursionCollisionUp = 27.f;
+inline constexpr float kIncursionCollisionUp = 30.f;
 inline constexpr float kIncursionCompactScale = 0.15f;  // cave/water:
 // sky radius ~11.7, planet radius ~3.3, collision ~8 blocks away
 // (same angular size, chamber-fit distances, Ultra budget kept)
@@ -324,10 +326,10 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
   const SceneInfo& info = sceneInfo(index);
   const bool compact = variant != Variant::Normal;
   if (isIncursion(index)) {
-    // Beta8 sky event: there is no hero, so this does NOT place
+    // Beta9 sky event: there is no hero, so this does NOT place
     // anything -- renderScene builds the event around the player
     // from the locked bearing. The offset returned is the nominal
-    // collision point (46 ahead / 27 up, compact-scaled in
+    // collision point (46 ahead / 30 up, compact-scaled in
     // cave/underwater) so anchor diagnostics stay sane; stored
     // env/global distance is ignored (not mutated).
     (void)lyricDistance; (void)envDistancePct; (void)heroDistancePct;
@@ -380,7 +382,7 @@ inline Vec heroOffset(int index, Variant variant, float lyricDistance,
 // visible hover; the Star Vault dome is grounded (arc feet + crystal
 // on the floor) even though it is a sky motif.
 inline bool heroGrounded(int index) {
-  // Beta8: the Incursion sky event has no grounded hero/base at all.
+  // Beta9: the Incursion sky event has no grounded hero/base at all.
   if (isIncursion(index)) return false;
   return motifGroup(index) != MotifGroup::Sky || index == 18;
 }
@@ -725,6 +727,9 @@ struct SceneParams {
   bool preview = false;
   bool worldReset = false;
   float progress = 0;       // song progress 0..1 (phase estimate)
+  float durationSec = 0;    // Beta9: total song seconds (0 unknown);
+                            // Incursion ending flash uses a fixed
+                            // short envelope when known
   float bass = 0, mid = 0, treble = 0;  // band layers 0..1
   float beatPhase = -1;     // 0..1 toward next beat, -1 unknown
   float lyricDistance = 2.8f;
@@ -787,6 +792,15 @@ struct SceneReport {
   int skyQuads = 0;            // dome + crack + ground light wash
   int impactQuads = 0;         // shockwave/debris/streams/flash
   int surroundingsQuads = 0;   // all-azimuth debris + particles
+  // Beta9 Incursion Impact diagnostics (zero else).
+  float angularDiameter = 0;  // primary planet, degrees (intro ~4,
+                              // chorus ~51, ending wreck larger)
+  float approach = 0;         // 0 far/tiny .. 1 chorus size
+  float ending = 0;           // 0 .. 1 wreck-approaches-player
+  float flash = 0;            // 0..1 ending flashbang envelope
+  float fracture = 0;         // 0 intact .. ~.85 shattered wreck
+  float endingDistance = 0;   // nearest planet centre, blocks
+  Vec planetCentreA{}, planetCentreB{};  // player-frame centres
 };
 
 namespace detail {
@@ -2879,7 +2893,7 @@ inline void buildScene(Ctx& c, int index) {
       c.particles(Ctx::ParticleMode::Fall, 7.f, 8.f, .09f, 1, 0, .9f);
       break;
     }
-    case 30:  // Incursion: Beta8 sky event, built in renderScene
+    case 30:  // Incursion: Beta9 sky event, built in renderScene
       break;
     default:
       break;
@@ -3236,7 +3250,7 @@ inline void buildLuxury(Ctx& c, int index) {
       }
       break;
     }
-    case 30:  // Incursion: Beta8 sky event, no hero luxury pass
+    case 30:  // Incursion: Beta9 sky event, no hero luxury pass
       break;
     default:
       break;  // all 31 motifs have specific detail above (no fallback)
@@ -3488,72 +3502,117 @@ inline void buildHeroDetail(Ctx& c, int index) {
   }
 }
 
-// ---- Beta8 Incursion sky event ---------------------------------------
+// ---- Beta9 Incursion Impact sky event -------------------------------
 // Built in the domainRoot frame (player at origin, +X right, +Y up,
 // +Z locked bearing) at scale 1, bypassing hero/domain/composition/
-// fx entirely. Budget 3600 is allocated planet surfaces ~900,
-// clouds/atmo/rings/moon ~500, sky/crack/wash ~700, impact ~800,
-// surroundings ~500, reserve ~200 (unspent, for HUD/lyric headroom);
-// a crossfade budgetOverride degrades every allocation proportionally
-// (segment counts scale down with budget/3600, fillers top each
-// section up to its allocation). All large geometry is segmented
-// (dome/wash/crack/shockwave/planet cells) so the caller's per-corner
-// lyric protection stays fine-grained. Timeline is continuous in song
-// progress: approach (separation closing) -> contact/impact peak at
-// progress .5 (preview forces .5 in renderScene) -> chorus shockwave
-// + ballistic debris -> quiet bridge debris -> outro merge/shatter
-// fade. Beat/bass pulse the crack, atmosphere, flash and shockwave.
+// fx entirely. Budget 3600 is allocated planet surfaces ~1250,
+// clouds/atmo/rings/moon ~450, sky/crack/wash ~550, impact ~800,
+// surroundings ~350, reserve ~200 (unspent, HUD/lyric headroom); a
+// crossfade budgetOverride degrades every allocation proportionally.
+// Timeline (continuous in song progress, preview = .5 impact):
+// planet A descends from far left-top, planet B rises from far
+// right-bottom (asymmetric two directions, trails sampled from the
+// same trajectory); angular diameter grows ~4 -> 7 -> 14 -> 28 ->
+// ~51/43 degrees at chorus contact (perspective scale cheat: centres
+// stay ~85 -> ~59 blocks out, inside fog range); fracture/shards
+// after impact; bridge debris; ending wreck approaches the player
+// (centres ~39 blocks, silhouette fills the view) and a short,
+// segmented, alpha-capped flashbang fires at the very end as if the
+// wreck hit the player's planet, then everything cleans up. The
+// flash envelope is fixed-duration when durationSec is known
+// (rise .85 s, peak, fall .35 s, once only, never strobing) and
+// progress-based otherwise. All large geometry stays segmented so
+// per-corner lyric protection remains fine-grained; flash alpha is
+// bounded by the capped scene alpha (0.82 * intensity).
 struct SkyEventResult {
   float planetRadius = 0, planetSeparation = 0, impact = 0;
   float skyRadius = 0, collisionDistance = 0, lowestLimbY = 0;
-  Vec collisionWorld{};
+  float angularDiameter = 0, approach = 0, ending = 0, flash = 0;
+  float fracture = 0, endingDistance = 0;
+  Vec collisionWorld{}, centreA{}, centreB{};
   int planetQuads = 0, skyQuads = 0, impactQuads = 0;
   int surroundingsQuads = 0;
 };
 
 inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
-                                             bool compact, int budget) {
+                                             bool compact, int budget,
+                                             float durationSec = 0.f) {
   SkyEventResult res;
   const float S = compact ? kIncursionCompactScale : 1.f;
   const float p = std::clamp(progress, 0.f, 1.f);
   const float t = c.t;
   const float beat = std::clamp(c.beat, 0.f, 1.2f);
   const float pulse = std::clamp(beat * .7f + c.bass * .6f, 0.f, 1.2f);
-  // Continuous collision timeline (separation strictly closes).
-  const float rA = kIncursionPlanetRadius * S;
-  const float rB = kIncursionPlanetRadiusB * S;
-  const float sepContact = 38.f * S;  // slight overlap at contact
-  float sep = sepContact, impact = 0, outroFade = 1.f;
-  if (p < .5f) {  // approach: far apart, precursor glow builds
-    const float u = p / .5f;
-    sep = sepContact + 58.f * S * std::pow(1.f - u, 1.4f);
-    const float v = std::clamp((p - .34f) / .16f, 0.f, 1.f);
-    impact = .55f * v * v * (3.f - 2.f * v);
-  } else if (p < .68f) {  // chorus impact: grind/merge, shockwave
-    const float u = (p - .5f) / .18f;
-    sep = sepContact - 7.f * S * std::sin(u * lp::kPi * .5f);
-    impact = 1.f - .38f * u;
-  } else if (p < .85f) {  // bridge: quiet merged debris field
-    const float u = (p - .68f) / .17f;
-    sep = sepContact - (6.5f + .5f * u) * S;
-    impact = .30f - .08f * u;
-  } else {  // outro: merge further, shatter burst, fade out
-    const float u = (p - .85f) / .15f;
-    sep = sepContact - (7.f + 5.f * u) * S;
-    impact = .22f + .38f * u;  // shatter, still below chorus peak
-    outroFade = 1.f - .58f * u;
+  auto smooth = [](float a, float b, float x) {
+    const float u = std::clamp((x - a) / std::max(1e-5f, b - a), 0.f, 1.f);
+    return u * u * (3.f - 2.f * u);
+  };
+  // Keyframed cinematic timeline. Centres are player-frame blocks
+  // (unscaled); grow is the perspective radius factor (peak radii
+  // 28/24 at chorus). A: left-top descending; B: right-bottom rising.
+  struct Key { float p; Vec a, b, coll; float grow; };
+  static constexpr Key kKeys[] = {
+      {0.f,   {-66, 40, 40}, {64, 26, 48},   {0, 33, 44},    .11f},
+      {.10f,  {-58, 38, 44}, {56, 26, 50},   {0, 32, 47},    .18f},
+      {.25f,  {-46, 36, 46}, {44, 27, 50},   {0, 31.5f, 48}, .33f},
+      {.40f,  {-33, 33, 45}, {32, 28, 49},   {0, 30.5f, 47}, .58f},
+      {.50f,  {-23.5f, 31, 44}, {23.5f, 29, 48}, {0, 30, 46}, 1.f},
+      {.68f,  {-20, 30, 44}, {20, 29, 46},   {0, 29.5f, 45}, .97f},
+      {.85f,  {-17, 29, 42}, {17, 28, 43},   {0, 28.5f, 42.5f}, .92f},
+      {.93f,  {-14, 25, 35}, {14, 24, 36},   {0, 24.5f, 35.5f}, .88f},
+      {.985f, {-12, 22, 30}, {12, 21, 31},   {0, 21.5f, 30.5f}, .84f},
+      {1.f,   {-12, 22, 30}, {12, 21, 31},   {0, 21.5f, 30.5f}, .84f},
+  };
+  auto timelineAt = [&](float pp, Vec& a, Vec& b, Vec& coll,
+                        float& grow) {
+    pp = std::clamp(pp, 0.f, 1.f);
+    int i = 0;
+    while (i < 8 && pp > kKeys[i + 1].p) ++i;
+    const Key& k0 = kKeys[i];
+    const Key& k1 = kKeys[i + 1];
+    const float u = smooth(k0.p, k1.p, pp);
+    a = (k0.a + (k1.a - k0.a) * u) * S;
+    b = (k0.b + (k1.b - k0.b) * u) * S;
+    coll = (k0.coll + (k1.coll - k0.coll) * u) * S;
+    grow = k0.grow + (k1.grow - k0.grow) * u;
+  };
+  Vec centreA, centreB, coll;
+  float grow = .11f;
+  timelineAt(p, centreA, centreB, coll, grow);
+  const float approach =
+      std::clamp((grow - .11f) / .89f, 0.f, 1.f);  // 0 far .. 1 chorus
+  const float rA = kIncursionPlanetRadius * grow * S;
+  const float rB = kIncursionPlanetRadiusB * grow * S;
+  const float ending = smooth(.85f, .985f, p);
+  const float fracture = p < .5f ? 0.f
+      : p < .68f ? .28f * smooth(.5f, .68f, p)
+      : p < .85f ? .28f + .20f * smooth(.68f, .85f, p)
+                 : .48f + .37f * ending;
+  float impact = 0.f;
+  if (p < .34f) impact = .10f * smooth(0.f, .34f, p);
+  else if (p < .5f) impact = .10f + .90f * smooth(.34f, .5f, p);
+  else if (p < .68f) impact = 1.f - .38f * smooth(.5f, .68f, p);
+  else if (p < .85f) impact = .62f - .37f * smooth(.68f, .85f, p);
+  else impact = .25f + .40f * ending;  // wreck, below chorus peak
+  // Ending flashbang: once, short, clean. Fixed seconds when the
+  // caller knows the duration; progress envelope otherwise.
+  float flash = 0.f;
+  if (durationSec > 20.f) {
+    const float toEnd = (1.f - p) * durationSec;  // seconds left
+    // Rise as toEnd falls 1.20 -> .35 s; fall .35 -> 0 s.
+    flash = (toEnd >= 1.20f) ? 0.f
+        : toEnd >= .35f ? smooth(0.f, .85f, 1.20f - toEnd)
+                        : std::clamp(toEnd / .35f, 0.f, 1.f);
+    flash = flash * flash * (3.f - 2.f * flash);
+  } else {
+    flash = p < .978f ? 0.f
+        : p < .990f ? smooth(.978f, .990f, p)
+                    : std::clamp((1.f - p) / .010f, 0.f, 1.f);
   }
   const float impactGlow =
-      std::clamp(impact + c.chorus * .30f, 0.f, 1.f);
-  const Vec coll{0.f, kIncursionCollisionUp * S,
-                 kIncursionCollisionAhead * S};
-  const float approachLift = std::max(0.f, sep - sepContact) * .05f;
-  const Vec centreA{-sep * .5f, coll.y + 1.5f * S + approachLift,
-                    coll.z - 2.f * S};
-  const Vec centreB{sep * .5f, coll.y - 1.f * S - approachLift * .6f,
-                    coll.z + 2.f * S};
+      std::clamp(impact + c.chorus * .30f + flash * .5f, 0.f, 1.f);
   const float skyR = kIncursionSkyRadius * S;
-  res.planetRadius = rA;
+  res.planetRadius = kIncursionPlanetRadius * S;  // peak radius
   res.planetSeparation = lp::length(centreB - centreA);
   res.impact = impact;
   res.skyRadius = skyR;
@@ -3561,28 +3620,41 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
   res.collisionWorld = c.P(coll.x, coll.y, coll.z);
   res.lowestLimbY = c.domainRoot.pos.y +
                     std::min(centreA.y - rA, centreB.y - rB);
+  res.approach = approach;
+  res.ending = ending;
+  res.flash = flash;
+  res.fracture = fracture;
+  res.endingDistance =
+      std::min(lp::length(centreA), lp::length(centreB));
+  res.centreA = centreA;
+  res.centreB = centreB;
+  res.angularDiameter =
+      2.f * std::atan2(rA, std::max(1.f, lp::length(centreA))) *
+      180.f / lp::kPi;
 
   // Allocations (proportional degrade on budgetOverride).
   const float bScale = std::clamp(float(budget) / 3600.f, 0.f, 1.f);
   const int reserve = int(200.f * bScale);
-  const int allocSky = int(700.f * bScale);
-  const int allocSurface = int(900.f * bScale);
-  const int allocExtras = int(500.f * bScale);
+  const int allocSky = int(550.f * bScale);
+  const int allocSurface = int(1250.f * bScale);
+  const int allocExtras = int(450.f * bScale);
   const int allocImpact = int(800.f * bScale);
   const int allocSurround =
       std::max(0, budget - reserve - allocSky - allocSurface -
                       allocExtras - allocImpact);
-  // Segment counts degrade a little faster than sqrt(budget) so
-  // 2D grids (dome/planet/clouds) shrink inside their proportional
-  // allocation instead of being budget-cut; fillers top up.
   const float segScale =
       std::clamp(std::pow(bScale, .65f), .22f, 1.f);
   auto segN = [&](int full, int lo) {
     return std::max(lo, int(std::lround(float(full) * segScale)));
   };
-  const float alpha = c.alpha * outroFade;  // capped scene alpha
+  // Clean finish: after the flash the wreck fades out before the
+  // track truly ends so no giant geometry leaks into the next song.
+  const float cleanFade = 1.f - .85f * smooth(.992f, 1.f, p);
+  const float alpha = c.alpha * cleanFade;  // capped scene alpha
   const float glowF = alpha * (.45f + .55f *
       std::clamp(c.luxury, 0.f, 1.f));
+  // Surroundings transform builds with the approach, not instantly.
+  const float surroundF = .30f + .70f * std::max(approach, ending);
   const Color zoneA = c.C(0), zoneB = c.C(2), seam = c.C(1),
               deep = c.C(3);
   // World-space helpers in the player frame (root = domainRoot).
@@ -3618,7 +3690,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
     return int(c.b.quads.size()) - sectionStart;
   };
 
-  // ---- Sky / crack / ground wash (~700) -------------------------------
+  // ---- Sky / crack / ground wash (~550) -------------------------------
   beginSection(allocSky);
   {
     const int az = segN(44, 16);
@@ -3626,10 +3698,11 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
     for (int band = 0; band < bands; ++band) {
       const float el0 = -.10f + 1.55f * float(band) / float(bands);
       const float el1 = -.10f + 1.55f * float(band + 1) / float(bands);
-      const float aBand0 = alpha * (.40f - .30f * float(band) / bands) *
-                           (.72f + .50f * impactGlow + .18f * pulse);
-      const float aBand1 =
-          alpha * (.40f - .30f * float(band + 1) / bands) *
+      const float aBand0 = alpha * surroundF *
+          (.40f - .30f * float(band) / bands) *
+          (.72f + .50f * impactGlow + .18f * pulse);
+      const float aBand1 = alpha * surroundF *
+          (.40f - .30f * float(band + 1) / bands) *
           (.72f + .50f * impactGlow + .18f * pulse);
       for (int i = 0; i < az; ++i) {
         const float az0 = lp::kTau * float(i) / float(az);
@@ -3668,7 +3741,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
         const Vec mid = Pt((a0 + a1) * .5f,
                            (washR[ring] + washR[ring + 1]) * .5f);
         const float front = std::clamp(mid.z / (30.f * S), -1.f, 1.f);
-        const float a = alpha * (.34f - .07f * float(ring)) *
+        const float a = alpha * surroundF * (.34f - .07f * float(ring)) *
                         (.55f + .45f * impactGlow + .25f * pulse) *
                         (.65f + .35f * front);
         c.b.quadAlpha(W(Pt(a0, washR[ring])), W(Pt(a1, washR[ring])),
@@ -3734,7 +3807,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
   }
   res.skyQuads = sectionQuads();
 
-  // ---- Planet surfaces (~900) ------------------------------------------
+  // ---- Planet surfaces (~1250, LOD by angular size) -------------------
   c.b.lightDir = lp::normalized(c.root.right * -.35f + c.root.up * .75f +
                                    c.root.forward * .55f,
                                {0, 1, 0});
@@ -3757,6 +3830,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
   specA.city = lp::blendColor(seam, Color{1.f, .85f, .55f}, .4f);
   specA.lava = lp::blendColor(zoneB, Color{1.f, .40f, .08f}, .55f);
   specA.seed = 101; specA.seaLevel = -.05f;
+  specA.moisture = .35f;  // greener/forested world
   specB.ocean = lp::blendColor(zoneB, Color{.30f, .08f, .55f}, .55f);
   specB.oceanDeep = lp::blendColor(deep, Color{.10f, .02f, .28f}, .6f);
   specB.land = lp::blendColor(zoneB, Color{.90f, .45f, .25f}, .45f);
@@ -3765,22 +3839,48 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
   specB.city = lp::blendColor(zoneB, Color{1.f, .80f, .50f}, .4f);
   specB.lava = lp::blendColor(seam, Color{1.f, .45f, .10f}, .45f);
   specB.seed = 733; specB.seaLevel = .12f;
+  specB.moisture = -.45f;  // drier/desert world
   const float lavaU = std::clamp(impactGlow * 1.15f, 0.f, 1.f);
-  specA.alpha = specB.alpha = alpha;
+  // Far planets are faint points; alpha grows with angular size.
+  specA.alpha = specB.alpha = alpha * (.35f + .65f * approach);
   specA.impact = specB.impact = lavaU;
+  specA.fracture = specB.fracture = fracture;
   specA.impactDir = lp::normalized(W(coll) - W(centreA), c.root.right);
   specB.impactDir = lp::normalized(W(coll) - W(centreB), -c.root.right);
   beginSection(allocSurface);
   {
-    const int pSeg = segN(40, 14), pRings = segN(22, 8);
+    // Approach trails: sampled from the same trajectory at earlier
+    // progress, so each planet visibly arrives from its own
+    // direction (A left-top descending, B right-bottom rising).
+    for (int k = 4; k >= 1; --k) {
+      Vec pa, pb, pc; float pg = grow;
+      timelineAt(p - .011f * float(k), pa, pb, pc, pg);
+      const float ta = glowF * (.16f + .50f * approach) *
+                       (1.f - .16f * float(k));
+      lineW(pa, centreA, std::max(.06f, rA * .045f) *
+                             (1.f - .15f * float(k)),
+            seam, 0.f, ta);
+      lineW(pb, centreB, std::max(.06f, rB * .045f) *
+                             (1.f - .15f * float(k)),
+            zoneB, 0.f, ta);
+      moteW(pa, std::max(.10f, rA * .05f), seam, ta * .8f);
+      moteW(pb, std::max(.10f, rB * .05f), zoneB, ta * .8f);
+    }
+    // LOD follows angular size: 16x10 tiny/far -> 48x26 at chorus.
+    const int pSeg = segN(int(std::lround(16.f + 32.f * approach)), 12);
+    const int pRings = segN(int(std::lround(10.f + 16.f * approach)), 7);
     // Separate spin + pole tilt per planet.
     c.b.planetSphere(planetTransform(centreA, t * .050f, .10f, .32f), {},
                      rA, pSeg, pRings, specA);
     c.b.planetSphere(
         planetTransform(centreB, 2.1f - t * .037f, .18f, -.48f), {}, rB,
         pSeg, pRings, specB);
-    // Fill: limb glow motes hugging both silhouettes.
-    for (int i = 0; sectionQuads() < allocSurface - 2 &&
+    // Fill: limb glow motes hugging both silhouettes (capped while
+    // the planets are still tiny so filler cannot dwarf them).
+    const int surfaceFillCap =
+        std::min(allocSurface - 2,
+                 sectionQuads() + int(140.f * approach) + 24);
+    for (int i = 0; sectionQuads() < surfaceFillCap &&
                     i < allocSurface * 2; ++i) {
       const bool isA = (i & 1) == 0;
       const Vec ctr = isA ? centreA : centreB;
@@ -3788,13 +3888,13 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
       const float a = c.hash(uint32_t(3500 + i)) * lp::kTau;
       moteW(Vec{ctr.x + std::cos(a) * rr, ctr.y + std::sin(a) * rr,
                 ctr.z},
-            .30f * S, isA ? seam : zoneB,
+            std::max(.08f, .30f * grow) * S, isA ? seam : zoneB,
             glowF * (.25f + .45f * impactGlow));
     }
   }
   const int surfaceQuads = sectionQuads();
 
-  // ---- Clouds / atmosphere / rings / moon (~500) -----------------------
+  // ---- Clouds / atmosphere / rings / moon (~450) -----------------------
   beginSection(allocExtras);
   {
     // Cloud shells: separate rotation + poles from the surfaces.
@@ -3804,8 +3904,11 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
     cloudB.cloud = lp::blendColor(zoneB, Color{1, 1, 1}, .60f);
     cloudA.seed = 211; cloudB.seed = 947;
     cloudA.cloudCover = .50f; cloudB.cloudCover = .56f;
-    cloudA.alpha = alpha * .85f; cloudB.alpha = alpha * .85f;
-    const int cSeg = segN(24, 10), cRings = segN(12, 5);
+    cloudA.alpha = cloudB.alpha =
+        alpha * .85f * (.35f + .65f * approach);
+    cloudA.fracture = cloudB.fracture = fracture * .7f;
+    const int cSeg = segN(int(std::lround(12.f + 12.f * approach)), 9);
+    const int cRings = segN(int(std::lround(6.f + 6.f * approach)), 5);
     c.b.planetSphere(planetTransform(centreA, .7f + t * .073f, .06f,
                                      .38f),
                      {}, rA * 1.025f, cSeg, cRings, cloudA);
@@ -3863,12 +3966,17 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
     specM.landHi = Color{.95f, .96f, 1.f};
     specM.night = deep; specM.city = seam;
     specM.lava = specA.lava; specM.seed = 389; specM.seaLevel = .3f;
-    specM.alpha = alpha; specM.impact = lavaU * .7f;
+    specM.alpha = alpha * (.35f + .65f * approach);
+    specM.impact = lavaU * .7f; specM.fracture = fracture * .5f;
     specM.impactDir = lp::normalized(W(coll) - W(moon), c.root.right);
     c.b.planetSphere(planetTransform(moon, t * .09f, 0.f, .2f), {},
-                     3.4f * S, segN(12, 8), segN(8, 5), specM);
-    // Fill: ring dust + moon trail motes.
-    for (int i = 0; sectionQuads() < allocExtras - 2 &&
+                     std::max(.35f, 3.4f * grow) * S, segN(12, 8),
+                     segN(8, 5), specM);
+    // Fill: ring dust + moon trail motes (approach-capped).
+    const int extrasFillCap =
+        std::min(allocExtras - 2,
+                 sectionQuads() + int(120.f * approach) + 20);
+    for (int i = 0; sectionQuads() < extrasFillCap &&
                     i < allocExtras * 2; ++i) {
       const float h1 = c.hash(uint32_t(3700 + i * 3));
       const float a = h1 * lp::kTau + t * .05f;
@@ -3876,7 +3984,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
       moteW(Vec{centreB.x + std::cos(a) * rr,
                 centreB.y + std::sin(a) * rr * std::sin(-.42f),
                 centreB.z + std::sin(a) * rr * std::cos(-.42f)},
-            .18f * S, i & 1 ? zoneB : seam,
+            std::max(.06f, .18f * grow) * S, i & 1 ? zoneB : seam,
             glowF * (.30f + .50f * impactGlow));
     }
   }
@@ -3974,7 +4082,8 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
         const float u = float(sgm) / 4.f;
         const Vec pt = from * ((1.f - u) * (1.f - u)) +
                        mid * (2.f * (1.f - u) * u) + to * (u * u);
-        lineW(prevPt, pt, .11f * S, i & 1 ? zoneB : seam,
+        lineW(prevPt, pt, (.11f + .10f * impactGlow) * S,
+              i & 1 ? zoneB : seam,
               streamA * std::sin(u * lp::kPi), streamA);
         prevPt = pt;
       }
@@ -3982,7 +4091,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
     // Ballistic debris: flung from the contact point after impact
     // (gravity arc), drifting quietly in the bridge, second shatter
     // burst in the outro; before contact it streams inward.
-    const int debris = segN(150, 40);
+    const int debris = segN(120, 36);
     for (int i = 0; i < debris; ++i) {
       const float h1 = c.hash(uint32_t(4000 + i * 5));
       const float h2 = c.hash(uint32_t(4001 + i * 5));
@@ -4011,8 +4120,85 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
               pos.x < 0 ? seam : zoneB,
               0.f, glowF * (.30f + .60f * impactGlow));
     }
+    // Shockwave shell: segmented expanding dome bands around the
+    // collision point (not just rings), strongest at chorus/ending.
+    if (impactGlow > .18f) {
+      const int shellAz = segN(36, 16), shellBands = 3;
+      const float shellR = shockR * .92f;
+      for (int band = 0; band < shellBands; ++band) {
+        const float el0 = -.25f + 1.35f * float(band) / shellBands;
+        const float el1 = -.25f + 1.35f * float(band + 1) / shellBands;
+        for (int i = 0; i < shellAz; ++i) {
+          if ((i + band) % 5 == 4) continue;  // fractured shell gaps
+          const float a0 = lp::kTau * float(i) / float(shellAz);
+          const float a1 = lp::kTau * float(i + 1) / float(shellAz);
+          auto Pt = [&](float a, float el) {
+            return Vec{coll.x + std::cos(a) * std::cos(el) * shellR,
+                       coll.y + std::sin(el) * shellR * .82f,
+                       coll.z + std::sin(a) * std::cos(el) * shellR *
+                                    .45f};
+          };
+          const float a = glowF * impactGlow * .30f *
+                          (1.f - .25f * float(band)) *
+                          (.75f + .45f * pulse);
+          c.b.quadAlpha(W(Pt(a0, el0)), W(Pt(a1, el0)), W(Pt(a1, el1)),
+                        W(Pt(a0, el1)), i & 1 ? zoneB : seam,
+                        {a, a, a * .35f, a * .35f}, true, true);
+        }
+      }
+    }
+    // Wreck shards orbiting both fractured planets (ending-weighted).
+    if (fracture > .05f) {
+      const int shards = segN(56, 18);
+      for (int i = 0; i < shards; ++i) {
+        const bool isA = (i & 1) == 0;
+        const Vec ctr = isA ? centreA : centreB;
+        const float rr = (isA ? rA : rB) * (1.08f + .55f *
+            c.hash(uint32_t(4450 + i * 3)));
+        const float a = c.hash(uint32_t(4451 + i * 3)) * lp::kTau +
+                        t * (.05f + .04f * c.hash(uint32_t(4452 + i)));
+        const Vec pos{ctr.x + std::cos(a) * rr,
+                      ctr.y + std::sin(a) * rr * .62f,
+                      ctr.z + std::sin(a) * rr * .38f};
+        shardW(pos, (.35f + 1.1f * fracture) * S *
+                        (.5f + c.hash(uint32_t(4453 + i))),
+               t * .5f + a, isA ? zoneA : zoneB,
+               alpha * (.45f + .55f * fracture));
+      }
+    }
+    // Ending flashbang veil: segmented shell around the player
+    // (never one fullscreen quad), alpha bounded by the capped
+    // scene alpha so intensity still controls peak brightness and
+    // per-corner lyric protection keeps lyrics readable.
+    if (flash > .01f) {
+      const int veilAz = segN(36, 18), veilBands = 5;
+      const float veilR = 9.f * S;
+      for (int band = 0; band < veilBands; ++band) {
+        const float el0 = -.30f + 1.75f * float(band) / veilBands;
+        const float el1 = -.30f + 1.75f * float(band + 1) / veilBands;
+        for (int i = 0; i < veilAz; ++i) {
+          const float a0 = lp::kTau * float(i) / float(veilAz);
+          const float a1 = lp::kTau * float(i + 1) / float(veilAz);
+          auto Pt = [&](float a, float el) {
+            return Vec{std::cos(a) * std::cos(el) * veilR,
+                       std::sin(el) * veilR + 1.6f * S,
+                       std::sin(a) * std::cos(el) * veilR};
+          };
+          const float va = alpha * flash *
+              (.55f + .45f * std::sin(lp::kPi * float(band) /
+                                      float(veilBands)));
+          c.b.quadAlpha(W(Pt(a0, el0)), W(Pt(a1, el0)), W(Pt(a1, el1)),
+                        W(Pt(a0, el1)), Color{1.f, .97f, .92f},
+                        {va, va, va, va}, true, true);
+        }
+      }
+    }
     // Fill: ejecta motes inside the shockwave volume.
-    for (int i = 0; sectionQuads() < allocImpact - 2 &&
+    const int impactFillCap =
+        std::min(allocImpact - 2,
+                 sectionQuads() + int(160.f * std::max(approach,
+                                                        ending)) + 30);
+    for (int i = 0; sectionQuads() < impactFillCap &&
                     i < allocImpact * 2; ++i) {
       const float h1 = c.hash(uint32_t(4100 + i * 3));
       const float h2 = c.hash(uint32_t(4101 + i * 3));
@@ -4028,7 +4214,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
   }
   res.impactQuads = sectionQuads();
 
-  // ---- Surroundings: all-azimuth debris + particles (~500) -------------
+  // ---- Surroundings: all-azimuth debris + particles (~350) -------------
   beginSection(allocSurround);
   {
     const int debris = segN(150, 40);
@@ -4045,7 +4231,7 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
                     std::sin(a) * rr};
       shardW(pos, (.30f + .80f * h3) * S, t * .3f + h1 * 6.f,
              lp::blendColor(zoneCol(pos.x), deep, .25f),
-             alpha * (.50f + .40f * impactGlow));
+             alpha * surroundF * (.50f + .40f * impactGlow));
       if (i % 3 == 0)
         moteW(pos, .16f * S, pos.x < 0 ? seam : zoneB,
               glowF * (.35f + .55f * pulse));
@@ -4067,8 +4253,12 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
                                                      h1 * 25.f))) *
                 std::sin(rise * lp::kPi));
     }
-    // Fill: distant two-zone specks.
-    for (int i = 0; sectionQuads() < allocSurround - 2 &&
+    // Fill: distant two-zone specks (approach-capped).
+    const int surroundFillCap =
+        std::min(allocSurround - 2,
+                 sectionQuads() + int(110.f * std::max(approach,
+                                                        ending)) + 24);
+    for (int i = 0; sectionQuads() < surroundFillCap &&
                     i < allocSurround * 2; ++i) {
       const float h1 = c.hash(uint32_t(4400 + i * 3));
       const float h2 = c.hash(uint32_t(4401 + i * 3));
@@ -4271,7 +4461,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   }
 
   if (incursion && p.preview) {
-    // Beta8 preview = the impact moment (progress .5, chorus).
+    // Beta9 preview = the impact moment (progress .5, chorus).
     c.phase2 = Phase2::Chorus;
     c.phase = phase2Scale(Phase2::Chorus);
   }
@@ -4312,7 +4502,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.compact = compact ? 0.55f : 1.f;  // particle-count factor
 
   if (incursion) {
-    // Beta8 sky event: bypass hero/domain/composition/fx entirely.
+    // Beta9 sky event: bypass hero/domain/composition/fx entirely.
     // The bearing-locked anchor supplies direction (fwd) and the
     // player centre with vertical follow (domainCenter); the domain
     // on/off toggle and suppressDomain are ignored -- the sky event
@@ -4330,7 +4520,8 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     c.deferFx = false;
     const float effProgress = p.preview ? .5f : p.progress;
     const detail::SkyEventResult sky = detail::buildIncursionSkyEvent(
-        c, effProgress, compact, budget);
+        c, effProgress, compact, budget,
+        p.preview ? 0.f : p.durationSec);
     c.heroRoot.pos = sky.collisionWorld;
     c.heroRoot.right = right;
     c.heroRoot.up = up;
@@ -4363,6 +4554,14 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     report.skyQuads = sky.skyQuads;
     report.impactQuads = sky.impactQuads;
     report.surroundingsQuads = sky.surroundingsQuads;
+    report.angularDiameter = sky.angularDiameter;
+    report.approach = sky.approach;
+    report.ending = sky.ending;
+    report.flash = sky.flash;
+    report.fracture = sky.fracture;
+    report.endingDistance = sky.endingDistance;
+    report.planetCentreA = sky.centreA;
+    report.planetCentreB = sky.centreB;
     report.effectiveDomainRadiusPct = effDomainPct;
     report.effectiveHeroDistancePct = effHeroPct;
     report.sceneAlpha = c.alpha;

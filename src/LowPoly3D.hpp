@@ -911,7 +911,7 @@ struct Builder {
                     alpha * .38f);
   }
 
-  // ---- Beta8 planet primitive ------------------------------------------
+  // ---- Beta8 planet primitive (Beta9 detail + fracture) ---------------
   // Per-cell coloured planet surface (or cloud shell when `clouds`).
   // Continents/oceans come from seeded 3D value-noise fbm evaluated on
   // the LOCAL unit direction, so spinning/tilting the Transform (yaw =
@@ -923,6 +923,29 @@ struct Builder {
   // scaled by `impact` 0..1. Every cell is one quad/tri (segmented, so
   // per-corner lyric protection in the caller stays fine-grained) and
   // backfaces are culled, so emitted ~= segments*rings/2.
+  //
+  // Beta9 detail (all per-cell, no extra quads; `detail`=0 restores the
+  // Beta8 surface colouring): beach + patchy foam straddling sea level,
+  // shallow-water tint, desert-vs-forest from moisture x latitude,
+  // rock + mountain snow by elevation (`snowLine`), a dusk band on the
+  // terminator, fresnel limb brightening toward Builder::eye, and a
+  // scorched cap with a white-hot emissive core toward `impactDir`
+  // (driven by max(impact, fracture), so a pre-impact planet with both
+  // at 0 is unscorched). Alpha behaviour and backface culling are
+  // unchanged from Beta8.
+  //
+  // Beta9 fracture (`fracture` 0..1, default 0 = Beta8 geometry): cells
+  // facing `impactDir` are deterministically hash-skipped with
+  // p = fracture * 0.55 * facing^1.5 (facing = clamped dot(normal,
+  // impactDir); cloud shells use 0.30 instead of 0.55 and never offset),
+  // so ~11% * fracture of all surface cells are dropped in expectation
+  // (~55% at the impact point itself, none on the far hemisphere) and
+  // the emitted count stays predictable. Surviving surface cells are
+  // inset toward their centroid and lifted/sunk radially, both scaled
+  // by fracture * facing^2, opening literal cracks between plates. The
+  // hash is keyed on (seed, ring, segment), i.e. on local geography, so
+  // holes travel with the spinning surface and deepen only while a cell
+  // faces the impact.
   struct PlanetSpec {
     Color ocean{.10f,.35f,.85f}, oceanDeep{.03f,.10f,.38f};
     Color land{.20f,.65f,.35f}, landHi{.85f,.75f,.45f};
@@ -936,6 +959,14 @@ struct Builder {
     Vec impactDir{0, 0, 1};    // world dir toward collision point
     bool clouds = false;       // cloud shell: noise alpha, no surface
     float cloudCover = 0.52f;  // noise threshold 0..1
+    // Beta9 fields (appended; existing callers compile unchanged).
+    float fracture = 0.f;      // 0..1 impact fracture (skip/offset cells)
+    float detail = 1.f;        // 0..1 Beta9 biome/dusk/fresnel strength
+    float moisture = 0.f;      // -1..1 climate bias: +forest, -desert
+    float snowLine = 0.62f;    // 0..1 normalised elevation of mtn snow
+    float fresnel = 0.55f;     // 0..1 limb-brightening strength
+    Color dusk{1.f,.45f,.18f};   // terminator band tint
+    Color scorch{.05f,.03f,.03f};  // burnt cap toward impactDir
   };
   static float planetNoise(Vec p, uint32_t seed) {
     auto lat = [&](int x, int y, int z) {
@@ -975,6 +1006,23 @@ struct Builder {
     segments = std::clamp(segments, 6, 72);
     rings = std::clamp(rings, 4, 36);
     const Vec impactDir = normalized(spec.impactDir, {0, 0, 1});
+    const float detail = std::clamp(spec.detail, 0.f, 1.f);
+    const float fracture = std::clamp(spec.fracture, 0.f, 1.f);
+    const float impactU = std::clamp(spec.impact, 0.f, 1.f);
+    // Scorch/core/cracks follow whichever of impact/fracture is larger,
+    // so setting fracture alone (no lava phase yet) still burns the cap.
+    const float scorchU0 = std::max(impactU, fracture);
+    const float snowLine = std::clamp(spec.snowLine, 0.f, 1.f);
+    const float fresnelU = std::clamp(spec.fresnel, 0.f, 1.f) * detail;
+    // Fresnel view direction from Builder::eye (camera); skipped when
+    // the eye coincides with the planet centre (unset/default eye).
+    const Vec toEyeVec = eye - t.apply(center);
+    const bool hasEye = length2(toEyeVec) > 1e-6f;
+    const Vec toEye = hasEye ? normalized(toEyeVec) : Vec{0, 0, 1};
+    auto smooth = [](float e0, float e1, float x) {
+      const float u = std::clamp((x - e0) / (e1 - e0), 0.f, 1.f);
+      return u * u * (3.f - 2.f * u);
+    };
     auto dirAt = [&](int seg, int ring) {
       const float phi = kPi * float(ring) / float(rings);
       const float th = kTau * float(seg) / float(segments);
@@ -994,7 +1042,38 @@ struct Builder {
         const float sp = std::sin(phi);
         const Vec d{sp * std::cos(th), std::cos(phi), sp * std::sin(th)};
         const Vec n = t.applyDir(d);
-        const float shade = terminatorShade(dot(n, lightDir));
+        const float ndotl = dot(n, lightDir);
+        const float shade = terminatorShade(ndotl);
+        const float facing = std::clamp(dot(n, impactDir), 0.f, 1.f);
+        // Beta9 fracture: deterministic skip, then plate offset below.
+        float liftU = 0.f, plateHash = 0.f, plateHash2 = 0.f;
+        if (fracture > .001f && facing > 0.f) {
+          const float pSkip = fracture * (spec.clouds ? .30f : .55f) *
+                              facing * std::sqrt(facing);
+          const float hSkip = hash01(
+              ((spec.seed * 2654435761u) ^ 0x85ebca6bu) +
+              uint32_t(r) * 40503u + uint32_t(s) * 65599u);
+          if (hSkip < pSkip) continue;
+          if (!spec.clouds) {
+            liftU = fracture * facing * facing;
+            plateHash = hash01(((spec.seed * 2246822519u) ^ 0xc2b2ae35u) +
+                               uint32_t(r) * 668265263u +
+                               uint32_t(s) * 374761393u);
+            plateHash2 = hash01(((spec.seed * 3266489917u) ^ 0x27d4eb2fu) +
+                                uint32_t(r) * 2246822519u +
+                                uint32_t(s) * 668265263u);
+          }
+        }
+        // Dusk band hugging the terminator (both shells).
+        float duskU = std::clamp(1.f - std::abs(ndotl) / .30f, 0.f, 1.f);
+        duskU *= duskU * detail;
+        // Fresnel limb: brightens toward the silhouette as seen by eye.
+        float fres = 0.f;
+        if (hasEye && fresnelU > 0.f) {
+          const float v = 1.f - std::max(dot(n, toEye), 0.f);
+          fres = std::clamp(v * v * v * fresnelU * (.20f + .80f * shade),
+                            0.f, .65f);
+        }
         Color col; float a = spec.alpha;
         if (spec.clouds) {
           const float cov = planetFbm(d, spec.seed, 3.4f) +
@@ -1003,26 +1082,94 @@ struct Builder {
               (cov - spec.cloudCover) / .30f, 0.f, 1.f);
           if (u <= .02f) continue;
           col = blendColor(spec.night, spec.cloud, .18f + .82f * shade);
-          // Impact-facing clouds catch lava light.
-          const float facing =
-              std::clamp(dot(n, impactDir), 0.f, 1.f);
+          col = blendColor(col, spec.dusk, duskU * .30f);
+          col = blendColor(col, blendColor(spec.cloud, spec.ice, .4f),
+                           fres);
+          // Impact-facing clouds scorch, then catch lava light.
+          col = blendColor(col, spec.scorch,
+                           scorchU0 * facing * facing * facing * .35f);
           col = blendColor(col, spec.lava,
-                           spec.impact * facing * facing * .45f);
-          a *= u * (.35f + .65f * shade + .35f * spec.impact * facing);
+                           impactU * facing * facing * .45f);
+          a *= u * (.35f + .65f * shade + .35f * impactU * facing);
         } else {
           const float elev = planetFbm(d, spec.seed, 2.6f);
           const float moist = planetFbm(d, spec.seed + 31, 4.2f);
           const float sea = .57f + spec.seaLevel * .18f;
           const bool isLand = elev > sea;
+          // Normalised moisture 0..1 with the caller's climate bias.
+          const float mn = std::clamp(
+              (moist - .30f) / .55f +
+                  std::clamp(spec.moisture, -1.f, 1.f) * .35f,
+              0.f, 1.f);
+          const float latAbs = std::abs(d.y);  // 0 equator, 1 pole
           Color base;
           if (isLand) {
             const float hgt = std::clamp((elev - sea) / .30f, 0.f, 1.f);
             base = blendColor(spec.land, spec.landHi,
                               std::clamp(hgt * .8f + moist * .35f, 0.f, 1.f));
+            if (detail > 0.f) {
+              // Forest: wet, low/mid latitude, not yet rocky.
+              const float forestU = smooth(.52f, .85f, mn) *
+                                    (1.f - latAbs * .55f) *
+                                    (1.f - smooth(.35f, .75f, hgt));
+              const Color forestCol = blendColor(
+                  scaleColor(spec.land, .55f), Color{.04f, .32f, .16f},
+                  .45f);
+              base = blendColor(base, forestCol, forestU * .75f * detail);
+              // Desert: dry, peaking in the subtropical band (~lat .38),
+              // fading into high rock.
+              const float band =
+                  std::clamp(1.f - std::abs(latAbs - .38f) / .42f, 0.f, 1.f);
+              const float desertU = (1.f - smooth(.18f, .55f, mn)) *
+                                    (.25f + .75f * band * band) *
+                                    (1.f - smooth(.55f, .90f, hgt));
+              const Color desertCol =
+                  blendColor(spec.landHi, Color{.93f, .71f, .38f}, .50f);
+              base = blendColor(base, desertCol, desertU * .80f * detail);
+              // Bare rock, then mountain snow above the snow line
+              // (line drops toward the poles and in wet climates).
+              const float rockU = smooth(.52f, .85f, hgt);
+              base = blendColor(
+                  base,
+                  blendColor(spec.landHi, Color{.42f, .42f, .46f}, .55f),
+                  rockU * .65f * detail);
+              const float snowU =
+                  smooth(snowLine, snowLine + .22f,
+                         hgt + latAbs * .16f + (mn - .5f) * .06f) * detail;
+              base = blendColor(base, spec.ice, snowU * .92f);
+              // Beach: pale sand in the first step above sea level.
+              const float beachU =
+                  std::clamp(1.f - (elev - sea) / .035f, 0.f, 1.f);
+              if (beachU > 0.f)
+                base = blendColor(
+                    base, blendColor(spec.landHi, Color{1, 1, 1}, .38f),
+                    beachU * .85f * detail * (1.f - snowU));
+            }
           } else {
             const float depth =
                 std::clamp((sea - elev) / .34f, 0.f, 1.f);
             base = blendColor(spec.ocean, spec.oceanDeep, depth);
+            if (detail > 0.f) {
+              // Shallow shelf water brightening toward the coast.
+              const float shallowU =
+                  std::clamp(1.f - depth * 3.2f, 0.f, 1.f);
+              const Color shallowCol = blendColor(
+                  blendColor(spec.ocean, Color{.22f, .85f, .78f}, .35f),
+                  spec.ice, .28f);
+              base = blendColor(base, shallowCol,
+                                shallowU * .75f * detail);
+              // Patchy surf foam in the last step below sea level.
+              const float foamNear =
+                  std::clamp(1.f - (sea - elev) / .020f, 0.f, 1.f);
+              if (foamNear > 0.f) {
+                const float foamN = planetFbm(d, spec.seed + 53, 14.f);
+                const float foamU =
+                    foamNear * smooth(.48f, .72f, foamN);
+                base = blendColor(
+                    base, blendColor(spec.ice, Color{1, 1, 1}, .5f),
+                    foamU * .85f * detail);
+              }
+            }
           }
           // Polar ice caps with a noisy edge (local poles).
           const float iceU = std::clamp(
@@ -1030,40 +1177,75 @@ struct Builder {
               0.f, 1.f);
           base = blendColor(base, spec.ice, iceU);
           col = blendColor(spec.night, base, .10f + .90f * shade);
+          col = blendColor(col, spec.dusk, duskU * .38f);
+          col = blendColor(
+              col, blendColor(spec.ocean, spec.ice, .55f), fres);
+          // Scorched cap toward the impact (melts ice, kills cities).
+          const float scorchU = scorchU0 * facing * facing * facing;
+          if (scorchU > .001f)
+            col = blendColor(col, spec.scorch, scorchU * .88f);
           // City lights: land only, night side, sparse hash speckle.
           if (isLand && iceU < .5f && shade < .45f) {
             const float spark = hash01(spec.seed * 131u +
                                        uint32_t(r * 977 + s * 57));
             if (spark > .72f)
               col = blendColor(col, spec.city,
-                               (1.f - shade / .45f) *
+                               (1.f - shade / .45f) * (1.f - scorchU) *
                                    std::clamp((spark - .72f) * 3.f, 0.f, 1.f));
           }
-          // Lava cracks facing the impact: thin fbm contour lines.
-          if (spec.impact > .01f) {
-            const float facing =
-                std::clamp(dot(n, impactDir), 0.f, 1.f);
-            if (facing > .25f) {
-              const float crackN = planetFbm(d, spec.seed + 77, 7.5f);
-              const float lineU = std::clamp(
-                  1.f - std::abs(crackN - .57f) / .045f, 0.f, 1.f);
-              const float glowU = std::clamp(
-                  1.f - std::abs(crackN - .57f) / .16f, 0.f, 1.f);
-              col = blendColor(col, scaleColor(spec.lava, .55f),
-                               spec.impact * facing * glowU * .55f);
-              col = blendColor(col, spec.lava,
-                               spec.impact * facing * facing * lineU);
-            }
+          // Lava cracks facing the impact: thin fbm contour lines, plus
+          // a white-hot emissive core at the impact point itself.
+          if (scorchU0 > .01f && facing > .20f) {
+            const float crackN = planetFbm(d, spec.seed + 77, 7.5f);
+            const float lineU = std::clamp(
+                1.f - std::abs(crackN - .57f) / .045f, 0.f, 1.f);
+            const float glowU = std::clamp(
+                1.f - std::abs(crackN - .57f) / .16f, 0.f, 1.f);
+            col = blendColor(col, scaleColor(spec.lava, .55f),
+                             scorchU0 * facing * glowU * .55f);
+            col = blendColor(col, spec.lava,
+                             scorchU0 * facing * facing * lineU);
+            const float coreU = scorchU0 * smooth(.70f, .97f, facing) *
+                                (.30f + .70f * std::max(glowU, lineU));
+            col = blendColor(
+                col, blendColor(spec.lava, Color{1, 1, 1}, .50f),
+                std::clamp(coreU, 0.f, 1.f) * .90f);
           }
           a *= .92f + .08f * shade;
         }
-        if (r == 0)
-          tri(P(s + 1, 1), P(s, 1), P(s, 0), col, a, true);
-        else if (r == rings - 1)
-          tri(P(s + 1, r), P(s, r), P(s, rings), col, a, true);
+        std::array<Vec, 4> pts;
+        int npts;
+        if (r == 0) {
+          pts = {P(s + 1, 1), P(s, 1), P(s, 0), P(s, 0)};
+          npts = 3;
+        } else if (r == rings - 1) {
+          pts = {P(s + 1, r), P(s, r), P(s, rings), P(s, rings)};
+          npts = 3;
+        } else {
+          pts = {P(s, r), P(s + 1, r), P(s + 1, r + 1), P(s, r + 1)};
+          npts = 4;
+        }
+        if (liftU > .001f) {
+          // Fractured plate: inset toward its centroid (opens the crack
+          // seam against unshifted neighbours) and lift/sink radially
+          // along the world normal. Winding/alpha untouched.
+          Vec centroid{};
+          for (int i = 0; i < npts; ++i)
+            centroid = centroid + pts[size_t(i)];
+          centroid = centroid / float(npts);
+          const float inset = .22f * liftU * (.4f + .6f * plateHash2);
+          const float delta =
+              radius * liftU *
+              (plateHash < .28f ? -(.015f + .045f * plateHash2)
+                                : (.020f + .070f * plateHash2));
+          for (int i = 0; i < npts; ++i)
+            pts[size_t(i)] =
+                lerp(pts[size_t(i)], centroid, inset) + n * delta;
+        }
+        if (npts == 3)
+          tri(pts[0], pts[1], pts[2], col, a, true);
         else
-          quad(P(s, r), P(s + 1, r), P(s + 1, r + 1), P(s, r + 1), col, a,
-               true);
+          quad(pts[0], pts[1], pts[2], pts[3], col, a, true);
       }
   }
   // Segmented two-colour atmosphere rim around a planet silhouette:

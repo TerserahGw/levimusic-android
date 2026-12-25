@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta8 Special Environment integration guards.
+"""1.9.9 Beta9 Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -11,8 +11,8 @@ Beta4 adds: no flat lyric backplate (and no special outline boost) in
 WorldLyrics3D, domain floor/vertical-follow constants that are actually
 referenced, and per-quality domain radius + perimeter crowd ladders that
 strictly increase Low -> Ultra inside the unchanged budget.
-Beta8: Incursion is a sky event (Placement::SkyEvent, two planets,
-separation/impact report, domain bypass), AFK look-up/roll.
+Beta9: Incursion Impact timeline (tiny/far two-direction approach,
+angular growth, fracture, ending wreck + flashbang), dramatic AFK.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -36,31 +36,32 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta8 ---
+# --- Metadata 1.9.9 Beta9 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "8", "BETA_ITERATION != 8")
+check(read("BETA_ITERATION").strip() == "9", "BETA_ITERATION != 9")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta8" in a for a in labels), "levimod label not Beta8")
-check("Beta8" in levimod["changelog"] and "Sky Event" in levimod["changelog"]
-      and "two planets" in levimod["changelog"].lower()
+check(any("1.9.9-Beta9" in a for a in labels), "levimod label not Beta9")
+check("Beta9" in levimod["changelog"] and "Incursion Impact" in levimod["changelog"]
+      and "flashbang" in levimod["changelog"].lower()
       and "308000" in levimod["changelog"]
-      and "docs/1.9.9-BETA8.md" in levimod["changelog"],
-      "levimod changelog missing Beta8 sky event/budget")
+      and "docs/1.9.9-BETA9.md" in levimod["changelog"],
+      "levimod changelog missing Beta9 incursion impact/budget")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
 check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
 check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
 check((root / "docs/1.9.9-BETA4.md").exists(), "docs/1.9.9-BETA4.md missing")
 check((root / "docs/1.9.9-BETA5.md").exists(), "docs/1.9.9-BETA5.md missing")
-check("1.9.9 Beta8" in read("README.md"), "README missing 1.9.9 Beta8")
-check("Incursion Sky Event" in read("README.md"), "README missing Beta8 sky event")
+check("1.9.9 Beta9" in read("README.md"), "README missing 1.9.9 Beta9")
+check("Incursion Impact" in read("README.md"), "README missing Beta9 incursion impact")
 check((root / "docs/1.9.9-BETA7.md").exists(), "docs/1.9.9-BETA7.md missing")
 check((root / "docs/1.9.9-BETA8.md").exists(), "docs/1.9.9-BETA8.md missing")
+check((root / "docs/1.9.9-BETA9.md").exists(), "docs/1.9.9-BETA9.md missing")
 
 # --- Catalog: exactly 31 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -346,7 +347,7 @@ check(split_fn is not None and "40" in split_fn.group(0)
       and "20" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 40/40/20")
 
-# --- Budget 308000 everywhere (raised Beta7, kept Beta8) ---
+# --- Budget 308000 everywhere (raised Beta7, kept Beta9) ---
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
              "tests/beta11_ui_smoke.py", "tests/beta12_ultra_smoke.py",
@@ -368,24 +369,27 @@ for token in ("Pijakan", "304000", "10909", "Device checklist", "baseY"):
     check(token in doc5, f"docs/1.9.9-BETA5.md missing {token}")
 
 
-# --- Beta8: Incursion sky event, global toggle, AFK look-up/roll ---
+# --- Beta9: Incursion Impact timeline, global toggle, dramatic AFK ---
 for token in ("kIncursionIndex = 30", "isIncursion", "The End Of The World",
               "Sienna Spiro", "Incursion"):
-    check(token in special, f"Beta8 catalog token missing: {token}")
+    check(token in special, f"Beta9 catalog token missing: {token}")
 for token in ("Motif::Incursion", "Placement::SkyEvent", "skyEvent",
               "planetRadius", "planetSeparation", "impact",
               "planetQuads", "skyQuads", "impactQuads",
-              "surroundingsQuads", "3600"):
-    check(token in scenes, f"Beta8 scene token missing: {token}")
-check("publishSpecialFocus" in world, "Beta8 caller publishSpecialFocus missing")
+              "surroundingsQuads", "3600", "angularDiameter",
+              "approach", "ending", "flash", "fracture",
+              "durationSec", "timelineAt"):
+    check(token in scenes, f"Beta9 scene token missing: {token}")
+check("publishSpecialFocus" in world, "Beta9 caller publishSpecialFocus missing")
 cine_h = read("src/LyraCinematic.hpp")
 for token in ("SpecialFocus", "specialFraming", "specialClampShot",
               "publishSpecialFocus", "collision", "impact",
-              "aimPitch", "roll"):
-    check(token in cine_h, f"Beta8 cinematic token missing: {token}")
+              "aimPitch", "roll", "progress", "approach", "flash",
+              "ending"):
+    check(token in cine_h, f"Beta9 cinematic token missing: {token}")
 for token in ("All 31 song scenes on/off", "SKY EVENT", "two planets",
               "planetSeparation", "The End Of The World|Sienna Spiro|Incursion"):
-    check(token in web, f"Beta8 webui token missing: {token}")
+    check(token in web, f"Beta9 webui token missing: {token}")
 check("ULTRA LOCKED" not in web, "webui still says ULTRA LOCKED (Beta7)")
 check("effRadius" not in web, "webui banner still shows domain radius")
 doc7 = read("docs/1.9.9-BETA7.md")
@@ -397,11 +401,17 @@ for token in ("Incursion Sky Event", "two planets", "18-26", "3600",
               "Cave", "look up", "roll", "Device checklist", "screenshot",
               "planetSeparation", "impact"):
     check(token in doc8, f"docs/1.9.9-BETA8.md missing {token}")
+doc9 = read("docs/1.9.9-BETA9.md")
+for token in ("Incursion Impact", "flashbang", "28/24", "3600",
+              "308000", "10909", "overlay", "fog", "angular",
+              "two directions", "fracture", "Device checklist",
+              "screenshot", "approach", "ending"):
+    check(token in doc9, f"docs/1.9.9-BETA9.md missing {token}")
 
 if fail:
     print("beta199_special_smoke FAIL:")
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta8 (31 catalog, 233 internal keys, "
+print(f"beta199_special_smoke OK Beta9 (31 catalog, 233 internal keys, "
       f"webui {len(web.encode())}/308000)")

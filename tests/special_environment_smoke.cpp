@@ -1,7 +1,7 @@
-// Aurelis Lyra 1.9.9 Beta8 "Incursion Sky Event" smoke.
-// Beta8: Incursion (song 31, The End Of The World / Sienna Spiro)
+// Aurelis Lyra 1.9.9 Beta9 "Incursion Impact" smoke.
+// Beta9: Incursion (song 31, The End Of The World / Sienna Spiro)
 // is a sky event (Placement::SkyEvent), not a ground domain: two
-// planets (planetRadius 18-26) whose planetSeparation decreases
+// planets (peak radius 28/24) starting tiny/far from two directions,
 // with progress, impact peaking at chorus/preview, planetQuads
 // the large share of a <=3600 budget on every tier, and the domain
 // inner floor / stepping stones / composition bypassed (zero).
@@ -83,7 +83,7 @@ static int emittedQuads(int index, int tier, Variant variant = Variant::Normal,
     if (fade > 0.f) assert(r.planetQuads > 0 && r.planetSeparation > 0.f);
     assert(r.impact >= 0.f && r.impact <= 1.f);
     if (variant == Variant::Normal)
-      assert(r.planetRadius >= 18.f && r.planetRadius <= 26.f);
+      assert(r.planetRadius >= 27.f && r.planetRadius <= 29.f);
     else  // compact scaled cave/underwater planets
       assert(r.planetRadius > 0.f && r.planetRadius <= 26.f);
   } else {
@@ -1072,10 +1072,12 @@ int main() {
                         GlobalSettings g = GlobalSettings{},
                         const EnvSettings* set = nullptr,
                         int budgetOverride = -1, bool preview = false,
-                        bool cover = false, double* sumOut = nullptr) {
+                        bool cover = false, double* sumOut = nullptr,
+                        float durationSec = 0.f) {
       SceneParams p;
       p.index = kIncursionIndex; p.tier = tier; p.time = 3.7f;
       p.beat = 0.8f; p.energy = energy; p.progress = progress;
+      p.durationSec = durationSec;
       p.settings = set ? *set : defaultSettings(kIncursionIndex);
       p.global = g; p.variant = variant;
       p.budgetOverride = budgetOverride; p.preview = preview;
@@ -1115,7 +1117,7 @@ int main() {
     for (int tier = 0; tier < 4; ++tier) {
       const SceneReport r = renderInc(tier);
       assert(r.budget == 3600 && r.emitted > 2000 && r.emitted <= 3600);
-      assert(r.planetRadius >= 18.f && r.planetRadius <= 26.f);
+      assert(r.planetRadius >= 27.f && r.planetRadius <= 29.f);
       assert(r.planetQuads * 20 >= r.emitted * 7);  // >=35% planets
       assert(r.planetQuads > r.skyQuads &&
              r.planetQuads > r.impactQuads &&
@@ -1131,7 +1133,7 @@ int main() {
     const SceneReport preview = renderInc(0, Variant::Normal, 0.5f, 0.9f,
                                           {}, nullptr, -1, true);
     assert(preview.budget == 3600 && preview.skyEvent);
-    assert(preview.planetRadius >= 18.f && preview.planetRadius <= 26.f);
+    assert(preview.planetRadius >= 27.f && preview.planetRadius <= 29.f);
     assert(preview.impact >= chorus.impact - 1e-4f);
     assert(preview.planetQuads > 0);
     // Crossfade budgetOverride respected, capped at 3600.
@@ -1204,14 +1206,48 @@ int main() {
     assert(bridge.planetSeparation > outro.planetSeparation);
     for (const SceneReport* r :
          {&intro, &verse, &chorus, &bridge, &outro})
-      assert(r->planetRadius >= 18.f && r->planetRadius <= 26.f);
+      assert(r->planetRadius >= 27.f && r->planetRadius <= 29.f);
+    // Beta9 timeline: tiny/far intro growing exponentially to a
+    // huge chorus, from two asymmetric directions.
+    const SceneReport start = renderInc(0, Variant::Normal, 0.f, 0.2f);
+    const SceneReport early = renderInc(0, Variant::Normal, 0.10f, 0.3f);
+    assert(start.angularDiameter > 2.f && start.angularDiameter < 8.f);
+    assert(early.angularDiameter > start.angularDiameter);
+    assert(verse.angularDiameter > early.angularDiameter);
+    assert(chorus.angularDiameter > 48.f);
+    assert(start.approach < 0.05f && chorus.approach > 0.95f);
+    // A arrives left-top descending, B right-bottom rising.
+    assert(start.planetCentreA.x < 0.f && start.planetCentreB.x > 0.f);
+    assert(start.planetCentreA.y > start.planetCentreB.y);
+    assert(chorus.planetCentreA.y < start.planetCentreA.y);
+    assert(chorus.planetCentreB.y > start.planetCentreB.y);
+    assert(start.flash == 0.f && chorus.flash == 0.f);
+    assert(start.fracture == 0.f && chorus.fracture < 0.05f);
+    // Ending: wreck approaches the player, fracture high, flashbang
+    // only at the very end, clean at p=1.
+    const SceneReport ending = renderInc(0, Variant::Normal, 0.96f, 0.9f);
+    const SceneReport flashR = renderInc(0, Variant::Normal, 0.990f, 0.9f);
+    const SceneReport done = renderInc(0, Variant::Normal, 1.f, 0.9f);
+    assert(ending.ending > 0.5f && ending.fracture > 0.55f);
+    assert(ending.endingDistance < chorus.endingDistance);
+    assert(ending.angularDiameter > chorus.angularDiameter);
+    assert(flashR.flash > 0.8f && flashR.endingDistance < 45.f);
+    assert(done.flash < 0.05f);
+    // Fixed-duration flash: 170 s song, peak ~0.35 s before end,
+    // nothing 3 s before end (no strobe, short envelope).
+    assert(renderInc(0, Variant::Normal, 1.f - 3.f / 170.f, 0.9f,
+                     {}, nullptr, -1, false, false, nullptr, 170.f)
+               .flash == 0.f);
+    assert(renderInc(0, Variant::Normal, 1.f - 0.35f / 170.f, 0.9f,
+                     {}, nullptr, -1, false, false, nullptr, 170.f)
+               .flash > 0.8f);
     // Impact peaks at chorus (preview asserted above), not intro/outro.
     assert(chorus.impact > intro.impact);
     assert(chorus.impact > verse.impact);
     assert(chorus.impact >= bridge.impact - 1e-4f);
     assert(chorus.impact > outro.impact);
     assert(chorus.impactQuads > 0);
-    std::printf("beta8 incursion sky planetR=%.1f sep "
+    std::printf("beta9 incursion impact planetR=%.1f sep "
                 "intro/verse/chorus/bridge/outro = %.1f/%.1f/%.1f/%.1f/"
                 "%.1f impact chorus=%.2f planetQuads=%d emitted=%d/%d\n",
                 chorus.planetRadius, intro.planetSeparation,

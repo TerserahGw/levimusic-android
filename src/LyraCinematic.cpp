@@ -953,15 +953,27 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
   // restricted terrain (cave/underwater) the lock mostly releases
   // so the ordinary shot keeps working instead of pinning the
   // camera into the wall behind the player.
+  // Beta9 flash hold: while flash>0 the framing already encodes
+  // roll->0, radiusScale pull-back to ~1.05 and driftRate->0 with
+  // driftAmp/azimuthLock unchanged; here the eased lock, drift
+  // phase and azimuth state are additionally held exactly, so the
+  // special shot is still during the flash and settles back as
+  // flash falls. Radius/height/aim/roll above keep easing to
+  // their flash targets (speedScale 1.30 = fastest ease bucket).
   const bool incursion=special.active&&special.incursion;
+  const bool flashHold=incursion&&special.flash>0.f;
   const float lockTarget=incursion?special.azimuthLock*(test.terrainRestricted?.35f:1.f):0.f;
-  test.specialAzimuthLock=lyra_cine_smart::smooth(test.specialAzimuthLock,lockTarget,dollyDt,ease);
+  if(!flashHold)test.specialAzimuthLock=lyra_cine_smart::smooth(test.specialAzimuthLock,lockTarget,dollyDt,ease);
   test.specialRoll=lyra_cine_smart::smooth(test.specialRoll,incursion?special.roll:0.f,dollyDt,ease);
   if(incursion){
-   test.specialDriftPhase=std::remainder(test.specialDriftPhase+special.driftRate*dollyDt*.001f,Tau);
-   const float target=special.azimuth+special.driftAmp*std::sin(test.specialDriftPhase);
-   if(!test.specialAzimuthValid){test.specialAzimuth=target;test.specialAzimuthValid=true;}
-   else test.specialAzimuth+=lyra_cine_smart::smooth(0.f,std::remainder(target-test.specialAzimuth,Tau),dollyDt,70);
+   if(flashHold){
+    if(!test.specialAzimuthValid){test.specialAzimuth=special.azimuth+special.driftAmp*std::sin(test.specialDriftPhase);test.specialAzimuthValid=true;}
+   }else{
+    test.specialDriftPhase=std::remainder(test.specialDriftPhase+special.driftRate*dollyDt*.001f,Tau);
+    const float target=special.azimuth+special.driftAmp*std::sin(test.specialDriftPhase);
+    if(!test.specialAzimuthValid){test.specialAzimuth=target;test.specialAzimuthValid=true;}
+    else test.specialAzimuth+=lyra_cine_smart::smooth(0.f,std::remainder(target-test.specialAzimuth,Tau),dollyDt,70);
+   }
   }else if(test.specialAzimuthLock<.01f){test.specialDriftPhase=0.f;test.specialAzimuthValid=false;}}
  shot.x*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;shot.z*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;
  // Behind-player azimuth: vector-blend the path direction toward

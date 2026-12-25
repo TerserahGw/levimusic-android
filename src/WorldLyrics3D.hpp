@@ -333,10 +333,13 @@ inline std::atomic<bool> specialDiagIncursionUltraLocked{false};
 inline std::atomic<float> specialDiagEffRadiusM{0.f},
     specialDiagEffHeroM{0.f};
 inline std::atomic<int> specialDiagBudget{0};
-// Beta8 Incursion sky-event diagnostics.
+// Beta9 Incursion sky-event diagnostics.
 inline std::atomic<bool> specialDiagSkyEvent{false};
 inline std::atomic<float> specialDiagPlanetRadius{0.f},
     specialDiagPlanetSeparation{0.f},specialDiagImpact{0.f};
+inline std::atomic<float> specialDiagAngular{0.f},
+    specialDiagApproach{0.f},specialDiagEnding{0.f},
+    specialDiagFlash{0.f};
 inline std::atomic<int> specialDiagPlanetQuads{0},specialDiagSkyQuads{0},
     specialDiagImpactQuads{0},specialDiagSurroundingsQuads{0};
 inline const char* specialMaterialName(int i){
@@ -406,6 +409,7 @@ struct SpecialSnapshot{
  bool incursionUltraLocked=false;
  float effRadiusM=0.f,effHeroM=0.f;int budget=0;
  bool skyEvent=false;float planetRadius=0.f,planetSeparation=0.f,impact=0.f;
+ float angularDiameter=0.f,approach=0.f,ending=0.f,flash=0.f;
  int planetQuads=0,skyQuads=0,impactQuads=0,surroundingsQuads=0;
  std::string envName,song,artist,material;
 };
@@ -452,6 +456,10 @@ inline SpecialSnapshot specialSnapshot(){
  out.planetRadius=specialDiagPlanetRadius.load();
  out.planetSeparation=specialDiagPlanetSeparation.load();
  out.impact=specialDiagImpact.load();
+ out.angularDiameter=specialDiagAngular.load();
+ out.approach=specialDiagApproach.load();
+ out.ending=specialDiagEnding.load();
+ out.flash=specialDiagFlash.load();
  out.planetQuads=specialDiagPlanetQuads.load();
  out.skyQuads=specialDiagSkyQuads.load();
  out.impactQuads=specialDiagImpactQuads.load();
@@ -2149,6 +2157,9 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     params.dt=dt;params.playing=spPlaying;params.preview=preview;
     params.worldReset=reset;
     params.progress=preview?.5f:spProgress;
+    // Beta9: fixed-duration Incursion ending flash.
+    params.durationSec=preview?0.f:
+        float(ambientSongDuration.load())/1000.f;
     params.bass=f.bass;params.mid=f.mid;params.treble=f.treble;
     params.lyricDistance=spLyricDistance;
     {const float bpm=audioBpm.load();const int64_t pulseAt=beatPulseTime.load();
@@ -2210,6 +2221,10 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     specialDiagPlanetRadius=diagReport.planetRadius;
     specialDiagPlanetSeparation=diagReport.planetSeparation;
     specialDiagImpact=diagReport.impact;
+    specialDiagAngular=diagReport.angularDiameter;
+    specialDiagApproach=diagReport.approach;
+    specialDiagEnding=diagReport.ending;
+    specialDiagFlash=diagReport.flash;
     specialDiagPlanetQuads=diagReport.planetQuads;
     specialDiagSkyQuads=diagReport.skyQuads;
     specialDiagImpactQuads=diagReport.impactQuads;
@@ -2229,17 +2244,19 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      focus.heroDistance=shownReport.playerDistance;
      focus.domainRadius=shownReport.domainRadius;
      focus.chorus=shownReport.chorus;
-     // Beta8 Incursion AFK: frame the planet-collision point in the
-     // sky ahead of the player (bearing dir*46 + up 27, ~30 degree
-     // elevation); other scenes keep the hero point. impact feeds
-     // chorus push-in/roll: sustained phase base + chorus-entry
-     // pulse (shownReport.chorus decays after entry) + beat, with
-     // a late-song lift during chorus. spProgress/f.beat are the
-     // same signals the scene itself is rendered with above.
+     // Beta9 Incursion AFK: frame the dynamic collision/wreck point
+     // (anchorPos follows the timeline: far planets -> chorus
+     // contact -> ending wreck approaching the player); other scenes
+     // keep the hero point. progress/approach/ending/flash drive the
+     // dramatic choreography in specialFraming.
+     focus.progress=std::clamp(spProgress,0.f,1.f);
+     focus.approach=shownReport.approach;
+     focus.ending=shownReport.ending;
+     focus.flash=shownReport.flash;
      if(incShown){
-      focus.collisionX=focus.centerX+std::sin(focus.bearing)*46.f;
-      focus.collisionY=focus.centerY+27.f;
-      focus.collisionZ=focus.centerZ+std::cos(focus.bearing)*46.f;
+      focus.collisionX=focus.heroX;
+      focus.collisionY=focus.heroY;
+      focus.collisionZ=focus.heroZ;
       const float phaseBase=focus.phase==2?.55f:focus.phase==1?.18f:
           focus.phase==3?.12f:focus.phase==4?.05f:.08f;
       focus.impact=std::clamp(std::max(shownReport.impact,phaseBase)+shownReport.chorus*.45f+

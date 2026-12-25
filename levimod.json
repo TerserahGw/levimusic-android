@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-Beta8-arm64-v8a.levipack": "Beta8 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-Beta9-arm64-v8a.levipack": "Beta9 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Beta8 Incursion Sky Event: The End Of The World by Sienna Spiro no longer renders as a ground domain. Two planets (radius about 18-26 blocks) hang in the sky and their separation decreases as the song progresses, with impact peaking at chorus (and in studio preview); the domain inner floor, stepping stones and composition spread are bypassed for this song only, within the same <=3600-quad budget on every quality tier. Cinematic AFK frames the collision point with a look-up/roll shot inside the existing verified camera bounds and letterbox. Cave/underwater keeps a compact scaled sky event. This is a rendered overlay in the sky, not a change to the real Minecraft sky or fog. WebUI budget stays 308000. See docs/1.9.9-BETA8.md."
+  "changelog": "1.9.9 Beta9 Incursion Impact: The End Of The World by Sienna Spiro now starts with two tiny distant planets arriving from opposite directions (left-top descending, right-bottom rising, angular diameter about 4 degrees), growing exponentially to huge detailed fractured planets (peak radius 28/24, about 51/43 degrees) colliding at chorus within the same <=3600-quad Ultra budget on every quality tier. The shattered wreck then approaches the player and the song ends in a short alpha-capped flashbang that cleans up. Cinematic AFK follows the journey dramatically inside the existing verified camera bounds and letterbox. Cave/underwater keeps a compact scaled version. This is a rendered overlay in the sky, not a change to the real Minecraft sky or fog. WebUI budget stays 308000. See docs/1.9.9-BETA9.md."
 }

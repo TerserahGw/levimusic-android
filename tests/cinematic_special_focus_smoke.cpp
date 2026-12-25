@@ -1,13 +1,17 @@
-// Aurelis Lyra 1.9.9 Beta8 "Incursion" cinematic special-focus smoke.
+// Aurelis Lyra 1.9.9 Beta9 "Incursion Impact" cinematic
+// special-focus smoke (Beta8 shot retained, choreography added).
 // Pure framing math from LyraCinematic.hpp (host stub build):
 //  - ordinary special scenes keep the Beta7 framing exactly
-//    (phase push-in/calm/wide, |aim|<=0.6, no azimuth lock/roll);
+//    (phase push-in/calm/wide, |aim|<=0.6, no azimuth lock/roll),
+//    and ignore the Beta9 progress/approach/flash/ending fields;
 //  - Incursion gets the special AFK shot: camera azimuth behind the
 //    player opposite the collision bearing with a slow bounded
 //    drift, look-up aim toward the sky collision point (|aim|<=2.6,
 //    mostly +Y), chorus push-in + impact roll (<=0.085), phase
-//    choreography intro wide / verse calm / chorus push / bridge
-//    wide-slow / outro settle;
+//    choreography intro wide/loose/low-aim, verse drift with pitch
+//    rising on approach, chorus push, bridge wide/slow, ending at
+//    max lock / highest pitch / minimum radius, and a flash hold
+//    (roll->0, radiusScale->1.05, drift frozen, then settle);
 //  - bounds proof: azimuth vector-blend preserves orbit radius
 //    exactly, specialClampShot enforces orbit<=5 and height
 //    [-0.35,3.15], so the desired offset from the player focus is
@@ -54,6 +58,18 @@ static float aimMag(const SpecialFraming& s) {
 }
 static float wrapDiff(float a, float b) {
   return std::abs(std::remainder(a - b, 2.f * kPi));
+}
+static bool near(float a, float b, float eps = .001f) {
+  return std::abs(a - b) <= eps;
+}
+// Beta9 publisher fields on an Incursion focus.
+static SpecialFocus impactFocus(int phase, float impact, float progress,
+                                float approach, float flash,
+                                float ending) {
+  auto f = focus(phase, true, 0.f, impact);
+  f.progress = progress; f.approach = approach;
+  f.flash = flash; f.ending = ending;
+  return f;
 }
 
 int main() {
@@ -103,7 +119,8 @@ int main() {
     // i.e. camera offset dir (sin,cos) = (0,-1), facing +Z/up.
     assert(wrapDiff(s->collisionBearing, 0.f) < .001f);
     assert(wrapDiff(s->azimuth, kPi) < .001f);
-    assert(s->azimuthLock >= .65f && s->azimuthLock <= .97f);
+    // Beta9 intro/bridge locks are deliberately loose (.60/.64).
+    assert(s->azimuthLock >= .55f && s->azimuthLock <= .97f);
     // Slow bounded drift only.
     assert(s->driftAmp > 0.f && s->driftAmp <= .45f);
     assert(s->driftRate > 0.f && s->driftRate <= .20f);
@@ -189,6 +206,154 @@ int main() {
     assert(std::abs(s.roll) <= .085f && s.impact == 1.f); }
   { const auto s = specialFraming(focus(-3, true, -2.f, -2.f));
     assert(s.active && s.radiusScale <= 1.12f && s.roll == 0.f); }
+
+  // --- Beta9 Incursion Impact choreography.
+  // Backward-compatible defaults: a Beta8 publisher (fields left
+  // at 0) gets the phase shot with zero echoes.
+  { const SpecialFocus d;
+    assert(d.progress == 0.f && d.approach == 0.f);
+    assert(d.flash == 0.f && d.ending == 0.f);
+    const auto s = specialFraming(focus(1, true, 0.f, .18f));
+    assert(s.progress == 0.f && s.approach == 0.f);
+    assert(s.flash == 0.f && s.ending == 0.f); }
+  // Intro: widest radius, loosest lock, lowest aim, slow ease;
+  // progress tightens the reveal slightly.
+  assert(iIntro.radiusScale >= 1.10f);
+  assert(iIntro.azimuthLock < iVerse.azimuthLock);
+  assert(iIntro.azimuthLock < iBridge.azimuthLock + .05f);
+  assert(iIntro.aimPitch < iVerse.aimPitch);
+  assert(iIntro.aimPitch < iBridge.aimPitch);
+  assert(iIntro.speedScale < iVerse.speedScale);
+  { const auto late = specialFraming(impactFocus(0, .08f, 1.f, 0, 0, 0));
+    assert(late.radiusScale < iIntro.radiusScale);
+    assert(late.azimuthLock > iIntro.azimuthLock);
+    assert(late.aimPitch > iIntro.aimPitch);
+    assert(late.progress == 1.f); }
+  // Verse: drift stays alive while approach raises pitch and
+  // tightens radius/lock monotonically.
+  { const auto far = specialFraming(impactFocus(1, .18f, 0, 0, 0, 0));
+    const auto mid = specialFraming(impactFocus(1, .18f, 0, .5f, 0, 0));
+    const auto nearIn = specialFraming(impactFocus(1, .18f, 0, 1, 0, 0));
+    assert(far.driftAmp > 0.f && far.driftRate > 0.f);
+    assert(nearIn.driftAmp > 0.f && nearIn.driftRate > 0.f);
+    assert(far.aimPitch < mid.aimPitch);
+    assert(mid.aimPitch < nearIn.aimPitch);
+    assert(nearIn.aimPitch > far.aimPitch + .10f);
+    assert(far.radiusScale > mid.radiusScale);
+    assert(mid.radiusScale > nearIn.radiusScale);
+    assert(far.azimuthLock < mid.azimuthLock);
+    assert(mid.azimuthLock < nearIn.azimuthLock);
+    assert(nearIn.heightBias < far.heightBias);
+    assert(nearIn.approach == 1.f);
+    // Progress alone also lifts verse pitch a little (song arc).
+    assert(specialFraming(impactFocus(1, .18f, 1, 0, 0, 0)).aimPitch >
+           far.aimPitch); }
+  // Chorus: tightest phase lock, push-in radius, full impact roll.
+  assert(iChorus.azimuthLock >= .95f);
+  assert(iChorus.radiusScale <= .89f);
+  assert(near(std::abs(iChorus.roll), .085f));
+  // Bridge: widest/slowest/loose breather.
+  assert(iBridge.radiusScale >= 1.10f);
+  assert(iBridge.speedScale <= .55f);
+  assert(iBridge.azimuthLock < iVerse.azimuthLock);
+  assert(iBridge.driftAmp > iVerse.driftAmp);
+  assert(iBridge.driftRate < iVerse.driftRate);
+  // Ending: max lock, highest pitch, minimum radius, drift dead,
+  // from outro and (phase-independent) from chorus; partial
+  // ending blends between the phase shot and the ending shot.
+  { const auto end = specialFraming(impactFocus(4, 1, 1, 1, 0, 1));
+    assert(near(end.azimuthLock, .97f));
+    assert(near(end.radiusScale, .80f));
+    assert(near(end.aimPitch, .50f));
+    assert(end.aimPitch > iChorus.aimPitch);
+    assert(end.radiusScale < iChorus.radiusScale);
+    assert(end.heightBias < iChorus.heightBias);
+    assert(end.driftAmp <= .03f && end.driftRate <= .02f);
+    assert(end.ending == 1.f);
+    const auto endChorus = specialFraming(impactFocus(2, 1, 1, 1, 0, 1));
+    assert(near(endChorus.azimuthLock, .97f));
+    assert(near(endChorus.radiusScale, .80f));
+    assert(near(endChorus.aimPitch, .50f));
+    const auto half = specialFraming(impactFocus(2, 1, 1, 1, 0, .5f));
+    assert(half.radiusScale < iChorus.radiusScale);
+    assert(half.radiusScale > end.radiusScale);
+    assert(half.azimuthLock > iChorus.azimuthLock);
+    assert(half.azimuthLock < end.azimuthLock);
+    assert(half.aimPitch > iChorus.aimPitch);
+    assert(half.aimPitch <= end.aimPitch); }
+  // Flash hold: roll levels, radius pulls back to ~1.05, drift
+  // freezes (rate 0, amplitude/lock/pitch targets unchanged so
+  // the drift target does not swing), ease goes fastest; partial
+  // flash interpolates and falling flash settles back.
+  { const auto pre = iChorus;
+    const auto held = specialFraming(impactFocus(2, 1, 0, 1, 1, 0));
+    assert(held.roll == 0.f);
+    assert(near(held.radiusScale, 1.05f));
+    assert(held.driftRate == 0.f);
+    assert(held.driftAmp == pre.driftAmp && held.driftAmp > 0.f);
+    assert(held.azimuthLock == pre.azimuthLock);
+    assert(held.aimPitch == pre.aimPitch);
+    assert(held.heightBias == pre.heightBias);
+    assert(held.speedScale > pre.speedScale);
+    assert(held.flash == 1.f);
+    const auto half = specialFraming(impactFocus(2, 1, 0, 1, .5f, 0));
+    assert(near(half.roll, pre.roll * .5f));
+    assert(half.radiusScale > pre.radiusScale);
+    assert(half.radiusScale < held.radiusScale);
+    assert(near(half.driftRate, pre.driftRate * .5f));
+    const auto settling = specialFraming(impactFocus(2, 1, 0, 1, .25f, 0));
+    assert(settling.radiusScale < half.radiusScale);
+    assert(settling.radiusScale > pre.radiusScale);
+    assert(std::abs(settling.roll) > std::abs(half.roll));
+    // Flash over the ending shot still holds still, lock/pitch max.
+    const auto endFlash = specialFraming(impactFocus(4, 1, 1, 1, 1, 1));
+    assert(endFlash.roll == 0.f && near(endFlash.radiusScale, 1.05f));
+    assert(endFlash.driftRate == 0.f);
+    assert(near(endFlash.azimuthLock, .97f));
+    assert(near(endFlash.aimPitch, .50f)); }
+  // Non-Incursion ignores every Beta9 field: core framing is
+  // bit-identical to the Beta8 values for every phase.
+  for (int phase = 0; phase <= 4; ++phase) {
+    const auto base = specialFraming(focus(phase, false, .7f, 1.f));
+    auto f = focus(phase, false, .7f, 1.f);
+    f.progress = 1.f; f.approach = 1.f; f.flash = 1.f; f.ending = 1.f;
+    const auto s = specialFraming(f);
+    assert(s.radiusScale == base.radiusScale);
+    assert(s.heightBias == base.heightBias);
+    assert(s.aimX == base.aimX && s.aimY == base.aimY);
+    assert(s.aimZ == base.aimZ && s.aimWeight == base.aimWeight);
+    assert(s.speedScale == base.speedScale);
+    assert(s.azimuthLock == 0.f && s.driftAmp == 0.f);
+    assert(s.driftRate == 0.f && s.aimPitch == 0.f && s.roll == 0.f);
+  }
+  // Bounds over the whole Beta9 input grid, plus non-finite /
+  // out-of-range Beta9 fields clamping instead of exploding.
+  for (int phase = 0; phase <= 4; ++phase)
+    for (float v : {0.f, .5f, 1.f}) {
+      const auto s = specialFraming(
+          impactFocus(phase, v, v, 1.f - v, v, 1.f - v));
+      assert(s.active && s.incursion);
+      assert(std::isfinite(s.radiusScale) && std::isfinite(s.aimY));
+      assert(std::isfinite(s.roll) && std::isfinite(s.aimPitch));
+      assert(s.radiusScale >= .80f && s.radiusScale <= 1.12f);
+      assert(s.heightBias >= -.20f && s.heightBias <= .40f);
+      assert(s.azimuthLock >= 0.f && s.azimuthLock <= .97f);
+      assert(s.driftAmp >= 0.f && s.driftAmp <= .45f);
+      assert(s.driftRate >= 0.f && s.driftRate <= .20f);
+      assert(s.aimPitch >= 0.f && s.aimPitch <= .50f);
+      assert(std::abs(s.roll) <= .085f);
+      assert(aimMag(s) <= 2.6001f);
+    }
+  { auto f = impactFocus(2, 1, NAN, INFINITY, NAN, -5.f);
+    const auto s = specialFraming(f);
+    assert(s.active && std::isfinite(s.aimY) && std::isfinite(s.roll));
+    assert(s.progress == 0.f && s.flash == 0.f && s.ending == 0.f);
+    assert(s.approach == 0.f);  // non-finite reads as 0, not 1
+    assert(near(std::abs(s.roll), .085f)); }  // flash NaN: no hold
+  { const auto s = specialFraming(impactFocus(2, 1, 9, 9, 9, 9));
+    assert(s.progress == 1.f && s.approach == 1.f);
+    assert(s.flash == 1.f && s.ending == 1.f);
+    assert(s.roll == 0.f && near(s.radiusScale, 1.05f)); }
 
   // --- Bounds proof (consumer geometry, replicated exactly).
   // Azimuth vector-blend preserves orbit radius for any path angle,

@@ -3812,6 +3812,10 @@ public:
                  ",\"planetRadius\":"+diagFloat(sp.planetRadius)+
                  ",\"planetSeparation\":"+diagFloat(sp.planetSeparation)+
                  ",\"impact\":"+diagFloat(sp.impact)+
+                 ",\"angularDiameter\":"+diagFloat(sp.angularDiameter)+
+                 ",\"approach\":"+diagFloat(sp.approach)+
+                 ",\"ending\":"+diagFloat(sp.ending)+
+                 ",\"flash\":"+diagFloat(sp.flash)+
                  ",\"planetQuads\":"+std::to_string(sp.planetQuads)+
                  ",\"skyQuads\":"+std::to_string(sp.skyQuads)+
                  ",\"impactQuads\":"+std::to_string(sp.impactQuads)+

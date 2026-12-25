@@ -1,5 +1,5 @@
-// Aurelis Lyra 1.9.9 Beta8 "Incursion Sky Event" — Special Environment WebUI smoke.
-// Beta8: Incursion card/banner say SKY EVENT / two planets (no domain
+// Aurelis Lyra 1.9.9 Beta9 "Incursion Impact" — Special Environment WebUI smoke.
+// Beta9: Incursion card/banner say SKY EVENT / two planets (no domain
 // radius), diag carries planet separation/impact/quad split.
 // Beta5: stable render signature (volatile diagnostics excluded, no
 // 650ms rebuild), in-place banner/diag text, scroll/focus/slider-drag
@@ -28,7 +28,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
 assert(Buffer.byteLength(html, 'utf8') < 308000, 'webui over 308000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 308000, kept in Beta8)');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 308000, kept in Beta9)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -407,7 +407,7 @@ assert.strictEqual(sctx.spSel, 3, 'spSel floored');
 assert(renderLine.includes('sessionRestoring=false;saveSession(false);'),
   'every rebuild (category/selection/status/spSel click) saves the session');
 
-// --- Beta8: Incursion sky-event card/banner/diag text ---
+// --- Beta9: Incursion sky-event card/banner/diag text ---
 assert(html.includes("'SKY EVENT'"), 'Incursion card badge must say SKY EVENT');
 assert(html.includes('SKY EVENT \\u00b7 TWO PLANETS'), 'preview badge two planets');
 assert(html.includes('two planets colliding'), 'banner two planets');
@@ -415,19 +415,24 @@ assert(!html.includes('ULTRA LOCKED'), 'Beta7 ULTRA LOCKED text must be gone');
 assert(!html.includes('effRadius'), 'banner must not show domain radius');
 ctx.state = { settings: {}, specialEnv: { ...baseEnv, active: true, index: 30,
   envName: 'Incursion', song: 'The End Of The World', skyEvent: true,
-  incursionUltraLocked: true, planetRadius: 22, planetSeparation: 31,
-  impact: 0.9, planetQuads: 1800, skyQuads: 600, impactQuads: 500,
+  incursionUltraLocked: true, planetRadius: 28, planetSeparation: 47,
+  impact: 0.9, angularDiameter: 51, approach: 1, ending: 0, flash: 0,
+  planetQuads: 1800, skyQuads: 600, impactQuads: 500,
   surroundingsQuads: 400 } };
 const skyBanner = ctx.spBannerText();
 assert(skyBanner.includes('SKY EVENT') && skyBanner.includes('two planets'), skyBanner);
-assert(skyBanner.includes('separation 31') && skyBanner.includes('impact 0.9'), skyBanner);
+assert(skyBanner.includes('51') && skyBanner.includes('impact 0.9'), skyBanner);
+ctx.state.specialEnv = { ...ctx.state.specialEnv, flash: 0.9 };
+assert(ctx.spBannerText().includes('FLASH'), 'ending flash in banner');
+ctx.state.specialEnv = { ...ctx.state.specialEnv, flash: 0 };
 assert(!/radius/i.test(skyBanner), 'sky banner shows no radius: ' + skyBanner);
-for (const tok of ['sky=1', 'pr=22', 'sep=31', 'imp=0.9', 'plq=1800',
-                   'skyq=600', 'impq=500', 'surq=400'])
+for (const tok of ['sky=1', 'pr=28', 'sep=47', 'imp=0.9', 'ang=51',
+                   'appr=1', 'plq=1800', 'skyq=600', 'impq=500',
+                   'surq=400'])
   assert(ctx.spDiag().includes(tok), 'sky diag missing ' + tok + ': ' + ctx.spDiag());
 // Sky fields are volatile diagnostics: they must not rebuild the studio.
 const skySig = JSON.stringify(ctx.spSig());
 ctx.state.specialEnv = { ...ctx.state.specialEnv, planetSeparation: 12, impact: 1 };
 assert.strictEqual(JSON.stringify(ctx.spSig()), skySig, 'sky diag stays out of spSig');
 
-console.log('beta199 Beta8 special environment UI smoke passed (233 keys)');
+console.log('beta199 Beta9 special environment UI smoke passed (233 keys)');
