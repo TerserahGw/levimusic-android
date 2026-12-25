@@ -1,20 +1,24 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta7 (BETA_ITERATION=7, display 1.9.9-Beta7,
-# versionCode stays 10909): Incursion Ultra — global Special
-# Environment toggle in category header, 31st pairing The End Of The
-# World/Sienna Spiro locked massive Ultra (radius ~72, hero 36-40,
-# budget 3600), special Cinematic AFK framing.
+# Current iteration: Beta8 (BETA_ITERATION=8, display 1.9.9-Beta8,
+# versionCode stays 10909): Incursion Sky Event — The End Of The
+# World/Sienna Spiro is two planets in the sky (radius 18-26,
+# separation decreases with progress, impact peaks at chorus/
+# preview), domain floor/stepping/composition bypassed, budget
+# <=3600, AFK look-up/roll at the collision point. Global Special
+# Environment toggle from Beta7 unchanged.
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. Webui budget
-# guard below raised 304000 -> 308000 in Beta7 (actual 304643;
-# 292000 -> 302000 Beta1; 302000 -> 304000 Beta5), matching
-# tests/SettingsSliderSmoke.js (tests must be raised together). Beta7
-# guards run below: tests/beta199_special_smoke.py (metadata Beta7, no
-# backplate in WorldLyrics3D, floor/vertical-follow constants,
-# radius/crowd ladders increasing per tier, 88% budget arithmetic),
-# tests/beta199_special_ui_smoke.js, tests/special_environment_smoke.cpp
-# (88% budget 264/792/1408/3168), tests/launcher_config_budget.py,
-# tests/default_settings_smoke.cpp, tests/release_metadata_smoke.py.
+# guard below stays 308000 in Beta8 (actual 304939; raised
+# 304000 -> 308000 in Beta7), matching tests/SettingsSliderSmoke.js
+# (tests must be raised together). Beta8 guards run below:
+# tests/beta199_special_smoke.py (metadata Beta8, sky-event tokens,
+# no backplate in WorldLyrics3D, 88% budget arithmetic),
+# tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
+# tests/special_environment_smoke.cpp (sky-event report, domain
+# bypass, 88% budget 264/792/1408/3168 for other scenes),
+# tests/cinematic_special_focus_smoke.cpp (AFK look-up/roll),
+# tests/launcher_config_budget.py, tests/default_settings_smoke.cpp,
+# tests/release_metadata_smoke.py.
 # Packages: Aurelis-Lyra-1.9.9-Beta<N>-arm64-v8a.
 name: Aurelis Lyra 1.9.9 Beta dual package
 on:
