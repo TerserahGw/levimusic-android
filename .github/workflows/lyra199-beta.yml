@@ -1,21 +1,23 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta9 (BETA_ITERATION=9, display 1.9.9-Beta9,
-# versionCode stays 10909): Incursion Impact — The End Of The
-# World/Sienna Spiro planets start tiny/far from two directions,
-# grow to huge fractured worlds colliding at chorus, wreck
-# approaches the player, ending flashbang, dramatic AFK. Budget
-# <=3600, domain bypassed. Global toggle from Beta7 unchanged.
+# Current iteration: Beta10 (BETA_ITERATION=10, display 1.9.9-Beta10,
+# versionCode stays 10909): Rework Unik — signature world structure
+# per Special Environment, special AFK shot per scene, Incursion
+# without lines between planets (atmosphere plume, lineQuads=0),
+# transition-snap + stale-banner fixes. Budgets unchanged.
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. Webui budget
-# guard below stays 308000 in Beta9 (actual 305067; raised
-# 304000 -> 308000 in Beta7), matching tests/SettingsSliderSmoke.js
-# (tests must be raised together). Beta9 guards run below:
-# tests/beta199_special_smoke.py (metadata Beta9, impact tokens,
-# no backplate in WorldLyrics3D, 88% budget arithmetic),
+# guard below stays 308000 in Beta10, matching
+# tests/SettingsSliderSmoke.js (tests must be raised together).
+# Beta10 guards run below:
+# tests/beta199_special_smoke.py (metadata Beta10, signature/plume
+# tokens, 88% budget arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
-# tests/special_environment_smoke.cpp (angular/ending/flash, domain
-# bypass, 88% budget 264/792/1408/3168 for other scenes),
-# tests/cinematic_special_focus_smoke.cpp (dramatic AFK/flash-hold),
+# tests/special_environment_smoke.cpp (signature kinds/quads,
+# incursionLineQuads=0, composition spread, budgets),
+# tests/cinematic_special_focus_smoke.cpp (per-scene AFK distinctness,
+# Incursion dramatic camera, clamps),
+# tests/beta199_beta10_transition_smoke.cpp (leaving-progress freeze,
+# stale diagnostics clear),
 # tests/launcher_config_budget.py, tests/default_settings_smoke.cpp,
 # tests/release_metadata_smoke.py.
 # Packages: Aurelis-Lyra-1.9.9-Beta<N>-arm64-v8a.
@@ -84,6 +86,7 @@ jobs:
           node tests/beta199_special_ui_smoke.js
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/special_environment_smoke.cpp -o /tmp/lyra-special-env && /tmp/lyra-special-env
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/cinematic_special_focus_smoke.cpp -o /tmp/lyra-cine-special && /tmp/lyra-cine-special
+          g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/beta199_beta10_transition_smoke.cpp -o /tmp/lyra-beta10-transition && /tmp/lyra-beta10-transition
           node tests/beta15_ui_smoke.js
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/context_mix_smoke.cpp -o /tmp/lyra-context-mix && /tmp/lyra-context-mix
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/moments_smoke.cpp -o /tmp/lyra-moments && /tmp/lyra-moments
