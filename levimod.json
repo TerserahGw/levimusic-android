@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9",
+  "version": "1.9.9011",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-Beta10-arm64-v8a.levipack": "Beta10 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9011-Beta-arm64-v8a.levipack": "Beta11 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Beta10 Rework Unik: every Special Environment now has its own signature world structure, layout and motion (sakura grove, storm sea, growing ice palace, receding neon highway, rotating carousel, fish school, casita rooms and 23 more), not the shared domain template recoloured, plus a special Cinematic AFK shot per scene. Incursion loses every line between the planets (tidal streams/crack rays/trails replaced by a natural atmosphere plume, lineQuads=0) with a smoother more dramatic camera; skip/auto-next transition snap and stale Cosmetic Studio banner are fixed. Budgets unchanged (Incursion <=3600 Ultra, WebUI 308000). See docs/1.9.9-BETA10.md."
+  "changelog": "1.9.9011 Beta (Beta11) Liquid Glass: the Modern UI gains a Liquid Glass material system for panels, cards and controls, with refraction/specular edge light where the WebView supports it and a frosted-glass fallback where it does not, plus press/touch deformation that never moves layout. New beta version format: the zero-padded beta iteration is appended to the patch component (1.9.9 Beta11 = 1.9.9011 Beta). WebUI budget raised 308000 -> 316000 for the Liquid Glass material; versionCode stays 10909. See docs/1.9.9-BETA11.md."
 }

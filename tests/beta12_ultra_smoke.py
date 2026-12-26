@@ -15,6 +15,6 @@ assert (root / "src/UltraVisuals.hpp").exists()
 assert (root / "tests/letterbox_lyrics_smoke.cpp").exists()
 assert (root / "tests/ultra_visuals_smoke.cpp").exists()
 # Budget guard
-assert len(web.encode("utf-8")) < 308000, "webui over 308000 budget"
-assert "<308000" in (root / "tests/SettingsSliderSmoke.js").read_text(encoding="utf-8")
+assert len(web.encode("utf-8")) < 316000, "webui over 316000 budget"
+assert "<316000" in (root / "tests/SettingsSliderSmoke.js").read_text(encoding="utf-8")
 print("beta12_ultra_smoke OK")

@@ -5,7 +5,7 @@
 // 650ms rebuild), in-place banner/diag text, scroll/focus/slider-drag
 // preservation, and Cosmetic Studio session persistence. The 233-key
 // contract is unchanged; webui is 303834 bytes, over the old 302000
-// budget (guard here raised to 308000; other guards are the parent's).
+// budget (guard here raised to 316000 in Beta11 (was 308000); other guards are the parent's).
 // Keys contract (native must register the same):
 //   specialEnvEnabled  bool, default true (master toggle)
 //   specialEnvPreview  int via command('setting'): 0=stop, 1..31=preview index+1
@@ -27,8 +27,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 308000, 'webui over 308000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 308000, kept in Beta9)');
+assert(Buffer.byteLength(html, 'utf8') < 316000, 'webui over 316000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 316000, raised in Beta11 for Liquid Glass)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {

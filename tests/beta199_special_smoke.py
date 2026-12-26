@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta10 Special Environment integration guards.
+"""1.9.9011 Beta (Beta11) Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -13,6 +13,8 @@ referenced, and per-quality domain radius + perimeter crowd ladders that
 strictly increase Low -> Ultra inside the unchanged budget.
 Beta9: Incursion Impact timeline. Beta10: signature world per
 scene, Incursion without lines, per-scene AFK, transition freeze.
+Beta11: Liquid Glass material + new beta version format
+(1.9.9 Beta11 = 1.9.9011 Beta) and WebUI budget 308000 -> 316000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -36,33 +38,53 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta10 ---
+# --- Metadata 1.9.9011 Beta (Beta11, Liquid Glass) ---
+# Beta version format: zero-padded 3-digit iteration appended to the
+# patch component (1.9.8 Beta1 = 1.9.8001, Beta17 = 1.9.8017,
+# 1.9.12 Beta1 = 1.9.12001, 1.9.9 Beta11 = 1.9.9011). Stable display
+# stays plain VERSION. versionCode stays 10909 (derived from VERSION
+# in the workflow, not from the beta display version).
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "10", "BETA_ITERATION != 10")
+check(read("BETA_ITERATION").strip() == "11", "BETA_ITERATION != 11")
+beta_version = "1.9.9" + "11".zfill(3)
+check(beta_version == "1.9.9011", "beta version derivation != 1.9.9011")
+check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
+check("1.9.8" + "17".zfill(3) == "1.9.8017", "format example 1.9.8017 broken")
+check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
-check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
+check(manifest["version"] == beta_version, "manifest version != 1.9.9011")
+check(levimod["version"] == beta_version, "levimod version != 1.9.9011")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta10" in a for a in labels), "levimod label not Beta10")
-check("Beta10" in levimod["changelog"] and "Rework Unik" in levimod["changelog"]
-      and "signature" in levimod["changelog"].lower()
-      and "308000" in levimod["changelog"]
-      and "docs/1.9.9-BETA10.md" in levimod["changelog"],
-      "levimod changelog missing Beta10 rework/budget")
-check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
-check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
-check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
-check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
-check((root / "docs/1.9.9-BETA4.md").exists(), "docs/1.9.9-BETA4.md missing")
-check((root / "docs/1.9.9-BETA5.md").exists(), "docs/1.9.9-BETA5.md missing")
-check("1.9.9 Beta10" in read("README.md"), "README missing 1.9.9 Beta10")
+check("Aurelis-Lyra-1.9.9011-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.9011-Beta-arm64-v8a.levipack")
+check(any("Beta11" in v for v in labels.values()), "levimod label not Beta11")
+check("Beta11" in levimod["changelog"] and "Liquid Glass" in levimod["changelog"]
+      and "1.9.9011" in levimod["changelog"]
+      and "316000" in levimod["changelog"]
+      and "docs/1.9.9-BETA11.md" in levimod["changelog"],
+      "levimod changelog missing Beta11 Liquid Glass/budget")
+# metadata/levimc.toml is the distribution/stable sync identity: it
+# deliberately stays at VERSION 1.9.9 during beta so its v{{version}}
+# release URLs keep resolving to the stable release (see the comment
+# in that file and docs/1.9.9-BETA11.md). It is the one metadata file
+# that must NOT carry the beta display version.
+check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9 (stable sync)")
+check('version = "1.9.9011"' not in read("metadata/levimc.toml"),
+      "levimc.toml version carries beta version (breaks stable sync)")
+# CMake derives the display version from VERSION + channel + iteration.
+cmake = read("CMakeLists.txt")
+for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
+              'set(LEVI_DISPLAY_VERSION "${LEVI_VERSION}${LEVI_BETA} Beta")',
+              "1.9.9011 Beta", "1.9.12001 Beta"):
+    check(token in cmake, f"CMake beta version formula missing {token}")
+check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
+for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11):
+    check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
+check("1.9.9011 Beta" in read("README.md"), "README missing 1.9.9011 Beta")
+check("Liquid Glass" in read("README.md"), "README missing Beta11 Liquid Glass")
 check("Rework Unik" in read("README.md"), "README missing Beta10 rework")
-check((root / "docs/1.9.9-BETA7.md").exists(), "docs/1.9.9-BETA7.md missing")
-check((root / "docs/1.9.9-BETA8.md").exists(), "docs/1.9.9-BETA8.md missing")
-check((root / "docs/1.9.9-BETA9.md").exists(), "docs/1.9.9-BETA9.md missing")
-check((root / "docs/1.9.9-BETA10.md").exists(), "docs/1.9.9-BETA10.md missing")
 
 # --- Catalog: exactly 31 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -77,7 +99,7 @@ check(scenes.count("Placement::") >= 31, "scene table incomplete")
 web = read("webui/index.html")
 for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
-check(len(web.encode("utf-8")) < 308000, "webui over 308000 budget")
+check(len(web.encode("utf-8")) < 316000, "webui over 316000 budget")
 
 # --- Keys: master + preview + 31x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
@@ -348,15 +370,21 @@ check(split_fn is not None and "40" in split_fn.group(0)
       and "20" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 40/40/20")
 
-# --- Budget 308000 everywhere (raised Beta7, kept Beta9) ---
+# --- Budget 316000 everywhere active (Beta11 Liquid Glass raise) ---
+# Historical docs (Beta7-Beta10) keep their 308000 mentions below;
+# only the active guard copies must carry 316000 and no live 308000
+# comparison may remain in them.
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
              "tests/beta11_ui_smoke.py", "tests/beta12_ultra_smoke.py",
              "tests/beta13_letterbox_smoke.py", "tests/beta14_ui_smoke.py",
              "tests/beta15_fix_stream_smoke.py"):
-    check("308000" in read(name), f"{name} budget not raised to 308000")
-    check("<292000" not in read(name) and "< 292000" not in read(name),
-          f"{name} still guards 292000")
+    body = read(name)
+    check("<316000" in body or "< 316000" in body,
+          f"{name} budget not raised to 316000")
+    check("<308000" not in body and "< 308000" not in body
+          and "<292000" not in body and "< 292000" not in body,
+          f"{name} still guards an old WebUI budget")
 
 # --- Beta5: eye calibration, footing, baseY, menu calm/session ---
 for token in ("EyeOffsetCalibrator", "eyeOffset", "baseY",
@@ -393,6 +421,8 @@ for token in ("All 31 song scenes on/off", "SKY EVENT", "two planets",
     check(token in web, f"Beta9 webui token missing: {token}")
 check("ULTRA LOCKED" not in web, "webui still says ULTRA LOCKED (Beta7)")
 check("effRadius" not in web, "webui banner still shows domain radius")
+# Historical docs keep the budget that was true when they shipped
+# (308000 for Beta7-Beta10); do not rewrite history to 316000.
 doc7 = read("docs/1.9.9-BETA7.md")
 for token in ("Incursion Ultra", "308000", "3600", "Device checklist", "233"):
     check(token in doc7, f"docs/1.9.9-BETA7.md missing {token}")
@@ -451,10 +481,18 @@ cine_h = read("src/LyraCinematic.hpp")
 for token in ("kSpecialSceneShots", "specialSceneShot"):
     check(token in cine_h, f"Beta10 cinematic token missing: {token}")
 
+# --- Beta11: Liquid Glass doc + version-format/budget record ---
+doc11 = read("docs/1.9.9-BETA11.md")
+for token in ("Liquid Glass", "1.9.9011 Beta", "1.9.8001", "1.9.8017",
+              "1.9.12001", "316000", "308000", "10909", "refraction",
+              "fallback", "Device checklist", "levimc.toml",
+              "Aurelis-Lyra-1.9.9011-Beta-arm64-v8a"):
+    check(token in doc11, f"docs/1.9.9-BETA11.md missing {token}")
+
 if fail:
     print("beta199_special_smoke FAIL:")
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta10 (31 catalog, 233 internal keys, "
-      f"webui {len(web.encode())}/308000)")
+print(f"beta199_special_smoke OK Beta11 (31 catalog, 233 internal keys, "
+      f"webui {len(web.encode())}/316000)")

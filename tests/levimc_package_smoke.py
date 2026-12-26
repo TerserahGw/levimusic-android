@@ -10,6 +10,12 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 meta = tomllib.loads((ROOT / "metadata/levimc.toml").read_text())
 version = (ROOT / "VERSION").read_text().strip()
+# Package manifest carries the beta display version (zero-padded
+# 3-digit iteration appended to the patch: 1.9.9 Beta11 -> 1.9.9011);
+# metadata/levimc.toml stays at VERSION for stable/LeviMC sync.
+channel = (ROOT / "RELEASE_CHANNEL").read_text().strip()
+beta = (ROOT / "BETA_ITERATION").read_text().strip()
+package_version = version + beta.zfill(3) if channel == "beta" else version
 assert meta["format"] == 4 and meta["version"] == version
 assert meta["id"] == "github.com/TerserahGw/Aurelis-Lyra"
 entry, = meta["variants"][""]
@@ -30,7 +36,7 @@ def verify(levi, mcmod):
         assert a.getinfo("liblevimusic.so").file_size > 0
         old, new = (json.loads(z.read("manifest.json")) for z in (a, b))
         assert old["name"] == "Aurelis Lyra" and new["name"] == "Aurelis-Lyra"
-        assert old["version"] == new["version"] == version
+        assert old["version"] == new["version"] == package_version
         assert new["type"] == "preload-native" and new["entry"] == "liblevimusic.so"
         assert {**old, "name": new["name"]} == new
         for name in a.namelist():

@@ -13,7 +13,7 @@ import subprocess
 
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert len(web.encode("utf-8")) < 308000, "webui over 308000 budget"
+assert len(web.encode("utf-8")) < 316000, "webui over 316000 budget"
 
 # --- Ultra / animation inventory must match Beta13 exactly ---
 assert sorted(re.findall(r"@keyframes\s+([\w-]+)", web)) == [
@@ -51,9 +51,10 @@ def transition_props():
 
 props = transition_props()
 # Beta13 transform/opacity/border-radius were 34/28/6 including two fully
-# overridden dead .mini declarations; live counts are 34/27/5 (toast gained
-# a transform transition, dead opacity/border-radius declarations removed).
-assert props["transform"] == 34 and props["opacity"] == 27, props
+# overridden dead .mini declarations; live counts were 34/27/5. Beta11
+# Liquid Glass adds one transform (press squash/hover spring) and one
+# opacity (90ms touch-light ease) transition: 35/28/5.
+assert props["transform"] == 35 and props["opacity"] == 28, props
 assert props["border-radius"] == 5, props
 # Layout-thrashing transitions converted/removed; only the isolated
 # contain:layout .mini width morph remains (scaleX would squash artwork).

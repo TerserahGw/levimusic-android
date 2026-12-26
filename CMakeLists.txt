@@ -58,7 +58,15 @@ set(LEVI_DISPLAY_VERSION "${LEVI_VERSION}")
 if(LEVI_CHANNEL STREQUAL "beta")
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/BETA_ITERATION" LEVI_BETA LIMIT_COUNT 1)
     string(STRIP "${LEVI_BETA}" LEVI_BETA)
-    string(APPEND LEVI_DISPLAY_VERSION " Beta${LEVI_BETA}")
+    # Beta display version: zero-padded 3-digit iteration appended to
+    # the patch component (1.9.9 Beta11 -> "1.9.9011 Beta";
+    # 1.9.12 Beta1 -> "1.9.12001 Beta"). Stable display stays VERSION.
+    string(LENGTH "${LEVI_BETA}" LEVI_BETA_LEN)
+    while(LEVI_BETA_LEN LESS 3)
+        string(PREPEND LEVI_BETA "0")
+        string(LENGTH "${LEVI_BETA}" LEVI_BETA_LEN)
+    endwhile()
+    set(LEVI_DISPLAY_VERSION "${LEVI_VERSION}${LEVI_BETA} Beta")
 elseif(LEVI_CHANNEL STREQUAL "dev")
     string(APPEND LEVI_DISPLAY_VERSION " Dev")
 endif()

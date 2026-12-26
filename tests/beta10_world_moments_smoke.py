@@ -61,8 +61,8 @@ for token in ("sleepEndOfPlaylist", "sleepTracksLeft"):
     assert token in native and token in web, f"sleep state missing: {token}"
 assert "End of playlist" in web
 
-# Web UI budget guard (Beta12: 288000 -> 292000; 1.9.9 Beta1: 292000 -> 308000 for Special Environment studio (actual ~300027), actual ~290127).
-assert len(web.encode("utf-8")) < 308000, "webui over 308000 budget"
-assert "<308000" in (root / "tests/SettingsSliderSmoke.js").read_text()
+# Web UI budget guard (Beta12: 288000 -> 292000; 1.9.9 Beta1: 292000 -> 308000 for Special Environment studio; 1.9.9 Beta11: 308000 -> 316000 for Liquid Glass (actual ~300027), actual ~290127).
+assert len(web.encode("utf-8")) < 316000, "webui over 316000 budget"
+assert "<316000" in (root / "tests/SettingsSliderSmoke.js").read_text()
 
 print("Beta10 world/moments boundaries passed")

@@ -2,7 +2,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 new vm.Script(script); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 308000, 'webui over 308000 budget: ' + Buffer.byteLength(html, 'utf8'));
+assert(Buffer.byteLength(html, 'utf8') < 316000, 'webui over 316000 budget: ' + Buffer.byteLength(html, 'utf8'));
 
 // --- Avatar: root cause was .choice span:first-child{flex:1} beating .avatar{flex:none}
 assert(html.includes('.choice span:first-child:not(.avatar),.switch-row span:not(.avatar){flex:1;min-width:0}'),
@@ -30,8 +30,11 @@ assert(html.includes('.sheet{width:min(440px,94%);max-height:90%;overflow:auto;b
   'base sheet solid');
 assert(!html.includes('[data-glass="frosted"] :is(.mini,.capsule,.sheet'),
   'frosted sheet must not use translucent glass fill');
-const lightSheet = html.match(/\[data-glass="light"\] \.sheet\{background-color:rgba\(13,15,18,(\.\d+)\)/);
-assert(lightSheet && Number(lightSheet[1]) >= 0.9, 'light sheet alpha >= .9, got ' + (lightSheet && lightSheet[1]));
+// Beta11 Liquid Glass: sheet is shared --lg-sheet material over the dark
+// shade (#000a above) with scrim + text-shadow, no longer near-opaque .94.
+assert(html.includes('--lg-sheet:linear-gradient(180deg,color-mix(in srgb,var(--lg-tint) 30%,#0a0f1494),#080c11b3)'), 'liquid sheet token');
+assert(html.includes('background-image:var(--lg-sheet)') && html.includes('text-shadow:var(--lg-text-shadow)'), 'sheet material/readability');
+assert(!html.includes('rgba(13,15,18,.94)'), 'near-opaque sheet fill must be gone');
 
 // --- Footer version not clipped/overlapped by status line or edge fade
 assert(html.includes('.main{padding-top:15px;padding-bottom:40px}'), 'main bottom padding reserves status space');
@@ -123,4 +126,4 @@ dctx.state = { settings: {} }; copied = ''; dctx.copyDiagnostics();
 assert(!copied.includes('Stream resolve'), 'absent stream fields must be omitted');
 
 console.log('Beta15 UI smoke passed (avatar, sheet/shade, footer, Aurelis API removal, offline/stream states, diagnostics, budget ' +
-  Buffer.byteLength(html, 'utf8') + '/308000)');
+  Buffer.byteLength(html, 'utf8') + '/316000)');

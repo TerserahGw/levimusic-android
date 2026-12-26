@@ -22,7 +22,7 @@ console.log('Glass policy, syntax, dark outline-free frosting, and liquid optics
 const light=html.slice(html.indexOf('/* Liquid:'),html.indexOf('.lm-root[data-glass="ambient"] :is(.primary'));
 const flat=light.match(/:is\(\.right,\.settings-card,\.current-card,\.library-entry,\.track-row,\.tile,\.choice\)\{([^}]+)\}/)[1];
 assert(flat.includes('background:transparent')&&flat.includes('border-radius:0'));
-assert(light.includes('.sheet{background-color:rgba(13,15,18,.94)'),'sheet must stay solid enough that page text does not bleed through');assert(!html.includes('[data-glass="frosted"] :is(.mini,.capsule,.sheet'),'frosted sheet must not use translucent glass fill');
+assert(html.includes('--lg-sheet:linear-gradient')&&html.includes('background-image:var(--lg-sheet)')&&html.includes('text-shadow:var(--lg-text-shadow)')&&!html.includes('rgba(13,15,18,.94)'),'Beta11 Liquid Glass sheet uses shared material + scrim/text-shadow, not near-opaque .94');assert(!html.includes('[data-glass="frosted"] :is(.mini,.capsule,.sheet'),'frosted sheet must not use translucent glass fill');
 assert(light.includes('.safe-slider-step,.lm-button,.lm-icon'));
 assert(!html.includes('glass-flow-drop'));assert(!html.includes('glass-fused'));assert(!html.includes('touch-action:none}')||!html.includes('glass-rich-motion'));
 assert(!html.includes('input,textarea,select,.safe-slider,.seek'));
@@ -37,7 +37,7 @@ assert(html.includes('.lm-root[data-glass="light"]{background:transparent;--glas
 assert(html.includes('.lm-root[data-glass="light"] .ambient{backdrop-filter:blur(var(--glass-blur));-webkit-backdrop-filter:blur(var(--glass-blur));opacity:var(--glass-backdrop-opacity,0)'));
 assert(html.includes("['modernRefraction','modernInteraction','modernBackgroundTransparency'].includes(k)&&Number(cfg.modernStyle)!==2"));
 const props={};
-const syncCtx={root:{dataset:{},style:{setProperty(k,v){props[k]=v;} }},state:{settings:{modernStyle:2,globalVisualQuality:2,performanceMode:false}},quality:0,qualityFloor:()=>0,glassSignature:'',glassInteractive:()=>true,glassLensSchedule:()=>{},glassRefreshArtwork:()=>{},glassClear:()=>{},glassClamp:(v,a,b)=>Math.max(a,Math.min(b,v))};
+const syncCtx={root:{dataset:{},classList:{toggle(){}},style:{setProperty(k,v){props[k]=v;} }},state:{settings:{modernStyle:2,globalVisualQuality:2,performanceMode:false}},quality:0,qualityFloor:()=>0,glassSignature:'',glassInteractive:()=>true,glassLensSchedule:()=>{},glassRefreshArtwork:()=>{},glassClear:()=>{},glassClamp:(v,a,b)=>Math.max(a,Math.min(b,v))};
 vm.createContext(syncCtx);vm.runInContext(script.slice(start,script.indexOf('// Light optical surfaces',start)),syncCtx);
 syncCtx.syncGlass();assert.equal(props['--glass-backdrop-opacity'],0);
 syncCtx.glassPreviewBackdrop(90);assert(Math.abs(props['--glass-backdrop-opacity']-.1)<.0001);
