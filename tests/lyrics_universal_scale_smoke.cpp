@@ -4,7 +4,7 @@
 int main(){
     using namespace lm_lyrics_scale;
     for(int p=1;p<=8;++p){assert(placement(p)==p);for(int v=0;v<3;++v){assert(selected(0,135,25,200,400,v)==135);assert((selected(1,135,25,200,400,v)==std::array<int,3>{25,200,400}[v]));}}
-    assert(placement(0)==1&&placement(99)==8);
+    assert(placement(0)==1&&placement(99)==9);
     assert(bounded(-1)==25&&bounded(999)==400);
     assert(legacy(135,125)==168&&legacy(135,145)==195);
     std::map<std::string,std::string> fresh; migrate(fresh,true);assert(fresh.at("lyricScaleMode")=="0"&&fresh.at("lyricScaleAll")=="135");

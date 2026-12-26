@@ -1,0 +1,43 @@
+#include "../src/LyricsSky.hpp"
+#include "../src/LyricsPlacement.hpp"
+#include "../src/LyricsScreenLayout.hpp"
+#include "../src/LyricsMotionTracking.hpp"
+#include "../src/LyricsUniversalScale.hpp"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+int main(){
+ using namespace lm_lyrics_sky;
+ // Sky Horizon stepped, varied, crosshair clear, monotonic terraces
+ float prevY=-1;bool varied=false;float firstScale=slot(0,8).scale;
+ for(int i=0;i<8;++i){auto s=slot(i,8);assert(crosshairClear(s));assert(s.y>=prevY-.06f);prevY=s.y;if(std::abs(s.scale-firstScale)>.05f)varied=true;assert(s.x>=-.41f&&s.x<=.41f);}
+ assert(varied);
+ assert(lm_lyrics_placement::layout(9)==lm_lyrics_placement::Layout::SkyHorizon);
+ assert(lm_lyrics_scale::placement(9)==9&&lm_lyrics_motion::supportedLayout(9));
+ auto packed=lm_lyrics_layout::pack(9,{.2f,.3f,.15f,.25f,.2f,.3f,.15f,.25f},.04f,true);
+ assert(packed.size()==8);for(auto&s:packed){assert(s.y>.05f);assert(s.scale>0.f);}
+ // per-letter karaoke fill monotonic in progress and letter position
+ assert(letterFill(0.f,0.f)<.1f&&letterFill(1.f,1.f)>.9f);
+ assert(letterFill(.5f,.1f)>letterFill(.5f,.9f));
+ assert(wordProgress(1500,1000,2000)==.5f);
+ // staggered spring delay + pop-settle
+ assert(springDelayMs(3,3000)>springDelayMs(1,3000));
+ assert(springScale(0,0,3000)==.80f&&springScale(5000,0,3000)==1.f);
+ bool overshoot=false;for(int t=0;t<900;t+=10)if(springScale(float(t),0,3000)>1.005f)overshoot=true;
+ assert(overshoot);
+ assert(springAlpha(0,2,3000)==0.f&&springAlpha(5000,2,3000)==1.f);
+ // hopping note arc
+ auto h0=hop(-1,1,0),h1=hop(-1,1,.5f),h2=hop(-1,1,1);
+ assert(h0.lift==0.f&&h1.lift>h0.lift&&h2.x==1.f);
+ // intensity profiles Chill<Normal<Hype, Minimal hop off
+ assert(intensity(0).motion<intensity(1).motion&&intensity(1).motion<intensity(2).motion);
+ assert(intensity(2).split>0.f&&intensity(0).shake==0.f&&intensity(4).hop==0.f);
+ // darkness default off, capped thin
+ assert(darknessAlpha(0)==0.f&&darknessAlpha(40)<=.23f&&darknessAlpha(99)==darknessAlpha(40));
+ // speed-aware: context fades more than active
+ assert(speedFade(24.f,false)<speedFade(24.f,true)&&speedFade(0.f,false)==1.f);
+ // instrumental bob/title return
+ assert(instrumentalBob(0.f)>=0.f&&titleReturn(0.f)==0.f&&titleReturn(9000.f)==1.f);
+ std::puts("beta199_sky_lyrics_smoke OK");
+ return 0;
+}

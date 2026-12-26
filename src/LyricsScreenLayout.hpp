@@ -40,19 +40,20 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
    case 8:{ // Spatial Flow: staggered ribbon with alternating depth.
     constexpr float xy[8][2]={{-.28f,.24f},{.18f,.18f},{-.09f,.035f},{.31f,-.05f},{-.32f,-.14f},{.04f,-.23f},{.33f,.25f},{-.31f,.025f}};
     s.x=xy[i][0];s.y=xy[i][1];s.z=.16f*std::sin(float(i)*1.7f);break;}
+   case 9:{const float u=n==1?.5f:float(i)/float(n-1);const float step=std::floor(u*4.f)/4.f;s.x=-.40f+.80f*u;s.y=.14f+.16f*step+.05f*std::sin(u*pi);s.z=.10f*step+.04f*std::sin(float(i)*1.7f);s.scale=.82f+.36f*std::sin(u*pi)+.06f*std::sin(float(i)*2.39996f);break;}
    default:{const int cols=std::min(3,n),rows=(n+cols-1)/cols,row=i/cols,at=i%cols,count=std::min(cols,n-row*cols);
     s.x=count==1?0.f:.35f*(2.f*float(at)/float(count-1)-1.f);
     s.y=rows==1?0.f:.22f*(1.f-2.f*float(row)/float(rows-1));break;}
    }
   }else{ // Bounded dense fallback for host tests / future callers.
-   const int cols=mode==4?1:mode==5?4:mode==7?3:5,rows=(n+cols-1)/cols,row=i/cols,at=i%cols,count=std::min(cols,n-row*cols);
+   const int cols=mode==4?1:mode==5?4:mode==7?3:mode==9?4:5,rows=(n+cols-1)/cols,row=i/cols,at=i%cols,count=std::min(cols,n-row*cols);
    const float u=count==1?0.f:2.f*float(at)/float(count-1)-1.f;
    s.x=.35f*u;s.y=rows==1?0.f:.25f*(1.f-2.f*float(row)/float(rows-1));
    const float variation=std::min(.035f,.10f/float(rows));
    if(mode==1||mode==6)s.y+=variation*std::sin(float(i)*2.4f);
    if(mode==2||mode==3)s.y-=variation*u*u;
    if(mode==5)s.y-=.035f;
-   if(mode==2||mode==3||mode==6||mode==8)s.z=.10f*std::sin(float(i)*1.9f);
+   if(mode==2||mode==3||mode==6||mode==8||mode==9)s.z=.10f*std::sin(float(i)*1.9f);
   }
   if(n==1&&mode!=1&&mode!=5&&mode!=6)s.x=0;
   // Cue-specific mirrored and gently varied topology, stable for the

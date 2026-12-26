@@ -290,7 +290,12 @@ public final class MusicPanel {
         String s=value==null?"":value.trim().replace('_','-').replace(' ','-');if(s.startsWith("v")||s.startsWith("V"))s=s.substring(1);
         Matcher m=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-(?:Beta|beta)[.-]?(\\d*))?.*$").matcher(s);
         if(!m.matches())return new int[]{0,0,0,0};
+        int patch=Integer.parseInt(m.group(3));
         int stage=m.group(4)==null?1000000:(m.group(4).isEmpty()?0:Integer.parseInt(m.group(4)));
-        return new int[]{Integer.parseInt(m.group(1)),Integer.parseInt(m.group(2)),Integer.parseInt(m.group(3)),stage};
+        // Beta12: new beta format appends zero-padded iteration to patch
+        // (1.9.9 Beta11 = 1.9.9011 Beta, 1.9.12 Beta1 = 1.9.12001 Beta).
+        // Decode so stable 1.9.9 outranks every 1.9.9 beta.
+        if(m.group(4)!=null&&patch>=1000){stage=patch%1000;patch/=1000;}
+        return new int[]{Integer.parseInt(m.group(1)),Integer.parseInt(m.group(2)),patch,stage};
     }
 }

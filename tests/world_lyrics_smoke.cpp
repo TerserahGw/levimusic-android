@@ -607,10 +607,10 @@ int main(){
         publish("♫",0,5000,1000,true,{},visualNotes,0,{},"visualizer fixture",true,2,visualStyle);
         renderHook(renderer.data(),screen.data(),nullptr);
         assert(!scene.panels.empty()&&scene.panels.front().visualSegments==lm_lyrics_visualizer::segments(visualStyle));
-        assert(declared==int((1+lm_lyrics_visualizer::segments(visualStyle))*4));
+        assert(declared==int((1+14+lm_lyrics_visualizer::segments(visualStyle))*4)); // +14 Beta12 instrumental note
         audioSpectrumReady=false;pose.time=nowMs();
         renderHook(renderer.data(),screen.data(),nullptr);
-        assert(scene.panels.front().visualSegments==0&&declared==4);
+        assert(scene.panels.front().visualSegments==0&&declared==(1+14)*4);
     }
     experimentalBeats=false;lyricLayoutMode=0;lyricTrackingMode=0;
     // Third-person lyrics occupy the camera-facing world hemisphere, not a fixed screen plane.

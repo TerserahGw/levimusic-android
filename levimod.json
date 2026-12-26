@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9011",
+  "version": "1.9.9012",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9011-Beta-arm64-v8a.levipack": "Beta11 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9012-Beta-arm64-v8a.levipack": "Beta12 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9011 Beta (Beta11) Liquid Glass: the Modern UI gains a Liquid Glass material system for panels, cards and controls, with refraction/specular edge light where the WebView supports it and a frosted-glass fallback where it does not, plus press/touch deformation that never moves layout. New beta version format: the zero-padded beta iteration is appended to the patch component (1.9.9 Beta11 = 1.9.9011 Beta). WebUI budget raised 308000 -> 316000 for the Liquid Glass material; versionCode stays 10909. See docs/1.9.9-BETA11.md."
+  "changelog": "1.9.9012 Beta (Beta12) Sky Lyrics: new Sky Horizon placement (stepped horizon, varied words, prev/next, yaw billboard), per-letter karaoke fill, staggered spring entrances, hopping note, instrumental floating note, Chill/Normal/Hype intensity profiles, optional thin lyric background darkness (default off) and speed-aware readability. Fixes Beta11 version-parser update lock, dispersion alpha and squash gate. WebUI budget raised 316000 -> 324000; versionCode stays 10909. See docs/1.9.9-BETA12.md."
 }

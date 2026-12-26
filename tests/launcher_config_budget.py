@@ -211,7 +211,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 429  # 413 + 9 Beta2 + 5 Beta3 domain globals + 2 Beta6 user-set markers (sp{i}* internal, not rows)
+assert len(ordinary) == 431  # 413 + 9 Beta2 + 5 Beta3 domain globals + 2 Beta6 user-set markers (sp{i}* internal, not rows)
 assert len(dict(ordinary)) == len(ordinary)
 assert {"specialAnchorMode","specialFollowDistance","specialFestivity","specialGlowLuxury","specialIntro","specialChorusMoment","specialFloorReflection","specialCoverColor","specialAnimSpeed","specialDomain","specialDomainRadius","specialHeroDistance","specialPerimeterWave","specialFootsteps"}.issubset(dict(ordinary))
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
@@ -227,7 +227,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 429 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 431 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}

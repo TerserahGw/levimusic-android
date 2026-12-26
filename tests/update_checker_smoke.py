@@ -18,4 +18,7 @@ for boundary in (
 ):
     assert boundary in java, boundary
 assert "http://" not in java[java.index("private static String queryUpdate"):]
+# Beta12: beta-format decode so stable outranks beta
+for token in ("patch>=1000", "stage=patch%1000", "patch/=1000"):
+    assert token in java, token
 print("NewPipe pin and update checker network/version boundaries passed")

@@ -1,7 +1,7 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync('webui/index.html', 'utf8');
 const bytes = Buffer.byteLength(html);
-assert(bytes < 316000, 'webui budget exceeded: ' + bytes);
+assert(bytes < 324000, 'webui budget exceeded: ' + bytes);
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 new vm.Script(script);
 
@@ -45,7 +45,7 @@ assert(css.includes('cubic-bezier(.34,1.56,.64,1)'), 'spring easing');
 assert(css.includes('glass-pressed:before{box-shadow:inset var(--rx) var(--ry) 2px'), 'bevel flatten on press');
 assert(css.includes(':hover:not(:active){transform:scale(1.03)'), 'subtle hover grow');
 assert(css.includes(':not(.quality-light) button:is(.pill,.circle,.primary):hover'), 'no hover grow in quality-light');
-assert(css.includes('.quality-light button:is(.pill,.circle,.primary):active{transform:scale(.99)}'), 'quality-light squash reduced');
+assert(css.includes('.quality-light:not(.lg-no-interact):not(.lm-no-motion) button:is(.pill,.circle,.primary):active{transform:scale(.99)}'), 'quality-light squash reduced');
 assert(css.includes('lg-no-interact') && html.includes("classList.toggle('lg-no-interact'"), 'modernInteraction gate');
 assert(css.includes('@media(prefers-reduced-motion:reduce)'), 'reduced motion respected');
 
@@ -115,6 +115,11 @@ assert.equal((disp.match(/feColorMatrix/g) || []).length, 3, 'channel isolation'
 assert.equal((disp.match(/feComposite[^>]*operator="arithmetic"/g) || []).length, 2, 'channel recombine');
 const scales = [...disp.matchAll(/feDisplacementMap[^>]*scale="([\d.]+)"/g)].map(m => Number(m[1]));
 assert(scales[0] > scales[1] && scales[1] > scales[2], 'dispersion scales ordered R>G>B: ' + scales);
+// Beta12: dispersion alpha carried by one pass only (was summed 3x)
+const alphas=[...disp.matchAll(/feColorMatrix[^>]*values="([^"]+)"/g)].map(m=>m[1].split(' ')[18]);
+assert.deepEqual(alphas,['1','0','0'],'dispersion alpha single pass: '+alphas);
+assert(html.includes(':not(.lg-no-interact) button:is(.circle,.pill,.primary,.accent,.safe-slider-step'),'squash gate normal');
+assert(html.includes('.quality-light:not(.lg-no-interact)'),'squash gate quality-light');assert(html.includes('.lg-no-interact button:active{transform:none!important}'),'squash kill-switch covers global .92');
 
 // map cache: same size+radius reused, bounded
 assert.equal(ctx.lgMapHref(120, 48, 24), 'data:image/png;base64,x');

@@ -17,6 +17,7 @@
 #include "LyricsTimedGroups.hpp"
 #include "LyricsEffects.hpp"
 #include "LyricsPlacement.hpp"
+#include "LyricsSky.hpp"
 #include "LyricsUniversalScale.hpp"
 #include "LyricsMotionTracking.hpp"
 #include "LyricsFlightDynamics.hpp"
@@ -631,7 +632,8 @@ inline std::atomic<bool> lyricIntro{false},lyricIntroArtist{true},lyricEnding{fa
 inline std::atomic<int> lyricIntroStyle{0},lyricIntroSeconds{3},lyricIntroPlacement{0},lyricInstrumentStyle{0},lyricEndingStyle{0},lyricTransitionMs{620};
 inline std::atomic<int64_t> lyricPreviewUntil{0};
 inline std::atomic<int> lyricLayoutMode{0},lyricTrackingMode{0},lyricSpacing{65},lyricTrackingSmoothness{75},lyricIntensityPreset{5};
-inline std::atomic<bool> lyricAntiOverlap{true},lyricSmartDepth{true};
+inline std::atomic<bool> lyricAntiOverlap{true},lyricSmartDepth{true},lyricHoppingNote{true};
+inline std::atomic<int> lyricSkyDarkness{0};
 inline std::atomic<int> lyricFocusMode{0},lyricFocusStrength{65};
 inline std::atomic<bool> lyricEnvironment{false},lyricAroundPlayer{true};
 inline std::atomic<int> lyricFxColorMode{0},lyricFxDirection{0},lyricFxSpeed{100},lyricFxColorA{1},lyricFxColorB{3};
@@ -4158,7 +4160,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         // Scatter / Orbit / Arc / Cinematic now occupy actual world sectors,
         // including the far side of the player. Ground/Stack/Front stay readable.
-        const bool playerArc=thirdPerson&&lyricAroundPlayer.load()&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6||advancedMode==8);
+        const bool playerArc=thirdPerson&&lyricAroundPlayer.load()&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6||advancedMode==8||advancedMode==9);
         std::vector<Vec3> advancedPositions;
         if(advancedMode){
             advancedPositions.reserve(slots.size());
@@ -5301,6 +5303,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","nativeFlight=%d gliding=%d ground=%d cameraBasis=%d",int(nativeFlightKnown),int(nativeGliding),int(view.onGround),int(nativeBasisUsed));
         __android_log_print(ANDROID_LOG_INFO,"LeviMusicFlight","h=%.2f vy=%.2f view=%d posture=%.2f span=%.2f blend=%.2f vertical=%d guardian=%d quads=%zu frameMs=%.2f stage=%d centerX=%.3f centerY=%.3f centerDepth=%.2f align=%.2f baseQuads=%zu extraQuads=%zu cpuMs=%.2f gazeError=%.2f quality=%.2f stabilizer=%.2f centerSpeed=%.4f tracking=%d shift=%.3f transition=%.3f",lm_flight::horizontal(velocity),velocity.y,viewSide,scene.lowPosture,scene.forwardSpan,adaptive,int(scene.verticalFlight),scene.guardianCorrections,count,scene.frameMs,experienceStage,flightCenter.x,flightCenter.y,flightCenter.z,alignment,baseQuads,count-baseQuads,scene.rendererCpuMs,scene.cameraTurnRate,scene.flightQuality,stabilizerStrength,scene.centerJitter,selectedTracking,lm_lyrics_motion::length(worldShift),scene.transitionEnvelope);
     }
+    // Beta12 Sky extras reserved exactly: darkness gradient strips,
+    // hopping note, instrumental floating note. Base 32000 unchanged.
+    bool skyExtrasReserved=false;
+    {
+        const auto skyIntensity=lm_lyrics_sky::intensity(lyricIntensityPreset.load());
+        size_t skyExtra=0;
+        if(lyricSkyDarkness.load()>0)for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group)if(panel.drawSelected)skyExtra+=12;
+        if(lyricHoppingNote.load()&&skyIntensity.hop>0.f&&newestWord>=0&&experienceStage==0&&std::any_of(scene.panels.begin(),scene.panels.end(),[&](const Panel& q){return q.drawSelected&&q.partIndex==currentPart&&q.experienceStage==0;}))skyExtra+=10;
+        for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group)if(panel.drawSelected&&panel.experienceStage==2&&panel.partIndex==0)skyExtra+=14;
+        if(skyExtra<=quadBudget-count){count+=skyExtra;skyExtrasReserved=skyExtra>0;} // never evict base glyphs
+    }
     if(!count)return;
     nativeTrace26703(48,"tessellator begin");tessBegin(tess,nullptr,1,int(count*4),0);nativeTrace26703(49,"tessellator returned");
     // Use stable page centers (including unrevealed words) to expand following
@@ -5394,8 +5407,21 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const Vec3 basisUp=cinematicLyrics?cineUp:(panelFlight>.012f?rawBasis.up:tracking==lm_lyrics_placement::Tracking::Camera&&!leaving?liveBasis.up:panel.spawnUp);
         const Vec3 panelRight=cinematicLyrics?cineRight:panel.right;
         const Vec3 drawFacing=cinematicLyrics?cineForward*(-1.f):panel.facing;
-        const Vec3 right=panelRight*std::cos(tilt)+basisUp*std::sin(tilt);
-        const Vec3 up=basisUp*std::cos(tilt)-panelRight*std::sin(tilt);
+        Vec3 right=panelRight*std::cos(tilt)+basisUp*std::sin(tilt);
+        Vec3 up=basisUp*std::cos(tilt)-panelRight*std::sin(tilt);
+        if(panel.layoutMode==9){ // Sky Horizon yaw-only billboard
+            Vec3 flat{right.x,0.f,right.z};const float n=std::sqrt(magnitude2(flat));
+            if(n>.001f){right=flat*(1.f/n);up=Vec3{0,1,0};}
+        }
+        { // Beta12 staggered spring + intensity + speed-aware fade
+            const auto skyI=lm_lyrics_sky::intensity(lyricIntensityPreset.load());
+            if(!leaving&&!panel.reading&&panel.experienceStage==0){
+                const float lineMs=float(std::max(600,panel.cueEnd-panel.cueStart));
+                const float spring=lm_lyrics_sky::springScale(entryAge,panel.partIndex,lineMs);
+                scale*=1.f+(spring-1.f)*skyI.motion;
+                alpha*=lm_lyrics_sky::speedFade(speed,panel.partIndex==currentPart);
+            }
+        }
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
         if(expandOrdinary&&!panel.playerSpatial&&panel.layoutPage>=0&&size_t(panel.layoutPage)<scalePages[0].size()){
@@ -5543,6 +5569,33 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             auto tr=tl+right*(scale*.98f*size),bl=tl-up*(scale*.98f*size),br=tr-up*(scale*.98f*size);
             for(auto p:{bl,br,tr,tl})tessVertex(tess,p.x,p.y,p.z);
         };
+        { // Beta12 darkness gradient (not a flat box) + notes
+            const auto skyI=lm_lyrics_sky::intensity(lyricIntensityPreset.load());
+            auto skyQuad=[&](Vec3 c,float w,float h,float a,lm_lyrics_fx::Color col){
+                setLyricColor(col[0],col[1],col[2],std::clamp(a,0.f,1.f));
+                const Vec3 tl=c-right*w+up*h,tr=c+right*w+up*h,br=c+right*w-up*h,bl=c-right*w-up*h;
+                for(auto v:{bl,br,tr,tl})tessVertex(tess,v.x-cam.x,v.y-cam.y,v.z-cam.z);
+            };
+            if(skyExtrasReserved&&lyricSkyDarkness.load()>0&&panel.drawSelected){
+                const float peak=lm_lyrics_sky::darknessAlpha(lyricSkyDarkness.load())*alpha;
+                const Vec3 c=anchor+up*lift-drawFacing*.01f;
+                for(int i=0;i<12;++i){const float f=float(i)/11.f;
+                    skyQuad(c+right*((f-.5f)*panel.width*1.15f),panel.width*.07f,panel.width*.16f,peak*std::sin(f*3.14159265f),{0.f,0.f,0.f});}
+            }
+            if(skyExtrasReserved&&!leaving&&panel.experienceStage==0&&lyricHoppingNote.load()&&skyI.hop>0.f&&newestWord>=0&&panel.partIndex==currentPart){
+                float prog=.5f;if(size_t(newestWord)<scene.words.size()){const auto& w=scene.words[size_t(newestWord)];prog=lm_lyrics_sky::wordProgress(position,w.startMs,w.endMs);}
+                const auto hop=lm_lyrics_sky::hop(-panel.width*.4f,panel.width*.4f,prog);
+                const Vec3 c=anchor+right*hop.x+up*(lift+panel.width*.22f+hop.lift*panel.width*.18f*skyI.hop)+drawFacing*.01f;
+                for(int i=0;i<10;++i){const float a=float(i)/10.f*6.2831853f;
+                    skyQuad(c+right*(std::cos(a)*scale*2.2f)+up*(std::sin(a)*scale*2.2f),scale*1.6f,scale*1.6f,alpha*hop.alpha*.9f,{1.f,.85f,.35f});}
+            }
+            if(skyExtrasReserved&&panel.experienceStage==2&&panel.partIndex==0&&panel.drawSelected){
+                const float bob=lm_lyrics_sky::instrumentalBob(panel.animationAge*.001f);
+                const Vec3 c=anchor+up*(lift+panel.width*.30f+bob*.08f)+drawFacing*.01f;
+                for(int i=0;i<14;++i){const float a=float(i)/14.f*6.2831853f;
+                    skyQuad(c+right*(std::cos(a)*scale*3.f)+up*(std::sin(a)*scale*3.f),scale*1.8f,scale*1.8f,alpha*.85f,{.65f,.9f,1.f});}
+            }
+        }
         const auto& groups=panel.frameGroups;
         std::array<float,64> waveLifts{};
         if(audioWave.load()&&!leaving&&!panel.reading&&lyricFrequencyWave.load()>0&&(rb+rm+rt)>.001f){
@@ -5664,6 +5717,15 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     tint=lm_lyrics_fx::color(fxMode,tint,coordinate,fxPhase,gradientStart,gradientEnd,scene.coverColors);
                 }
                 if(karaoke&&karaokeTint[p.word][0]>0.f)tint=expressiveWordsEnabled?lm_lyrics_fx::mix(tint,karaokeTint[p.word],expressiveStrength):karaokeTint[p.word];
+                if(karaoke&&!scene.words.empty()){ // Beta12 per-letter fill
+                    const int wi=panelWordIndex(panel,scene.displayWords,int(scene.words.size()),p.word);
+                    if(wi>=0&&size_t(wi)<scene.words.size()){
+                        const auto& w=scene.words[size_t(wi)];
+                        const float frac=float(std::min<unsigned>(p.group,63))/float(std::max(1U,panel.lastGlyphGroup));
+                        const float fill=lm_lyrics_sky::letterFill(lm_lyrics_sky::wordProgress(position,w.startMs,w.endMs),frac);
+                        tint=lm_lyrics_fx::mix(lm_lyrics_fx::Color{.29f,.32f,.40f},lm_lyrics_fx::Color{.85f,.97f,1.f},fill);
+                    }
+                }
                 if(!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
                 const float coverage=float(p.coverage)/255.f;
                 const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*(outline&&typography==1?lm_lyrics_fx::shadowOpacity(coverage):coverage)*focused*(outline&&typography!=0?outlineStrength:1.f);

@@ -324,7 +324,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"lyricFxTrail","false"},
         {"lyricGlobalScale","135"},
         {"lyricInstrumentStyle","8"},
-        {"lyricIntensityPreset","5"},
+        {"lyricIntensityPreset","5"},{"lyricSkyDarkness","0"},{"lyricHoppingNote","true"},
         {"lyricIntro","true"},
         {"lyricIntroSeconds","3"},
         {"lyricIntroStyle","0"},

@@ -347,7 +347,7 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"lyricTrackingMode","4"},
     {"lyricSpacing","25"},
     {"lyricTrackingSmoothness","100"},
-    {"lyricAntiOverlap","true"},
+    {"lyricAntiOverlap","true"},{"lyricSkyDarkness","0"},{"lyricHoppingNote","true"},
     {"lyricSmartDepth","true"},
     {"worldFont","1"},
     {"lyricPalette","0"},

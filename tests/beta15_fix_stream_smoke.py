@@ -32,7 +32,7 @@ for k in ["streamResolveMs", "streamFirstSoundMs", "streamRetries", "streamPath"
 check((root/"src/StreamPolicy.hpp").exists(), "StreamPolicy.hpp missing")
 check((root/"embedded_engine/src/main/java/com/reaaurelis/levimusic/embedded/StreamReliability.java").exists(),
       "StreamReliability.java missing")
-check(len(web.encode()) < 316000, "webui over 316000 budget")
+check(len(web.encode()) < 324000, "webui over 324000 budget")
 
 if fail:
     print("beta15_fix_stream_smoke FAIL:"); [print(" -", f) for f in fail]; sys.exit(1)
