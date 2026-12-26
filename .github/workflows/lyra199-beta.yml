@@ -3,8 +3,8 @@
 # Current iteration: Beta12 (BETA_ITERATION=12, display 1.9.9012 Beta,
 # filename Aurelis-Lyra-1.9.9012-Beta-arm64-v8a.*, versionCode stays
 # 10909): Sky Lyrics (Sky Horizon placement, per-letter karaoke,
-staggered spring, hopping note) + Beta11 fixes (version parser,
-dispersion alpha, squash gate); beta version format (zero-padded
+# staggered spring, hopping note) + Beta11 fixes (version parser,
+# dispersion alpha, squash gate); beta version format (zero-padded
 # 3-digit iteration appended to the patch component; 1.9.12 Beta1 would
 # be 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
