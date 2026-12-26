@@ -3784,7 +3784,13 @@ public:
         if(web){const auto sp=lm_world3d::specialSnapshot();
             std::string toastTitle,toastSub;int toastSeq;
             {std::lock_guard lock(mu_);toastTitle=specialToastTitle_;toastSub=specialToastSub_;toastSeq=specialToastSeq_;}
+            // Beta10: "leaving" lets the WebUI keep the banner/diag
+            // during the 0.6s fade-out and clear them right after;
+            // specialSnapshot() already zeroes the diag fields when
+            // neither active nor leaving, so no stale Incursion
+            // skyEvent/flash can reach the banner.
             out+=",\"specialEnv\":{\"active\":"+std::string(boolean(sp.active))+
+                 ",\"leaving\":"+std::string(boolean(sp.leaving))+
                  ",\"envName\":"+jsonQuoted(sp.envName)+",\"song\":"+jsonQuoted(sp.song)+
                  ",\"artist\":"+jsonQuoted(sp.artist)+",\"held\":"+boolean(sp.held)+
                  ",\"preview\":"+boolean(sp.preview)+",\"master\":"+boolean(sp.master)+

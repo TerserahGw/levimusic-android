@@ -566,6 +566,31 @@ struct Controller {
   int leaving = -1;
   float leavingFade = 0.f;
 
+  // Beta10 transition freeze: the leaving scene keeps the render
+  // inputs it was last shown with, captured in retarget() at the
+  // moment it starts leaving. Without this the 0.6s fade-out was
+  // rendered with the NEXT song's progress/duration/phase, so
+  // skipping near the end of Incursion snapped the ending planets
+  // back to the tiny intro planets over the new song. The caller
+  // must render `leaving` with these leaving* values, never with
+  // the current song/preview inputs.
+  float leavingProgress = 0.f;
+  float leavingDurationSec = 0.f;
+  float leavingEnergy = 0.f;
+  float leavingPhaseScale = phaseScale(Phase::Intro);
+  Phase leavingPhase = Phase::Intro;
+  bool leavingPlaying = false;
+  bool leavingPreview = false;
+  // Last shown-scene inputs, captured by update() while that scene
+  // is `shown` (preview inputs included: progress .5, duration 0).
+  // retarget() copies them into the leaving* snapshot above.
+  int lastShownIndex = -1;
+  float lastProgress = 0.f;
+  float lastDurationSec = 0.f;
+  float lastEnergy = 0.f;
+  bool lastPlaying = false;
+  bool lastPreview = false;
+
   std::vector<ToastEvent> toasts;  // drain with takeToasts()
 
   int target() const {
@@ -620,18 +645,33 @@ struct Controller {
   }
   void onPlaybackStopped() { onSong(-1, false); }
 
-  // Advance fades + phase. progress01/energy01 describe the current song.
-  void update(float dt, float progress01, float energy01, bool playing) {
+  // Advance fades + phase. progress01/energy01/durationSec describe
+  // the SHOWN scene's song (or the preview stand-ins .5/0); they are
+  // captured as the last shown inputs for the Beta10 leaving freeze.
+  // A leaving-only update (shown < 0) captures nothing, so the next
+  // song can never overwrite the frozen leaving snapshot.
+  void update(float dt, float progress01, float energy01, bool playing,
+              float durationSec = 0.f) {
     dt = std::clamp(dt, 0.f, 0.25f);
     phase = phaseFor(progress01, energy01, playing);
     const float want = phaseScale(phase);
     const float k = 1.f - std::exp(-dt / 0.9f);
     phaseScaleSmooth += (want - phaseScaleSmooth) * k;
-    if (shown >= 0)
+    if (shown >= 0) {
       shownFade = std::min(1.f, shownFade + dt / 0.85f);   // fade in ~0.85s
+      lastShownIndex = shown;
+      lastProgress = std::clamp(progress01, 0.f, 1.f);
+      lastDurationSec = std::max(0.f, durationSec);
+      lastEnergy = std::clamp(energy01, 0.f, 1.f);
+      lastPlaying = playing;
+      lastPreview = preview >= 0 && shown == preview;
+    }
     if (leaving >= 0) {
       leavingFade -= dt / 0.60f;                            // fade out ~0.6s
-      if (leavingFade <= 0.f) { leaving = -1; leavingFade = 0.f; }
+      if (leavingFade <= 0.f) {
+        leaving = -1; leavingFade = 0.f;
+        leavingPlaying = leavingPreview = false;
+      }
     }
   }
 
@@ -646,7 +686,10 @@ struct Controller {
     const int want = target();
     if (want == shown) {
       // Re-activating the scene that was leaving: cancel the fade-out.
-      if (leaving == want) { leaving = -1; leavingFade = 0.f; }
+      if (leaving == want) {
+        leaving = -1; leavingFade = 0.f;
+        leavingPlaying = leavingPreview = false;
+      }
       forceOffOthers = want >= 0;
       return;
     }
@@ -654,6 +697,18 @@ struct Controller {
     if (shown >= 0 && shown != want) {
       leaving = shown;
       leavingFade = shownFade;
+      // Beta10: freeze the leaving scene at its last shown inputs
+      // (phase/phaseScaleSmooth still describe the old song here;
+      // update() for the new target has not run yet). A scene that
+      // never rendered a frame has shownFade 0 and stays invisible,
+      // so the last* fallback values are never seen.
+      leavingProgress = lastProgress;
+      leavingDurationSec = lastDurationSec;
+      leavingEnergy = lastEnergy;
+      leavingPhase = phase;
+      leavingPhaseScale = phaseScaleSmooth;
+      leavingPlaying = lastPlaying;
+      leavingPreview = lastPreview;
     }
     shown = want;
     shownFade = want >= 0 ? 0.f : 0.f;

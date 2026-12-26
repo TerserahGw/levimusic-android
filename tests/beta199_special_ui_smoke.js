@@ -435,4 +435,35 @@ const skySig = JSON.stringify(ctx.spSig());
 ctx.state.specialEnv = { ...ctx.state.specialEnv, planetSeparation: 12, impact: 1 };
 assert.strictEqual(JSON.stringify(ctx.spSig()), skySig, 'sky diag stays out of spSig');
 
+// --- Beta10: stale Incursion banner/diag clear after the scene ends ---
+// Native may still carry the last skyEvent/flash values in a poll
+// after Incursion finished; with no shown/preview/leaving scene the
+// banner must fall back and the diag line must empty, instead of
+// keeping "Incursion ... FLASH" until the next special scene.
+ctx.state = { settings: {}, specialEnv: { ...ctx.state.specialEnv,
+  active: false, leaving: false, preview: false, flash: 0.9 } };
+const staleBanner = ctx.spBannerText();
+assert(!staleBanner.includes('Incursion') && !staleBanner.includes('FLASH'),
+  'stale Incursion banner must clear: ' + staleBanner);
+assert(staleBanner.includes('Plays automatically'), staleBanner);
+assert.strictEqual(ctx.spDiag(), '', 'stale diag must clear when idle');
+// During the 0.6s fade-out (leaving, not active) banner/diag stay.
+ctx.state.specialEnv = { ...ctx.state.specialEnv, leaving: true };
+assert(ctx.spBannerText().includes('SKY EVENT'), 'leaving banner kept');
+assert(ctx.spBannerText().includes('FLASH'), 'leaving flash kept');
+assert(ctx.spDiag().includes('sky=1'), 'leaving diag kept');
+// In-place updater clears both nodes on the idle poll (no rebuild).
+ctx.root = { querySelector: (q) => (q === '.sp-banner' ? banner : q === '.sp-diag' ? diag : null) };
+ctx.spLiveUpdate();
+assert.strictEqual(dot.className, 'state-dot on', 'leaving dot on');
+assert(bannerSpan.textContent.includes('Incursion'), bannerSpan.textContent);
+assert(diag.textContent.includes('sky=1'), diag.textContent);
+ctx.state.specialEnv = { ...ctx.state.specialEnv, leaving: false };
+ctx.spLiveUpdate();
+assert.strictEqual(dot.className, 'state-dot ');
+assert.strictEqual(bannerSpan.className, 'muted');
+assert(!bannerSpan.textContent.includes('Incursion'), bannerSpan.textContent);
+assert.strictEqual(diag.textContent, '', 'diag node cleared in place');
+ctx.root = null;
+
 console.log('beta199 Beta9 special environment UI smoke passed (233 keys)');

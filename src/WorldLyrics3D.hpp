@@ -397,7 +397,11 @@ inline void specialOnSong(const std::string& title,const std::string& artist,
  specialPublishWantedLocked();
 }
 struct SpecialSnapshot{
+ // active = shown target (song or preview); leaving = fade-out
+ // scene still rendering. Diagnostics below are only populated
+ // while active||leaving (Beta10 stale-banner fix).
  bool active=false,held=false,preview=false,master=true,playing=false;
+ bool leaving=false;
  int index=-1,matched=-1,phase=0,quads=0;
  int sceneAlphaPct=0,lyricAlphaPct=0,anchorDist=0,chorusPct=0;
  float domainX=0.f,domainY=0.f,domainZ=0.f,domainRadius=0.f;
@@ -421,10 +425,17 @@ inline SpecialSnapshot specialSnapshot(){
   out.index=c.target();out.matched=specialState.matched;
   out.playing=specialState.playing;
   out.active=out.index>=0;
+  out.leaving=c.leaving>=0;
   out.held=out.active&&!out.preview&&!specialState.playing;
   out.song=specialState.title;out.artist=specialState.artist;
   if(out.active)out.envName=std::string(lyra_special::kCatalog[size_t(out.index)].environment);
  }
+ // Beta10: no shown/preview/leaving scene -> diagnostics reset to
+ // defaults instead of leaking the last scene's values (the
+ // Incursion skyEvent/flash banner survived until the next special
+ // scene because the idle render branch reset only a subset of the
+ // diag atomics, and may not run at all once rendering stops).
+ if(!out.active&&!out.leaving)return out;
  out.phase=specialDiagPhase.load();out.quads=specialDiagQuads.load();
  out.sceneAlphaPct=specialDiagSceneAlpha.load();
  out.lyricAlphaPct=specialDiagLyricAlpha.load();
@@ -2025,8 +2036,12 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    spMatched=specialState.matched;
    if(ctrl.anyShown()||ctrl.forceOffOthers){
     const bool preview=ctrl.preview>=0;
+    // Beta10: duration feeds the leaving-freeze snapshot; it is
+    // captured only for the shown scene, so a leaving-only frame
+    // with the next song's duration cannot overwrite the freeze.
     specialState.controller.update(dt,preview?.5f:spProgress,
-        preview?std::max(f.energy,.55f):f.energy,preview||spPlaying);
+        preview?std::max(f.energy,.55f):f.energy,preview||spPlaying,
+        preview?0.f:float(ambientSongDuration.load())/1000.f);
     ctrl=specialState.controller;specialPublishWantedLocked();
    }
   }
@@ -2132,13 +2147,25 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     };
    lyra_special::SceneReport spReport;
    auto renderSpecial=[&](int index,float fade,lyra_special::AnchorState& anchorState,
-                          int budget,lyra_special::SceneReport* out=nullptr){
+                          int budget,lyra_special::SceneReport* out=nullptr,
+                          bool leavingScene=false){
     if(index<0||fade<=.004f)return 0;
+    // Beta10 transition freeze: the leaving scene renders with the
+    // progress/duration/energy/phase/playing/preview it was last
+    // shown with (Controller leaving* snapshot), never the next
+    // song's inputs -- skipping near Incursion's ending used to
+    // snap its planets back to the tiny intro pair during the
+    // 0.6s fade-out. Explicit flag, not index matching: the same
+    // scene can be shown and leaving at once on a quick restart.
+    const bool frozen=leavingScene&&ctrl.leaving==index;
+    const bool scenePreview=frozen?ctrl.leavingPreview:preview;
     lyra_special::SceneParams params;
     params.index=index;params.time=f.t;
-    params.beat=preview&&!spPlaying?0.f:f.beat;
-    params.energy=preview?std::max(f.energy,.55f):f.energy;
-    params.fade=fade;params.phaseScale=ctrl.phaseScaleSmooth;
+    params.beat=scenePreview&&!spPlaying?0.f:f.beat;
+    params.energy=frozen?ctrl.leavingEnergy:
+        preview?std::max(f.energy,.55f):f.energy;
+    params.fade=fade;
+    params.phaseScale=frozen?ctrl.leavingPhaseScale:ctrl.phaseScaleSmooth;
     // Incursion is Ultra-locked at the caller too, not only inside
     // renderScene: tier 3 regardless of the ambient quality tier.
     params.tier=lyra_special::isIncursion(index)?3:f.tier;
@@ -2154,12 +2181,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     params.budgetOverride=budget;
     params.global=specialGlobalSettings();
     params.anchorState=&anchorState;
-    params.dt=dt;params.playing=spPlaying;params.preview=preview;
+    params.dt=dt;
+    params.playing=frozen?ctrl.leavingPlaying:spPlaying;
+    params.preview=scenePreview;
     params.worldReset=reset;
-    params.progress=preview?.5f:spProgress;
-    // Beta9: fixed-duration Incursion ending flash.
-    params.durationSec=preview?0.f:
-        float(ambientSongDuration.load())/1000.f;
+    params.progress=frozen?ctrl.leavingProgress:
+        preview?.5f:spProgress;
+    // Beta9: fixed-duration Incursion ending flash. Beta10: the
+    // leaving scene keeps its own song's duration, so the flash
+    // envelope cannot jump when the next track is shorter/longer.
+    params.durationSec=frozen?ctrl.leavingDurationSec:
+        preview?0.f:float(ambientSongDuration.load())/1000.f;
     params.bass=f.bass;params.mid=f.mid;params.treble=f.treble;
     params.lyricDistance=spLyricDistance;
     {const float bpm=audioBpm.load();const int64_t pulseAt=beatPulseTime.load();
@@ -2176,7 +2208,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    };
    lyra_special::SceneReport shownReport;bool shownRendered=false;
    int emitted=renderSpecial(ctrl.leaving,ctrl.leavingFade,f.spAnchorLeaving,
-                             leavingBudget);
+                             leavingBudget,nullptr,true);
    if(ctrl.shown>=0&&ctrl.shownFade>.004f){
     emitted+=renderSpecial(ctrl.shown,ctrl.shownFade,f.spAnchorShown,
                            shownBudget,&shownReport);
@@ -2299,14 +2331,32 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    // the short fade instead of popping over the cap.
    if(anyIncursion)limit=std::max(normalLimit,std::min(spCap,count));
   }else{
+   // Beta10: reset EVERY scene-derived diagnostic, including the
+   // Beta9 Incursion sky-event fields this branch used to miss
+   // (skyEvent/flash/planet* kept the stale banner alive until
+   // the next special scene). Material + eye calibration persist:
+   // they are renderer state, not scene state, and the snapshot
+   // gate hides diagnostics entirely while no scene is live.
    specialDiagIndex=-1;specialDiagQuads=0;specialDiagHeld=false;
+   specialDiagPhase=0;specialDiagSceneAlpha=0;specialDiagLyricAlpha=0;
+   specialDiagAnchorDist=0;specialDiagChorus=0;
+   specialDiagAnchorX=0.f;specialDiagAnchorY=0.f;specialDiagAnchorZ=0.f;
+   specialDiagDomainX=0.f;specialDiagDomainY=0.f;specialDiagDomainZ=0.f;
    specialDiagDomainRadius=0.f;specialDiagHeroQuads=0;
    specialDiagDomainQuads=0;specialDiagParticleQuads=0;
    specialDiagInnerFloorQuads=0;specialDiagSteppingStoneQuads=0;
+   specialDiagQualityTier=0;specialDiagEffDomainPct=100;
+   specialDiagEffHeroPct=100;
    specialDiagCompClusters=0;specialDiagCompSpread=0.f;
    specialDiagCompBackShare=0.f;specialDiagCompFocus=0.f;
    specialDiagIncursionUltraLocked=false;specialDiagEffRadiusM=0.f;
    specialDiagEffHeroM=0.f;specialDiagBudget=0;
+   specialDiagSkyEvent=false;specialDiagPlanetRadius=0.f;
+   specialDiagPlanetSeparation=0.f;specialDiagImpact=0.f;
+   specialDiagAngular=0.f;specialDiagApproach=0.f;
+   specialDiagEnding=0.f;specialDiagFlash=0.f;
+   specialDiagPlanetQuads=0;specialDiagSkyQuads=0;
+   specialDiagImpactQuads=0;specialDiagSurroundingsQuads=0;
    lyra_camera::publishSpecialFocus({});
   }
  }

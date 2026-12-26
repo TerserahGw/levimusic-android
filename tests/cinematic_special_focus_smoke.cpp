@@ -1,9 +1,13 @@
-// Aurelis Lyra 1.9.9 Beta9 "Incursion Impact" cinematic
-// special-focus smoke (Beta8 shot retained, choreography added).
+// Aurelis Lyra 1.9.9 Beta10 cinematic special-focus smoke
+// (Beta9 Incursion Impact retained, per-scene shots added).
 // Pure framing math from LyraCinematic.hpp (host stub build):
-//  - ordinary special scenes keep the Beta7 framing exactly
-//    (phase push-in/calm/wide, |aim|<=0.6, no azimuth lock/roll),
-//    and ignore the Beta9 progress/approach/flash/ending fields;
+//  - ordinary special scenes (catalog 0..29) each own a distinct
+//    shot from kSpecialSceneShots (radius/height/aim/lock/drift/
+//    pitch/speed/azimuth offset) under the shared phase arc,
+//    inside the Beta7 bounds (|aim|<=0.6, heightBias [0,0.40],
+//    modest azimuthLock<=0.72, no roll), pairwise distinct in a
+//    quantized tuple at every phase, and ignore the Beta9
+//    progress/approach/flash/ending fields;
 //  - Incursion gets the special AFK shot: camera azimuth behind the
 //    player opposite the collision bearing with a slow bounded
 //    drift, look-up aim toward the sky collision point (|aim|<=2.6,
@@ -81,7 +85,8 @@ int main() {
   publishSpecialFocus(focus(2, true, 0.f, 1.f));  // host stub: links
   publishSpecialFocus({});
 
-  // --- Ordinary scenes: Beta7 framing unchanged, no special shot.
+  // --- Ordinary scenes: Beta10 per-scene shot (focus index 3,
+  // Event Horizon: wide/low/look-up) under the shared phase arc.
   const auto intro = specialFraming(focus(0));
   const auto verse = specialFraming(focus(1));
   const auto chorus = specialFraming(focus(2, false, 1.f));
@@ -93,15 +98,28 @@ int main() {
     assert(s->heightBias >= 0.f && s->heightBias <= .40f);
     assert(aimMag(*s) <= .60001f);
     assert(s->aimZ > 0.f && std::abs(s->aimX) < .001f);
-    // No azimuth lock, drift, look-up pitch or roll off Incursion,
-    // even if a stray impact value is published.
-    assert(s->azimuthLock == 0.f && s->driftAmp == 0.f);
-    assert(s->aimPitch == 0.f && s->roll == 0.f);
+    // Modest per-scene azimuth lock + bounded drift + small pitch,
+    // roll still Incursion-only even with a stray impact value.
+    assert(s->azimuthLock >= .04f && s->azimuthLock <= .72f);
+    assert(s->driftAmp > 0.f && s->driftAmp <= .45f);
+    assert(s->driftRate > 0.f && s->driftRate <= .20f);
+    assert(s->aimPitch >= -.06f && s->aimPitch <= .24f);
+    assert(s->roll == 0.f);
+    // Behind the player: azimuth = bearing(0)+pi+scene offset(-.12).
+    assert(wrapDiff(s->azimuth, kPi - .12f) < .001f);
   }
+  assert(verse.aimPitch > .15f);  // sky look-up scene
   assert(chorus.radiusScale < verse.radiusScale);
   assert(bridge.radiusScale > verse.radiusScale);
   assert(bridge.speedScale < verse.speedScale);
-  assert(specialFraming(focus(2, false, 1.f, 1.f)).azimuthLock == 0.f);
+  assert(chorus.azimuthLock > verse.azimuthLock);
+  assert(bridge.azimuthLock < verse.azimuthLock);
+  assert(chorus.driftAmp < verse.driftAmp);
+  assert(bridge.driftAmp > verse.driftAmp);
+  // Stray impact does not steer an ordinary scene.
+  assert(specialFraming(focus(2, false, 1.f, 1.f)).azimuthLock ==
+         chorus.azimuthLock);
+  assert(specialFraming(focus(2, false, 1.f, 1.f)).roll == 0.f);
   assert(specialFraming(focus(2, false, 0.f)).radiusScale >
          specialFraming(focus(2, false, 1.f)).radiusScale);
 
@@ -311,8 +329,8 @@ int main() {
     assert(endFlash.driftRate == 0.f);
     assert(near(endFlash.azimuthLock, .97f));
     assert(near(endFlash.aimPitch, .50f)); }
-  // Non-Incursion ignores every Beta9 field: core framing is
-  // bit-identical to the Beta8 values for every phase.
+  // Non-Incursion ignores every Beta9 field: the Beta10 scene
+  // shot is bit-identical with or without them, every phase.
   for (int phase = 0; phase <= 4; ++phase) {
     const auto base = specialFraming(focus(phase, false, .7f, 1.f));
     auto f = focus(phase, false, .7f, 1.f);
@@ -323,8 +341,10 @@ int main() {
     assert(s.aimX == base.aimX && s.aimY == base.aimY);
     assert(s.aimZ == base.aimZ && s.aimWeight == base.aimWeight);
     assert(s.speedScale == base.speedScale);
-    assert(s.azimuthLock == 0.f && s.driftAmp == 0.f);
-    assert(s.driftRate == 0.f && s.aimPitch == 0.f && s.roll == 0.f);
+    assert(s.azimuthLock == base.azimuthLock);
+    assert(s.driftAmp == base.driftAmp);
+    assert(s.driftRate == base.driftRate);
+    assert(s.aimPitch == base.aimPitch && s.roll == 0.f);
   }
   // Bounds over the whole Beta9 input grid, plus non-finite /
   // out-of-range Beta9 fields clamping instead of exploding.
@@ -354,6 +374,130 @@ int main() {
     assert(s.progress == 1.f && s.approach == 1.f);
     assert(s.flash == 1.f && s.ending == 1.f);
     assert(s.roll == 0.f && near(s.radiusScale, 1.05f)); }
+
+  // --- Beta10 per-scene shots: table, distinctness, clamps.
+  {
+    // Table exposure: 0..29 present, Incursion/unknown absent.
+    for (int i = 0; i < 30; ++i) assert(specialSceneShot(i));
+    assert(!specialSceneShot(30) && !specialSceneShot(-1));
+    assert(kSpecialSceneShots.size() == 30);
+    for (const auto& shot : kSpecialSceneShots) {
+      assert(shot.radiusScale >= .95f && shot.radiusScale <= 1.07f);
+      assert(shot.heightBias >= .02f && shot.heightBias <= .28f);
+      assert(shot.aimWeight >= .40f && shot.aimWeight <= .68f);
+      assert(shot.azimuthLock >= .10f && shot.azimuthLock <= .60f);
+      assert(shot.driftAmp >= .05f && shot.driftAmp <= .36f);
+      assert(shot.driftRate >= .026f && shot.driftRate <= .095f);
+      assert(shot.aimPitch >= -.03f && shot.aimPitch <= .20f);
+      assert(shot.speedScale >= .62f && shot.speedScale <= 1.08f);
+      assert(std::abs(shot.azimuthOffset) <= .48f);
+    }
+    // Thematic spot checks (catalog order in SpecialEnvironment).
+    const auto& piano = *specialSceneShot(0);   // Moonlight Piano
+    const auto& aisle = *specialSceneShot(2);   // Wedding Aisle
+    const auto& horizon = *specialSceneShot(3); // Event Horizon
+    const auto& orbit = *specialSceneShot(6);   // Lunar Orbit
+    const auto& stage = *specialSceneShot(8);   // Opera Stage
+    const auto& highway = *specialSceneShot(10);// Neon Highway
+    const auto& vault = *specialSceneShot(18);  // Star Vault
+    const auto& carpet = *specialSceneShot(26); // Magic Carpet
+    const auto& golden = *specialSceneShot(29); // Golden Stage
+    assert(piano.azimuthLock < .20f && piano.speedScale < .75f);
+    assert(aisle.azimuthLock > .55f && aisle.azimuthOffset == 0.f);
+    assert(aisle.driftAmp <= .05f);
+    assert(horizon.aimPitch >= .20f && horizon.heightBias <= .03f);
+    assert(vault.aimPitch >= .20f && vault.heightBias <= .02f);
+    assert(orbit.azimuthLock <= .10f && orbit.driftAmp >= .34f);
+    assert(stage.azimuthLock > .55f && stage.aimWeight > .60f);
+    assert(highway.azimuthLock > .45f && highway.speedScale > 1.f);
+    assert(carpet.heightBias >= .28f && carpet.driftAmp > .30f);
+    assert(golden.azimuthLock >= .60f && golden.aimWeight > .65f);
+
+    const auto sceneFocus = [](int index, int phase, float chorusV) {
+      auto f = focus(phase, index == 30, chorusV, .5f);
+      f.index = index;
+      if (index == 30) {  // publisher collision point, as focus()
+        f.collisionX = f.centerX; f.collisionY = f.centerY + 32.f;
+        f.collisionZ = f.centerZ + 55.f;
+      }
+      return f;
+    };
+    // Pairwise distinct quantized tuple for all 31 scenes at
+    // every phase (chorus at full chorus value, worst clamping).
+    const auto quantized = [](const SpecialFraming& s) {
+      const auto q = [](float v, float scale) {
+        return int(std::lround(v * scale));
+      };
+      return std::array<int, 9>{
+          q(s.radiusScale, 50.f), q(s.heightBias, 50.f),
+          q(s.aimWeight, 50.f), q(s.azimuthLock, 50.f),
+          q(s.driftAmp, 50.f), q(s.driftRate, 250.f),
+          q(s.aimPitch, 50.f), q(s.speedScale, 50.f),
+          q(std::remainder(s.azimuth - kPi, 2.f * kPi), 25.f)};
+    };
+    for (int phase = 0; phase <= 4; ++phase) {
+      std::array<std::array<int, 9>, 31> tuples;
+      for (int i = 0; i < 31; ++i)
+        tuples[size_t(i)] =
+            quantized(specialFraming(sceneFocus(i, phase, 1.f)));
+      for (int i = 0; i < 31; ++i)
+        for (int j = i + 1; j < 31; ++j)
+          assert(tuples[size_t(i)] != tuples[size_t(j)]);
+    }
+    // Clamps + phase arc for every ordinary scene, all phases,
+    // chorus swept; verse framing equals the table baseline.
+    for (int i = 0; i < 30; ++i) {
+      const auto& shot = *specialSceneShot(i);
+      const auto verseS = specialFraming(sceneFocus(i, 1, 0.f));
+      assert(near(verseS.radiusScale, shot.radiusScale));
+      assert(near(verseS.heightBias, shot.heightBias));
+      assert(near(verseS.aimWeight, shot.aimWeight));
+      assert(near(verseS.azimuthLock, shot.azimuthLock));
+      assert(near(verseS.driftAmp, shot.driftAmp));
+      assert(near(verseS.aimPitch, shot.aimPitch));
+      assert(wrapDiff(verseS.azimuth,
+                      kPi + shot.azimuthOffset) < .001f);
+      const auto chorusS = specialFraming(sceneFocus(i, 2, 1.f));
+      const auto bridgeS = specialFraming(sceneFocus(i, 3, 0.f));
+      assert(chorusS.radiusScale < verseS.radiusScale);
+      assert(bridgeS.radiusScale > verseS.radiusScale);
+      assert(bridgeS.speedScale < verseS.speedScale);
+      assert(chorusS.azimuthLock > verseS.azimuthLock);
+      assert(bridgeS.azimuthLock < verseS.azimuthLock);
+      assert(chorusS.driftAmp < verseS.driftAmp);
+      assert(bridgeS.driftAmp > verseS.driftAmp);
+      for (int phase = 0; phase <= 4; ++phase)
+        for (float chorusV : {0.f, .5f, 1.f}) {
+          const auto s = specialFraming(sceneFocus(i, phase, chorusV));
+          assert(s.active && !s.incursion && s.roll == 0.f);
+          assert(std::isfinite(s.radiusScale) && std::isfinite(s.aimY));
+          assert(s.radiusScale >= .80f && s.radiusScale <= 1.12f);
+          assert(s.heightBias >= 0.f && s.heightBias <= .40f);
+          assert(s.aimWeight >= .20f && s.aimWeight <= .82f);
+          assert(aimMag(s) <= .60001f);
+          assert(s.azimuthLock >= .04f && s.azimuthLock <= .72f);
+          assert(s.driftAmp >= 0.f && s.driftAmp <= .45f);
+          assert(s.driftRate >= 0.f && s.driftRate <= .20f);
+          assert(s.aimPitch >= -.06f && s.aimPitch <= .24f);
+        }
+    }
+    // Unknown index: neutral Beta7 shot, no azimuth steering.
+    for (int bad : {-1, 30, 99}) {
+      auto f = focus(1); f.index = bad;
+      const auto s = specialFraming(f);
+      assert(s.active && !s.incursion);
+      assert(s.azimuthLock == 0.f && s.driftAmp == 0.f);
+      assert(s.driftRate == 0.f && s.roll == 0.f);
+      assert(near(s.radiusScale, 1.02f) && near(s.heightBias, .05f));
+      assert(aimMag(s) <= .60001f);
+    }
+    // Beta10 Incursion smoothing: slower drift, looser bridge,
+    // harder chorus pitch, all still inside the Beta8 clamps.
+    assert(iVerse.driftRate < .09f && iBridge.driftRate < .04f);
+    assert(iBridge.azimuthLock <= .62f && iBridge.driftAmp >= .40f);
+    assert(iChorus.aimPitch > .46f && iChorus.aimPitch < .50f);
+    assert(iIntro.azimuthLock <= .58f);
+  }
 
   // --- Bounds proof (consumer geometry, replicated exactly).
   // Azimuth vector-blend preserves orbit radius for any path angle,

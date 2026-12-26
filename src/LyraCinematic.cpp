@@ -517,10 +517,17 @@ void selectScene(uint64_t now,bool entry=false,int preferred=-1){
     // Beta8 Incursion: start behind the player facing the collision
     // point (azimuth = collision bearing+pi, tight spread); the
     // per-frame azimuth lock/drift in chooseInput holds it there.
-    // Same orbit envelope; motion continuity eases the transition.
+    // Beta10: ordinary special scenes with a meaningful lock
+    // (stage/aisle/road/sky shots) also start near their scene
+    // azimuth, with a spread that widens as the lock loosens;
+    // loose orbit scenes keep the free random start. Same orbit
+    // envelope; motion continuity eases the transition.
     {const auto special=currentSpecialFraming(now,{test.player.pos.x,test.player.pos.y+1.25f,test.player.pos.z});
      if(special.active&&special.incursion)
-      test.sceneAzimuth=special.azimuth+(randomUnit()-.5f)*.36f;}
+      test.sceneAzimuth=special.azimuth+(randomUnit()-.5f)*.36f;
+     else if(special.active&&special.azimuthLock>=.25f)
+      test.sceneAzimuth=special.azimuth+
+       (randomUnit()-.5f)*(.36f+(1.f-special.azimuthLock)*.9f);}
     test.variation={.92f+.16f*randomUnit(),-.16f+.32f*randomUnit(),.92f+.16f*randomUnit(),Tau*randomUnit(),(randomNext()&1)?1.f:-1.f};
     test.proceduralShot=cineProcedural.load()!=0;
     if(test.proceduralShot){
@@ -949,7 +956,10 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
   // stays bounded; clamp anyway so no state can exceed 2.6.
   {const float mag=std::sqrt(test.specialAim.x*test.specialAim.x+test.specialAim.y*test.specialAim.y+test.specialAim.z*test.specialAim.z);
    if(mag>2.6f){const float k=2.6f/mag;test.specialAim.x*=k;test.specialAim.y*=k;test.specialAim.z*=k;}}
-  // Beta8 Incursion azimuth lock + slow drift + impact roll. In
+  // Beta8 Incursion azimuth lock + slow drift + impact roll;
+  // Beta10 ordinary special scenes join the same mechanism with
+  // their modest per-scene lock (<=0.72) and drift, roll still
+  // Incursion-only (framing roll is 0 off Incursion). In
   // restricted terrain (cave/underwater) the lock mostly releases
   // so the ordinary shot keeps working instead of pinning the
   // camera into the wall behind the player.
@@ -962,17 +972,19 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
   // their flash targets (speedScale 1.30 = fastest ease bucket).
   const bool incursion=special.active&&special.incursion;
   const bool flashHold=incursion&&special.flash>0.f;
-  const float lockTarget=incursion?special.azimuthLock*(test.terrainRestricted?.35f:1.f):0.f;
+  const float lockTarget=special.active?special.azimuthLock*(test.terrainRestricted?.35f:1.f):0.f;
   if(!flashHold)test.specialAzimuthLock=lyra_cine_smart::smooth(test.specialAzimuthLock,lockTarget,dollyDt,ease);
-  test.specialRoll=lyra_cine_smart::smooth(test.specialRoll,incursion?special.roll:0.f,dollyDt,ease);
-  if(incursion){
+  test.specialRoll=lyra_cine_smart::smooth(test.specialRoll,special.active?special.roll:0.f,dollyDt,ease);
+  if(special.active&&special.azimuthLock>0.f){
    if(flashHold){
     if(!test.specialAzimuthValid){test.specialAzimuth=special.azimuth+special.driftAmp*std::sin(test.specialDriftPhase);test.specialAzimuthValid=true;}
    }else{
     test.specialDriftPhase=std::remainder(test.specialDriftPhase+special.driftRate*dollyDt*.001f,Tau);
     const float target=special.azimuth+special.driftAmp*std::sin(test.specialDriftPhase);
     if(!test.specialAzimuthValid){test.specialAzimuth=target;test.specialAzimuthValid=true;}
-    else test.specialAzimuth+=lyra_cine_smart::smooth(0.f,std::remainder(target-test.specialAzimuth,Tau),dollyDt,70);
+    // Beta10: Incursion azimuth follows slower (85) for a
+    // smoother, heavier arc; ordinary scenes keep 70.
+    else test.specialAzimuth+=lyra_cine_smart::smooth(0.f,std::remainder(target-test.specialAzimuth,Tau),dollyDt,incursion?85:70);
    }
   }else if(test.specialAzimuthLock<.01f){test.specialDriftPhase=0.f;test.specialAzimuthValid=false;}}
  shot.x*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;shot.z*=radiusScale*test.dolly*flybyRadius*beatRadius*test.specialRadiusScale;

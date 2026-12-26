@@ -1,5 +1,9 @@
 #pragma once
-// Aurelis Lyra 1.9.9 Beta9 "Incursion Impact": the 31 Special
+// Aurelis Lyra 1.9.9 Beta10 "Rework Unik": every ordinary scene
+// has a signature world structure (signatureWorld, own geometry/
+// layout/motion per song) inside the domain share; Incursion has
+// NO line geometry between the planets (atmosphere plume motes
+// instead, lineQuads==0). Beta9 "Incursion Impact": the 31 Special
 // Environment scenes. Song 31 (index 30, Placement::SkyEvent) bypasses
 // the stage/domain entirely -- no hero, plinth, stepping stones, gate,
 // perimeter, composition, inner floor or floor disc. It is a
@@ -801,6 +805,10 @@ struct SceneReport {
   float fracture = 0;         // 0 intact .. ~.85 shattered wreck
   float endingDistance = 0;   // nearest planet centre, blocks
   Vec planetCentreA{}, planetCentreB{};  // player-frame centres
+  // Beta10 diagnostics.
+  int signatureQuads = 0;  // unique signature-world quads (0 Incursion)
+  int signatureKind = -1;  // scene index of signature structure
+  int incursionLineQuads = 0;  // line quads in sky event (Beta10: 0)
 };
 
 namespace detail {
@@ -1827,9 +1835,10 @@ struct Ctx {
       }
       steppingStoneQuads = int(b.quads.size()) - before;
     }
-    // Low budget: composition right after footing/stones, or the
-    // floor/gate core exhausts the domain share before any spread.
-    if (tier == 0) compositionLayer(index);
+    // Beta10: composition right after footing/stones at every
+    // tier (signature world already took its capped share), or
+    // the floor/gate core exhausts the domain share before spread.
+    compositionLayer(index);
     // Wide floor disc at the player's feet (domain centre y = feet)
     // with concentric motif rings and radial spokes. Ultra gets the
     // full concentric/radial motif; lower tiers scale counts down.
@@ -1904,10 +1913,6 @@ struct Ctx {
                       3);
       }
     }
-    // Beta6: composition clusters are funded before gate/perimeter/
-    // sky/fill so spread exists at every tier, not only Ultra;
-    // perimeter counts trim slightly to pay for them (same budget).
-    if (tier > 0) compositionLayer(index);
     // Gate arch toward the hero.
     {
       const float gz = std::max(heroLocal.z * .52f, R * .42f);
@@ -2134,6 +2139,566 @@ struct Ctx {
                     {glow * .15f, glow * .15f, 0, 0}, true, true);
       }
     }
+  }
+  // Beta10 "Rework Unik": signature world layer. Every one of the
+  // 30 ordinary scenes gets its OWN structural world (geometry,
+  // layout and motion), not the shared domain template recoloured:
+  // a sakura grove, a rolling storm sea, a growing ice palace, a
+  // receding neon highway, a rotating carousel ring around the
+  // player, a fish school, a casita of stacked rooms... It runs
+  // first inside the domain budget share (renderScene caps it to
+  // ~38% of the domain share) so the unique structure is never
+  // starved by generic fill; footing/domain/particles keep the
+  // rest. All positions are domain-frame (player origin, floor
+  // y=0, hero toward +Z), scaled by domain radius so Low compact
+  // and Ultra wide both read, and every structure animates with
+  // time/beat/chorus in its own way. signatureKind = index (the
+  // smoke asserts 30 distinct kinds + quads > 0 at every tier).
+  int signatureQuads = 0;
+  int signatureKind = -1;
+  void signatureWorld(int index) {
+    const int before = int(b.quads.size());
+    signatureKind = index;
+    const float R = std::max(domainR, 5.f);
+    const float cf = std::clamp(R / 21.f, .34f, 2.3f);  // height scale
+    const int n = lp::segmentsFor(tier, 5, 7, 9, 12);
+    const float pulse = .55f + .45f * beat + .35f * chorus;
+    auto ringPos = [&](int i, int count, float rFrac, float rot) {
+      const float a = lp::kTau * float(i) / float(std::max(1, count)) + rot;
+      return std::array<float, 3>{std::cos(a) * R * rFrac, a,
+                                  std::sin(a) * R * rFrac};
+    };
+    switch (index) {
+      case 0: {  // Moonlight Piano: moon arc + tide-pool rings
+        disc(0, 7.5f * cf, R * .92f, 3.4f * cf, C(1), .9f, .35f);
+        ringFace(0, 7.5f * cf, R * .92f, 3.7f * cf, 4.1f * cf, C(0),
+                 .5f * pulse, t * .05f);
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .55f, .4f);
+          ringFlatS(x, .09f, z, .8f * cf, 1.15f * cf, C(i & 1 ? 0 : 2),
+                    .35f + .3f * std::sin(t * 1.4f + float(i)), 10);
+          layeredMote(x, .8f * cf + bob(1.2f, .25f, float(i)), z,
+                      .14f * cf, C(1), .7f);
+        }
+        break;
+      }
+      case 1: {  // Sakura Piano: grove of trees, petal spiral
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .68f, .2f);
+          const float h = (3.2f + hash(uint32_t(i * 3)) * 1.4f) * cf;
+          cylS(x, h / 2, z, .22f * cf, h, C(3), .95f, 6);
+          sphereS(x, h + .8f * cf, z, (1.25f + .3f * std::sin(t + i)) * cf,
+                  i & 1 ? C(0) : C(1), .92f);
+          sphereS(x + .8f * cf, h + .3f * cf, z, .8f * cf, C(0), .85f);
+        }
+        for (int i = 0; i < n * 2; ++i) {
+          const float a = float(i) * .7f + t * .35f;
+          const float r = R * (.25f + .5f * std::fmod(float(i) * .37f, 1.f));
+          mote(std::cos(a) * r, (1.f + 3.5f * std::fmod(float(i) * .23f +
+               t * .05f, 1.f)) * cf, std::sin(a) * r, .11f * cf, C(0), .8f);
+        }
+        break;
+      }
+      case 2: {  // Wedding Aisle: runner, arch rows, rose hedges, bell
+        box(0, .06f, R * .38f, 2.6f * cf, .12f, R * .8f, C(1), .95f);
+        for (int i = 0; i < n; ++i) {
+          const float z = R * (.08f + .75f * float(i) / float(n));
+          for (int sd = -1; sd <= 1; sd += 2) {
+            column(float(sd) * 2.2f * cf, 0, z, 3.4f * cf, .28f * cf, C(1));
+            sphereS(float(sd) * 3.4f * cf, .7f * cf, z, .75f * cf, C(2), .9f);
+          }
+          if (i % 2 == 0)
+            ringFace(0, 3.6f * cf, z, 2.0f * cf, 2.35f * cf, goldMat(.8f),
+                     .55f * pulse, 0, lp::kPi, 0);
+        }
+        coneS(0, 6.4f * cf, R * .9f, 1.5f * cf, 2.6f * cf, goldMat(.9f),
+              .95f, 10, .12f * std::sin(t * 1.8f), true);
+        break;
+      }
+      case 3: {  // Event Horizon: tilted accretion disk + infall spiral
+        const float cy = 8.5f * cf;
+        for (int band = 0; band < 3; ++band)
+          ringFlat(0, cy + float(band) * .35f * cf, R * .55f,
+                   (2.2f + 1.5f * float(band)) * cf,
+                   (3.4f + 1.5f * float(band)) * cf, C(band % 3),
+                   (.75f - .18f * float(band)) * pulse, .38f, t * .12f);
+        sphereS(0, cy, R * .55f, 1.7f * cf, C(3), 1.f);
+        ringFace(0, cy, R * .55f, 1.85f * cf, 2.15f * cf, C(1), .9f,
+                 t * .3f);
+        for (int i = 0; i < n * 2; ++i) {
+          const float u = std::fmod(float(i) / float(n * 2) + t * .06f, 1.f);
+          const float a = u * lp::kTau * 2.2f;
+          const float r = (7.5f - 5.f * u) * cf;
+          mote(std::cos(a) * r, cy + std::sin(a * .7f) * cf,
+               R * .55f + std::sin(a) * r * .45f, .13f * cf, C(i % 3),
+               .35f + .6f * u);
+        }
+        break;
+      }
+      case 4: {  // Storm Deck: rolling wave walls around the player
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .78f, t * .03f);
+          const float h = (2.6f + 1.8f * std::sin(t * 1.6f + float(i) * 1.3f) +
+                           1.2f * bass) * cf;
+          coneS(x, h / 2, z, 1.9f * cf, h, C(0), .88f, 8,
+                .25f * std::sin(t + float(i)));
+          sphereS(x, h + .3f * cf, z, .7f * cf, C(1), .9f);
+        }
+        for (int i = 0; i < n; ++i) {  // rain slant
+          const float x = (hash(uint32_t(i * 7)) - .5f) * R * 1.3f;
+          const float z = (hash(uint32_t(i * 7 + 1)) - .5f) * R * 1.3f;
+          const float y = std::fmod(hash(uint32_t(i * 7 + 2)) * 9.f -
+                                    t * 6.f, 9.f) * cf;
+          line(x, y, z, x + .5f * cf, y + 1.1f * cf, z, .05f, C(1), .55f);
+        }
+        break;
+      }
+      case 5: {  // Rising Tide: water wall that rises with the song
+        const float wallH = (2.2f + 3.4f * phase + 1.4f * chorus) * cf;
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .82f, 0);
+          gradPanel(x, wallH / 2, z, R * .55f, wallH, C(i & 1 ? 0 : 2),
+                    .55f * pulse, .08f, -a + lp::kPi / 2);
+          sphereS(x, wallH + .3f * cf + bob(2.f, .3f, float(i)), z,
+                  .55f * cf, C(1), .85f);
+        }
+        for (int i = 0; i < n; ++i) {  // bubble columns
+          auto [x, a, z] = ringPos(i, n, .45f, .5f);
+          const float y = std::fmod(float(i) * 1.7f + t * 1.5f, 6.f) * cf;
+          layeredMote(x, .5f * cf + y, z, .16f * cf, C(1), .75f);
+        }
+        break;
+      }
+      case 6: {  // Lunar Orbit: moon-phase arc + orbit rings
+        for (int i = 0; i < 7; ++i) {
+          const float a = -1.1f + float(i) * .37f;
+          const float x = std::sin(a) * R * .85f;
+          const float y = (6.5f + std::cos(a) * 2.2f) * cf;
+          disc(x, y, R * .8f, (0.7f + .45f * std::sin(float(i) / 6.f *
+               lp::kPi)) * cf, i == 3 ? C(1) : C(0), .9f, .3f);
+        }
+        ringFlat(0, 4.5f * cf, R * .4f, R * .42f, R * .46f, C(2),
+                 .5f * pulse, .3f, t * .08f);
+        ringFlat(0, 5.2f * cf, R * .4f, R * .30f, R * .33f, goldMat(.8f),
+                 .45f, -.22f, -t * .11f);
+        break;
+      }
+      case 7: {  // Planet Drift: ringed planet + asteroid belt + comet
+        sphereS(-R * .35f, 7.f * cf, R * .8f, 2.8f * cf, C(0), .95f);
+        ringFlat(-R * .35f, 7.f * cf, R * .8f, 3.6f * cf, 5.2f * cf,
+                 C(2), .6f * pulse, .35f, t * .05f);
+        for (int i = 0; i < n * 2; ++i) {
+          const float a = float(i) * .61f + t * .07f;
+          const float r = R * (.45f + .3f * hash(uint32_t(i * 5)));
+          coneS(std::cos(a) * r, (2.5f + 3.f * hash(uint32_t(i * 5 + 1))) * cf,
+                std::sin(a) * r, .35f * cf, .8f * cf, C(3), .9f, 5,
+                t * .4f + float(i));
+        }
+        const float cu = std::fmod(t * .07f, 1.f);
+        layeredMote(-R * .8f + cu * R * 1.6f, (9.f - cu * 3.f) * cf,
+                    R * .85f, .4f * cf, C(1), .95f);
+        break;
+      }
+      case 8: {  // Opera Stage: proscenium, curtain swags, chandelier
+        for (int sd = -1; sd <= 1; sd += 2) {
+          column(float(sd) * R * .42f, 0, R * .72f, 7.f * cf, .5f * cf,
+                 goldMat(.8f));
+          gradPanel(float(sd) * R * .36f, 3.6f * cf, R * .70f, R * .20f,
+                    7.2f * cf, C(0), .85f, .25f, float(sd) * .18f);
+        }
+        box(0, 7.4f * cf, R * .72f, R * .95f, 1.1f * cf, .8f * cf,
+            goldMat(.85f), .95f);
+        for (int i = 0; i < n; ++i) {
+          const float x = -R * .4f + R * .8f * float(i) / float(n - 1);
+          sphereS(x, (6.6f - .8f * std::sin(float(i) / float(n - 1) *
+                  lp::kPi)) * cf, R * .70f, .55f * cf, C(0), .9f);
+          mote(x, 1.f * cf, R * .45f, .15f * cf, goldMat(.95f),
+               .5f + .5f * std::sin(t * 3.f + float(i)));
+        }
+        ringFlat(0, 8.6f * cf, R * .35f, 1.6f * cf, 2.0f * cf,
+                 goldMat(.9f), .8f * pulse, 0, t * .15f);
+        break;
+      }
+      case 9: {  // Sketch World: drawn wireframe houses, pencil strokes
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .66f, .3f);
+          const float w = 2.2f * cf, h = (2.4f + hash(uint32_t(i * 3)) *
+                                          1.6f) * cf;
+          const float yaw = -a + lp::kPi / 2;
+          panel(x, h / 2, z, w, h, C(0), .55f, yaw);
+          prism(x, h + .5f * cf, z, w * 1.15f, 1.f * cf, w * .8f, C(2),
+                .8f, yaw);
+          line(x - w / 2, 0, z, x - w / 2, h, z, .07f, C(1), .9f);
+          line(x + w / 2, 0, z, x + w / 2, h, z, .07f, C(1), .9f);
+        }
+        disc(R * .5f, 7.5f * cf, R * .85f, 1.8f * cf, C(2), .85f, .2f);
+        break;
+      }
+      case 10: {  // Neon Highway: road receding both ways, light poles
+        box(0, .05f, 0, 5.f * cf, .1f, R * 2.1f, C(3), .95f);
+        for (int i = -n; i <= n; ++i) {
+          const float z = float(i) * R / float(n) +
+                          std::fmod(t * 7.f, R / float(n));
+          box(0, .12f, z, .35f * cf, .06f, 1.6f * cf, C(1), .95f, 0, 0, 0,
+              true);
+          if (i % 2 == 0)
+            for (int sd = -1; sd <= 1; sd += 2) {
+              cylS(float(sd) * 3.4f * cf, 2.f * cf, z, .12f * cf,
+                   4.f * cf, C(3), .9f, 5);
+              mote(float(sd) * 3.4f * cf, 4.1f * cf, z, .3f * cf,
+                   sd < 0 ? C(0) : C(1), .95f);
+            }
+        }
+        break;
+      }
+      case 11: {  // Disco Orbit: mirror ball, beams, checker dance floor
+        sphereS(0, 8.f * cf, R * .35f, 2.2f * cf, silver(), .95f);
+        ringFlat(0, 8.f * cf, R * .35f, 2.6f * cf, 3.0f * cf, C(1),
+                 .7f * pulse, .4f, t * .4f);
+        for (int i = 0; i < n; ++i) {
+          const float a = float(i) * lp::kTau / float(n) + t * .5f;
+          gradPanel(std::cos(a) * R * .4f, 4.f * cf,
+                    R * .35f + std::sin(a) * R * .4f, 1.4f * cf,
+                    8.f * cf, C(i % 3), .10f, .55f * pulse, -a);
+        }
+        const int tiles = tier >= 2 ? 6 : 4;
+        for (int ix = 0; ix < tiles; ++ix)
+          for (int iz = 0; iz < tiles; ++iz)
+            if ((ix + iz) % 2 == 0)
+              box(-R * .45f + R * .9f * (float(ix) + .5f) / tiles, .05f,
+                  -R * .2f + R * .9f * (float(iz) + .5f) / tiles,
+                  R * .9f / tiles * .92f, .1f, R * .9f / tiles * .92f,
+                  C((ix + iz * 2) % 3),
+                  .35f + .4f * std::abs(std::sin(t * 2.4f + ix + iz * 2.f)));
+        break;
+      }
+      case 12: {  // Golden Carousel: rotating ring of horses round player
+        ringFlat(0, 5.6f * cf, 0, R * .52f, R * .60f, C(0), .85f, 0,
+                 t * .25f);
+        coneS(0, 7.f * cf, 0, R * .58f, 2.6f * cf, C(1), .9f, 12, 0, true);
+        for (int i = 0; i < n; ++i) {
+          const float a = float(i) * lp::kTau / float(n) + t * .25f;
+          const float x = std::cos(a) * R * .55f, z = std::sin(a) * R * .55f;
+          const float y = (2.2f + .8f * std::sin(t * 2.2f + float(i) * 2.f) +
+                           .5f * beat) * cf;
+          box(x, y, z, 1.5f * cf, .8f * cf, .55f * cf, i & 1 ? C(1) : C(2),
+              .95f, -a);
+          coneS(x + std::cos(a + 1.57f) * .8f * cf, y + .5f * cf,
+                z + std::sin(a + 1.57f) * .8f * cf, .3f * cf, .8f * cf,
+                C(1), .95f, 6, .5f);
+          cylS(x, (y + 5.6f * cf) / 2, z, .07f * cf, 5.6f * cf - y,
+               goldMat(.8f), .9f, 5);
+        }
+        break;
+      }
+      case 13: {  // Midnight Mirror: tilting mirror shard ring
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .62f, t * .04f);
+          const float h = (3.4f + hash(uint32_t(i * 3)) * 2.f) * cf;
+          panel(x, h / 2 + bob(.8f, .3f, float(i)), z, 1.7f * cf, h,
+                i & 1 ? C(1) : C(0), .75f, -a + lp::kPi / 2 +
+                .25f * std::sin(t * .9f + float(i)));
+          ringFlatS(x, .08f, z, .9f * cf, 1.2f * cf, C(2), .4f * pulse, 10);
+        }
+        disc(0, 8.f * cf, R * .7f, 2.4f * cf, C(1), .8f, .4f);
+        break;
+      }
+      case 14: {  // Bloom Field: flower rows opening with the beat
+        const int rows = tier >= 2 ? 5 : 3;
+        for (int row = 0; row < rows; ++row)
+          for (int i = 0; i < n; ++i) {
+            const float x = -R * .75f + R * 1.5f * float(i) / float(n - 1) +
+                            (row & 1 ? R * .06f : 0.f);
+            const float z = -R * .35f + R * .3f * float(row);
+            const float open = .6f + .7f * std::abs(std::sin(
+                t * 1.3f + float(i + row * 3))) + .4f * beat;
+            cylS(x, .7f * cf, z, .09f * cf, 1.4f * cf, C(2), .95f, 5);
+            sphereS(x, 1.6f * cf, z, .55f * cf * open, (i + row) & 1 ? C(0)
+                    : C(1), .95f);
+          }
+        disc(R * .55f, 7.f * cf, R * .85f, 2.f * cf, C(1), .9f, .3f);
+        break;
+      }
+      case 15: {  // Starlight Dance: constellation floor + spotlights
+        for (int i = 0; i < n * 2; ++i) {
+          const float a = float(i) * 2.4f;
+          const float r = R * (.2f + .65f * hash(uint32_t(i * 3)));
+          starCross(std::cos(a) * r, .15f, std::sin(a) * r, .4f * cf,
+                    C(i % 3), .5f + .5f * std::abs(std::sin(t * 2.f + i)));
+        }
+        for (int i = 0; i < 4; ++i) {
+          const float a = float(i) * lp::kPi / 2 + t * .45f;
+          gradPanel(std::cos(a) * R * .45f, 3.5f * cf, std::sin(a) * R * .45f,
+                    2.2f * cf, 7.f * cf, C(i % 3), .08f, .5f * pulse, -a);
+          sphereS(std::cos(a) * R * .62f, 7.2f * cf, std::sin(a) * R * .62f,
+                  .5f * cf, C(1), .95f);
+        }
+        break;
+      }
+      case 16: {  // Rainy Piano: rain curtain, puddle ripples, umbrella
+        for (int i = 0; i < n * 3; ++i) {
+          const float x = (hash(uint32_t(i * 7)) - .5f) * R * 1.5f;
+          const float z = (hash(uint32_t(i * 7 + 1)) - .5f) * R * 1.5f;
+          const float y = std::fmod(hash(uint32_t(i * 7 + 2)) * 10.f -
+                                    t * 7.f, 10.f) * cf;
+          line(x, y, z, x + .15f * cf, y + .9f * cf, z, .045f, C(1), .6f);
+        }
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .5f, .7f);
+          const float rr = (.5f + std::fmod(t * .8f + float(i) * .37f,
+                                            1.4f)) * cf;
+          ringFlatS(x, .08f, z, rr, rr + .12f * cf, C(0),
+                    .55f * (1.f - rr / (2.f * cf)), 12);
+        }
+        coneS(0, 6.2f * cf, R * .3f, R * .42f, 1.6f * cf, C(2), .8f, 12);
+        break;
+      }
+      case 17: {  // Fallen Kingdom: ruined towers, banners, broken crown
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .8f, .15f);
+          const float h = (3.f + hash(uint32_t(i * 3)) * 4.5f) * cf;
+          box(x, h / 2, z, 2.f * cf, h, 2.f * cf, C(3), .95f, -a);
+          coneS(x, h + .8f * cf, z, 1.5f * cf, 1.8f * cf, C(2), .9f, 8);
+          gradPanel(x, h * .65f, z, 1.f * cf, h * .5f, C(2), .8f, .3f,
+                    -a + lp::kPi / 2 + .15f * std::sin(t * 1.6f + i));
+        }
+        ringFace(0, 7.5f * cf, R * .75f, 2.2f * cf, 2.7f * cf,
+                 goldMat(.9f), .8f * pulse, .35f, lp::kTau * .78f, .4f);
+        break;
+      }
+      case 18: {  // Star Vault: dome arcs + constellation web
+        for (int i = 0; i < 6; ++i) {
+          const float a = float(i) * lp::kPi / 6 + t * .02f;
+          ringFace(0, .2f, 0, R * .8f, R * .84f, C(i & 1 ? 0 : 2),
+                   .35f + .25f * pulse, a, lp::kPi, 0);
+        }
+        for (int i = 0; i < n * 2; ++i) {
+          const float a = float(i) * 2.4f, el = .4f + .8f * hash(uint32_t(i * 3));
+          const float x = std::cos(a) * std::cos(el) * R * .8f;
+          const float y = std::sin(el) * R * .8f;
+          const float z = std::sin(a) * std::cos(el) * R * .8f;
+          starCross(x, y, z, .45f * cf, C(i % 3),
+                    .5f + .5f * std::abs(std::sin(t * 2.f + i * 1.7f)));
+          if (i > 0 && tier >= 2) {
+            const float pa = float(i - 1) * 2.4f;
+            line(std::cos(pa) * R * .55f, y * .8f, std::sin(pa) * R * .55f,
+                 x, y, z, .04f, C(1), .35f);
+          }
+        }
+        break;
+      }
+      case 19: {  // Ember Heart: pulsing heart rings + ember columns
+        const float hs = (1.f + .18f * beat + .12f * bass) * cf;
+        sphereS(-1.1f * hs, 5.2f * cf, R * .55f, 1.6f * hs, C(0), .95f);
+        sphereS(1.1f * hs, 5.2f * cf, R * .55f, 1.6f * hs, C(0), .95f);
+        coneS(0, 3.4f * cf, R * .55f, 2.2f * hs, 3.2f * hs, C(2), .95f,
+              10, lp::kPi);
+        for (int i = 0; i < 3; ++i)
+          ringFace(0, 4.6f * cf, R * .55f, (3.f + float(i) * 1.3f +
+                   std::fmod(t * 1.2f, 1.3f)) * cf,
+                   (3.3f + float(i) * 1.3f + std::fmod(t * 1.2f, 1.3f)) * cf,
+                   C(1), (.7f - .2f * float(i)) * pulse, t * .2f);
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .6f, .9f);
+          const float y = std::fmod(float(i) * 1.3f + t * 2.f, 7.f) * cf;
+          layeredMote(x, .5f * cf + y, z, .2f * cf, C(i & 1 ? 1 : 0), .85f);
+        }
+        break;
+      }
+      case 20: {  // Pain Forge: anvils, lava channels, hammer sparks
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .62f, .25f);
+          box(x, .8f * cf, z, 1.8f * cf, 1.6f * cf, 1.f * cf, C(2), .95f, -a);
+          box(x, 1.9f * cf, z, 2.4f * cf, .6f * cf, .8f * cf, C(3), .95f, -a);
+          if (std::fmod(t * 1.4f + float(i) * .37f, 1.f) < .18f)
+            for (int s = 0; s < 4; ++s)
+              mote(x + (hash(uint32_t(i * 9 + s)) - .5f) * 2.f * cf,
+                   (2.4f + hash(uint32_t(i * 9 + s + 4))) * cf, z,
+                   .13f * cf, C(1), .95f);
+          line(0, .1f, 0, x, .1f, z, .22f * cf, C(0),
+               .45f + .4f * std::sin(t * 2.f + float(i)));
+        }
+        disc(0, .12f, 0, 2.2f * cf, C(0), .8f * pulse, .3f);
+        break;
+      }
+      case 21: {  // Paper Sky: paper-plane flock + cloud puffs
+        for (int i = 0; i < n * 2; ++i) {
+          const float a = float(i) * .8f + t * .22f;
+          const float r = R * (.35f + .45f * hash(uint32_t(i * 3)));
+          const float x = std::cos(a) * r, z = std::sin(a) * r;
+          const float y = (3.f + 3.5f * hash(uint32_t(i * 3 + 1)) +
+                           bob(1.6f, .4f, float(i))) * cf;
+          tri(x + .9f * cf, y, z, x - .7f * cf, y + .35f * cf,
+              z + .6f * cf, x - .7f * cf, y - .2f * cf, z - .6f * cf,
+              i & 1 ? C(0) : C(2), .95f);
+        }
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .75f, t * .02f);
+          sphereS(x, (6.f + hash(uint32_t(i * 3)) * 2.f) * cf, z,
+                  1.7f * cf, C(0), .75f);
+          sphereS(x + 1.2f * cf, 6.3f * cf, z, 1.1f * cf, C(1), .7f);
+        }
+        break;
+      }
+      case 22: {  // Lost City: skyline ring, lit windows, fog bands
+        for (int i = 0; i < n * 2; ++i) {
+          auto [x, a, z] = ringPos(i, n * 2, .85f, .1f);
+          const float h = (3.5f + hash(uint32_t(i * 3)) * 6.f) * cf;
+          box(x, h / 2, z, 2.2f * cf, h, 2.2f * cf, C(3), .96f, -a);
+          const int wins = tier >= 2 ? 5 : 3;
+          for (int w = 0; w < wins; ++w)
+            if (hash(uint32_t(i * 31 + w)) > .35f)
+              mote(x + (hash(uint32_t(i * 31 + w + 9)) - .5f) * 1.4f * cf,
+                   h * (.2f + .7f * hash(uint32_t(i * 31 + w + 17))), z,
+                   .14f * cf, C(1),
+                   .4f + .6f * std::abs(std::sin(t * .8f + i + w)));
+        }
+        for (int band = 0; band < 3; ++band)
+          ringFlat(0, (1.2f + 1.6f * float(band)) * cf, 0, R * .7f,
+                   R * .95f, C(0), .13f - .03f * float(band), 0,
+                   t * .03f * float(band + 1));
+        break;
+      }
+      case 23: {  // Desert Road: dunes, road to horizon, huge sun
+        disc(0, 5.5f * cf, R * 1.05f, 4.2f * cf, C(0), .95f, .25f);
+        box(0, .05f, R * .45f, 3.6f * cf, .1f, R * 1.15f, C(3), .95f);
+        for (int i = 0; i < n; ++i) {
+          const float z = R * (.05f + .9f * float(i) / float(n)) +
+                          std::fmod(t * 5.f, R * .9f / float(n));
+          box(0, .12f, z, .3f * cf, .06f, 1.4f * cf, C(1), .95f, 0, 0, 0,
+              true);
+          for (int sd = -1; sd <= 1; sd += 2) {
+            auto [x, a, zz] = ringPos(i * 2 + (sd > 0), n * 2, .8f, .4f);
+            coneS(x, .8f * cf, zz, 2.6f * cf, 1.7f * cf, C(1), .9f, 8);
+            if (i % 3 == 0) {
+              cylS(float(sd) * R * .42f, 1.4f * cf, z, .28f * cf,
+                   2.8f * cf, C(2), .95f, 7);
+              cylS(float(sd) * R * .42f + .7f * cf, 1.9f * cf, z,
+                   .2f * cf, 1.2f * cf, C(2), .95f, 6);
+            }
+          }
+        }
+        break;
+      }
+      case 24: {  // Ice Palace: growing spires, snow, palace towers
+        const float grow = .75f + .45f * phase + .2f * chorus;
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .72f, .18f);
+          const float h = (3.5f + hash(uint32_t(i * 3)) * 4.f) * cf * grow;
+          coneS(x, h / 2, z, 1.1f * cf, h, i & 1 ? C(0) : C(2), .92f, 7,
+                .08f * std::sin(t + float(i)), true);
+          layeredMote(x, h + .4f * cf, z, .18f * cf, C(1), .9f);
+        }
+        for (int i = 0; i < n * 2; ++i) {
+          const float x = (hash(uint32_t(i * 7)) - .5f) * R * 1.4f;
+          const float z = (hash(uint32_t(i * 7 + 1)) - .5f) * R * 1.4f;
+          const float y = std::fmod(hash(uint32_t(i * 7 + 2)) * 9.f -
+                                    t * 1.6f, 9.f) * cf;
+          mote(x + std::sin(t + float(i)) * cf, y, z, .12f * cf, C(1), .85f);
+        }
+        break;
+      }
+      case 25: {  // Coral Stage: coral branches + circling fish school
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .7f, .35f);
+          const float h = (2.2f + hash(uint32_t(i * 3)) * 2.f) * cf;
+          cylS(x, h / 2, z, .3f * cf, h, C(0), .95f, 7);
+          coneS(x + .6f * cf, h * .75f, z, .45f * cf, 1.2f * cf, C(2),
+                .95f, 7, .6f);
+          coneS(x - .6f * cf, h * .6f, z, .4f * cf, 1.f * cf, C(1), .95f,
+                7, -.6f);
+        }
+        for (int i = 0; i < n * 2; ++i) {
+          const float a = float(i) * .55f + t * .55f;
+          const float r = R * (.38f + .18f * std::sin(float(i) * 1.7f));
+          const float x = std::cos(a) * r, z = std::sin(a) * r;
+          const float y = (2.6f + bob(2.f, .5f, float(i))) * cf;
+          tri(x + .7f * cf, y, z, x - .5f * cf, y + .35f * cf, z,
+              x - .5f * cf, y - .35f * cf, z, i & 1 ? C(2) : C(1), .95f);
+        }
+        break;
+      }
+      case 26: {  // Magic Carpet: domed city below, flight swoop path
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .78f, .22f);
+          const float h = (2.f + hash(uint32_t(i * 3)) * 2.5f) * cf;
+          box(x, h / 2, z, 2.4f * cf, h, 2.4f * cf, C(3), .95f, -a);
+          sphereS(x, h + .5f * cf, z, 1.3f * cf, i & 1 ? C(1) : C(2), .95f);
+          coneS(x, h + 2.f * cf, z, .25f * cf, 1.4f * cf, goldMat(.9f),
+                .95f, 6, 0, true);
+        }
+        for (int i = 0; i < n; ++i) {
+          const float u = float(i) / float(n - 1);
+          const float x = -R * .7f + u * R * 1.4f;
+          const float y = (4.5f + 2.2f * std::sin(u * lp::kPi * 2.f +
+                           t * 1.2f)) * cf;
+          mote(x, y, R * .3f, .2f * cf, goldMat(.95f),
+               .4f + .6f * std::sin(u * lp::kPi));
+        }
+        break;
+      }
+      case 27: {  // Marigold Bridge: arched bridge, river, candle rows
+        for (int i = 0; i < n; ++i) {
+          const float u = float(i) / float(n - 1);
+          const float x = -R * .75f + u * R * 1.5f;
+          const float y = (0.6f + 2.6f * std::sin(u * lp::kPi)) * cf;
+          box(x, y, R * .45f, R * 1.5f / float(n) * 1.05f, .35f * cf,
+              3.f * cf, C(3), .95f, 0, 0,
+              std::cos(u * lp::kPi) * .5f);
+          candle(x, y + .2f * cf, R * .45f - 1.6f * cf, .7f * cf);
+          candle(x, y + .2f * cf, R * .45f + 1.6f * cf, .7f * cf);
+        }
+        box(0, .06f, R * .45f, R * 1.7f, .12f, 5.f * cf, C(2), .55f);
+        for (int i = 0; i < n; ++i) {
+          const float x = -R * .7f + R * 1.4f * hash(uint32_t(i * 3));
+          const float z = R * .45f + (hash(uint32_t(i * 3 + 1)) - .5f) *
+                          4.f * cf + std::sin(t + float(i)) * cf;
+          mote(x, .35f * cf, z, .22f * cf, i & 1 ? C(0) : C(1), .9f);
+        }
+        break;
+      }
+      case 28: {  // Casita Rooms: stacked rooms, doors, tile roofs
+        for (int i = 0; i < n; ++i) {
+          auto [x, a, z] = ringPos(i, n, .74f, .28f);
+          const float h = (2.6f + hash(uint32_t(i * 3)) * 2.2f) * cf;
+          box(x, h / 2, z, 2.8f * cf, h, 2.8f * cf, C(i % 3), .95f, -a);
+          prism(x, h + .6f * cf, z, 3.3f * cf, 1.2f * cf, 3.3f * cf,
+                C(2), .95f, -a);
+          const float open = .5f + .5f * std::sin(t * 1.5f + float(i) * 2.f);
+          panel(x - std::cos(a) * 1.45f * cf, 1.1f * cf,
+                z - std::sin(a) * 1.45f * cf, .9f * cf * open,
+                2.2f * cf, goldMat(.9f), .95f, -a + lp::kPi / 2, true);
+          mote(x, h + 1.5f * cf, z, .18f * cf, C(1), .85f);
+        }
+        break;
+      }
+      case 29: {  // Golden Stage: sunburst rays + confetti + trophy arch
+        disc(0, 6.5f * cf, R * .85f, 2.6f * cf, C(1), .95f, .3f);
+        for (int i = 0; i < n; ++i) {
+          const float a = float(i) * lp::kTau / float(n) + t * .18f;
+          tri(std::cos(a) * 2.8f * cf, 6.5f * cf + std::sin(a) * 2.8f * cf,
+              R * .84f,
+              std::cos(a + .16f) * 2.8f * cf,
+              6.5f * cf + std::sin(a + .16f) * 2.8f * cf, R * .84f,
+              std::cos(a + .08f) * (5.2f + beat) * cf,
+              6.5f * cf + std::sin(a + .08f) * (5.2f + beat) * cf,
+              R * .84f, goldMat(.9f), .8f);
+        }
+        ringFace(0, 3.8f * cf, R * .55f, 3.2f * cf, 3.7f * cf,
+                 goldMat(.95f), .85f * pulse, t * .1f, lp::kPi, 0);
+        for (int i = 0; i < n * 2; ++i) {
+          const float x = (hash(uint32_t(i * 7)) - .5f) * R * 1.3f;
+          const float z = (hash(uint32_t(i * 7 + 1)) - .5f) * R * 1.3f;
+          const float y = std::fmod(hash(uint32_t(i * 7 + 2)) * 9.f -
+                                    t * 2.2f, 9.f) * cf;
+          box(x, y, z, .3f * cf, .08f * cf, .2f * cf, C(i % 3), .95f,
+              t * 2.f + float(i), t + float(i));
+        }
+        break;
+      }
+      default: break;
+    }
+    signatureQuads = int(b.quads.size()) - before;
   }
   // Domain budget fill: structured extra layers (floor motif dots,
   // mini lanterns between props, extra dome stars, nebula motes) until
@@ -3532,6 +4097,7 @@ struct SkyEventResult {
   Vec collisionWorld{}, centreA{}, centreB{};
   int planetQuads = 0, skyQuads = 0, impactQuads = 0;
   int surroundingsQuads = 0;
+  int lineQuads = 0;  // Beta10: must stay 0 (no lines between planets)
 };
 
 inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
@@ -3674,9 +4240,16 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
     c.b.tri(ctr + u, ctr - r - u * .6f, ctr + r - u * .6f, col, a, true,
             true);
   };
-  auto lineW = [&](Vec a, Vec b, float w, Color col, float a0, float a1) {
-    c.b.lineFade(W(a), W(b), w, col, a0, a1, true);
+  // Beta10: NO line geometry anywhere in the sky event (Ana: the
+  // lines between the planets read as wires). lineW is kept only as
+  // a counter so the smoke can assert lineQuads == 0; every former
+  // line (tidal streams, crack rays, trails, horizon/zenith seam,
+  // shockwave ring segments) is now soft plume motes, gas clouds,
+  // shards or segmented bands.
+  auto lineW = [&](Vec, Vec, float, Color, float, float) {
+    ++res.lineQuads;
   };
+  (void)lineW;  // counter only; no call sites by design (Beta10)
   auto zoneCol = [&](float x) {
     const float u = std::clamp(x / (14.f * S) * .5f + .5f, 0.f, 1.f);
     return lp::blendColor(zoneA, zoneB, u);
@@ -3749,46 +4322,34 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
                       W(Pt(a0, washR[ring + 1])), zoneCol(mid.x),
                       {a, a, a * .45f, a * .45f}, true, true);
       }
-    // Horizon crack: jagged glowing fault ring in every azimuth,
-    // plus a second offset line and branching fractures.
+    // Horizon fault: a jagged chain of soft glow motes (Beta10:
+    // no line ring), brighter with impact, in every azimuth.
     const int crackSegs = segN(56, 24);
-    Vec prev{}, prev2{};
-    for (int i = 0; i <= crackSegs; ++i) {
-      const float a = lp::kTau * float(i % crackSegs) / float(crackSegs);
-      const float jag = (c.hash(uint32_t(3200 + (i % crackSegs))) - .5f) *
-                        3.2f * S;
+    for (int i = 0; i < crackSegs; ++i) {
+      const float a = lp::kTau * float(i) / float(crackSegs);
+      const float jag = (c.hash(uint32_t(3200 + i)) - .5f) * 3.2f * S;
       const Vec pt{std::cos(a) * skyR * .94f,
                    (2.4f * S + jag) * (1.f + .35f * impactGlow),
                    std::sin(a) * skyR * .94f};
-      const Vec pt2{pt.x * .985f, pt.y + 1.6f * S, pt.z * .985f};
-      if (i > 0) {
-        const float aMain = glowF * (.35f + .65f * impactGlow) *
-                            (.75f + .35f * pulse);
-        lineW(prev, pt, (.16f + .20f * impactGlow) * S *
-                            (1.f + .3f * pulse),
-              lp::blendColor(zoneCol(pt.x), seam, .45f), aMain, aMain);
-        lineW(prev2, pt2, .09f * S, zoneCol(pt.x), aMain * .45f,
-              aMain * .45f);
-        if (i % 6 == 0)  // branch fracture climbing the dome
-          lineW(pt, Vec{pt.x * .92f, pt.y + 7.f * S, pt.z * .92f},
-                .08f * S, seam, aMain * .8f, 0.f);
-      }
-      prev = pt; prev2 = pt2;
+      const float aMain = glowF * (.30f + .60f * impactGlow) *
+                          (.75f + .35f * pulse);
+      moteW(pt, (1.1f + .9f * impactGlow) * S,
+            lp::blendColor(zoneCol(pt.x), seam, .45f), aMain);
+      if (i % 3 == 0)
+        moteW(Vec{pt.x * .985f, pt.y + 1.8f * S, pt.z * .985f},
+              .8f * S, zoneCol(pt.x), aMain * .5f);
     }
-    // Zenith seam: the universe boundary arc overhead (x ~ 0 plane).
-    const int seamSegs = segN(28, 12);
-    Vec prevS{};
+    // Zenith boundary: sparse soft motes along the overhead arc
+    // where the two universe zones meet (no seam line).
+    const int seamSegs = segN(20, 10);
     for (int i = 0; i <= seamSegs; ++i) {
       const float u = float(i) / float(seamSegs);
-      const float ang = -1.25f + u * 2.5f;  // back -> zenith -> front
-      const Vec pt{(c.hash(uint32_t(3300 + i)) - .5f) * 2.4f * S,
+      const float ang = -1.25f + u * 2.5f;
+      const Vec pt{(c.hash(uint32_t(3300 + i)) - .5f) * 3.5f * S,
                    std::cos(ang) * skyR * .96f,
                    std::sin(ang) * skyR * .96f};
-      if (i > 0) {
-        const float a = glowF * (.30f + .70f * impactGlow);
-        lineW(prevS, pt, (.12f + .16f * impactGlow) * S, seam, a, a);
-      }
-      prevS = pt;
+      moteW(pt, (1.4f + 1.2f * impactGlow) * S, seam,
+            glowF * (.16f + .34f * impactGlow));
     }
     // Fill: two-zone stars pinned to the dome.
     for (int i = 0; sectionQuads() < allocSky - 2 && i < allocSky * 2;
@@ -3857,14 +4418,11 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
       timelineAt(p - .011f * float(k), pa, pb, pc, pg);
       const float ta = glowF * (.16f + .50f * approach) *
                        (1.f - .16f * float(k));
-      lineW(pa, centreA, std::max(.06f, rA * .045f) *
-                             (1.f - .15f * float(k)),
-            seam, 0.f, ta);
-      lineW(pb, centreB, std::max(.06f, rB * .045f) *
-                             (1.f - .15f * float(k)),
-            zoneB, 0.f, ta);
-      moteW(pa, std::max(.10f, rA * .05f), seam, ta * .8f);
-      moteW(pb, std::max(.10f, rB * .05f), zoneB, ta * .8f);
+      // Beta10: soft afterglow motes only, no trail lines.
+      moteW(pa, std::max(.22f, rA * .16f) * (1.f - .12f * float(k)),
+            seam, ta * .55f);
+      moteW(pb, std::max(.22f, rB * .16f) * (1.f - .12f * float(k)),
+            zoneB, ta * .55f);
     }
     // LOD follows angular size: 16x10 tiny/far -> 48x26 at chorus.
     const int pSeg = segN(int(std::lround(16.f + 32.f * approach)), 12);
@@ -4036,56 +4594,49 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
         const float a = glowF * (.18f + .82f * impactGlow) *
                         (1.f - .22f * float(ring)) *
                         (.75f + .40f * pulse);
-        lineW(Pt(a0), Pt(a1), (.20f - .04f * float(ring)) * S *
-                                  (1.f + .35f * pulse),
-              i & 1 ? zoneB : seam, a, a);
+        // Beta10: soft band segment, not a line segment.
+        const float bw = (.55f - .10f * float(ring)) * S *
+                         (1.f + .35f * pulse);
+        const Vec q0 = Pt(a0), q1 = Pt(a1);
+        const Vec mid{(q0.x + q1.x) * .5f, (q0.y + q1.y) * .5f,
+                      (q0.z + q1.z) * .5f};
+        moteW(mid, bw, i & 1 ? zoneB : seam, a * .8f);
       }
     }
-    // Crack rays radiating from the contact point, jagged segments.
-    const int rays = segN(40, 16);
-    for (int i = 0; i < rays; ++i) {
-      const float a = lp::kTau * float(i) / float(rays) +
-                      c.hash(uint32_t(3800 + i)) * .2f;
-      const float len = (10.f + 24.f * impactGlow) * S *
-                        (.6f + .7f * c.hash(uint32_t(3801 + i)));
-      Vec prevPt = coll;
-      for (int sgm = 1; sgm <= 3; ++sgm) {
-        const float u = float(sgm) / 3.f;
-        const Vec pt{coll.x + std::cos(a) * len * u +
-                         (c.hash(uint32_t(3810 + i * 4 + sgm)) - .5f) *
-                             2.f * S,
-                     coll.y + std::sin(a) * len * u * .85f,
-                     coll.z + (c.hash(uint32_t(3820 + i * 4 + sgm)) -
-                               .5f) * 4.f * S};
-        const float al = glowF * (.20f + .80f * impactGlow) * (1.f - u);
-        lineW(prevPt, pt, .13f * S, i & 1 ? seam : zoneB, al, al * .5f);
-        prevPt = pt;
-      }
-    }
-    // Tidal streams arcing between the planet surfaces through the
-    // contact zone (strongest on approach and at impact).
-    const int streams = segN(24, 10);
-    const float streamA = glowF * (.35f + .65f * impactGlow);
-    for (int i = 0; i < streams; ++i) {
-      const float h1 = c.hash(uint32_t(3900 + i * 3));
-      const float h2 = c.hash(uint32_t(3901 + i * 3));
-      const Vec from{centreA.x + rA * .92f,
-                     centreA.y + (h1 - .5f) * rA * 1.2f,
-                     centreA.z + (h2 - .5f) * rA * .6f};
-      const Vec to{centreB.x - rB * .92f,
-                   centreB.y + (h2 - .5f) * rB * 1.2f,
-                   centreB.z + (h1 - .5f) * rB * .6f};
-      const Vec mid{coll.x, coll.y + (h1 - .5f) * 10.f * S,
-                    coll.z + (h2 - .5f) * 6.f * S};
-      Vec prevPt = from;
-      for (int sgm = 1; sgm <= 4; ++sgm) {
-        const float u = float(sgm) / 4.f;
-        const Vec pt = from * ((1.f - u) * (1.f - u)) +
-                       mid * (2.f * (1.f - u) * u) + to * (u * u);
-        lineW(prevPt, pt, (.11f + .10f * impactGlow) * S,
-              i & 1 ? zoneB : seam,
-              streamA * std::sin(u * lp::kPi), streamA);
-        prevPt = pt;
+    // Beta10: no crack rays / tidal stream lines between the
+    // planets. Instead: an atmosphere plume -- soft layered gas
+    // motes torn from both surfaces and swelling through the
+    // contact zone, plus ejecta shards. Natural, volumetric,
+    // strongest on approach and at impact.
+    {
+      const int plumes = segN(90, 30);
+      const float plumeA = glowF * (.30f + .70f * impactGlow);
+      for (int i = 0; i < plumes; ++i) {
+        const float h1 = c.hash(uint32_t(3900 + i * 3));
+        const float h2 = c.hash(uint32_t(3901 + i * 3));
+        const float h3 = c.hash(uint32_t(3902 + i * 3));
+        const float u = std::fmod(h1 + t * .045f * (.6f + h2), 1.f);
+        const Vec from{centreA.x + rA * .80f,
+                       centreA.y + (h2 - .5f) * rA * 1.15f,
+                       centreA.z + (h3 - .5f) * rA * .55f};
+        const Vec to{centreB.x - rB * .80f,
+                     centreB.y + (h3 - .5f) * rB * 1.15f,
+                     centreB.z + (h2 - .5f) * rB * .55f};
+        const Vec mid{coll.x + (h2 - .5f) * 7.f * S,
+                      coll.y + (h1 - .5f) * 11.f * S +
+                          std::sin(t * .9f + h3 * 9.f) * 1.5f * S,
+                      coll.z + (h3 - .5f) * 6.f * S};
+        const Vec pos = from * ((1.f - u) * (1.f - u)) +
+                        mid * (2.f * (1.f - u) * u) + to * (u * u);
+        const float swell = std::sin(u * lp::kPi);
+        moteW(pos, (.55f + 1.5f * swell * grow) * S *
+                       (.7f + .6f * h3),
+              u < .5f ? seam : zoneB,
+              plumeA * (.18f + .55f * swell) *
+                  (.7f + .3f * std::sin(t * 2.f + h1 * 17.f)));
+        if (i % 5 == 0)
+          shardW(pos, (.3f + .5f * h2) * S, t * .5f + h1 * 6.f,
+                 u < .5f ? zoneA : zoneB, alpha * .7f);
       }
     }
     // Ballistic debris: flung from the contact point after impact
@@ -4115,10 +4666,10 @@ inline SkyEventResult buildIncursionSkyEvent(Ctx& c, float progress,
       shardW(pos, sz, t * (.4f + h2) + h1 * 6.f,
              pos.x < 0 ? zoneA : zoneB,
              alpha * (.55f + .45f * impactGlow));
-      if (i & 1)  // motion trail
-        lineW(pos - dir * (2.2f * S), pos, .09f * S,
+      if (i & 1)  // soft afterglow, no motion-trail line (Beta10)
+        moteW(pos - dir * (1.6f * S), .34f * S,
               pos.x < 0 ? seam : zoneB,
-              0.f, glowF * (.30f + .60f * impactGlow));
+              glowF * (.16f + .34f * impactGlow));
     }
     // Shockwave shell: segmented expanding dome bands around the
     // collision point (not just rings), strongest at chorus/ending.
@@ -4560,6 +5111,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     report.flash = sky.flash;
     report.fracture = sky.fracture;
     report.endingDistance = sky.endingDistance;
+    report.incursionLineQuads = sky.lineQuads;
     report.planetCentreA = sky.centreA;
     report.planetCentreB = sky.centreB;
     report.effectiveDomainRadiusPct = effDomainPct;
@@ -4676,6 +5228,11 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     c.domainTarget = heroQuads +
         int(float(split.domain) *
             std::min(.97f, fillF * reflF * compactF2 + .02f));
+    // Beta10: signature world first inside the domain share
+    // (capped 18/26/30/34% of it by tier), then the shared domain layers.
+    c.b.budget = heroQuads + int(float(split.domain) *
+        (tier == 0 ? .18f : tier == 1 ? .26f : tier == 2 ? .30f : .34f));
+    c.signatureWorld(index);
     c.b.budget = c.domainTarget;
     c.buildDomain(index);
     detail::buildVariant(c, p.variant);
@@ -4729,6 +5286,8 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   report.intro = c.intro;
   report.chorus = c.chorus;
   report.phase = c.phase2;
+  report.signatureQuads = c.signatureQuads;
+  report.signatureKind = c.signatureKind;
   report.domainCenter = domainCenter;
   report.domainRadius = c.domainR;
   report.heroQuads = heroQuads;

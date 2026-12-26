@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9 Beta9 Special Environment integration guards.
+"""1.9.9 Beta10 Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -11,8 +11,8 @@ Beta4 adds: no flat lyric backplate (and no special outline boost) in
 WorldLyrics3D, domain floor/vertical-follow constants that are actually
 referenced, and per-quality domain radius + perimeter crowd ladders that
 strictly increase Low -> Ultra inside the unchanged budget.
-Beta9: Incursion Impact timeline (tiny/far two-direction approach,
-angular growth, fracture, ending wreck + flashbang), dramatic AFK.
+Beta9: Incursion Impact timeline. Beta10: signature world per
+scene, Incursion without lines, per-scene AFK, transition freeze.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -36,32 +36,33 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Beta9 ---
+# --- Metadata 1.9.9 Beta10 ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "9", "BETA_ITERATION != 9")
+check(read("BETA_ITERATION").strip() == "10", "BETA_ITERATION != 10")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
 check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
 check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check(any("1.9.9-Beta9" in a for a in labels), "levimod label not Beta9")
-check("Beta9" in levimod["changelog"] and "Incursion Impact" in levimod["changelog"]
-      and "flashbang" in levimod["changelog"].lower()
+check(any("1.9.9-Beta10" in a for a in labels), "levimod label not Beta10")
+check("Beta10" in levimod["changelog"] and "Rework Unik" in levimod["changelog"]
+      and "signature" in levimod["changelog"].lower()
       and "308000" in levimod["changelog"]
-      and "docs/1.9.9-BETA9.md" in levimod["changelog"],
-      "levimod changelog missing Beta9 incursion impact/budget")
+      and "docs/1.9.9-BETA10.md" in levimod["changelog"],
+      "levimod changelog missing Beta10 rework/budget")
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 check((root / "docs/1.9.9-BETA1.md").exists(), "docs/1.9.9-BETA1.md missing")
 check((root / "docs/1.9.9-BETA2.md").exists(), "docs/1.9.9-BETA2.md missing")
 check((root / "docs/1.9.9-BETA3.md").exists(), "docs/1.9.9-BETA3.md missing")
 check((root / "docs/1.9.9-BETA4.md").exists(), "docs/1.9.9-BETA4.md missing")
 check((root / "docs/1.9.9-BETA5.md").exists(), "docs/1.9.9-BETA5.md missing")
-check("1.9.9 Beta9" in read("README.md"), "README missing 1.9.9 Beta9")
-check("Incursion Impact" in read("README.md"), "README missing Beta9 incursion impact")
+check("1.9.9 Beta10" in read("README.md"), "README missing 1.9.9 Beta10")
+check("Rework Unik" in read("README.md"), "README missing Beta10 rework")
 check((root / "docs/1.9.9-BETA7.md").exists(), "docs/1.9.9-BETA7.md missing")
 check((root / "docs/1.9.9-BETA8.md").exists(), "docs/1.9.9-BETA8.md missing")
 check((root / "docs/1.9.9-BETA9.md").exists(), "docs/1.9.9-BETA9.md missing")
+check((root / "docs/1.9.9-BETA10.md").exists(), "docs/1.9.9-BETA10.md missing")
 
 # --- Catalog: exactly 31 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
@@ -408,10 +409,52 @@ for token in ("Incursion Impact", "flashbang", "28/24", "3600",
               "screenshot", "approach", "ending"):
     check(token in doc9, f"docs/1.9.9-BETA9.md missing {token}")
 
+# --- Beta10: transition freeze + stale diagnostics clear ---
+# Leaving scene renders from the Controller snapshot frozen at
+# transition start, never the next song's progress/duration/phase.
+for token in ("leavingProgress", "leavingDurationSec", "leavingEnergy",
+              "leavingPhaseScale", "leavingPhase", "leavingPlaying",
+              "leavingPreview", "lastShownIndex"):
+    check(token in special, f"Beta10 controller freeze missing {token}")
+for token in ("ctrl.leavingProgress", "ctrl.leavingDurationSec",
+              "ctrl.leavingPhaseScale", "ctrl.leavingEnergy",
+              "ctrl.leavingPlaying", "ctrl.leavingPreview",
+              "leavingBudget,nullptr,true"):
+    check(token in world, f"Beta10 leaving render wiring missing {token}")
+# Snapshot diagnostics reset when no shown/preview/leaving scene,
+# and the idle render branch resets the Beta9 sky-event fields too.
+check("if(!out.active&&!out.leaving)return out;" in world,
+      "Beta10 snapshot diagnostics gate missing")
+for token in ("specialDiagSkyEvent=false", "specialDiagFlash=0.f",
+              "specialDiagPlanetQuads=0", "specialDiagEnding=0.f",
+              "specialDiagPhase=0"):
+    check(token in world, f"Beta10 idle diag reset missing {token}")
+check('\\"leaving\\":"+std::string(boolean(sp.leaving))' in native,
+      "Beta10 specialEnv leaving JSON missing")
+# WebUI banner/diag gated on a live (active or leaving) scene.
+check("(se.active||se.leaving)&&(se.incursionUltraLocked||se.skyEvent)" in web,
+      "Beta10 banner gate missing")
+check("!(se.active||se.leaving))return ''" in web,
+      "Beta10 diag gate missing")
+
+# --- Beta10: signature worlds, no Incursion lines, per-scene AFK ---
+for token in ("signatureWorld", "signatureQuads", "signatureKind",
+              "incursionLineQuads", "atmosphere plume"):
+    check(token in scenes, f"Beta10 scene token missing: {token}")
+check("Tidal streams arcing" not in scenes, "Beta10 tidal stream lines remain")
+check("Crack rays radiating" not in scenes, "Beta10 crack ray lines remain")
+doc10 = read("docs/1.9.9-BETA10.md")
+for token in ("Rework Unik", "signature", "lineQuads", "flashbang",
+              "3600", "screenshot", "AFK"):
+    check(token in doc10, f"docs/1.9.9-BETA10.md missing {token}")
+cine_h = read("src/LyraCinematic.hpp")
+for token in ("kSpecialSceneShots", "specialSceneShot"):
+    check(token in cine_h, f"Beta10 cinematic token missing: {token}")
+
 if fail:
     print("beta199_special_smoke FAIL:")
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta9 (31 catalog, 233 internal keys, "
+print(f"beta199_special_smoke OK Beta10 (31 catalog, 233 internal keys, "
       f"webui {len(web.encode())}/308000)")

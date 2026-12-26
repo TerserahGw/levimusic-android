@@ -16,7 +16,7 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9 Beta9 (in development)
+## 1.9.9 Beta10 (in development)
 
 - **Special Environment:** 30 fixed songs each activate a dedicated low-poly
   environment (for example Moonlight Sonata → Moonlight Piano, Let It Go →
@@ -32,6 +32,12 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
   dressing and reactive footsteps — plus a model pass (bevel, lathe,
   extrude, terminator shading, piano keys to 52) and an 88% scene budget
   split hero/domain/particle. See [docs/1.9.9-BETA3.md](docs/1.9.9-BETA3.md).
+- **Beta10 "Rework Unik":** every Special Environment gets its own
+  signature world structure, layout and motion (not the shared domain
+  template recoloured) and its own Cinematic AFK shot; Incursion has
+  no lines between the planets any more (atmosphere plume instead),
+  a smoother dramatic camera, and fixed skip-transition/banner bugs.
+  See [docs/1.9.9-BETA10.md](docs/1.9.9-BETA10.md).
 - **Beta9 "Incursion Impact":** the two Incursion planets now start
   tiny and very far away, arriving from opposite directions (left-top
   descending, right-bottom rising) and growing exponentially to huge

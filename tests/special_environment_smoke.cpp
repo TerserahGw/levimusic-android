@@ -1,4 +1,4 @@
-// Aurelis Lyra 1.9.9 Beta9 "Incursion Impact" smoke.
+// Aurelis Lyra 1.9.9 Beta10 "Rework Unik" smoke (Beta9 sections kept).
 // Beta9: Incursion (song 31, The End Of The World / Sienna Spiro)
 // is a sky event (Placement::SkyEvent), not a ground domain: two
 // planets (peak radius 28/24) starting tiny/far from two directions,
@@ -1260,6 +1260,59 @@ int main() {
     assert(emittedQuads(8, 3) <= 3168);
     // Fade 0 still emits nothing for Incursion.
     assert(emittedQuads(30, 0, Variant::Normal, 0.f) == 0);
+  }
+
+  // ---- Beta10: signature worlds + Incursion without lines ----
+  {
+    GlobalSettings g;
+    auto render10 = [&](int index, int tier) {
+      SceneParams p;
+      p.index = index; p.tier = tier; p.time = 3.7f; p.beat = 0.8f;
+      p.energy = 0.9f; p.progress = 0.5f;
+      p.settings = defaultSettings(index); p.global = g;
+      p.eye = {0, kEyeHeight, 0}; p.camera = p.eye; p.hasCamera = true;
+      p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+      return renderScene(p, [](const std::array<Vec, 4>&, Color,
+                                const std::array<float, 4>&) {});
+    };
+    // Every ordinary scene: own signature kind, real quads at
+    // every tier, inside budget, composition spread intact.
+    bool seenKind[30] = {};
+    int sigUltraMin = 1 << 30, sigUltraMax = 0;
+    for (int i = 0; i < 30; ++i) {
+      for (int tier = 0; tier < 4; ++tier) {
+        const SceneReport r = render10(i, tier);
+        assert(r.signatureKind == i);
+        assert(r.signatureQuads > 0);
+        assert(r.emitted <= r.budget);
+        assert(r.compositionClusters >= 4);
+        if (tier == 3) {
+          sigUltraMin = std::min(sigUltraMin, r.signatureQuads);
+          sigUltraMax = std::max(sigUltraMax, r.signatureQuads);
+        }
+      }
+      seenKind[i] = true;
+    }
+    for (int i = 0; i < 30; ++i) assert(seenKind[i]);
+    assert(sigUltraMin >= 40);  // substantial unique structure
+    // Incursion: zero line quads at intro/chorus/ending/preview,
+    // plume/impact still substantial, budget intact.
+    for (float prog : {0.f, 0.25f, 0.5f, 0.85f, 0.99f}) {
+      SceneParams p;
+      p.index = kIncursionIndex; p.tier = 0; p.time = 3.7f;
+      p.beat = 0.8f; p.energy = 0.9f; p.progress = prog;
+      p.settings = defaultSettings(kIncursionIndex); p.global = g;
+      p.eye = {0, kEyeHeight, 0}; p.camera = p.eye; p.hasCamera = true;
+      p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+      const SceneReport r = renderScene(
+          p, [](const std::array<Vec, 4>&, Color,
+                const std::array<float, 4>&) {});
+      assert(r.incursionLineQuads == 0);
+      assert(r.signatureQuads == 0 && r.skyEvent);
+      assert(r.emitted <= 3600 && r.impactQuads > 0);
+    }
+    std::printf("beta10 signature ultra quads min=%d max=%d, "
+                "incursion lineQuads=0\n", sigUltraMin, sigUltraMax);
   }
 
   std::printf("special_environment_smoke: ALL PASS "

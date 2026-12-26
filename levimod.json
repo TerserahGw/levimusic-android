@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-Beta9-arm64-v8a.levipack": "Beta9 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-Beta10-arm64-v8a.levipack": "Beta10 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Beta9 Incursion Impact: The End Of The World by Sienna Spiro now starts with two tiny distant planets arriving from opposite directions (left-top descending, right-bottom rising, angular diameter about 4 degrees), growing exponentially to huge detailed fractured planets (peak radius 28/24, about 51/43 degrees) colliding at chorus within the same <=3600-quad Ultra budget on every quality tier. The shattered wreck then approaches the player and the song ends in a short alpha-capped flashbang that cleans up. Cinematic AFK follows the journey dramatically inside the existing verified camera bounds and letterbox. Cave/underwater keeps a compact scaled version. This is a rendered overlay in the sky, not a change to the real Minecraft sky or fog. WebUI budget stays 308000. See docs/1.9.9-BETA9.md."
+  "changelog": "1.9.9 Beta10 Rework Unik: every Special Environment now has its own signature world structure, layout and motion (sakura grove, storm sea, growing ice palace, receding neon highway, rotating carousel, fish school, casita rooms and 23 more), not the shared domain template recoloured, plus a special Cinematic AFK shot per scene. Incursion loses every line between the planets (tidal streams/crack rays/trails replaced by a natural atmosphere plume, lineQuads=0) with a smoother more dramatic camera; skip/auto-next transition snap and stale Cosmetic Studio banner are fixed. Budgets unchanged (Incursion <=3600 Ultra, WebUI 308000). See docs/1.9.9-BETA10.md."
 }
