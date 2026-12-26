@@ -1,17 +1,18 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta11 (BETA_ITERATION=11, display 1.9.9011 Beta,
-# filename Aurelis-Lyra-1.9.9011-Beta-arm64-v8a.*, versionCode stays
-# 10909): Liquid Glass material for the Modern UI (refraction gate with
-# frosted/translucent fallback) + new beta version format (zero-padded
+# Current iteration: Beta12 (BETA_ITERATION=12, display 1.9.9012 Beta,
+# filename Aurelis-Lyra-1.9.9012-Beta-arm64-v8a.*, versionCode stays
+# 10909): Sky Lyrics (Sky Horizon placement, per-letter karaoke,
+staggered spring, hopping note) + Beta11 fixes (version parser,
+dispersion alpha, squash gate); beta version format (zero-padded
 # 3-digit iteration appended to the patch component; 1.9.12 Beta1 would
 # be 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
-# guard below raised 308000 -> 316000 in Beta11 for Liquid Glass,
+# guard below raised 316000 -> 324000 in Beta12 for Sky settings,
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
-# Beta11 guards run below:
-# tests/beta199_special_smoke.py (metadata Beta11/1.9.9011, version
-# format, budget 316000, signature/plume tokens, 88% arithmetic),
+# Beta12 guards run below:
+# tests/beta199_special_smoke.py (metadata Beta12/1.9.9012, version
+# format, budget 324000, signature/plume tokens, 88% arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
 # tests/special_environment_smoke.cpp (signature kinds/quads,
 # incursionLineQuads=0, composition spread, budgets),
@@ -22,7 +23,7 @@
 # tests/launcher_config_budget.py, tests/default_settings_smoke.cpp,
 # tests/release_metadata_smoke.py.
 # Packages: Aurelis-Lyra-<VERSION><beta:03d>-Beta-arm64-v8a
-# (Beta11: Aurelis-Lyra-1.9.9011-Beta-arm64-v8a).
+# (Beta12: Aurelis-Lyra-1.9.9012-Beta-arm64-v8a).
 name: Aurelis Lyra 1.9.9 Beta dual package
 on:
   push:
@@ -91,6 +92,7 @@ jobs:
           python3 tests/beta16_hotfix_smoke.py
           python3 tests/beta199_special_smoke.py
           node tests/beta199_special_ui_smoke.js
+          g++ -std=c++20 -Wall -Wextra -Werror tests/beta199_sky_lyrics_smoke.cpp -o /tmp/lyra-sky-lyrics && /tmp/lyra-sky-lyrics
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/special_environment_smoke.cpp -o /tmp/lyra-special-env && /tmp/lyra-special-env
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/cinematic_special_focus_smoke.cpp -o /tmp/lyra-cine-special && /tmp/lyra-cine-special
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/beta199_beta10_transition_smoke.cpp -o /tmp/lyra-beta10-transition && /tmp/lyra-beta10-transition
@@ -395,7 +397,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 316000, f"Modern UI size {html_bytes} exceeds 316000-byte budget"
+          assert html_bytes < 324000, f"Modern UI size {html_bytes} exceeds 324000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
