@@ -1,5 +1,5 @@
 #pragma once
-// Beta12/Beta13 Sky Lyrics pure helpers: Sky Horizon topology, per-letter karaoke
+// Beta12-Beta14 Sky Lyrics pure helpers: Sky Horizon topology, per-letter karaoke
 // fill, staggered spring entrances, hopping note, intensity profiles,
 // optional thin background darkness and speed-aware readability. No
 // Minecraft state; every function is deterministic and smoke-testable.
@@ -61,10 +61,48 @@ inline Rgb karaokeColor(float wordProgress,float letterFrac){
             pending.g+(sung.g-pending.g)*f,
             pending.b+(sung.b-pending.b)*f};
 }
+// Beta14 finished-word hierarchy. Beta13 compared karaokeWeight>=.99,
+// but that weight is .68 after the word ends, so finished words fell
+// back to the dark pending tint. State is explicit and testable:
+// pending readable-dim, active brightest sweep, finished mid-bright
+// and never darker than pending.
+enum class WordState{Pending,Active,Finished};
+inline WordState wordState(float positionMs,int startMs,int endMs){
+    if(positionMs<float(startMs))return WordState::Pending;
+    if(endMs>startMs&&positionMs>=float(endMs))return WordState::Finished;
+    return WordState::Active;
+}
+inline Rgb karaokeHierarchyColor(WordState state,float progress,float letterFrac){
+    if(state==WordState::Finished)return {.66f,.80f,.92f};
+    if(state==WordState::Pending)return {.42f,.47f,.58f};
+    return karaokeColor(progress,letterFrac);
+}
+// Typography contour gate: 0 Original and 3 Clean draw no contour;
+// only 1 Soft Shadow and 2 Neon Outline do. Beta13 counted/drew the
+// Minecraft-font contour in Original too (~2.7x quads, blobby glyphs).
+inline bool contourEnabled(int typography,bool blocky=true){
+    // Minecraft (blocky) contour only Soft Shadow/Neon; Smooth raster
+    // Original keeps its pre-Beta13 contour. Clean never.
+    return typography==1||typography==2||(typography==0&&!blocky);
+}
+// Beta14 idle breathing + exit ease: tiny, gated, readability-first.
+// gate 0 (motion 0 / Classic) returns identity exactly.
+struct Breath{float scale=1,lift=0;};
+inline Breath idleBreath(float ageSec,int part,float gate,float beat){
+    const float g=clamp01(gate);if(g<=0.f)return {};
+    const float wave=std::sin(ageSec*1.35f+float(part)*.61f);
+    const float pulse=clamp01(beat);
+    return {1.f+(.006f*wave+.010f*pulse)*g,(.004f*wave+.006f*pulse)*g};
+}
+inline float exitEase(float progress,float gate){
+    const float p=clamp01(progress);
+    const float eased=p*p*(3.f-2.f*p);
+    return p+(eased-p)*clamp01(gate);
+}
 // Coverage curve: lift anti-aliased edge pixels slightly so glyphs read
 // sharper without extra quads or a backplate box.
 inline float coverageCurve(float coverage){
-    return std::pow(clamp01(coverage),.85f);
+    const float c=clamp01(coverage);return c<=0.f||c>=1.f?c:std::pow(c,.85f);
 }
 // Staggered spring entrance: delay grows with index, settle overshoots
 // slightly (pop-settle 80 -> 110 -> 100 percent in scale terms).
@@ -85,7 +123,7 @@ inline float springAlpha(float ageMs,int index,float lineMs){
 struct Hop{float x=0,lift=0,alpha=0;};
 inline Hop hop(float fromX,float toX,float progress){
     const float p=clamp01(progress);
-    Hop h;h.x=fromX+(toX-fromX)*p;
+    Hop h;h.x=fromX+(toX-fromX)*smooth(p); // eased travel, parabolic lift
     h.lift=std::sin(p*3.14159265f);
     h.alpha=std::sin(std::min(1.f,p*1.15f)*3.14159265f);
     return h;

@@ -81,6 +81,21 @@ int main(){
    assert(hopNoteShape().size()==10&&instrumentalNoteShape().size()==14);
    bool stem=false;for(auto&q:hopNoteShape())if(q.h>3.f)stem=true;assert(stem);
  }
- std::puts("beta199_sky_lyrics_smoke OK Beta13");
+ // Beta14 finished tint hierarchy + contour gate + animation
+ {
+   assert(wordState(500,1000,2000)==WordState::Pending);
+   assert(wordState(1500,1000,2000)==WordState::Active);
+   assert(wordState(2500,1000,2000)==WordState::Finished);
+   auto pend=karaokeHierarchyColor(WordState::Pending,0,.5f);
+   auto fin=karaokeHierarchyColor(WordState::Finished,1,.5f);
+   auto act=karaokeHierarchyColor(WordState::Active,1,0.f);
+   assert(fin.r>pend.r&&fin.g>pend.g&&act.r>fin.r);
+   assert(!contourEnabled(0,true)&&contourEnabled(0,false)&&contourEnabled(1)&&contourEnabled(2)&&!contourEnabled(3)&&!contourEnabled(99));
+   assert(idleBreath(1.f,0,0.f,1.f).scale==1.f&&idleBreath(1.f,0,0.f,1.f).lift==0.f);
+   assert(std::abs(idleBreath(1.f,0,1.f,0.f).scale-1.f)<.02f);
+   assert(exitEase(0.f,1.f)==0.f&&exitEase(1.f,1.f)==1.f&&exitEase(.5f,0.f)==.5f);
+   auto hm=hop(-1,1,.25f);assert(hm.x<-0.5f&&hm.lift>0.f); // eased travel
+ }
+ std::puts("beta199_sky_lyrics_smoke OK Beta14");
  return 0;
 }

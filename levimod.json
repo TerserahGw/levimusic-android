@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9013",
+  "version": "1.9.9014",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9013-Beta-arm64-v8a.levipack": "Beta13 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9014-Beta-arm64-v8a.levipack": "Beta14 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9013 Beta (Beta13) Karaoke Sweep: fixes Latin per-letter karaoke sweep, romanization double hopping note, and spring/speed-fade motion gate; improves 3D lyric glyph coverage, pending/active hierarchy, note glyphs and wave; optimizes word-bounds/karaoke caches and outline reservation with identical quad inventory and 32000 budget. WebUI budget stays 324000; versionCode stays 10909. See docs/1.9.9-BETA13.md."
+  "changelog": "1.9.9014 Beta (Beta14) Lyric Motion: fixes finished karaoke tint hierarchy and Minecraft-font contour gate (Soft Shadow/Neon only, Original clean, quad count normal); improves entrance/idle/exit animation, eased hopping note and beat breathing; optimizes contour reserve scan and coverage curve with 32000 budget. WebUI budget stays 324000; versionCode stays 10909. See docs/1.9.9-BETA14.md."
 }

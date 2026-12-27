@@ -715,7 +715,8 @@ inline std::atomic<int64_t> motionDiagnosticStamp{0};
 inline std::atomic<int> motionDiagnosticView{-1},motionDiagnosticCamera{0},motionDiagnosticGlide{-1};
 inline std::atomic<float> motionDiagnosticSpeed{0.f},motionDiagnosticFrame{0.f};
 // Beta13 lyric diagnostics: reserved quads + karaoke word-cache hits.
-inline std::atomic<unsigned> lyricDiagnosticQuads{0},lyricDiagnosticCacheHits{0};
+inline std::atomic<unsigned> lyricDiagnosticQuads{0},lyricDiagnosticCacheHits{0},lyricDiagnosticContourQuads{0};
+inline thread_local unsigned lyricFrameCacheHits=0; // per-frame, stored once
 inline std::string motionDiagnostics(){
     const auto stamp=motionDiagnosticStamp.load();
     if(!enabled.load())return "3D diagnostics: disabled";
@@ -727,7 +728,7 @@ inline std::string motionDiagnostics(){
         " | "+std::to_string(int(motionDiagnosticSpeed.load()+.5f))+" b/s | "+
         std::to_string(int(motionDiagnosticFrame.load()+.5f))+" ms"+
         " | Lyric quads "+std::to_string(lyricDiagnosticQuads.load())+
-        "/32000 cache "+std::to_string(lyricDiagnosticCacheHits.load());
+        "/32000 contour "+std::to_string(lyricDiagnosticContourQuads.load())+" cache "+std::to_string(lyricDiagnosticCacheHits.load());
 }
 inline std::atomic<int64_t> ambientDiagnosticStamp{0};
 inline std::atomic<unsigned> ambientDiagnosticBudget{0};
@@ -5217,23 +5218,28 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // Beta13: one pass counts visible outline cells for every
         // stride; identical inventory, no repeated outline scans.
         std::array<size_t,9> outlineByStride{};
-        if(typography!=3)for(size_t i=0;i<panel.outline.size();++i)if(visiblePixel(panel.outline[i]))
-            for(unsigned stride=1;stride<=8;++stride)if(i%stride==0)++outlineByStride[stride];
+        // Beta14: contour only Soft Shadow/Neon; Original/Clean skip
+        // the outline scan and reserve entirely (quad count normal).
+        if(lm_lyrics_sky::contourEnabled(typography,panel.blocky))for(const auto& px:panel.outline)if(visiblePixel(px))++outlineByStride[1];
         auto countOutline=[&](){return panel.outlineStride?outlineByStride[std::min(8U,panel.outlineStride)]:size_t(0);};
         visible=baseVisible+countOutline();
         if(visible>quadBudget-count){
             // Keep every base glyph cell; use only remaining room for outlines.
-            for(unsigned stride=std::max(2U,panel.outlineStride+1);stride<=8&&visible>quadBudget-count;++stride){
+            // Lazy fallback strides: only counted on budget overflow.
+            for(unsigned stride=2;stride<=8&&visible>quadBudget-count;++stride){
+                if(!outlineByStride[stride])for(size_t i=0;i<panel.outline.size();i+=stride)if(visiblePixel(panel.outline[i]))++outlineByStride[stride];
                 panel.outlineStride=stride;visible=baseVisible+countOutline();
             }
             if(visible>quadBudget-count){panel.outlineStride=0;visible=baseVisible;}
         }
         if(visible>quadBudget-count)return;
+        lyricDiagnosticContourQuads.fetch_add(unsigned(countOutline()));
         panel.drawSelected=true;
         if(cinematicLyrics&&!leaving&&!panel.reading)cineRowOwner[size_t(rowSlot)]=panel.partIndex;
         count+=visible;
         if(!leaving&&!panel.reading)currentPart=std::max(currentPart,panel.partIndex);
     };
+    lyricDiagnosticContourQuads.store(0);lyricDiagnosticCacheHits.store(lyricFrameCacheHits);
     if(activeFade>0.f){
         if((cinematicLyrics||readability>.2f)&&newestWord>=0)for(auto& panel:scene.panels){
             const int last=panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
@@ -5353,7 +5359,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         int darknessPanels=0,instrumentalPanels=0;
         if(lyricSkyDarkness.load()>0)for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group)if(panel.drawSelected)++darknessPanels;
         if(newestWord>=0&&experienceStage==0)for(auto& panel:scene.panels)
-            if(lm_lyrics_sky::hopEligible(panel.reading,panel.drawSelected,panel.partIndex,activePart,panel.experienceStage,lyricHoppingNote.load(),skyIntensity.hop)){hopOwner=&panel;break;}
+            if(lm_lyrics_sky::hopEligible(panel.reading,panel.drawSelected,panel.partIndex,activePart,panel.experienceStage,lyricHoppingNote.load(),skyIntensity.hop*skyMotionGate)){hopOwner=&panel;break;}
         for(auto* group:{&scene.panels,&scene.previous})for(auto& panel:*group)if(panel.drawSelected&&panel.experienceStage==2&&panel.partIndex==0&&!panel.reading)++instrumentalPanels;
         // Priority: hop + instrumental first, darkness droppable whole.
         const size_t coreExtra=size_t(lm_lyrics_sky::skyExtraQuads(0,hopOwner!=nullptr,instrumentalPanels));
@@ -5363,7 +5369,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(darkExtra<=quadBudget-count){count+=darkExtra;darknessReserved=darknessPanels>0;}
         }else hopOwner=nullptr;
     }
-    lyricDiagnosticQuads.store(unsigned(std::min<size_t>(count,quadBudget)));
+    lyricDiagnosticQuads.store(unsigned(std::min<size_t>(count,quadBudget)));lyricFrameCacheHits=0;
     if(!count)return;
     nativeTrace26703(48,"tessellator begin");tessBegin(tess,nullptr,1,int(count*4),0);nativeTrace26703(49,"tessellator returned");
     // Use stable page centers (including unrevealed words) to expand following
@@ -5469,7 +5475,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 scale*=lm_lyrics_sky::gatedSpringScale(entryAge,panel.partIndex,lineMs,skyMotionGate);
                 alpha*=lm_lyrics_sky::gatedSpringAlpha(entryAge,panel.partIndex,lineMs,skyMotionGate);
                 alpha*=lm_lyrics_sky::gatedSpeedFade(speed,panel.partIndex==activePart,skyMotionGate);
+                const auto breath=lm_lyrics_sky::idleBreath(entryAge*.001f,panel.partIndex,skyMotionGate,beats?std::clamp(ro,0.f,1.f):0.f);
+                scale*=breath.scale;lift+=breath.lift;
             }
+            if(leaving&&skyMotionGate>0.f)alpha*=1.f-.12f*lm_lyrics_sky::exitEase(exitProgress,skyMotionGate);
         }
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
@@ -5650,7 +5659,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(audioWave.load()&&!leaving&&!panel.reading&&lyricFrequencyWave.load()>0&&(rb+rm+rt)>.001f){
             const float strength=lyricFrequencyWave.load()*.01f*layoutMotion;
             const float divisor=float(std::max({1U,panel.lastGlyphGroup,panel.maxGlyphGroup}));
-            for(size_t i=0;i<waveLifts.size();++i)waveLifts[i]=lm_lyrics_fx::frequencyWave(position*.001f+panel.partIndex*.13f,std::min(1.f,float(i)/divisor),rb,rm,rt,strength);
+            for(size_t i=0;i<=panel.maxGlyphGroup&&i<waveLifts.size();++i)waveLifts[i]=lm_lyrics_fx::frequencyWave(position*.001f+panel.partIndex*.13f,std::min(1.f,float(i)/divisor),rb,rm,rt,strength);
         }
         auto glowProfile=panel.blocky?lm_lyrics_fx::pixelGlow(glowGain+expression.glow,effectGain,panel.detailTier):
             lm_lyrics_fx::softGlow(glowGain+expression.glow,effectGain,panel.detailTier);
@@ -5716,7 +5725,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         for(int pass=0;pass<3;++pass){
             const bool effects=pass==0,outline=pass==1;
             if(effects&&!panel.fxMask)continue;
-            if(outline&&(typography==3||!panel.outlineStride||panel.outline.empty()))continue;
+            if(outline&&(!lm_lyrics_sky::contourEnabled(typography,panel.blocky)||!panel.outlineStride||panel.outline.empty()))continue;
             const Vec3 shadowShift=outline&&typography==1?right*(scale*.95f)-up*(scale*1.25f):Vec3{};
             const auto origin=anchor-cam+up*(lift-(cinematicLyrics?panel.cineGlyphCenterY:panel.glyphCenterY)*scale)-right*(cinematicLyrics?panel.cineGlyphCenterX*scale:0.f)+drawFacing*(effects?-.004f:outline?0.f:.001f)+shadowShift;
             const auto& pixels=outline?panel.outline:panel.pixels;
@@ -5749,18 +5758,20 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     }
                     wordFocus[p.word]=focused;
                     if(karaoke){
-                        bool sung=panel.partIndex==currentPart;
                         if(!scene.words.empty()){
                             const int wi=panelWordIndex(panel,scene.displayWords,int(scene.words.size()),p.word);
                             if(wi>=0&&size_t(wi)<scene.words.size()){
                                 const auto& word=scene.words[size_t(wi)];
-                                sung=lm_lyrics_animation::karaokeWeight(position,word.startMs,word.endMs)>=.99f;
+                                const auto wstate=lm_lyrics_sky::wordState(position,word.startMs,word.endMs);
                                 karaokeProgress[p.word]=lm_lyrics_sky::wordProgress(position,word.startMs,word.endMs);
                                 karaokeActive[p.word]=wi==newestWord;
-                                lyricDiagnosticCacheHits.fetch_add(1);
-                                karaokeTint[p.word]=expressiveWordsEnabled?lm_lyrics_fx::mix(lm_lyrics_fx::Color{.54f,.62f,.75f},lm_lyrics_fx::Color{.85f,.97f,1.f},lyra_expressive::wordWeight(position,word.startMs,word.endMs)):(sung?lm_lyrics_fx::Color{.62f,.92f,1.f}:lm_lyrics_fx::Color{.29f,.32f,.40f});
+                                ++lyricFrameCacheHits;
+                                {const auto hc=lm_lyrics_sky::karaokeHierarchyColor(wstate,karaokeProgress[p.word],.5f);
+                                karaokeTint[p.word]=expressiveWordsEnabled&&wstate==lm_lyrics_sky::WordState::Active?lm_lyrics_fx::mix(lm_lyrics_fx::Color{.54f,.62f,.75f},lm_lyrics_fx::Color{.85f,.97f,1.f},lyra_expressive::wordWeight(position,word.startMs,word.endMs)):lm_lyrics_fx::Color{hc.r,hc.g,hc.b};}
                             }
-                        }else karaokeTint[p.word]=expressiveWordsEnabled?lm_lyrics_fx::mix(lm_lyrics_fx::Color{.54f,.62f,.75f},lm_lyrics_fx::Color{.85f,.97f,1.f},panel.wordEmphasis):(sung?lm_lyrics_fx::Color{.62f,.92f,1.f}:lm_lyrics_fx::Color{.29f,.32f,.40f});
+                        }else {const auto st=panel.partIndex<currentPart?lm_lyrics_sky::WordState::Finished:panel.partIndex==currentPart?lm_lyrics_sky::WordState::Active:lm_lyrics_sky::WordState::Pending;
+                                const auto hc=lm_lyrics_sky::karaokeHierarchyColor(st,panel.wordEmphasis,.5f);
+                                karaokeTint[p.word]=expressiveWordsEnabled&&st==lm_lyrics_sky::WordState::Active?lm_lyrics_fx::mix(lm_lyrics_fx::Color{.54f,.62f,.75f},lm_lyrics_fx::Color{.85f,.97f,1.f},panel.wordEmphasis):lm_lyrics_fx::Color{hc.r,hc.g,hc.b};}
                     }
                 }
                 auto tint=wordTint[p.word];

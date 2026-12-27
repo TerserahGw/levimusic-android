@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9013 Beta (Beta13) Special Environment integration guards.
+"""1.9.9014 Beta (Beta14) Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -14,8 +14,8 @@ strictly increase Low -> Ultra inside the unchanged budget.
 Beta9: Incursion Impact timeline. Beta10: signature world per
 scene, Incursion without lines, per-scene AFK, transition freeze.
 Beta11: Liquid Glass. Beta12: Sky Lyrics + Beta11 fixes,
-WebUI budget 316000 -> 324000. Beta13: Karaoke Sweep fixes +
-quality/optimization, budget stays 324000.
+WebUI budget 316000 -> 324000. Beta13: Karaoke Sweep. Beta14: Lyric Motion finished-tint/contour
+fixes + animation/optimization, budget stays 324000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -39,7 +39,7 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9013 Beta (Beta13, Karaoke Sweep) ---
+# --- Metadata 1.9.9014 Beta (Beta14, Lyric Motion) ---
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.8 Beta1 = 1.9.8001, Beta17 = 1.9.8017,
 # 1.9.12 Beta1 = 1.9.12001, 1.9.9 Beta11 = 1.9.9011). Stable display
@@ -47,32 +47,32 @@ def check(cond, msg):
 # in the workflow, not from the beta display version).
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "13", "BETA_ITERATION != 13")
-beta_version = "1.9.9" + "13".zfill(3)
-check(beta_version == "1.9.9013", "beta version derivation != 1.9.9013")
+check(read("BETA_ITERATION").strip() == "14", "BETA_ITERATION != 14")
+beta_version = "1.9.9" + "14".zfill(3)
+check(beta_version == "1.9.9014", "beta version derivation != 1.9.9014")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.8" + "17".zfill(3) == "1.9.8017", "format example 1.9.8017 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == beta_version, "manifest version != 1.9.9013")
-check(levimod["version"] == beta_version, "levimod version != 1.9.9013")
+check(manifest["version"] == beta_version, "manifest version != 1.9.9014")
+check(levimod["version"] == beta_version, "levimod version != 1.9.9014")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.9013-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.9013-Beta-arm64-v8a.levipack")
-check(any("Beta13" in v for v in labels.values()), "levimod label not Beta13")
-check("Beta13" in levimod["changelog"] and "Karaoke Sweep" in levimod["changelog"]
-      and "1.9.9013" in levimod["changelog"]
+check("Aurelis-Lyra-1.9.9014-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.9014-Beta-arm64-v8a.levipack")
+check(any("Beta14" in v for v in labels.values()), "levimod label not Beta14")
+check("Beta14" in levimod["changelog"] and "Lyric Motion" in levimod["changelog"]
+      and "1.9.9014" in levimod["changelog"]
       and "324000" in levimod["changelog"]
-      and "docs/1.9.9-BETA13.md" in levimod["changelog"],
-      "levimod changelog missing Beta13 Karaoke Sweep/budget")
+      and "docs/1.9.9-BETA14.md" in levimod["changelog"],
+      "levimod changelog missing Beta14 Lyric Motion/budget")
 # metadata/levimc.toml is the distribution/stable sync identity: it
 # deliberately stays at VERSION 1.9.9 during beta so its v{{version}}
 # release URLs keep resolving to the stable release (see the comment
 # in that file and docs/1.9.9-BETA11.md). It is the one metadata file
 # that must NOT carry the beta display version.
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9 (stable sync)")
-check('version = "1.9.9013"' not in read("metadata/levimc.toml"),
+check('version = "1.9.9014"' not in read("metadata/levimc.toml"),
       "levimc.toml version carries beta version (breaks stable sync)")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
@@ -81,9 +81,10 @@ for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
               "1.9.9011 Beta", "1.9.12001 Beta"):
     check(token in cmake, f"CMake beta version formula missing {token}")
 check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
-for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13):
+for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14):
     check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
-check("1.9.9013 Beta" in read("README.md"), "README missing 1.9.9013 Beta")
+check("1.9.9014 Beta" in read("README.md"), "README missing 1.9.9014 Beta")
+check("1.9.9013 Beta" in read("README.md"), "README missing Beta13 history")
 check("1.9.9012 Beta" in read("README.md"), "README missing Beta12 history")
 check("Sky Lyrics" in read("README.md"), "README missing Beta12 Sky Lyrics")
 check("Liquid Glass" in read("README.md"), "README missing Beta11 Liquid Glass")
@@ -525,5 +526,25 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta13 (31 catalog, 233 internal keys, "
+# --- Beta14: finished tint, contour gate, animation ---
+for token in ("wordState", "karaokeHierarchyColor", "contourEnabled",
+              "idleBreath", "exitEase"):
+    check(token in sky_h, f"Beta14 sky helper missing {token}")
+for token in ("karaokeHierarchyColor(wstate", "contourEnabled(typography,panel.blocky)",
+              "idleBreath", "exitEase", "lyricDiagnosticContourQuads"):
+    check(token in world, f"Beta14 world wiring missing {token}")
+check(world.count("contourEnabled(typography,panel.blocky)")==2,
+      "Beta14 contour gate not exactly reserve+emission")
+check("{.29f,.32f,.40f}" not in world, "Beta14 dark finished tint remains")
+check("lyricDiagnosticCacheHits.fetch_add" not in world,
+      "Beta14 diagnostics still atomic per word")
+check("karaokeWeight(position,word.startMs,word.endMs)>=.99f" not in world,
+      "Beta14 finished tint still uses unreachable .99 threshold")
+doc14 = read("docs/1.9.9-BETA14.md")
+for token in ("Lyric Motion", "1.9.9014 Beta", "324000", "10909",
+              "Finished", "contour", "32000", "Device checklist",
+              "Aurelis-Lyra-1.9.9014-Beta-arm64-v8a"):
+    check(token in doc14, f"docs/1.9.9-BETA14.md missing {token}")
+
+print(f"beta199_special_smoke OK Beta14 (31 catalog, 233 internal keys, "
       f"webui {len(web.encode())}/324000)")
