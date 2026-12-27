@@ -38,6 +38,49 @@ int main(){
  assert(speedFade(24.f,false)<speedFade(24.f,true)&&speedFade(0.f,false)==1.f);
  // instrumental bob/title return
  assert(instrumentalBob(0.f)>=0.f&&titleReturn(0.f)==0.f&&titleReturn(9000.f)==1.f);
- std::puts("beta199_sky_lyrics_smoke OK");
+ // Beta13 wiring: Latin word bounds sweep (not East-Asian denominator)
+ {
+   // "hello" pixel x centres across one word span 0..40
+   auto b=wordBounds(std::array<float,5>{0.f,10.f,20.f,30.f,40.f});
+   assert(b.known&&letterFraction(0.f,b.left,b.right)==0.f);
+   assert(std::abs(letterFraction(20.f,b.left,b.right)-.5f)<.001f);
+   assert(letterFraction(40.f,b.left,b.right)==1.f);
+   // At 25% word progress early letters lit, late letters pending:
+   // a sweep, not dark-until-90% then all at once.
+   assert(letterFill(.25f,letterFraction(0.f,b.left,b.right))>.5f);
+   assert(letterFill(.25f,letterFraction(40.f,b.left,b.right))<.1f);
+   assert(letterFill(.5f,.25f)>letterFill(.5f,.75f));
+   auto pending=karaokeColor(0.f,.5f),sung=karaokeColor(1.f,.5f);
+   assert(sung.r>pending.r&&pending.r>.35f); // readable pending
+   assert(coverageCurve(0.f)==0.f&&coverageCurve(1.f)==1.f&&coverageCurve(.25f)>.25f);
+ }
+ // Beta13 romanization: exactly one hop owner (primary, not reading)
+ {
+   int owners=0;
+   // primary panel + reading panel sharing partIndex (JP/KR romanization)
+   if(hopEligible(false,true,2,2,0,true,1.f))++owners;
+   if(hopEligible(true,true,2,2,0,true,1.f))++owners;
+   if(hopEligible(false,true,3,2,0,true,1.f))++owners;
+   assert(owners==1);
+   assert(!hopEligible(false,true,2,2,0,false,1.f));
+   assert(!hopEligible(false,true,2,2,0,true,0.f));
+ }
+ // Beta13 motion gate: strength 0 / Classic / Minimal disable spring+fade
+ {
+   assert(motionGate(0,1,false)==0.f&&motionGate(60,1,true)==0.f);
+   assert(gatedSpringScale(0,0,3000,motionGate(0,1,false))==1.f);
+   assert(gatedSpeedFade(24.f,false,motionGate(0,1,false))==1.f);
+   assert(motionGate(10,4,false)<motionGate(60,1,false));
+   assert(motionGate(100,2,false)==1.f&&motionGate(60,5,false)==.6f);
+   assert(gatedSpringScale(0,0,3000,motionGate(60,1,false))<1.f);
+   assert(gatedSpringAlpha(0,0,3000,0.f)==1.f);
+ }
+ // Beta13 inventory unchanged: exact extra quad counts + note shapes
+ {
+   assert(skyExtraQuads(0,false,0)==0&&skyExtraQuads(2,true,1)==48);
+   assert(hopNoteShape().size()==10&&instrumentalNoteShape().size()==14);
+   bool stem=false;for(auto&q:hopNoteShape())if(q.h>3.f)stem=true;assert(stem);
+ }
+ std::puts("beta199_sky_lyrics_smoke OK Beta13");
  return 0;
 }

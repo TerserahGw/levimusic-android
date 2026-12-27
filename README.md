@@ -16,9 +16,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9012 Beta (Beta12, in development)
+## 1.9.9013 Beta (Beta13, in development)
 
-- **Beta12 "Sky Lyrics":** new Sky Horizon 3D lyric placement,
+- **Beta13 "Karaoke Sweep":** Latin per-letter karaoke sweep fix,
+  single hopping note with romanization, motion-gated spring/speed
+  fade, sharper 3D lyric hierarchy and cache optimization with
+  identical quad inventory. See
+  [docs/1.9.9-BETA13.md](docs/1.9.9-BETA13.md).
+- **Beta12 "Sky Lyrics" (1.9.9012 Beta):** new Sky Horizon 3D lyric placement,
   per-letter karaoke fill, staggered spring entrances, hopping
   note, intensity profiles and optional lyric background darkness.
   See [docs/1.9.9-BETA12.md](docs/1.9.9-BETA12.md).

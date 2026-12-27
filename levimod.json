@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9012",
+  "version": "1.9.9013",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9012-Beta-arm64-v8a.levipack": "Beta12 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9013-Beta-arm64-v8a.levipack": "Beta13 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9012 Beta (Beta12) Sky Lyrics: new Sky Horizon placement (stepped horizon, varied words, prev/next, yaw billboard), per-letter karaoke fill, staggered spring entrances, hopping note, instrumental floating note, Chill/Normal/Hype intensity profiles, optional thin lyric background darkness (default off) and speed-aware readability. Fixes Beta11 version-parser update lock, dispersion alpha and squash gate. WebUI budget raised 316000 -> 324000; versionCode stays 10909. See docs/1.9.9-BETA12.md."
+  "changelog": "1.9.9013 Beta (Beta13) Karaoke Sweep: fixes Latin per-letter karaoke sweep, romanization double hopping note, and spring/speed-fade motion gate; improves 3D lyric glyph coverage, pending/active hierarchy, note glyphs and wave; optimizes word-bounds/karaoke caches and outline reservation with identical quad inventory and 32000 budget. WebUI budget stays 324000; versionCode stays 10909. See docs/1.9.9-BETA13.md."
 }

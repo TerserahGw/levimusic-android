@@ -8483,7 +8483,7 @@ private:
         const float contentMotion=contentRaw*contentRaw*(3.f-2.f*contentRaw);
         // Client-only native 3D scene: independent from Behavior Packs or servers.
         if(worldLyrics3D_){
-            std::string worldLine;
+            std::string worldLine,worldReading;
             const std::vector<lm_timing::WordCue>* wordCues=nullptr;
             int worldIndex=-1;
             int cueStart=std::max(0,visualElapsed-500),cueEnd=visualElapsed+3000;
@@ -8496,6 +8496,8 @@ private:
                 const auto& item=visualLyrics[i];
                 worldIndex=int(i);
                 worldLine=item.line;
+                if(romanizeLyrics_.load()&&hudLyricRomanized_.load())
+                    worldReading=!item.romanizedWorld.empty()?item.romanizedWorld:item.romanized;
                 wordCues=&item.words;
                 cueStart=item.ms;
                 cueEnd=i+1<visualLyrics.size()?visualLyrics[i+1].ms:
@@ -8611,7 +8613,7 @@ private:
                                  cueStart,cueEnd,worldPosition,worldPlaying,
                                  wordCues?std::span<const lm_timing::WordCue>(*wordCues):std::span<const lm_timing::WordCue>{},
                                  current?std::span<const lm_world3d::GlyphMesh>(*current):std::span<const lm_world3d::GlyphMesh>{},
-                                 style,{},visualTrack,instrumental,experienceStage,experienceStyle,std::move(upcoming),nextStart,current);
+                                 style,experienceStage==0?std::string_view(worldReading):std::string_view{},visualTrack,instrumental,experienceStage,experienceStyle,std::move(upcoming),nextStart,current);
         }
         else {
             if(lm_world3d::installed)lm_world3d::publish("");
