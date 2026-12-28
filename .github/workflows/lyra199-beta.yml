@@ -1,9 +1,10 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta23 (BETA_ITERATION=23, display 1.9.9023 Beta,
-# filename Aurelis-Lyra-1.9.9023-Beta-arm64-v8a.*, versionCode stays
-# 10909): Morph Capsule (lyrics source capsule, popup morph from
-# button, Modern UI popup/toast styles, cover/title cleanup);
+# Current iteration: Beta24 (BETA_ITERATION=24, display 1.9.9024 Beta,
+# filename Aurelis-Lyra-1.9.9024-Beta-arm64-v8a.*, versionCode stays
+# 10909): Anchored Morph (lyric right-edge clip fix, corner-anchored
+# spring popover, dots-to-close icon morph, stagger, adaptive open);
+# Beta23 Morph Capsule;
 # Beta22 Luxury Worlds; Beta21 True Distance; Beta20 Steady Scale;
 # Beta19 Motion Line; Beta18 Language (12-language UI);
 # Beta17 Line Lyrics; Beta16 Settings Capsule; Beta15 3D Lyrics
@@ -13,12 +14,12 @@
 # 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
 # guard below is 568000 (raised Beta23 560000 -> 568000;
-# Beta23 webui is 562955 bytes),
+# Beta24 webui is 565948 bytes),
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
 # Beta23 guards run below:
-# tests/beta199_popup_morph_smoke.js (source capsule, popup morph,
-# Modern UI popup/toast styles, cover/title cleanup),
-# tests/beta199_special_smoke.py (metadata Beta23/1.9.9023, version
+# tests/beta199_popup_morph_smoke.js (source capsule, anchored
+# popover morph, lyric clip fix, Modern UI popup/toast styles),
+# tests/beta199_special_smoke.py (metadata Beta24/1.9.9024, version
 # format, budget 568000, signature/plume tokens, 88% arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
 # tests/beta199_lyrics3d_nav_smoke.js (player nav/distance sync,
@@ -34,7 +35,7 @@
 # tests/launcher_config_budget.py, tests/default_settings_smoke.cpp,
 # tests/release_metadata_smoke.py.
 # Packages: Aurelis-Lyra-<VERSION><beta:03d>-Beta-arm64-v8a
-# (Beta23: Aurelis-Lyra-1.9.9023-Beta-arm64-v8a).
+# (Beta24: Aurelis-Lyra-1.9.9024-Beta-arm64-v8a).
 name: Aurelis Lyra 1.9.9 Beta dual package
 on:
   push:
