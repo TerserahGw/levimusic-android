@@ -1194,7 +1194,7 @@ function glassQueue(e,pressed){glassPending={x:e.clientX,y:e.clientY,pressed:pre
 function glassRelease(){glassFinger=null;glassHover=null;if(glassRaf)cancelAnimationFrame(glassRaf);glassRaf=0;glassPending=null;glassHide(false);}
 function glassInit(){for(var i=0;i<8;i++){var l=node('span','glass-touch-light');l.setAttribute('aria-hidden','true');root.appendChild(l);glassLayers.push(l);}
  var passive={capture:true,passive:true};
- root.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('button,.status,.update-toast'):null;if(t)lastAnchor=anchorSnap(t);},true);root.addEventListener('pointerdown',function(e){if(glassInteractive()&&e.isPrimary!==false)glassQueue(e,true);},passive);
+ root.addEventListener('click',function(e){var t=e.target&&e.target.closest?e.target.closest('button,.status,.update-toast'):null;if(t)lastAnchor=anchorSnap(t);},passive);root.addEventListener('pointerdown',function(e){if(glassInteractive()&&e.isPrimary!==false)glassQueue(e,true);},passive);
  root.addEventListener('pointermove',function(e){if(!glassInteractive()||e.isPrimary===false||e.pointerType==='touch')return;glassHover={clientX:e.clientX,clientY:e.clientY};glassQueue(e,!!e.buttons);},passive);
  function finger(e){if(!glassInteractive())return;if(e.touches.length!==1){glassRelease();return;}var t=e.touches[0];glassFinger={clientX:t.clientX,clientY:t.clientY};glassQueue(glassFinger,true);}
  root.addEventListener('touchstart',finger,passive);root.addEventListener('touchmove',finger,passive);

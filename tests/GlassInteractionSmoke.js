@@ -15,7 +15,12 @@ function flush(){const a=[...callbacks.values()];callbacks.clear();a.forEach(f=>
 function evt(x=92,y=40,type='touch',t=target){return {isPrimary:true,pointerId:1,button:0,buttons:0,clientX:x,clientY:y,pointerType:type,target:t};}
 function raw(x,y){return {touches:[{clientX:x,clientY:y}],cancelable:true,preventDefault(){this.prevented=true;}};}
 run('glassInit()');assert.equal(run('glassLayers.length'),8);assert.equal(handlers.touchmove.length,1);
-assert(!handlers.click&&!handlers.contextmenu,'no gesture interception or click suppression');
+// Beta23 morph anchor capture: exactly one passive click observer (passivity is
+// asserted for every listener above); it must never intercept or suppress clicks.
+assert.equal((handlers.click||[]).length,1,'exactly one morph anchor click observer');
+assert(!handlers.contextmenu,'no contextmenu interception');
+let clickIntercepted=false;emit('click',{target:blank,preventDefault(){clickIntercepted=true;},stopPropagation(){clickIntercepted=true;},stopImmediatePropagation(){clickIntercepted=true;}});
+assert(!clickIntercepted,'click observer must not preventDefault or stop propagation');
 const r=target.getBoundingClientRect();assert.equal(ctx.glassPoint(r,5,90).x,0);assert.equal(ctx.glassDistance(r,5,30),5);
 emit('pointerdown',evt(113,40,'touch',blank));emit('touchstart',raw(113,40));flush();
 assert(run("(glassLayers.find(l=>l.classList.contains('glass-visible')&&!l.classList.contains('glass-secondary'))||glassLayers.find(l=>l.classList.contains('glass-visible'))||glassLayers[0]).classList.contains('glass-visible')"));assert(run("(glassLayers.find(l=>l.classList.contains('glass-visible')&&!l.classList.contains('glass-secondary'))||glassLayers.find(l=>l.classList.contains('glass-visible'))||glassLayers[0]).classList.contains('glass-secondary')"));
