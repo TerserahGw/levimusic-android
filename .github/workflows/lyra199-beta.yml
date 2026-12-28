@@ -13,7 +13,7 @@
 # 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
 # guard below is 568000 (raised Beta23 560000 -> 568000;
-# Beta23 webui is 562952 bytes),
+# Beta23 webui is 562955 bytes),
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
 # Beta23 guards run below:
 # tests/beta199_popup_morph_smoke.js (source capsule, popup morph,
