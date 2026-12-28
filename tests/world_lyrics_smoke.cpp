@@ -48,7 +48,7 @@ int main(){
     assert(lyricHeightTenths==0&&lyricVerticalRangeTenths==2);
     assert(lyricScatterFov==60&&firstPlacement==0&&
            lyricTrailFollow&&lyricPalette==0);
-    otherDistanceTenths=38;otherHeightTenths=13;lyricTrailFollow=false;
+    otherDistanceTenths=38;lyricDistanceMode=1;lyricDistanceFirst=22;lyricDistanceBack=38;lyricDistanceFront=38;otherHeightTenths=13;lyricTrailFollow=false;
     const std::vector<lm_timing::WordCue> sample{{21070,21307,"I"},
         {21307,21753,"wanna"},{21753,22304,"take"},{22304,22487,"you"}};
     assert(lm_timing::revealedText("I wanna take you",sample,21069).empty());
@@ -159,11 +159,11 @@ int main(){
     auto third=lyricAnchor(pose,{100.f,68.f,196.f},47,true);
     assert(magnitude2(third-thirdNarrow)<.0001f);
     assert(magnitude2(third-pose.position)>magnitude2(firstWide-pose.position));
-    otherDistanceTenths=52;
+    otherDistanceTenths=52;lyricDistanceBack=52;lyricDistanceFront=52;
     auto farther=lyricAnchor(pose,{100.f,68.f,196.f},47,true);
     assert(magnitude2(farther-third)>1.f);
     assert(magnitude2(lyricAnchor(pose,cam,47,false)-firstWide)<.0001f);
-    otherDistanceTenths=38;
+    otherDistanceTenths=38;lyricDistanceBack=38;lyricDistanceFront=38;
     otherHeightTenths=25;
     assert(std::abs(lyricAnchor(pose,{100.f,68.f,196.f},47,true).y-third.y-1.2f)<.001f);
     assert(magnitude2(lyricAnchor(pose,cam,47,false)-firstWide)<.0001f);
@@ -637,7 +637,7 @@ int main(){
     }
     // Validate the native render path, not only the world-space helper.
     pose.position={100.f,65.f,200.f};pose.time=nowMs();cam={100.f,67.f,195.f};ptr(rp,profile->camera,cam);
-    lyricAroundPlayer=true;otherHeightTenths=0;otherVerticalRangeTenths=4;otherDistanceTenths=18;
+    lyricAroundPlayer=true;otherHeightTenths=0;otherVerticalRangeTenths=4;otherDistanceTenths=18;lyricDistanceBack=18;lyricDistanceFront=18;
     lyricTrackingMode=1;lyricAnimationStyle=0;
     otherArcSpread=360;
     for(int m:{1,2,3,6}){

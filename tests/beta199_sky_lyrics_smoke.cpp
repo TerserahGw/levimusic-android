@@ -96,6 +96,46 @@ int main(){
    assert(exitEase(0.f,1.f)==0.f&&exitEase(1.f,1.f)==1.f&&exitEase(.5f,0.f)==.5f);
    auto hm=hop(-1,1,.25f);assert(hm.x<-0.5f&&hm.lift>0.f); // eased travel
  }
- std::puts("beta199_sky_lyrics_smoke OK Beta14");
+ // Beta15 Karaoke Continuity + zero-duration + exit dip + coverage LUT
+ {
+   // Zero-duration cue finishes when reached, pending before.
+   assert(wordState(999,1000,1000)==WordState::Pending);
+   assert(wordState(1000,1000,1000)==WordState::Finished);
+   assert(wordState(1500,1000,900)==WordState::Finished);
+   // Settle: brightest at end, monotonic down to exact finished level,
+   // no pop across the gap; gate 0 is the exact Beta14 static colour.
+   auto atEnd=continuityColor(2000,1000,2000,false,1.f,.5f);
+   auto mid=continuityColor(2110,1000,2000,false,1.f,.5f);
+   auto done=continuityColor(2400,1000,2000,false,1.f,.5f);
+   auto fin=karaokeHierarchyColor(WordState::Finished,1,.5f);
+   assert(atEnd.r>.9f&&mid.r<atEnd.r&&mid.r>fin.r);
+   assert(std::abs(done.r-fin.r)<.001f&&std::abs(done.g-fin.g)<.001f);
+   auto gate0=continuityColor(2000,1000,2000,false,0.f,.5f);
+   assert(gate0.r==fin.r&&gate0.g==fin.g&&gate0.b==fin.b);
+   // Anticipation: only the next word, rises before start, stays
+   // below finished on every channel; gate 0 stays pending.
+   auto pend=karaokeHierarchyColor(WordState::Pending,0,.5f);
+   auto early=continuityColor(700,1000,2000,true,1.f,.5f);
+   auto late=continuityColor(990,1000,2000,true,1.f,.5f);
+   assert(std::abs(early.r-pend.r)<.001f);
+   assert(late.r>pend.r&&late.r<fin.r&&late.g<fin.g&&late.b<fin.b);
+   assert(continuityColor(990,1000,2000,false,1.f,.5f).r==pend.r);
+   assert(continuityColor(990,1000,2000,true,0.f,.5f).r==pend.r);
+   // Active sweep unchanged by continuity.
+   auto act=continuityColor(1500,1000,2000,false,1.f,0.f);
+   assert(act.r>fin.r);
+   // Exit dip scales with gate.
+   assert(exitDip(1.f,0.f)==0.f);
+   assert(std::abs(exitDip(1.f,1.f)-.12f)<.001f);
+   assert(std::abs(exitDip(1.f,.25f)-.03f)<.001f);
+   assert(exitDip(.5f,.25f)<exitDip(.5f,1.f));
+   // Coverage LUT identical to pow() for every byte value.
+   for(int i=0;i<256;++i){
+     float c=float(i)/255.f;
+     float want=i==0?0.f:i==255?1.f:std::pow(c,.85f);
+     assert(std::abs(coverageCurve(c)-want)<1e-6f);
+   }
+ }
+ std::puts("beta199_sky_lyrics_smoke OK Beta15");
  return 0;
 }

@@ -332,6 +332,7 @@ const sctx = {
   librarySearchName: '', query: '', settingsAdvanced: false, forceSearchOnStart: false,
   studioCategory: 'special', studioStatus: 'active', studioSelected: 'aurora',
   studioQuery: 'moon', spSel: 24, spPreview: 24, studioScroll: { left: 321, right: 45 },
+  side: 'lyrics3d', cat3d: 'scale', cats3d: [['layout'], ['scale'], ['type'], ['motion'], ['karaoke']],
   studioTypes: [['all'], ['sky'], ['atmosphere'], ['ground'], ['world'], ['special']],
   environmentCatalog: [{ id: 'aurora' }, { id: 'nebula' }],
   groups: [['Audio']], settingsSections: [['Audio', ['Audio']], ['x', []], ['x', []],
@@ -363,6 +364,8 @@ assert.strictEqual(payload.studioQuery, 'moon');
 assert.strictEqual(payload.spSel, 24);
 assert.deepStrictEqual(payload.studioScroll, { left: 321, right: 45 });
 assert(!('spPreview' in payload), 'preview must not be persisted');
+assert.strictEqual(payload.side, 'lyrics3d', 'Beta15 player side persisted');
+assert.strictEqual(payload.cat3d, 'scale', 'Beta15 3D category persisted');
 // Oversized state still fits 2048 and keeps the studio fields.
 sctx.sessionScroll = {}; for (let i = 0; i < 200; i++) sctx.sessionScroll['k' + i] = i;
 sctx.query = 'q'.repeat(500); sctx.expandedPlaylist = 'e'.repeat(500);

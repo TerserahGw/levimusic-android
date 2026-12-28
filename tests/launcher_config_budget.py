@@ -211,7 +211,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 431  # 413 + 9 Beta2 + 5 Beta3 domain globals + 2 Beta6 user-set markers (sp{i}* internal, not rows)
+assert len(ordinary) == 436  # 431 + 5 Beta15 distance keys
 assert len(dict(ordinary)) == len(ordinary)
 assert {"specialAnchorMode","specialFollowDistance","specialFestivity","specialGlowLuxury","specialIntro","specialChorusMoment","specialFloorReflection","specialCoverColor","specialAnimSpeed","specialDomain","specialDomainRadius","specialHeroDistance","specialPerimeterWave","specialFootsteps"}.issubset(dict(ordinary))
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
@@ -227,7 +227,7 @@ for k,v in ordinary:
     assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
-print("Stable ordinary reset: 431 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 436 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}
@@ -243,6 +243,14 @@ assert 'lm_world3d::lyricScaleReady=true;' in source
 assert 'baseScale*=panel.continuityScale*panel.screenFit*ordinaryFactor;' in renderer
 assert 'lyricPresetApply' in source and 'slot+"_scale"' in source
 print("Universal lyrics UI, reset and renderer routing verified")
+# Beta15 distance keys: internal router + Classic rows, launcher stays 108.
+assert {"lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront"}.issubset(dict(ordinary))
+assert not {"lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront"} & set(keys)
+for k in ("lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront"):
+    assert f'if(k=="{k}")' in source and f'allSettings.set("{k}"' in ui
+assert "lm_lyrics_distance::migrate(savedSettings_,fresh)" in source
+assert "distanceTenthsFor(viewSide)" in renderer
+print("Beta15 per-camera distance routed in both UIs; launcher budget preserved")
 holo_keys={"holoCinematicMode","holoResolution","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive"}
 assert holo_keys.issubset(dict(ordinary)) and holo_keys.isdisjoint(keys)
 for key in holo_keys:

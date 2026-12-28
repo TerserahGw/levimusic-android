@@ -19,6 +19,7 @@
 #include "LyricsPlacement.hpp"
 #include "LyricsSky.hpp"
 #include "LyricsUniversalScale.hpp"
+#include "LyricsDistance.hpp"
 #include "LyricsMotionTracking.hpp"
 #include "LyricsFlightDynamics.hpp"
 #include "NativeFlightState.hpp"
@@ -539,6 +540,15 @@ inline std::atomic<int> lyricVerticalRangeTenths{2},lyricFontPercent{115};
 // Global scale multiplies the existing camera-specific typography settings.
 inline std::atomic<int> lyricGlobalScale{100}; // retained for legacy presets and Cinematic AFK
 inline std::atomic<int> lyricScaleMode{0},lyricScaleAll{135},lyricScaleFirst{135},lyricScaleBack{150},lyricScaleFront{150};
+// Beta15 distance from player (tenths): Universal or Per Camera.
+// lyricDistanceTenths/otherDistanceTenths stay as legacy mirrors.
+inline std::atomic<int> lyricDistanceMode{0},lyricDistanceAll{28},lyricDistanceFirst{28},lyricDistanceBack{28},lyricDistanceFront{28};
+inline std::atomic<int> lyricCurrentView{0}; // 0 first, 1 back, 2 front
+inline int distanceTenthsFor(int view){
+    return lm_lyrics_distance::selected(lyricDistanceMode.load(),lyricDistanceAll.load(),
+        lyricDistanceFirst.load(),lyricDistanceBack.load(),lyricDistanceFront.load(),view);
+}
+inline int distanceTenthsThird(){return distanceTenthsFor(lyricCurrentView.load()==2?2:1);}
 // Do not switch rendering contracts before the persisted settings have been restored.
 inline std::atomic<bool> lyricScaleReady{false};
 inline std::atomic<int> otherDistanceTenths{18},otherHeightTenths{0};
@@ -715,8 +725,9 @@ inline std::atomic<int64_t> motionDiagnosticStamp{0};
 inline std::atomic<int> motionDiagnosticView{-1},motionDiagnosticCamera{0},motionDiagnosticGlide{-1};
 inline std::atomic<float> motionDiagnosticSpeed{0.f},motionDiagnosticFrame{0.f};
 // Beta13 lyric diagnostics: reserved quads + karaoke word-cache hits.
-inline std::atomic<unsigned> lyricDiagnosticQuads{0},lyricDiagnosticCacheHits{0},lyricDiagnosticContourQuads{0};
+inline std::atomic<unsigned> lyricDiagnosticQuads{0},lyricDiagnosticCacheHits{0},lyricDiagnosticContourQuads{0},lyricDiagnosticScanSkips{0};
 inline thread_local unsigned lyricFrameCacheHits=0; // per-frame, stored once
+inline thread_local unsigned lyricFrameScanSkips=0; // Beta15 reserve fast-path hits
 inline std::string motionDiagnostics(){
     const auto stamp=motionDiagnosticStamp.load();
     if(!enabled.load())return "3D diagnostics: disabled";
@@ -728,7 +739,7 @@ inline std::string motionDiagnostics(){
         " | "+std::to_string(int(motionDiagnosticSpeed.load()+.5f))+" b/s | "+
         std::to_string(int(motionDiagnosticFrame.load()+.5f))+" ms"+
         " | Lyric quads "+std::to_string(lyricDiagnosticQuads.load())+
-        "/32000 contour "+std::to_string(lyricDiagnosticContourQuads.load())+" cache "+std::to_string(lyricDiagnosticCacheHits.load());
+        "/32000 contour "+std::to_string(lyricDiagnosticContourQuads.load())+" cache "+std::to_string(lyricDiagnosticCacheHits.load())+" scanSkip "+std::to_string(lyricDiagnosticScanSkips.load());
 }
 inline std::atomic<int64_t> ambientDiagnosticStamp{0};
 inline std::atomic<unsigned> ambientDiagnosticBudget{0};
@@ -1322,6 +1333,8 @@ struct Panel{
     // East-Asian-only glyph-group denominator) with no per-frame scan.
     std::array<lm_lyrics_sky::WordBounds,256> wordBounds{};
     unsigned maxLocalWord=0,maxGlyphGroup=0; // Beta13 reserve cache bounds
+    size_t edgePixels=0; // Beta15 cached FX edge count (cacheWordBounds)
+    bool frameAllVisible=false; // Beta15 reserve fast-path result
     bool reading=false,drawSelected=false,progressiveScript=false,blocky=false;
     unsigned lastGlyphGroup=0;
     float glyphRevealWindow=0.f;
@@ -1366,8 +1379,9 @@ struct Panel{
     Vec3 cineDrawAnchor{},cineWorldAnchor{};float cineDrawWidth=0.f,cineDrawWeight=0.f,cineWorldScale=0.f,cineWorldBlend=0.f,cineWorldDepth=4.f;int cineDrawShot=-1,cinePlacement=-1,cineRequestedMode=-1;int64_t cineDrawStamp=0;bool cineWorldReady=false;lyra_cine_type::AnchorGate cineAnchorGate{};lyra_cine_adaptive::AnchorRecovery cineAnchorRecovery{};
 };
 inline void cacheWordBounds(Panel& panel){
-    panel.wordBounds.fill({});panel.maxLocalWord=0;panel.maxGlyphGroup=0;
+    panel.wordBounds.fill({});panel.maxLocalWord=0;panel.maxGlyphGroup=0;panel.edgePixels=0;
     for(const auto& px:panel.pixels){
+        if(px.edge)++panel.edgePixels;
         auto& b=panel.wordBounds[px.word];
         if(!b.known){b.left=b.right=px.x;b.known=true;}
         else{b.left=std::min(b.left,px.x);b.right=std::max(b.right,px.x);}
@@ -1656,7 +1670,7 @@ inline Vec3 lyricAnchor(Pose view,Vec3 cam,uint64_t seed,bool thirdPerson){
         float dot=forward.x*toCamera.x+forward.z*toCamera.z;
         if(dot<-.85f){yaw+=(h&1?35.f:-35.f)*deg;forward={-std::sin(yaw),0,std::cos(yaw)};}
     }
-    float distance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
+    float distance=float(thirdPerson?distanceTenthsThird():distanceTenthsFor(0))*.1f;
     const int range=std::clamp(thirdPerson?otherVerticalRangeTenths.load():
         lyricVerticalRangeTenths.load(),0,15);
     const uint64_t vertical=((seed^0xd1b54a32d192ed03ULL)*0x94d049bb133111ebULL)>>24;
@@ -1699,7 +1713,7 @@ inline Vec3 orbitAnchor(Pose view,Vec3 base,size_t index,size_t count){
         std::max<int>(40,int(count-1)*26)))*deg;
     const float fraction=float(index)/float(count-1);
     const float yaw=center+(fraction-.5f)*arc;
-    const float distance=float(otherDistanceTenths.load())*.1f;
+    const float distance=float(distanceTenthsThird())*.1f;
     const float baseY=view.position.y+float(otherHeightTenths.load())*.1f;
     const float range=float(std::clamp(otherVerticalRangeTenths.load(),0,15))*.1f;
     const float offset=std::clamp((base.y-baseY)*.35f+(.5f-fraction)*
@@ -1720,7 +1734,7 @@ inline Vec3 scatteredAnchor(Pose view,Vec3 base,size_t index,size_t count,int mo
     const float range=float(otherVerticalRangeTenths.load())*.1f;
     const float lift=mode==2?std::sin(float(index)*1.17f+float(seed%37))*
         std::min(range,.55f):(.5f-fraction)*std::min(range*1.3f,.9f);
-    const float distance=float(otherDistanceTenths.load())*.1f+radial;
+    const float distance=float(distanceTenthsThird())*.1f+radial;
     return {view.position.x-std::sin(yaw)*distance,height+lift,
             view.position.z+std::cos(yaw)*distance};
 }
@@ -1731,7 +1745,7 @@ inline Vec3 firstFanAnchor(Pose view,Vec3 base,size_t index,size_t count){
     const float arc=float(std::min(lyricScatterFov.load(),int((count-1)*15)))*deg;
     const float fraction=float(index)/float(count-1);
     const float yaw=center+(fraction-.5f)*arc;
-    const float distance=float(lyricDistanceTenths.load())*.1f;
+    const float distance=float(distanceTenthsFor(0))*.1f;
     return {view.position.x-std::sin(yaw)*distance,
             base.y+(.5f-fraction)*std::min(.7f,float(lyricVerticalRangeTenths.load())*.1f),
             view.position.z+std::cos(yaw)*distance};
@@ -1810,7 +1824,7 @@ inline Vec3 advancedAnchor(Pose view,Vec3 cam,Vec3 base,size_t index,size_t coun
     const float radians=view.yaw*.01745329251994f;
     const Vec3 forward=thirdPerson?normalized({view.position.x-cam.x,0,view.position.z-cam.z}):Vec3{-std::sin(radians),0,std::cos(radians)};
     const Vec3 right=normalized({forward.z,0,-forward.x});
-    const float distance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
+    const float distance=float(thirdPerson?distanceTenthsThird():distanceTenthsFor(0))*.1f;
     // Orbit is spatially circular, while Arc is restricted to a front-facing fan.
     if(selected==Layout::Orbit){
         const float phase=float(index)/float(std::max<size_t>(1,count))*6.2831853f+radians;
@@ -2143,7 +2157,7 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     if(ctrl.leaving<0)f.spAnchorLeaving.reset();
     f.spAnchorLeavingIdx=ctrl.leaving;
    }
-   const float spLyricDistance=float(lyricDistanceTenths.load())*.1f;
+   const float spLyricDistance=float(distanceTenthsFor(lyricCurrentView.load()))*.1f;
    // Beta2 lyric+instrument protection in emitSpecial: stronger than the
    // ambient protect() -- wider radius, ~0.18 alpha floor in the lyric
    // area, screen-centre dim, near-plane fade for geometry closer than
@@ -4062,11 +4076,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(scene.perspectiveHold>=(stablePerspective?150.f:180.f)){scene.perspective=detectedView;scene.perspectiveHold=0.f;scene.flightKnown=false;}
     }else scene.perspectiveHold=0.f;
     const int viewSide=scene.perspective;
+    lyricCurrentView=viewSide;
     const bool thirdView=viewSide!=0;
     const int chosenLayout=experienceStage==1&&lyricIntroPlacement.load()==0?7:requestedLayout;
     const int ordinaryPercent=lm_lyrics_scale::selected(lyricScaleMode.load(),lyricScaleAll.load(),lyricScaleFirst.load(),lyricScaleBack.load(),lyricScaleFront.load(),viewSide);
     const float ordinaryFactor=lm_lyrics_scale::ordinaryFactor(!ordinaryScaling,scene.ordinaryScale.update(viewSide,ordinaryPercent,frameDelta,identityReset));
-    const int chosenDistance=thirdView?otherDistanceTenths.load():lyricDistanceTenths.load();
+    const int chosenDistance=distanceTenthsFor(viewSide);
     const int globalScale=ordinaryScaling?100:lyricGlobalScale.load();
     // Pack ordinary glyphs at a stable reference size; the final user scale is
     // applied after automatic fitting, so the fit cannot cancel a size edit.
@@ -4157,7 +4172,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const float spatialVariation=lyricSpatialVariation.load()*.01f,spatialDepth=lyricSpatialDepth.load()*.01f;
         bool nativeSpawnBasis=false;
         const auto basis=checkedCameraBasis(rp,cameraBasis(view,cam,thirdPerson?1:0),nativeSpawnBasis);
-        const float configuredDistance=float(thirdPerson?otherDistanceTenths.load():lyricDistanceTenths.load())*.1f;
+        const float configuredDistance=float(thirdPerson?distanceTenthsThird():distanceTenthsFor(0))*.1f;
         const float camDistance=thirdPerson?std::sqrt(magnitude2(view.position+Vec3{0,1.6f,0}-cam)):0.f;
         const float visibleDistance=thirdPerson?std::clamp(std::min(configuredDistance,camDistance*.78f),1.4f,4.f):std::clamp(configuredDistance,1.4f,3.1f);
         std::vector<float> widths,heights,centers; widths.reserve(parts.size());heights.reserve(parts.size());centers.reserve(parts.size());
@@ -5208,11 +5223,21 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(glyphEffect)for(size_t i=0;i<=panel.maxGlyphGroup&&i<panel.frameGroups.size();++i)panel.frameGroups[i]=glyphMotion(panel,unsigned(i));
         panel.detailTier=lm_flight::detailTier(panel.detailTier,scene.frameMs,cinematicLyrics?cineControls.depth:std::sqrt(magnitude2(panel.visualAnchor-cam)));
         panel.outlineStride=1U; // Beta13: full contour every tier; stride only as budget fallback below
-        size_t visible=0;
         auto visiblePixel=[&](const Pixel& pixel){
             return panel.frameWordAlpha[pixel.word]>0.f&&panel.frameGroups[std::min<unsigned>(pixel.group,63)].alpha>0.f;
         };
-        for(const auto& pixel:panel.pixels)if(visiblePixel(pixel))++visible;
+        // Beta15 fast-path: when every word alpha and glyph-group alpha
+        // is >0 (the common steady state), visible counts are exactly
+        // the pixel/outline sizes; skip both scans. Identical output.
+        panel.frameAllVisible=true;
+        for(size_t i=0;i<=panel.maxLocalWord&&i<panel.frameWordAlpha.size();++i)
+            if(panel.frameWordAlpha[i]<=0.f){panel.frameAllVisible=false;break;}
+        if(panel.frameAllVisible&&glyphEffect)
+            for(size_t i=0;i<=panel.maxGlyphGroup&&i<panel.frameGroups.size();++i)
+                if(panel.frameGroups[i].alpha<=0.f){panel.frameAllVisible=false;break;}
+        size_t visible=0;
+        if(panel.frameAllVisible){visible=panel.pixels.size();++lyricFrameScanSkips;}
+        else for(const auto& pixel:panel.pixels)if(visiblePixel(pixel))++visible;
         const size_t baseVisible=visible;
         if(!baseVisible||baseVisible>quadBudget-count)return;
         // Beta13: one pass counts visible outline cells for every
@@ -5220,7 +5245,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         std::array<size_t,9> outlineByStride{};
         // Beta14: contour only Soft Shadow/Neon; Original/Clean skip
         // the outline scan and reserve entirely (quad count normal).
-        if(lm_lyrics_sky::contourEnabled(typography,panel.blocky))for(const auto& px:panel.outline)if(visiblePixel(px))++outlineByStride[1];
+        if(lm_lyrics_sky::contourEnabled(typography,panel.blocky)){
+            if(panel.frameAllVisible)outlineByStride[1]=panel.outline.size();
+            else for(const auto& px:panel.outline)if(visiblePixel(px))++outlineByStride[1];
+        }
         auto countOutline=[&](){return panel.outlineStride?outlineByStride[std::min(8U,panel.outlineStride)]:size_t(0);};
         visible=baseVisible+countOutline();
         if(visible>quadBudget-count){
@@ -5239,7 +5267,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         count+=visible;
         if(!leaving&&!panel.reading)currentPart=std::max(currentPart,panel.partIndex);
     };
-    lyricDiagnosticContourQuads.store(0);lyricDiagnosticCacheHits.store(lyricFrameCacheHits);
+    lyricDiagnosticContourQuads.store(0);lyricDiagnosticCacheHits.store(lyricFrameCacheHits);lyricDiagnosticScanSkips.store(lyricFrameScanSkips);lyricFrameScanSkips=0;
     if(activeFade>0.f){
         if((cinematicLyrics||readability>.2f)&&newestWord>=0)for(auto& panel:scene.panels){
             const int last=panel.sourceWord+(panel.explicitWordMap?panel.wordCount:1);
@@ -5288,6 +5316,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             if(scene.frameMs>55.f)mask&=~unsigned(lm_lyrics_fx::Trail);
             if(scene.frameMs>45.f&&scene.flightQuality<.60f)mask&=~unsigned(lm_lyrics_fx::Echo|lm_lyrics_fx::Split);
             auto sampleCount=[&](){
+                // Beta15: stride 1 + all-visible = cached counts exactly.
+                if(panel.fxStride<=1&&panel.frameAllVisible)
+                    return std::pair<size_t,size_t>{panel.pixels.size(),
+                        panel.blocky?panel.edgePixels:panel.pixels.size()};
                 std::pair<size_t,size_t> samples{};
                 for(size_t i=0;i<panel.pixels.size();i+=std::max(1U,panel.fxStride)){const auto& p=panel.pixels[i];
                     if(panel.frameWordAlpha[p.word]>0.f&&panel.frameGroups[std::min<unsigned>(p.group,63)].alpha>0.f){
@@ -5478,7 +5510,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const auto breath=lm_lyrics_sky::idleBreath(entryAge*.001f,panel.partIndex,skyMotionGate,beats?std::clamp(ro,0.f,1.f):0.f);
                 scale*=breath.scale;lift+=breath.lift;
             }
-            if(leaving&&skyMotionGate>0.f)alpha*=1.f-.12f*lm_lyrics_sky::exitEase(exitProgress,skyMotionGate);
+            if(leaving&&skyMotionGate>0.f)alpha*=1.f-lm_lyrics_sky::exitDip(exitProgress,skyMotionGate);
         }
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
@@ -5764,9 +5796,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                                 const auto& word=scene.words[size_t(wi)];
                                 const auto wstate=lm_lyrics_sky::wordState(position,word.startMs,word.endMs);
                                 karaokeProgress[p.word]=lm_lyrics_sky::wordProgress(position,word.startMs,word.endMs);
-                                karaokeActive[p.word]=wi==newestWord;
+                                // Beta15: per-letter sweep only while truly
+                                // Active; finished settles, next anticipates.
+                                karaokeActive[p.word]=wstate==lm_lyrics_sky::WordState::Active;
                                 ++lyricFrameCacheHits;
-                                {const auto hc=lm_lyrics_sky::karaokeHierarchyColor(wstate,karaokeProgress[p.word],.5f);
+                                {const auto hc=lm_lyrics_sky::continuityColor(position,word.startMs,word.endMs,wi==newestWord+1,skyMotionGate,.5f);
                                 karaokeTint[p.word]=expressiveWordsEnabled&&wstate==lm_lyrics_sky::WordState::Active?lm_lyrics_fx::mix(lm_lyrics_fx::Color{.54f,.62f,.75f},lm_lyrics_fx::Color{.85f,.97f,1.f},lyra_expressive::wordWeight(position,word.startMs,word.endMs)):lm_lyrics_fx::Color{hc.r,hc.g,hc.b};}
                             }
                         }else {const auto st=panel.partIndex<currentPart?lm_lyrics_sky::WordState::Finished:panel.partIndex==currentPart?lm_lyrics_sky::WordState::Active:lm_lyrics_sky::WordState::Pending;

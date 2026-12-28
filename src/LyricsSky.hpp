@@ -69,13 +69,45 @@ inline Rgb karaokeColor(float wordProgress,float letterFrac){
 enum class WordState{Pending,Active,Finished};
 inline WordState wordState(float positionMs,int startMs,int endMs){
     if(positionMs<float(startMs))return WordState::Pending;
-    if(endMs>startMs&&positionMs>=float(endMs))return WordState::Finished;
+    // Beta15: zero-duration cues (endMs<=startMs, double markers in
+    // enhanced LRC) are Finished once reached, matching wordProgress.
+    // Beta14 required endMs>startMs, so they stayed Active forever.
+    if(positionMs>=float(std::max(startMs,endMs)))return WordState::Finished;
     return WordState::Active;
 }
 inline Rgb karaokeHierarchyColor(WordState state,float progress,float letterFrac){
     if(state==WordState::Finished)return {.66f,.80f,.92f};
     if(state==WordState::Pending)return {.42f,.47f,.58f};
     return karaokeColor(progress,letterFrac);
+}
+// Beta15 Karaoke Continuity: deterministic from position (seek/pause
+// safe, no new state). A finished word settles from sung-bright to
+// mid-bright over ~220ms instead of popping when the next word starts
+// (Beta14 kept it brightest through the inter-word gap). The next
+// pending word anticipates: pending rises toward, but never reaches,
+// finished level in the ~250ms before it starts. Gate 0 (motion 0 /
+// Classic) returns the exact Beta14 static colours.
+inline Rgb continuityColor(float positionMs,int startMs,int endMs,
+                           bool isNext,float gate,float letterFrac){
+    const float g=clamp01(gate);
+    const Rgb pending{.42f,.47f,.58f},finished{.66f,.80f,.92f},sung{.92f,1.f,1.f};
+    const WordState state=wordState(positionMs,startMs,endMs);
+    if(state==WordState::Active)
+        return karaokeColor(wordProgress(positionMs,startMs,endMs),letterFrac);
+    if(state==WordState::Finished){
+        if(g<=0.f)return finished;
+        const float t=smooth((positionMs-float(std::max(startMs,endMs)))/220.f);
+        const float k=t*g+(1.f-g); // gate scales settle travel, endpoint fixed
+        return {sung.r+(finished.r-sung.r)*k,
+                sung.g+(finished.g-sung.g)*k,
+                sung.b+(finished.b-sung.b)*k};
+    }
+    if(!isNext||g<=0.f)return pending;
+    const float t=smooth((250.f-(float(startMs)-positionMs))/250.f)*g;
+    const Rgb cap{.58f,.70f,.84f}; // below finished on every channel
+    return {pending.r+(cap.r-pending.r)*t,
+            pending.g+(cap.g-pending.g)*t,
+            pending.b+(cap.b-pending.b)*t};
 }
 // Typography contour gate: 0 Original and 3 Clean draw no contour;
 // only 1 Soft Shadow and 2 Neon Outline do. Beta13 counted/drew the
@@ -99,10 +131,21 @@ inline float exitEase(float progress,float gate){
     const float eased=p*p*(3.f-2.f*p);
     return p+(eased-p)*clamp01(gate);
 }
+// Beta15: exit dip amplitude scales with the motion gate. Beta14 kept
+// a fixed .12 dip for any gate>0, so gate 0.1 still dipped ~12%.
+inline float exitDip(float progress,float gate){
+    return .12f*clamp01(gate)*exitEase(progress,gate);
+}
 // Coverage curve: lift anti-aliased edge pixels slightly so glyphs read
 // sharper without extra quads or a backplate box.
 inline float coverageCurve(float coverage){
-    const float c=clamp01(coverage);return c<=0.f||c>=1.f?c:std::pow(c,.85f);
+    const float c=clamp01(coverage);if(c<=0.f||c>=1.f)return c;
+    // Beta15: 256-entry LUT built with the same pow(); caller coverage
+    // is byte/255, so values are identical without pow() per pixel.
+    static const std::array<float,256> lut=[]{std::array<float,256> t{};
+        for(int i=0;i<256;++i)t[size_t(i)]=std::pow(float(i)/255.f,.85f);
+        return t;}();
+    return lut[size_t(std::clamp(int(c*255.f+.5f),0,255))];
 }
 // Staggered spring entrance: delay grows with index, settle overshoots
 // slightly (pop-settle 80 -> 110 -> 100 percent in scale terms).

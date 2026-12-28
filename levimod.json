@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9014",
+  "version": "1.9.9015",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9014-Beta-arm64-v8a.levipack": "Beta14 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9015-Beta-arm64-v8a.levipack": "Beta15 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9014 Beta (Beta14) Lyric Motion: fixes finished karaoke tint hierarchy and Minecraft-font contour gate (Soft Shadow/Neon only, Original clean, quad count normal); improves entrance/idle/exit animation, eased hopping note and beat breathing; optimizes contour reserve scan and coverage curve with 32000 budget. WebUI budget stays 324000; versionCode stays 10909. See docs/1.9.9-BETA14.md."
+  "changelog": "1.9.9015 Beta (Beta15) 3D Lyrics Studio: Music Player gains a 3D Lyrics navigation below Lyrics/Up next replacing the full player area, with a left category capsule (Placement, Scale & Distance, Typography, Animation, Karaoke & FX) editing the same settings as Settings; Scale & Size gains lyric distance from the player, Universal or Per Camera (first/back/front), migrating legacy distances losslessly; Karaoke Continuity settles finished words and anticipates the next word, exit dip scales with motion, zero-duration cues finish; reserve/FX fast-paths and coverage LUT optimize with identical output and 32000 budget. WebUI budget stays 324000; versionCode stays 10909. See docs/1.9.9-BETA15.md."
 }
