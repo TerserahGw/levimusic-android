@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9025",
+  "version": "1.9.9026",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9025-Beta-arm64-v8a.levipack": "Beta25 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9026-Beta-arm64-v8a.levipack": "Beta26 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9025 Beta (Beta25) Letter Progress: morphing anchored popover open/close improved (no upward jerk on open, stable first frame, vertical-only scroll, neat aligned items with long text wrapping); Music Player lyric progress animation fills letter by letter following the singing, active letter grows, rises and glows then settles, finished bright and pending dim, romanization synced, line-only lyrics get smooth synthesized timing; 3D Lyrics unchanged for this feature. WebUI budget 568000 -> 572000; versionCode stays 10909. See docs/1.9.9-BETA25.md."
+  "changelog": "1.9.9026 Beta (Beta26) True Tempo: popup title/header blur contained in a neat glass pill (first item such as Auto no longer overlapped, morph close icon above the header, corners contained in every Modern UI style); popup close animation is the reverse of open (items stagger back toward the trigger, container shrinks into the button, close icon morphs back to dots) and open/close are springier, not flat; Music Player lyric letter progress follows the song tempo (playback clock slew instead of poll jumps, word-timing shaped progress, long marker gaps settle instead of crawling, weighted letters, romanization weighted by sung words); 3D Lyrics unchanged for this feature. WebUI budget 572000 -> 576000; versionCode stays 10909. See docs/1.9.9-BETA26.md."
 }

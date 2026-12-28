@@ -27,8 +27,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 572000, 'webui over 572000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 572000, raised in Beta11 for Liquid Glass)');
+assert(Buffer.byteLength(html, 'utf8') < 576000, 'webui over 576000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 576000, raised in Beta11 for Liquid Glass)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {

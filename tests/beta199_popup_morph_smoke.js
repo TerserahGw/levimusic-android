@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Beta23 Morph Capsule + Beta24 Anchored Morph + Beta25 Letter Progress:
-// popover no-jerk/vertical-only/neat items, player per-letter progress.
+// Beta23 Morph Capsule + Beta24 Anchored Morph + Beta25 Letter Progress
+// + Beta26 True Tempo: contained header, reverse close, tempo letters.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -69,7 +69,7 @@ check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
 for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corner)',
                  "corner=(down?'t':'b')+(right?'r':'l')",
                  'below>=above||below>300', 'Math.min(340,vw-24)',
-                 "cubic-bezier(.22,1,.36,1)", 'delay:40+Math.min(i,10)*26',
+                 "cubic-bezier(.16,1,.3,1)", '40+Math.min(i,10)*26',
                  "'morph-close'", '.sheet.morphed .morph-close circle{cx:12px;opacity:0}',
                  '.sheet.morphed .morph-close path{stroke-dashoffset:0}',
                  "p.classList.add('morphed')", 'anchor.el.isConnected',
@@ -105,14 +105,14 @@ check(!web.includes('cubic-bezier(.34,1.32,.64,1)'), 'overshoot clip easing (upw
 check(!web.includes("transform:open?'scale(.985)'"), 'morph scale transform remains');
 
 // Beta25 player letter progress: helpers wired, 3D untouched by tokens.
-for (const t of ['function lyricLetter(p,f)', 'function splitLine(L)',
-                 'function paintLetters(letters,p,amp)', 'lyric-letter',
-                 'splitLine(lines[at])', 'paintLetters(w.letters,p,1)',
+for (const t of ['function lyricLetter(p,f,w)', 'function splitLine(L)',
+                 'function paintLetters(letters,p,amp,dur)', 'lyric-letter',
+                 'splitLine(lines[at])', 'paintLetters(w.letters,p,1,Math.max(120',
                  'paintLetters(L.romanLetters', "b.setAttribute('aria-label',l.line||'')"])
   check(web.includes(t), 'Beta25 letter progress missing ' + t);
 // lyricLetter behavior: fill monotonic in progress and letter position,
 // pulse peaks mid-letter and settles to 0 at both ends.
-const li = web.indexOf('function lyricLetter(p,f){');
+const li = web.indexOf('function lyricLetter(p,f,w){');
 check(li >= 0, 'lyricLetter not extractable');
 if (li >= 0) {
   const lyricLetter = eval('(' + web.slice(li, web.indexOf('function splitInto(', li)) + ')');
@@ -128,6 +128,64 @@ if (li >= 0) {
   check(lyricLetter(1, .5).pre === 0, 'letter anticipation does not settle');
 }
 
-check(Buffer.byteLength(web, 'utf8') < 572000, 'webui over 572000 budget');
+// Beta26 contained header: pill inside popover, close above blur,
+// title clears corner, Light corners round, no negative margin band.
+for (const t of ['--pop-head', 'top:8px;z-index:4', 'border-radius:16px',
+                 'box-shadow:0 -12px 0 2px var(--pop-head)',
+                 '.sheet.popover.pop-tl .sheet-head{padding-left:50px}',
+                 '.sheet.popover.pop-tr .sheet-head{padding-right:50px}',
+                 '.lm-root[data-glass="light"] .sheet.popover{--pop-head:#0a1016d9;border-radius:22px}',
+                 '[data-glass="frosted"] .sheet.popover{--pop-head:#141c24e0}'])
+  check(web.includes(t), 'Beta26 header missing ' + t);
+check(!web.includes('top:-8px;z-index:3'), 'negative-margin header blur remains');
+check(/\.morph-close\{[^}]*z-index:5/.test(web), 'morph close not above header');
+// Beta26 reverse close + spring open: items stagger back, shade bg fade.
+for (const t of ['function morphItems(p,open)', 'morphItems(sp,false)',
+                 'morphItems(p,true)', 'items.length-1-i',
+                 "backgroundColor:'rgba(0,0,0,0)'", 'dur=open?460:360',
+                 "cubic-bezier(.34,1.4,.64,1)"])
+  check(web.includes(t), 'Beta26 morph missing ' + t);
+check(!web.includes('old.animate([{opacity:1},{opacity:0}]'),
+  'close still fades whole popover instead of reversing');
+// Beta26 tempo: word progress + clock slew execution.
+for (const t of ['function lyricWordP(t,start,end,next,n)',
+                 'function lyricClock(prevPos,prevAt,rate,reported,now,playing,same)',
+                 'lyricWordP(t,w.start,w.end,next,w.n)', 'sung+=p*w.n',
+                 'clockRate=cc.rate'])
+  check(web.includes(t), 'Beta26 tempo missing ' + t);
+const wi = web.indexOf('function lyricWordP(');
+check(wi >= 0, 'lyricWordP not extractable');
+if (wi >= 0) {
+  const lyricWordP = eval('(' + web.slice(wi, web.indexOf('function lyricClock(', wi)) + ')');
+  check(lyricWordP(900, 1000, 1400, 1400, 4) === 0, 'word before start not 0');
+  check(lyricWordP(1400, 1000, 1400, 1400, 4) === 1, 'word at end not 1');
+  check(lyricWordP(1100, 1000, 1200, 1200, 4) > lyricWordP(1100, 1000, 3000, 3000, 4),
+    'fast word not ahead of held word at same instant');
+  let prev = -1, mono = true;
+  for (let t = 1000; t <= 3000; t += 50) { const v = lyricWordP(t, 1000, 3000, 3000, 4); if (v < prev) mono = false; prev = v; }
+  check(mono, 'held word progress not monotonic');
+  check(lyricWordP(2400, 1000, 4000, 4000, 4) > .9,
+    'long marker gap still crawling flat: ' + lyricWordP(2400, 1000, 4000, 4000, 4));
+  check(lyricWordP(2000, 1000, 3000, 3600, 4) < .6,
+    'true held word (end before next) wrongly capped');
+}
+const ki = web.indexOf('function lyricClock(');
+check(ki >= 0, 'lyricClock not extractable');
+if (ki >= 0) {
+  const lyricClock = eval('(' + web.slice(ki, web.indexOf('function lyricLetter(', ki)) + ')');
+  const ahead = lyricClock(10000, 1000, 1, 10910, 1650, true, true);
+  check(ahead.pos === 10650 && ahead.rate > 1 && ahead.rate <= 1.18,
+    'clock ahead correction jumps or rate unbounded: ' + JSON.stringify(ahead));
+  const behind = lyricClock(10000, 1000, 1, 10390, 1650, true, true);
+  check(behind.pos === 10650 && behind.rate < 1 && behind.rate >= .82,
+    'clock behind correction jumps or rate unbounded');
+  check(lyricClock(10000, 1000, 1, 20000, 1650, true, true).pos === 20000,
+    'seek does not snap');
+  check(lyricClock(10000, 1000, 1, 5000, 1650, false, true).pos === 5000,
+    'paused does not snap');
+  check(lyricClock(10000, 1000, 1, 5000, 1650, true, false).pos === 5000,
+    'track change does not snap');
+}
+check(Buffer.byteLength(web, 'utf8') < 576000, 'webui over 576000 budget');
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-console.log('beta199_popup_morph_smoke OK Beta25 (webui ' + Buffer.byteLength(web, 'utf8') + '/572000)');
+console.log('beta199_popup_morph_smoke OK Beta26 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');
