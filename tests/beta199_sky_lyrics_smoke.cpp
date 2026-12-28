@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 int main(){
  using namespace lm_lyrics_sky;
  // Sky Horizon stepped, varied, crosshair clear, monotonic terraces
@@ -14,6 +15,39 @@ int main(){
  assert(varied);
  assert(lm_lyrics_placement::layout(9)==lm_lyrics_placement::Layout::SkyHorizon);
  assert(lm_lyrics_scale::placement(9)==9&&lm_lyrics_motion::supportedLayout(9));
+ // Beta17 Line (mode 10): one full row, sequential, common scale,
+ // above crosshair, no overlap; long line wraps to two rows.
+ assert(lm_lyrics_placement::layout(10)==lm_lyrics_placement::Layout::Line);
+ assert(lm_lyrics_placement::layout(99)==lm_lyrics_placement::Layout::Line);
+ assert(lm_lyrics_scale::placement(10)==10&&lm_lyrics_motion::supportedLayout(10));
+ {
+   std::vector<float> widths{.18f,.12f,.22f,.10f,.16f};
+   auto line=lm_lyrics_layout::pack(10,widths,.04f,true);
+   assert(line.size()==5);
+   for(size_t i=0;i<line.size();++i){
+     assert(line[i].y>.10f); // crosshair clear
+     assert(line[i].scale==line[0].scale); // common scale
+     if(i)assert(line[i].x>line[i-1].x); // sequential order
+     if(i){float need=.5f*(widths[i-1]+widths[i])*line[i].scale;
+       assert(line[i].x-line[i-1].x>=need-.001f);} // no overlap
+   }
+   assert(std::abs(line.front().x+line.back().x)<.05f); // centred row
+   // Latin + romanization widths: same geometry contract.
+   auto roma=lm_lyrics_layout::pack(10,{.30f,.08f,.26f},.04f,false);
+   assert(roma[0].y==roma[1].y&&roma[1].y==roma[2].y);
+   // Very long line wraps to exactly two rows, still ordered.
+   std::vector<float> wide(12,.30f);
+   auto wrapped=lm_lyrics_layout::pack(10,wide,.04f,true);
+   int rows=0;float seenY[2]={-9,-9};
+   for(auto&sl:wrapped){bool known=false;
+     for(float y:seenY)if(std::abs(sl.y-y)<.001f)known=true;
+     if(!known&&rows<2)seenY[rows++]=sl.y;
+     assert(sl.y>.05f);}
+   assert(rows==2);
+   // Single word centred.
+   auto one=lm_lyrics_layout::pack(10,{.2f},.04f,true);
+   assert(std::abs(one[0].x)<.001f&&one[0].y>.10f);
+ }
  auto packed=lm_lyrics_layout::pack(9,{.2f,.3f,.15f,.25f,.2f,.3f,.15f,.25f},.04f,true);
  assert(packed.size()==8);for(auto&s:packed){assert(s.y>.05f);assert(s.scale>0.f);}
  // per-letter karaoke fill monotonic in progress and letter position

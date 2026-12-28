@@ -266,7 +266,7 @@ assert.strictEqual(JSON.stringify(ctx.spSig()), JSON.stringify([undefined, undef
 // Cosmetic sig segment: no whole specialEnv, no studioQuery (typing filters in place).
 const renderLine = pick('function render(force)');
 assert(!renderLine.includes('state.specialEnv||null'), 'whole specialEnv must leave the render sig');
-assert(renderLine.includes("page==='cosmetic'?[studioCategory,studioStatus,studioSelected,state.settings,spSel,spPreview,spSig()]"),
+assert(renderLine.includes("page==='cosmetic'?[studioCategory,studioStatus,studioSelected,stableSettings(),spSel,spPreview,spSig()]"),
   'cosmetic sig uses spSig() and excludes studioQuery');
 assert(renderLine.includes('spLiveUpdate();'), 'poll updates banner/diag in place');
 assert(renderLine.includes("if(!force&&(page==='settings'||page==='cosmetic')&&(settingsDragging||main.querySelector('input:active')))return;"),

@@ -16,9 +16,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9016 Beta (Beta16, in development)
+## 1.9.9017 Beta (Beta17, in development)
 
-- **Beta16 "Settings Capsule":** complete 3D Lyrics categories in the
+- **Beta17 "Line Lyrics":** left 3D category capsule overlap fixed,
+  Pengaturan capsule visible, Settings header/search glass,
+  Settings self-reload fixed with a stable render signature, and
+  new Line placement (one full lyric row) in player, Settings and
+  Classic. See [docs/1.9.9-BETA17.md](docs/1.9.9-BETA17.md).
+- **Beta16 "Settings Capsule" (1.9.9016 Beta):** complete 3D Lyrics categories in the
   Music Player with a separate Pengaturan capsule, animated
   Lyrics/Up next/3D Lyrics transitions, and Settings redesigned
   with left capsule main categories, right scrolling column and

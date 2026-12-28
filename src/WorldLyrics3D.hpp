@@ -4188,7 +4188,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             heights.push_back(std::max(1.f,high-low)*pxScale*shrink/visibleDistance);
             centers.push_back((low+high)*.5f);
         }
-        const int pageSize=advancedMode==4?5:8;
+        const int pageSize=advancedMode==4?5:advancedMode==10?std::max(1,int(widths.size())):8; // Line: whole line one page
         std::vector<lm_lyrics_layout::Slot> slots;
         for(size_t first=0;first<widths.size();first+=size_t(pageSize)){
             const size_t last=std::min(widths.size(),first+size_t(pageSize));
@@ -4264,7 +4264,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 advancedPositions.push_back(point);
             }
             // Refit measured glyph bounds after projecting the actual world arc.
-            if(lyricAntiOverlap.load())for(size_t i=0;i<slots.size();++i)for(size_t j=(i/size_t(pageSize))*size_t(pageSize);j<i;++j){
+            if(lyricAntiOverlap.load()&&advancedMode!=10)for(size_t i=0;i<slots.size();++i)for(size_t j=(i/size_t(pageSize))*size_t(pageSize);j<i;++j){
                 auto& a=slots[i];auto& b=slots[j];
                 if(playerArc&&(cameraLocal(basis,advancedPositions[i]-cam).z<.55f||cameraLocal(basis,advancedPositions[j]-cam).z<.55f))continue;
                 const float dx=std::abs(a.x-b.x),dy=std::abs(a.y-b.y);
@@ -4274,7 +4274,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 a.scale*=factor;b.scale*=factor;
                 if(playerArc){a.scale=std::max(.20f,a.scale);b.scale=std::max(.20f,b.scale);}
             }
-            if(advancedMode==4)for(size_t first=0;first<slots.size();first+=size_t(pageSize)){
+            if(advancedMode==4||advancedMode==10)for(size_t first=0;first<slots.size();first+=size_t(pageSize)){
                 const size_t last=std::min(slots.size(),first+size_t(pageSize));float common=1.f;
                 for(size_t i=first;i<last;++i)common=std::min(common,slots[i].scale);
                 for(size_t i=first;i<last;++i)slots[i].scale=common;
@@ -4667,12 +4667,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             float sx=slot.x,sy=slot.y,sz=slot.z,packedScale=slot.scale;
             if(frontView){
                 sx=panel.motionFront.x;sy=panel.motionFront.y;sz=0.f;packedScale=panel.motionFront.scale;
-            }else if(flightStyle==2){
+            }else if(flightStyle==2&&panel.layoutMode!=10){
                 sz+=panel.partIndex%2?.09f:-.09f;
-            }else if(flightStyle==3){
+            }else if(flightStyle==3&&panel.layoutMode!=10){
                 sz+=.08f*std::sin(float(panel.partIndex)*1.7f);
             }
-            if(!panel.reading&&panel.experienceStage==0&&panel.layoutMode!=4&&panel.layoutMode!=5)
+            if(!panel.reading&&panel.experienceStage==0&&panel.layoutMode!=4&&panel.layoutMode!=5&&panel.layoutMode!=10)
                 sz=lm_flight::spatialDepth(panel.partIndex,viewSide,depthIntensity,sz);
             Vec3 local=lm_flight::composedLocal(flightCenter,sx,sy,sz,flightFit,variation);
             if(panel.experienceStage==2){
@@ -5497,7 +5497,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const Vec3 drawFacing=cinematicLyrics?cineForward*(-1.f):panel.facing;
         Vec3 right=panelRight*std::cos(tilt)+basisUp*std::sin(tilt);
         Vec3 up=basisUp*std::cos(tilt)-panelRight*std::sin(tilt);
-        if(panel.layoutMode==9){ // Sky Horizon yaw-only billboard
+        if(panel.layoutMode==9||panel.layoutMode==10){ // Sky/Line yaw-only billboard
             Vec3 flat{right.x,0.f,right.z};const float n=std::sqrt(magnitude2(flat));
             if(n>.001f){right=flat*(1.f/n);up=Vec3{0,1,0};}
         }
@@ -5514,7 +5514,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
-        if(expandOrdinary&&!panel.playerSpatial&&panel.layoutPage>=0&&size_t(panel.layoutPage)<scalePages[0].size()){
+        if(expandOrdinary&&panel.layoutMode!=10&&!panel.playerSpatial&&panel.layoutPage>=0&&size_t(panel.layoutPage)<scalePages[0].size()){
             const auto& page=scalePages[leaving?1:0][size_t(panel.layoutPage)];
             if(page.count>1){
                 const Vec3 relative=panel.visualAnchor-page.sum*(1.f/float(page.count));

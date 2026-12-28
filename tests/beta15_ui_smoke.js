@@ -72,7 +72,8 @@ for (const token of [
   "'Offline. Downloaded and local music still works.'",
   "'Offline — downloaded and local music only.'",
   "' · Offline — check connection'",
-  'state.info,state.streamStatus,state.streamRetries,navigator.onLine',
+  "(page==='settings'||page==='cosmetic')?'':state.info", // Beta17 stable sig
+  'navigator.onLine,state.savedCollections',
 ]) assert(html.includes(token), 'error-state token missing: ' + token);
 
 // --- Stream status/retry toast + diagnostics fields (consumed only if present)

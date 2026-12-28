@@ -2135,8 +2135,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricEndingStyle","Ending style",13,0,3,false},
     {"lyricTransitionMs","Transition duration (ms)",13,250,1200,false},
     {"lyricPreview","Preview (8 seconds, idle)",13,0,1,true},
-    {"lyricLayoutMode","Layout",12,0,9,false},
-    {"lyricPlacementStyle","Layout",12,1,9,false},
+    {"lyricLayoutMode","Layout",12,0,10,false},
+    {"lyricPlacementStyle","Layout",12,1,10,false},
     {"lyricSkyDarkness","Lyric background darkness (%)",12,0,40,false},
     {"lyricHoppingNote","Hopping note",12,0,1,true},
     {"lyricScaleMode","Scaling mode",1,0,1,false},
@@ -6670,7 +6670,7 @@ private:
             lm_world3d::lyricEnvironment=v=="true"||v=="1";
             lm_immersive::request(immersiveSound_||lm_world3d::lyricEnvironment.load());
         } else if(k=="lyricLayoutMode") {
-            try{lm_world3d::lyricLayoutMode=std::clamp(std::stoi(std::string(v)),0,9);}catch(...){}
+            try{lm_world3d::lyricLayoutMode=std::clamp(std::stoi(std::string(v)),0,10);}catch(...){}
         } else if(k=="lyricTrackingMode") {
             try{lm_world3d::lyricTrackingMode=std::clamp(std::stoi(std::string(v)),0,4);}catch(...){}
         } else if(k=="lyricSpacing") {
@@ -8854,7 +8854,7 @@ private:
                         else if(settingKey=="hudCapsuleOverflow")displayValue=std::array<const char*,3>{"Smart Split","Smooth Scroll","Auto"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="hudKaraokeStyle")displayValue=std::array<const char*,4>{"Instant","Smooth Fade","Progressive","Capsule Highlight"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="lyricScaleMode"||settingKey=="lyricDistanceMode")displayValue=value==1?"Per Camera":"Universal";
-                        else if(settingKey=="lyricPlacementStyle"||settingKey=="lyricLayoutMode")displayValue=std::array<const char*,10>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow","Sky Horizon"}[size_t(std::clamp(value,0,9))];
+                        else if(settingKey=="lyricPlacementStyle"||settingKey=="lyricLayoutMode")displayValue=std::array<const char*,11>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow","Sky Horizon","Line"}[size_t(std::clamp(value,0,10))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
                         else if(settingKey=="lyricsPreset")displayValue=std::array<const char*,6>{"Default","Dreamy","Orbit","Minimal","Dynamic","Custom"}[size_t(std::clamp(value,0,5))];
                         else if(settingKey=="lyricFxColorMode")displayValue=std::array<const char*,7>{"Palette","Solid","Gradient","Rainbow","Album","Custom","Aurora"}[size_t(std::clamp(value,0,6))];

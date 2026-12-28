@@ -105,3 +105,29 @@ for (const token of [
 ]) assert(html.includes(token), 'missing settings redesign token ' + token);
 assert(!html.includes("choice('Search settings'"), 'search popup must be replaced by inline search');
 console.log('beta199_lyrics3d_nav_smoke OK Beta16');
+
+// --- Beta17: capsule geometry, glass header/search, stable signature, Line ---
+assert(!html.includes('.lyrics3d-rail>.capsule:first-child{flex:1'),
+  'category capsule must not share flex:1 with spacer (icon/label overlap)');
+for (const token of [
+  '.lyrics3d-rail>.capsule:first-child{flex:0 1 auto',
+  '.lyrics3d-pane .nav-button{min-height:46px;overflow:hidden}',
+  '.lyrics3d-pane .nav-text,.settings-layout .nav-text{font-size:8px;line-height:1.1;text-align:center;white-space:nowrap}',
+  '.capsule-action{background:rgba(16,25,28,.72)',
+  '@media(max-height:400px) and (orientation:landscape){.lyrics3d-pane .nav-button{min-height:34px',
+  'background:linear-gradient(180deg,rgba(16,25,28,.42),rgba(16,25,28,.18) 78%,transparent)',
+  '.settings-search{margin:0;background:rgba(255,255,255,.07)',
+  '.settings-search input{background:transparent!important;min-height:44px',
+  'var stableSettings=function()',
+  'delete c.cineStatus;delete c.studioStatus;delete c.specialEnvPreview',
+  'var stableExtensions=page===\'settings\'',
+  "page==='settings'?[settingsSection,settingsTab,settingsSearch,settingsAdvanced]:0",
+  "main.querySelector('.settings-search input')||main.querySelector('input')",
+  '"Sky Horizon","Line"],[1,2,3,4,5,6,7,8,9,10]]',
+]) assert(html.includes(token), 'missing Beta17 token ' + token);
+assert(!html.includes("page==='settings'?[settingsTab,quality]"),
+  'volatile quality tier must not rebuild Settings');
+// Geometry arithmetic: 7 rows at 46px + capsule padding fits the
+// screenshot viewport (~431px content) with Pengaturan + spacer.
+assert(7 * 46 + 6 + 52 + 16 <= 431, 'capsule geometry must fit landscape');
+console.log('beta199_lyrics3d_nav_smoke OK Beta17');

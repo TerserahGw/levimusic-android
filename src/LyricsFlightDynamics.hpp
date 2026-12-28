@@ -115,6 +115,17 @@ struct FrontSlot{float x=0,y=0,scale=1;};
 inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights,int mode=0,uint64_t seed=0,int spacing=50){
     std::vector<FrontSlot> result(widths.size());
     const int n=int(widths.size()),rows=std::max(1,(n+1)/2);
+    if(mode==10){ // Line front view: same single measured row.
+        const float gap=.025f+.00075f*float(std::clamp(spacing,0,100));
+        float total=gap*float(std::max(0,n-1));
+        for(float w:widths)total+=std::max(.001f,w);
+        const float scale=std::min(1.f,.94f/std::max(.01f,total));
+        float x=-total*scale*.5f;
+        for(int i=0;i<n;++i){auto& s=result[size_t(i)];
+            const float w=std::max(.001f,widths[size_t(i)]);
+            s.x=x+w*scale*.5f;s.y=.18f;s.scale=scale;x+=(w+gap)*scale;}
+        return result;
+    }
     for(int i=0;i<n;++i){
         auto& s=result[size_t(i)];
         // Keep a central avatar corridor but give each style its own

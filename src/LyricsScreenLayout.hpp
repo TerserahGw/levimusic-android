@@ -15,6 +15,29 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
  auto h=[&](int i){return heights.size()==widths.size()?std::max(.035f,heights[size_t(i)]):.12f;};
  auto w=[&](int i){return std::max(.045f,widths[size_t(i)]);};
  constexpr float pi=3.14159265359f;
+ if(mode==10){ // Line: one full row, sequential measured widths, common scale.
+  // Scale down first; wrap to two balanced rows only when a single row
+  // would shrink below readability. y stays above the crosshair band.
+  float total=gap*float(n-1);for(int i=0;i<n;++i)total+=w(i);
+  const float fit=std::min(1.f,.94f/std::max(.01f,total));
+  const int rows=(fit<.55f&&n>3)?2:1;
+  const int first=rows==1?n:(n+1)/2;
+  for(int r=0;r<rows;++r){
+   const int begin=r?first:0,end=r?n:first;
+   float rowTotal=gap*float(std::max(0,end-begin-1));
+   float maxH=.035f;
+   for(int i=begin;i<end;++i){rowTotal+=w(i);maxH=std::max(maxH,h(i));}
+   const float scale=std::min({1.f,.94f/std::max(.01f,rowTotal),
+       .30f/(motionHeadroom*maxH)});
+   float x=-rowTotal*scale*.5f;
+   const float y=rows==1?.18f:(r?.07f:.25f);
+   for(int i=begin;i<end;++i){
+    Slot& s=out[size_t(i)];s.x=x+w(i)*scale*.5f;s.y=y;s.z=0;
+    s.scale=scale;x+=(w(i)+gap)*scale;
+   }
+  }
+  return out;
+ }
  for(int i=0;i<n;++i){
   Slot s;const float f=n==1?0.f:2.f*float(i)/float(n-1)-1.f;
   if(n<=8){
