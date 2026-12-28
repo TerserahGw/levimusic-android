@@ -109,20 +109,26 @@ inline float lineThirdShift(float baseY,float minSlotY,float maxSlotY){
 }
 // Draw-time expansion for the per-camera/global scale factor: anchors
 // spread around the composition centre by the same factor the glyphs
-// grow, capped so the measured bounds (headroom extents included)
-// stay inside the safe area. A full-width line therefore grows only
-// until it fills the safe width instead of overlapping; a short line
-// gets the full user factor. Bounds are angular, at factor 1.
-inline float lineExpansion(float centerX,float minX,float maxX,float centerY,float minY,float maxY,float factor){
- float k=std::clamp(factor,.05f,4.f);
- auto cap=[&](float center,float bound,float safe){
-  const float extent=bound-center;
-  if(extent>.0001f)k=std::min(k,(safe-center)/extent);
-  else if(extent<-.0001f)k=std::min(k,(-safe-center)/extent);
- };
- cap(centerX,maxX,safeX);cap(centerX,minX,safeX);
- cap(centerY,maxY,.34f);cap(centerY,minY,.34f);
- return std::clamp(k,.10f,4.f);
+// grow, capped by the measured composition size (headroom extents
+// included), never by where the centre currently sits on screen.
+// Beta20: capping against the centre's distance to the safe edge made
+// a composition near the screen edge (World tracking, or the lagging
+// centre after a fast player/camera move) shrink drastically and stay
+// small/far-looking after stopping. Size-based capping keeps the user
+// factor whenever the composition itself fits the safe width/height,
+// wherever it is; a full-width composition still grows only until it
+// fills the safe area instead of overlapping. Bounds are angular, at
+// factor 1, floored at nominal size so a full composition never
+// shrinks below 1x. Shared by Line and every ordinary placement.
+inline float compositionExpansion(float minX,float maxX,float minY,float maxY,float factor){
+ float k=std::clamp(factor,.05f,6.f);
+ const float width=maxX-minX,height=maxY-minY;
+ if(width>.0001f)k=std::min(k,2.f*safeX/width);
+ if(height>.0001f)k=std::min(k,.68f/height);
+ return std::clamp(std::max(k,std::min(factor,1.f)),.10f,6.f);
+}
+inline float lineExpansion(float,float minX,float maxX,float,float minY,float maxY,float factor){
+ return compositionExpansion(minX,maxX,minY,maxY,factor);
 }
 // Distinct angular templates. Fit glyphs to the topology, never flatten the
 // topology to a common grid. Real pages contain at most eight primary words.

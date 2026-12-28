@@ -32,7 +32,11 @@ assert(light.includes('border-radius:49% 51% 50% 50%'));assert(light.includes('.
 // A chosen control must never tile a raster lens via the old shorthand background reset.
 const active=html.match(/\.lm-root\[data-glass="light"\] :is\(\.pill,\.circle,\.primary,\.accent,\.lm-button,\.secondary\)\.chosen\{([^}]+)\}/)[1];
 for(const fixed of ['background-size:100% 100%,100% 100%!important','background-repeat:no-repeat!important','background-position:center!important'])assert(active.includes(fixed));
-assert(html.includes('.capsule .highlight{background:none!important;box-shadow:none!important;border:0;opacity:0!important}'));
+// Beta20: Light Glass capsule highlight must stay visible (the old
+// opacity:0!important rule hid it, incl. the Settings capsule slide).
+assert(html.includes('.lm-root[data-glass="light"] .capsule .highlight{background:var(--lm-accent);box-shadow:inset 0 1px #ffffff33;border:0;opacity:.42}'));
+assert(!html.includes('.capsule .highlight{background:none!important'));
+assert(html.includes('.lm-root[data-glass="light"] .capsule .nav-button.selected{color:#fff;text-shadow:none}'));
 assert(html.includes('.lm-root[data-glass="light"]{background:transparent;--glass-backdrop-opacity:0}'));
 assert(html.includes('.lm-root[data-glass="light"] .ambient{backdrop-filter:blur(var(--glass-blur));-webkit-backdrop-filter:blur(var(--glass-blur));opacity:var(--glass-backdrop-opacity,0)'));
 assert(html.includes("['modernRefraction','modernInteraction','modernBackgroundTransparency'].includes(k)&&Number(cfg.modernStyle)!==2"));

@@ -16,9 +16,15 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9019 Beta (Beta19, in development)
+## 1.9.9020 Beta (Beta20, in development)
 
-- **Beta19 "Motion Line":** Settings capsule highlight slides
+- **Beta20 "Steady Scale":** selected sub-category labels readable,
+  Light Glass capsule highlight visible, Line steady at screen edge
+  and after fast movement, large 3D size without overlap in every
+  placement, size to 600% and distance to 12 blocks, Settings menu
+  optimization with no quality loss.
+  See [docs/1.9.9-BETA20.md](docs/1.9.9-BETA20.md).
+- **Beta19 "Motion Line" (1.9.9019 Beta):** Settings capsule highlight slides
   between categories, Line placement is truly one lyric line
   with no overlap, repeated language switching applies
   immediately every time, plus UI animation polish and

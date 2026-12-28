@@ -86,7 +86,7 @@ inline float blendTarget(float speed,int sensitivity,int mode,bool latched){
     return std::clamp(.48f+.52f*(speed-sprint)/std::max(1.f,flight-sprint),.48f,1.f);
 }
 inline float blendStep(float current,float target,float dt){
-    const float tau=target>current?150.f:480.f;
+    const float tau=target>current?150.f:200.f; // Beta20: fast release after stopping
     float next=current+(target-current)*(1.f-std::exp(-std::clamp(dt,0.f,200.f)/tau));
     return target==0.f&&next<.003f?0.f:std::clamp(next,0.f,1.f);
 }

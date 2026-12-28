@@ -2107,14 +2107,14 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudShowProgress","HUD progress bar",3,0,1,true},
     {"hudLyricPosition","HUD lyric: Up L / Up R / Lower L / Lower R",15,0,3,false},
     {"animation","Smooth animation",3,0,1,true},
-    {"lyricDistance","First-person distance (0.1 block)",12,12,60,false},
+    {"lyricDistance","First-person distance (0.1 block)",12,12,120,false},
     {"lyricHeight","First-person height (0.1 block)",12,0,30,false},
     {"lyricVerticalRange","First-person vertical range (0.1 block)",12,0,15,false},
     {"lyricGlobalScale","3D Lyrics Size (%)",12,50,200,false},
     {"lyricFontSize","Text size (%)",1,60,200,false},
     {"lyricScatterFov","First-person scatter FOV (degrees)",12,0,140,false},
     {"firstPlacement","Legacy layout: grid / fan / stagger",1,0,2,false},
-    {"otherDistance","Third-person distance (0.1 block)",12,18,80,false},
+    {"otherDistance","Third-person distance (0.1 block)",12,12,120,false},
     {"otherHeight","Third-person height (0.1 block)",12,0,40,false},
     {"otherVerticalRange","Third-person vertical range (0.1 block)",12,0,15,false},
     {"otherFontSize","Text size (%)",2,60,200,false},
@@ -2141,15 +2141,15 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricSkyDarkness","Lyric background darkness (%)",12,0,40,false},
     {"lyricHoppingNote","Hopping note",12,0,1,true},
     {"lyricScaleMode","Scaling mode",1,0,1,false},
-    {"lyricScaleAll","3D Lyrics Size (%)",1,25,400,false},
-    {"lyricScaleFirst","First Person Size (%)",1,25,400,false},
-    {"lyricScaleBack","Third Person Back Size (%)",1,25,400,false},
-    {"lyricScaleFront","Third Person Front Size (%)",1,25,400,false},
+    {"lyricScaleAll","3D Lyrics Size (%)",1,25,600,false},
+    {"lyricScaleFirst","First Person Size (%)",1,25,600,false},
+    {"lyricScaleBack","Third Person Back Size (%)",1,25,600,false},
+    {"lyricScaleFront","Third Person Front Size (%)",1,25,600,false},
     {"lyricDistanceMode","Distance mode",1,0,1,false},
-    {"lyricDistanceAll","3D Lyrics Distance (0.1 block)",1,12,80,false},
-    {"lyricDistanceFirst","First Person Distance (0.1 block)",1,12,80,false},
-    {"lyricDistanceBack","Third Person Back Distance (0.1 block)",1,12,80,false},
-    {"lyricDistanceFront","Third Person Front Distance (0.1 block)",1,12,80,false},
+    {"lyricDistanceAll","3D Lyrics Distance (0.1 block)",1,12,120,false},
+    {"lyricDistanceFirst","First Person Distance (0.1 block)",1,12,120,false},
+    {"lyricDistanceBack","Third Person Back Distance (0.1 block)",1,12,120,false},
+    {"lyricDistanceFront","Third Person Front Distance (0.1 block)",1,12,120,false},
     {"lyricAroundPlayer","Third person: surrounding world layout",12,0,1,true},
     {"lyricTypography","Typography",10,0,3,false},
     {"lyricOutlineStrength","Shadow / outline intensity (%)",10,0,100,false},
@@ -4524,11 +4524,11 @@ public:
             .config("worldLyrics3D","3D Floating Lyrics (client-only)",pl::modmenu::ConfigType::Toggle,remembered("worldLyrics3D","true"))
             .config("worldFont","3D Font (0 Minecraft Style / 1 Smooth)",pl::modmenu::ConfigType::SliderInt,remembered("worldFont","0"),"0","1")
             .config("lyricPalette","3D Colors (0 Auto / 1 Pearl / 2 Pastel / 3 Rainbow / 4 Neon / 5 Aurora / 6 Sunset / 7 Ocean / 8 Sakura / 9 Gold)",pl::modmenu::ConfigType::SliderInt,remembered("lyricPalette","0"),"0","9")
-            .config("lyricDistance","First Person Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricDistance","22"),"12","60")
+            .config("lyricDistance","First Person Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricDistance","22"),"12","120")
             .config("lyricHeight","First Person Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricHeight","0"),"0","30")
             .config("lyricVerticalRange","First Person Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("lyricVerticalRange","2"),"0","15")
             .config("lyricScatterFov","First Person Scatter FOV (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("lyricScatterFov","60"),"0","140")
-            .config("otherDistance","Other Cameras Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherDistance","18"),"18","80")
+            .config("otherDistance","Other Cameras Distance (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherDistance","18"),"12","120")
             .config("otherHeight","Other Cameras Height (0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherHeight","0"),"0","40")
             .config("otherVerticalRange","Other Cameras Vertical Scatter (+/- 0.1 blocks)",pl::modmenu::ConfigType::SliderInt,remembered("otherVerticalRange","4"),"0","15")
             .config("otherArcSpread","Other Cameras Line Arc (degrees)",pl::modmenu::ConfigType::SliderInt,remembered("otherArcSpread","360"),"60","360")
@@ -6714,7 +6714,7 @@ private:
         } else if(k=="lyricPalette") {
             try{lm_world3d::lyricPalette=std::clamp(std::stoi(std::string(v)),0,9);}catch(...){}
         } else if(k=="lyricDistance") {
-            try{lm_world3d::lyricDistanceTenths=std::clamp(std::stoi(std::string(v)),12,60);
+            try{lm_world3d::lyricDistanceTenths=std::clamp(std::stoi(std::string(v)),12,120);
                 if(!restoringSettings_){lm_world3d::lyricDistanceFirst=lm_world3d::lyricDistanceTenths.load();
                     if(lm_world3d::lyricDistanceMode.load()==0)lm_world3d::lyricDistanceAll=lm_world3d::lyricDistanceTenths.load();
                     persistSetting("lyricDistanceFirst",std::to_string(lm_world3d::lyricDistanceFirst.load()));
@@ -6766,7 +6766,7 @@ private:
         } else if(k=="firstPlacement") {
             try{lm_world3d::firstPlacement=std::clamp(std::stoi(std::string(v)),0,2);}catch(...){}
         } else if(k=="otherDistance") {
-            try{lm_world3d::otherDistanceTenths=std::clamp(std::stoi(std::string(v)),18,80);
+            try{lm_world3d::otherDistanceTenths=std::clamp(std::stoi(std::string(v)),12,120);
                 if(!restoringSettings_){lm_world3d::lyricDistanceBack=lm_world3d::otherDistanceTenths.load();
                     lm_world3d::lyricDistanceFront=lm_world3d::otherDistanceTenths.load();
                     if(lm_world3d::lyricDistanceMode.load()==0)lm_world3d::lyricDistanceAll=lm_world3d::otherDistanceTenths.load();

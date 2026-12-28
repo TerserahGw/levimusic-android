@@ -109,6 +109,35 @@ int main(){
      assert(std::abs(k-1.35f)<.001f);
      const float capped=lineExpansion(0,-.47f,.47f,.18f,.14f,.22f,1.35f);
      assert(capped>1.f&&capped<1.1f);
+     // Beta20: centre at/past the screen edge (World tracking, lagging
+     // centre after a fast move) must not shrink the composition: the
+     // cap is by measured size, not centre position.
+     const float edge=lineExpansion(.48f,.32f,.64f,.18f,.14f,.22f,1.35f);
+     assert(std::abs(edge-1.35f)<.001f);
+     const float edgeFar=lineExpansion(2.5f,2.34f,2.66f,-1.2f,-1.24f,-1.16f,1.50f);
+     assert(std::abs(edgeFar-1.50f)<.001f);
+     const float huge=compositionExpansion(-.16f,.16f,.14f,.22f,6.f);
+     assert(huge>2.9f&&huge<3.1f);
+   // Beta20: large size in every placement. Anchors spread by exactly
+   // the capped glyph factor, so no placement overlaps at factor 6
+   // (the old sqrt-capped spacing path overlapped beyond ~1.8).
+   for(int mode=0;mode<=10;++mode){
+     auto slots=pack(mode,widths,.04f,true,heights,12345,0.f,0.f);
+     float cx=0,cy=0,minX=1e6f,maxX=-1e6f,minY=1e6f,maxY=-1e6f;
+     const float head=mode==10?H:motionHeadroom;
+     for(size_t i=0;i<slots.size();++i){
+       cx+=slots[i].x;cy+=slots[i].y;
+       const float hw=.5f*widths[i]*slots[i].scale*head;
+       const float hh=.5f*heights[i]*slots[i].scale*head;
+       minX=std::min(minX,slots[i].x-hw);maxX=std::max(maxX,slots[i].x+hw);
+       minY=std::min(minY,slots[i].y-hh);maxY=std::max(maxY,slots[i].y+hh);
+     }
+     cx/=float(slots.size());cy/=float(slots.size());
+     const float k=compositionExpansion(minX,maxX,minY,maxY,6.f);
+     assert(k>.1f&&k<=6.f);
+     for(auto&sl:slots){sl.x=cx+(sl.x-cx)*k;sl.y=cy+(sl.y-cy)*k;}
+     noOverlap(slots,widths,heights,k);
+   }
    }
    // Long line: scale down first, then balanced two-row wrap only
    // when one row is too small. Split balances measured widths.

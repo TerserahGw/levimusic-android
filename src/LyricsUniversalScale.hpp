@@ -6,7 +6,7 @@
 namespace lm_lyrics_scale {
 inline constexpr std::array<const char*,5> keys{"lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront"};
 inline constexpr std::array<int,5> defaults{0,135,135,150,150};
-inline int bounded(int value){return std::clamp(value,25,400);}
+inline int bounded(int value){return std::clamp(value,25,600);}
 inline int placement(int value){return std::clamp(value,1,10);}
 inline int legacy(int global,int font){return bounded(std::clamp(global,50,200)*std::clamp(font,60,200)/100);}
 inline int selected(int mode,int all,int first,int back,int front,int view){
@@ -14,8 +14,6 @@ inline int selected(int mode,int all,int first,int back,int front,int view){
 }
 inline float multiplier(int percent){return bounded(percent)*.01f;}
 inline float ordinaryFactor(bool cameraActive,float factor){return cameraActive?1.f:factor;}
-// Expand following compositions moderately rather than fitting away a large font.
-inline float spacingGain(float factor){return std::clamp(std::sqrt(std::max(1.f,factor)),1.f,1.8f);}
 inline int parse(const std::string& text,int fallback){
     try{size_t n=0;int value=std::stoi(text,&n);return n==text.size()?value:fallback;}catch(...){return fallback;}
 }

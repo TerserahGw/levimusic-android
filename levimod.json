@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9019",
+  "version": "1.9.9020",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9019-Beta-arm64-v8a.levipack": "Beta19 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9020-Beta-arm64-v8a.levipack": "Beta20 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9019 Beta (Beta19) Motion Line: Settings capsule highlight slides between categories; Line placement is truly one lyric line with no overlap; repeated language switching applies immediately every time; UI animation polish and optimization with no quality loss at any tier. WebUI budget stays 560000; versionCode stays 10909. See docs/1.9.9-BETA19.md."
+  "changelog": "1.9.9020 Beta (Beta20) Steady Scale: selected sub-category labels readable and Light Glass capsule highlight visible; Line no longer shrinks at screen edge or after fast movement; large 3D lyric size spreads anchors in every placement with no overlap; size up to 600% and distance up to 12 blocks global/per camera; Settings menu optimization with no feature or quality loss. WebUI budget stays 560000; versionCode stays 10909. See docs/1.9.9-BETA20.md."
 }

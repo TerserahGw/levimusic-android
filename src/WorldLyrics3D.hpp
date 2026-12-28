@@ -4240,7 +4240,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(advancedMode){
             advancedPositions.reserve(slots.size());
             for(size_t i=0;i<slots.size();++i){
-                auto& s=slots[i];const float z=visibleDistance*(1.f+s.z);
+                auto& s=slots[i];const float z=std::clamp(configuredDistance,1.2f,12.f)*(1.f+s.z); // Beta20: anchor depth follows slider to 12 blocks
                  if(!thirdPerson&&(advancedMode==1||advancedMode==2||advancedMode==3||advancedMode==6||advancedMode==8)){
                      const float spread=std::clamp(float(chosenArc)/60.f,.70f,1.18f);
                      const float variation=.045f*std::sin(float(serial%97)*2.39996f);
@@ -4271,7 +4271,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }else if(thirdPerson){
                     const Vec3 torso=view.position+Vec3{0,bodyHeight,0};
                     auto center=cameraLocal(basis,torso-cam);
-                    const float depth=std::max(1.1f,center.z*.88f)*(1.f+s.z*.45f);
+                    const float depth=std::max(1.1f,center.z*.88f)*(1.f+s.z*.45f)+std::max(0.f,configuredDistance-4.f);
                     const float y=advancedMode==10
                         ?lm_lyrics_layout::lineThirdY(lineThirdBase,s.y)+lineThirdShift
                         :std::clamp(center.y/std::max(.55f,center.z)+s.y*.57f,-.42f,.16f);
@@ -4656,9 +4656,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     scene.flightForward=lm_flight::travelDirection(trajectory,liveBasis.forward,scene.flightForward,dt,std::max(stability,stabilizerStrength));
     const float nearDistance=float(lyricV4Near.load())*.1f;
     const float predictedSpeed=lm_lyrics_motion::length(trajectory);
-    const float desiredDistance=lyricV5Dynamic.load()?lm_flight::distance(predictedSpeed,lyricV5Time.load(),lyricV5Max.load(),nearDistance):lm_lyrics_motion::forwardDistance(speed,lyricV4TravelTime.load(),lyricV4Distance.load(),nearDistance);
+    float desiredDistance=lyricV5Dynamic.load()?lm_flight::distance(predictedSpeed,lyricV5Time.load(),lyricV5Max.load(),nearDistance):lm_lyrics_motion::forwardDistance(speed,lyricV4TravelTime.load(),lyricV4Distance.load(),nearDistance);
+    // Beta20: at rest the composition returns to the chosen distance,
+    // not the flight floor, so stopping never leaves it small/far.
+    if(predictedSpeed<2.f)desiredDistance=std::clamp(float(chosenDistance)*.1f,1.35f,12.f);
     if(reset||scene.forwardSpan<=0.f)scene.forwardSpan=desiredDistance;
-    else scene.forwardSpan+=(desiredDistance-scene.forwardSpan)*lm_lyrics_motion::response(dt,220.f);
+    else scene.forwardSpan+=(desiredDistance-scene.forwardSpan)*lm_lyrics_motion::response(dt,desiredDistance<scene.forwardSpan?120.f:220.f);
     const bool forwardEnabled=lyricV4Forward.load();
     const int flightStyle=std::clamp(lyricV4Style.load(),0,3);
     const bool guardFlight=cameraFlight&&lyricV5Guardian.load()&&adaptive>.012f;
@@ -4669,7 +4672,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const bool verticalPlacement=scene.verticalFlight&&std::abs(alignment)<.65f;
     // Effective stabilization is shared by position, depth, orientation and effects.
     const bool frontView=viewSide==2;
-    const float baseDistance=std::clamp(float(chosenDistance)*.1f,1.35f,3.8f);
+    const float baseDistance=std::clamp(float(chosenDistance)*.1f,1.35f,12.f);
     const float forwardDistance=forwardEnabled?scene.forwardSpan:baseDistance;
     const float avatarDepth=std::max(1.f,dot(visualPlayer-cam,rawBasis.forward));
     const float nearFlight=std::max(nearDistance,std::min(forwardDistance*.70f,speed*.30f+nearDistance));
@@ -5493,29 +5496,22 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         Vec3 sum{};unsigned count=0;
         // Line expansion state, computed once per page per frame and
         // reused by every panel draw (no per-panel layout search).
-        bool line=false,bounds=false;unsigned angularCount=0;
+        bool bounds=false;unsigned angularCount=0;
         float sumAx=0.f,sumAy=0.f,minX=1e6f,maxX=-1e6f,minY=1e6f,maxY=-1e6f,k=1.f;
     };
     std::array<ScalePage,64> scalePages[2]{};
     for(auto& lanePages:scalePages)for(auto& page:lanePages)page.k=ordinaryFactor;
-    const bool expandOrdinary=ordinaryScaling&&lyricAntiOverlap.load()&&ordinaryFactor>1.f&&
-        tracking!=lm_lyrics_placement::Tracking::World&&
-        !(tracking==lm_lyrics_placement::Tracking::Legacy&&!lyricTrailFollow.load());
     {
-        // Line expansion is not gated on anti-overlap/tracking: glyphs
-        // grow by the per-camera factor in every mode, so anchors must
-        // spread by the same (safe-area-capped) factor in every mode.
-        // Beta17 excluded Line here while baseScale still multiplied by
-        // ordinaryFactor (1.35 first person / 1.50 third by default),
-        // which is why settled words overlapped on device.
+        // Beta20: every placement shares the Line expansion contract.
+        // Glyphs grow by the per-camera factor in every mode, so anchors
+        // must spread by the same size-capped factor in every mode;
+        // the old ordinary path spread anchors by sqrt(factor) capped
+        // at 1.8 while glyphs grew by the full factor (up to 4x, now
+        // 6x), so large sizes overlapped in every non-Line placement.
         auto collect=[&](const auto& panels,int lane){for(const auto& p:panels){
-            const bool line=p.layoutMode==10;
-            if(p.playerSpatial||p.layoutPage<0||size_t(p.layoutPage)>=scalePages[lane].size())continue;
-            if(!line&&(!expandOrdinary||p.reading))continue;
+            if(!ordinaryScaling||p.playerSpatial||p.layoutPage<0||size_t(p.layoutPage)>=scalePages[lane].size())continue;
             auto& page=scalePages[lane][size_t(p.layoutPage)];
-            if(line)page.line=true;
             if(!p.reading){page.sum=page.sum+p.visualAnchor;++page.count;}
-            if(!line)continue;
             const Vec3 local=cameraLocal(rawBasis,p.visualAnchor-cam);
             if(local.z<=.35f)continue;
             float eff=p.motionScale*p.motionFit*p.continuityScale*p.screenFit;
@@ -5524,9 +5520,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 eff=(1.f+(p.apparentScale*factor-1.f)*p.flightWeight)*
                     p.motionFit*p.continuityScale*p.screenFit;
             }
-            const float hw=.5f*p.width*eff*lm_lyrics_layout::lineDrawHeadroom/local.z;
-            const float hh=.5f*std::max(p.motionHeight,18.f*p.pixelScale)*eff*
-                lm_lyrics_layout::lineDrawHeadroom/local.z;
+            const float headroom=p.layoutMode==10?lm_lyrics_layout::lineDrawHeadroom:lm_lyrics_layout::motionHeadroom;
+            const float hw=.5f*p.width*eff*headroom/local.z;
+            const float hh=.5f*std::max(p.motionHeight,18.f*p.pixelScale)*eff*headroom/local.z;
             const float ax=local.x/local.z,ay=local.y/local.z;
             page.minX=std::min(page.minX,ax-hw);page.maxX=std::max(page.maxX,ax+hw);
             page.minY=std::min(page.minY,ay-hh);page.maxY=std::max(page.maxY,ay+hh);
@@ -5535,11 +5531,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }};
         collect(scene.panels,0);collect(scene.previous,1);
         for(auto& lanePages:scalePages)for(auto& page:lanePages)
-            if(page.line&&page.bounds&&page.angularCount)
-                page.k=lm_lyrics_layout::lineExpansion(
-                    page.sumAx/float(page.angularCount),page.minX,page.maxX,
-                    page.sumAy/float(page.angularCount),page.minY,page.maxY,
-                    ordinaryFactor);
+            if(page.bounds&&page.angularCount)
+                page.k=lm_lyrics_layout::compositionExpansion(
+                    page.minX,page.maxX,page.minY,page.maxY,ordinaryFactor);
     }
     // Native tessellator color remains active across vertices: avoid redundant
     // calls for consecutive cells with identical color and coverage.
@@ -5551,10 +5545,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     auto draw=[&](Panel& panel,float alpha,float lift,bool leaving=false){
         alpha*=playbackOpacity;
         if(alpha<=0.f)return;
-        // Line glyphs grow by the same capped factor their anchors spread
-        // by (see collect above); every other layout keeps ordinaryFactor.
-        const float drawFactor=panel.layoutMode==10&&panel.layoutPage>=0&&
-            size_t(panel.layoutPage)<scalePages[0].size()
+        // Glyphs grow by the same capped factor their anchors spread
+        // by (see collect above), in every placement.
+        const float drawFactor=ordinaryScaling&&!panel.playerSpatial&&panel.layoutPage>=0&&
+            size_t(panel.layoutPage)<scalePages[0].size()&&
+            scalePages[leaving?1:0][size_t(panel.layoutPage)].bounds
             ?scalePages[leaving?1:0][size_t(panel.layoutPage)].k:ordinaryFactor;
         float baseScale=panel.pixelScale*float(panel.fontPercent)*.01f*panel.motionScale*panel.motionFit;
         const float panelFlight=!cinematicLyrics&&panel.motionSlotValid?panel.flightWeight:0.f;
@@ -5642,26 +5637,18 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         }
         const float layoutMotion=(panel.layoutMode?.72f:1.f)*motionDamping;
         Vec3 anchor=panel.visualAnchor+panel.right*(motion.lateral*layoutMotion);
-        if(panel.layoutMode==10&&!panel.playerSpatial&&panel.layoutPage>=0&&size_t(panel.layoutPage)<scalePages[0].size()){
+        if(ordinaryScaling&&!panel.playerSpatial&&panel.layoutPage>=0&&size_t(panel.layoutPage)<scalePages[0].size()){
             // Spread around the primary composition centre in the camera
             // plane by exactly the glyph factor: separation and glyph
             // size scale together, so gaps stay consistent at any
-            // per-camera/global scale, in flight and at rest.
+            // per-camera/global scale, in flight and at rest, in every
+            // placement (Beta20; previously Line only).
             const auto& page=scalePages[leaving?1:0][size_t(panel.layoutPage)];
-            if(page.count>0&&std::abs(drawFactor-1.f)>.0001f){
+            if(page.bounds&&page.count>0&&std::abs(drawFactor-1.f)>.0001f){
                 const Vec3 relative=panel.visualAnchor-page.sum*(1.f/float(page.count));
                 const Vec3 lateral=rawBasis.right*dot(relative,rawBasis.right)+rawBasis.up*dot(relative,rawBasis.up);
                 anchor=anchor+lateral*(drawFactor-1.f);
             }
-        }else if(expandOrdinary&&!panel.playerSpatial&&panel.layoutPage>=0&&size_t(panel.layoutPage)<scalePages[0].size()){
-            const auto& page=scalePages[leaving?1:0][size_t(panel.layoutPage)];
-            if(page.count>1){
-                const Vec3 relative=panel.visualAnchor-page.sum*(1.f/float(page.count));
-                const Vec3 lateral=rawBasis.right*dot(relative,rawBasis.right)+rawBasis.up*dot(relative,rawBasis.up);
-                const float depth=std::max(.8f,dot(panel.visualAnchor-cam,rawBasis.forward));
-                anchor=anchor+lm_lyrics_motion::limit(lateral*(lm_lyrics_scale::spacingGain(ordinaryFactor)-1.f),depth*.22f);
-            }
-            if(panel.reading)anchor=anchor-basisUp*(.10f*(ordinaryFactor-1.f));
         }
         if(cinematicLyrics){
             panel.cineDrawWeight=0.f;

@@ -119,7 +119,7 @@ for (const token of [
   '.settings-search{margin:0;background:rgba(255,255,255,.07)',
   '.settings-search input{background:transparent!important;min-height:44px',
   'var stableSettings=function()',
-  'delete c.cineStatus;delete c.studioStatus;delete c.specialEnvPreview',
+  'delete copy.cineStatus;delete copy.studioStatus;delete copy.specialEnvPreview',
   'var stableExtensions=page===\'settings\'',
   "page==='settings'?[settingsSection,settingsTab,settingsSearch,settingsAdvanced]:0",
   "main.querySelector('.settings-search input')||main.querySelector('input')",
@@ -135,8 +135,8 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta17');
 // --- Beta19: Motion Line metadata/docs guards (feature token guards
 // for the capsule highlight slide / one-line Line placement are added
 // once the webui work lands; budget guard stays 560000 at the top) ---
-assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '19',
-  'BETA_ITERATION must be 19');
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '20',
+  'BETA_ITERATION must be 20');
 {
   const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
   for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',
@@ -150,3 +150,27 @@ assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '19',
   assert(readme.includes('1.9.9018 Beta'), 'README missing Beta18 history');
 }
 console.log('beta199_lyrics3d_nav_smoke OK Beta19');
+
+// --- Beta20: Steady Scale metadata/docs + audit UI guards ---
+{
+  const doc20 = fs.readFileSync('docs/1.9.9-BETA20.md', 'utf8');
+  for (const token of ['Steady Scale', '1.9.9020 Beta', '560000', '10909',
+                       '600%', '12 blocks', 'Device checklist',
+                       'Aurelis-Lyra-1.9.9020-Beta-arm64-v8a'])
+    assert(doc20.includes(token), 'docs/1.9.9-BETA20.md missing ' + token);
+  const readme = fs.readFileSync('README.md', 'utf8');
+  assert(readme.includes('1.9.9020 Beta') && readme.includes('Steady Scale'),
+    'README missing Beta20 Steady Scale');
+  assert(readme.includes('1.9.9019 Beta'), 'README missing Beta19 history');
+  // Selected strip label readable + Light Glass highlight visible,
+  // and the chosen-pill rule must come after the Light chosen rule.
+  assert(html.includes('.category-strip .pill.chosen{color:#fff!important'));
+  assert(html.indexOf('.category-strip .pill.chosen') >
+         html.indexOf('[data-glass="light"] :is(.pill'),
+    'strip chosen rule must override Light chosen accent label');
+  assert(!html.includes('.capsule .highlight{background:none!important'));
+  // Extended ranges in both UIs.
+  assert(html.includes('"lyricScaleAll","3D Lyrics Size (%)",135,600,25'));
+  assert(html.includes('"lyricDistanceAll","3D Lyrics Distance (0.1 block)",28,120,12'));
+}
+console.log('beta199_lyrics3d_nav_smoke OK Beta20');

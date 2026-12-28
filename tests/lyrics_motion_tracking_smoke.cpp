@@ -17,6 +17,14 @@ int main(){
  for(int i=0;i<200;++i)final=finalProjection.update({.8f,.6f,20},.35f,16.f,0.f,false);
  assert(length(final-V{.8f,.6f,20})<.001f&&std::abs(finalProjection.scale-.35f)<.001f);
  final=finalProjection.update({-.5f,0,2},1.f,16.f,0.f,true);assert(final.x==-.5f&&final.z==2.f&&finalProjection.scale==1.f);
+ // Beta20: fast move then stop must recover scale/depth smoothly and
+ // never stick small/far: monotonic, no overshoot, settled < 1 s.
+ {FinalProjection<V> fast;fast.update({0,0,12},.10f,16.f,30.f,false);
+  float prev=fast.scale;int settled=-1;
+  for(int i=0;i<60;++i){auto v=fast.update({0,0,4},1.35f,16.f,0.f,false);
+   assert(fast.scale>=prev&&fast.scale<=1.35f);prev=fast.scale;
+   if(settled<0&&std::abs(fast.scale-1.35f)<.001f&&std::abs(v.z-4.f)<.05f)settled=i;}
+  assert(settled>=0&&settled<60);}
  MotionState<V> m; m.observe({},1000);
  for(int i=1;i<=20;++i)m.observe({0,0,float(i)*2.f},1000+50*i);
  assert(m.speed>38.f&&m.speed<41.f);
