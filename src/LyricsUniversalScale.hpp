@@ -6,7 +6,8 @@
 namespace lm_lyrics_scale {
 inline constexpr std::array<const char*,5> keys{"lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront"};
 inline constexpr std::array<int,5> defaults{0,135,135,150,150};
-inline int bounded(int value){return std::clamp(value,25,600);}
+inline constexpr int maximum=600;
+inline int bounded(int value){return std::clamp(value,25,maximum);}
 inline int placement(int value){return std::clamp(value,1,10);}
 inline int legacy(int global,int font){return bounded(std::clamp(global,50,200)*std::clamp(font,60,200)/100);}
 inline int selected(int mode,int all,int first,int back,int front,int view){

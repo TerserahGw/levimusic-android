@@ -5884,12 +5884,12 @@ private:
             for(const auto& [key,n]:parsed)setConfig(key,std::to_string(n));
             const auto scalePreset=remembered((slot+"_scale").c_str(),"");
             std::array<int,5> sizes{};bool valid=scalePreset.starts_with("1,");size_t at=2;
-            if(valid)for(size_t i=0;i<sizes.size();++i){const auto end=scalePreset.find(',',at);sizes[i]=lm_lyrics_scale::parse(scalePreset.substr(at,end==std::string::npos?end:end-at),-1);if(sizes[i]<(i?25:0)||sizes[i]>(i?400:1)){valid=false;break;}at=end==std::string::npos?scalePreset.size():end+1;}
+            if(valid)for(size_t i=0;i<sizes.size();++i){const auto end=scalePreset.find(',',at);sizes[i]=lm_lyrics_scale::parse(scalePreset.substr(at,end==std::string::npos?end:end-at),-1);if(sizes[i]<(i?25:0)||sizes[i]>(i?lm_lyrics_scale::maximum:1)){valid=false;break;}at=end==std::string::npos?scalePreset.size():end+1;}
             if(!valid||at!=scalePreset.size()){const int first=lm_lyrics_scale::legacy(lm_world3d::lyricGlobalScale.load(),lm_world3d::lyricFontPercent.load());const int third=lm_lyrics_scale::legacy(lm_world3d::lyricGlobalScale.load(),lm_world3d::otherFontPercent.load());sizes={first==third?0:1,first,first,third,third};}
             for(size_t i=0;i<sizes.size();++i)setConfig(lm_lyrics_scale::keys[i],std::to_string(sizes[i]));
             const auto distancePreset=remembered((slot+"_distance").c_str(),"");
             std::array<int,5> dists{};bool distValid=distancePreset.starts_with("1,");size_t dat=2;
-            if(distValid)for(size_t i=0;i<dists.size();++i){const auto end=distancePreset.find(',',dat);dists[i]=lm_lyrics_distance::parse(distancePreset.substr(dat,end==std::string::npos?end:end-dat),-1);if(dists[i]<(i?12:0)||dists[i]>(i?80:1)){distValid=false;break;}dat=end==std::string::npos?distancePreset.size():end+1;}
+            if(distValid)for(size_t i=0;i<dists.size();++i){const auto end=distancePreset.find(',',dat);dists[i]=lm_lyrics_distance::parse(distancePreset.substr(dat,end==std::string::npos?end:end-dat),-1);if(dists[i]<(i?12:0)||dists[i]>(i?lm_lyrics_distance::maximum:1)){distValid=false;break;}dat=end==std::string::npos?distancePreset.size():end+1;}
             if(!distValid||dat!=distancePreset.size()){const int first=lm_world3d::lyricDistanceTenths.load(),third=lm_world3d::otherDistanceTenths.load();dists={first==third?0:1,first,first,third,third};}
             for(size_t i=0;i<dists.size();++i)setConfig(lm_lyrics_distance::keys[i],std::to_string(dists[i]));
             paint();return;

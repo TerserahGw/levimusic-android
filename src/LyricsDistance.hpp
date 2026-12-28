@@ -11,7 +11,8 @@
 namespace lm_lyrics_distance {
 inline constexpr std::array<const char*,5> keys{"lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront"};
 inline constexpr std::array<int,5> defaults{0,28,28,28,28};
-inline int bounded(int value){return std::clamp(value,12,120);}
+inline constexpr int maximum=120;
+inline int bounded(int value){return std::clamp(value,12,maximum);}
 inline int parse(const std::string& text,int fallback){
     try{size_t n=0;int value=std::stoi(text,&n);return n==text.size()?value:fallback;}catch(...){return fallback;}
 }

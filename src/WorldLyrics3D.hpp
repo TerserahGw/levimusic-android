@@ -4225,12 +4225,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // (primary rows plus the reading row below them): row separation
         // is preserved and the composition shifts as one piece instead of
         // each word being compressed/clamped into the same band.
-        float lineThirdBase=0.f,lineThirdShift=0.f,lineDepth=visibleDistance;
+        float lineThirdBase=0.f,lineThirdShift=0.f,lineDepth=std::clamp(configuredDistance,1.2f,12.f); // Beta21: reading row shares primary depth
         if(advancedMode==10&&thirdPerson&&!slots.empty()){
             const float bodyHeight=.55f+float(chosenHeight)*.1f;
             const auto center=cameraLocal(basis,view.position+Vec3{0,bodyHeight,0}-cam);
             lineThirdBase=center.y/std::max(.55f,center.z);
-            lineDepth=std::max(1.1f,center.z*.88f);
+            lineDepth=std::max(1.1f,center.z*.88f)+std::max(0.f,configuredDistance-4.f); // Beta21: mirror primary third-person depth
             float minY=slots[0].y,maxY=slots[0].y;
             for(const auto& s:slots){minY=std::min(minY,s.y);maxY=std::max(maxY,s.y);}
             if(!reading.empty())minY-=.13f; // reserve the reading row
@@ -4249,7 +4249,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 // The default height is torso-level in world coordinates,
                 // not eye-level or a fraction of the camera pitch.
                 const float bodyHeight=.55f+float(chosenHeight)*.1f;
-                const float radius=std::clamp(float(chosenRadius)*.1f,.8f,4.f);
+                const float radius=std::clamp(float(chosenRadius)*.1f,.8f,4.f)+std::max(0.f,configuredDistance-4.f); // Beta21: ring follows distance past 4 blocks
                 Vec3 point;
                 if(playerArc){
                     const size_t first=i/size_t(pageSize)*size_t(pageSize);
@@ -4395,9 +4395,9 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             panel.spawnPlayer=view.position;
             panel.facing=advancedMode?basis.forward*(-1.f):normalized(cam-panel.anchor);
             panel.right=advancedMode?basis.right:normalized({panel.facing.z,0,-panel.facing.x});
-            panel.pixels=raster?(*meshes)[i].pixels:glyphs(parts[i]);
             panel.blocky=!raster||(*meshes)[i].blocky;
-            if(raster)panel.outline=(*meshes)[i].outline;
+            if(raster){panel.pixels=(*meshes)[i].pixels;panel.outline=(*meshes)[i].outline;}
+            else{auto mesh=bitmapMesh(parts[i]);panel.pixels=std::move(mesh.pixels);panel.outline=std::move(mesh.outline);} // Beta21: contour for non-raster primary
             cacheWordBounds(panel);
             if(panel.explicitWordMap){
                 std::array<float,4> left{1e9f,1e9f,1e9f,1e9f},right{-1e9f,-1e9f,-1e9f,-1e9f};
@@ -4465,7 +4465,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             for(size_t i=0;i<readings.size();++i){
                 const size_t parent=std::min(primaryCount-1,
                     i*primaryCount/std::max<size_t>(1,readings.size()));
-                const Panel basePanel=scene.panels[parent];
+                const Panel& basePanel=scene.panels[parent]; // Beta21: no panel copy
                 Panel panel;
                 panel.reading=true;panel.partIndex=basePanel.partIndex;panel.experienceStage=basePanel.experienceStage;panel.experienceStyle=basePanel.experienceStyle;
                 panel.playerSpatial=basePanel.playerSpatial;
@@ -4497,8 +4497,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                         ?cam+cameraWorld(basis,{readingSlots[i].x*lineDepth,
                             (lm_lyrics_layout::lineThirdY(lineThirdBase,readingY)+lineThirdShift)*lineDepth,
                             lineDepth})
-                        :cam+cameraWorld(basis,{readingSlots[i].x*visibleDistance,
-                            readingY*visibleDistance,visibleDistance});
+                        :cam+cameraWorld(basis,{readingSlots[i].x*lineDepth,
+                            readingY*lineDepth,lineDepth});
                 }else{
                     panel.pixelScale=.011f;panel.width=float(panel.letters)*6.f*panel.pixelScale*
                         float(panel.fontPercent)*.01f;
@@ -4507,7 +4507,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 panel.visualAnchor=panel.anchor;panel.spawnPlayer=view.position;
                 panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=basePanel.spawnUp;
                 panel.facing=basePanel.facing;panel.right=basePanel.right;
-                panel.pixels=glyphs(readings[i]);panel.blocky=true;panel.born=basePanel.born;cacheWordBounds(panel);
+                auto readingMesh=bitmapMesh(readings[i]);panel.pixels=std::move(readingMesh.pixels);panel.outline=std::move(readingMesh.outline);panel.blocky=true;panel.born=basePanel.born;cacheWordBounds(panel); // Beta21: romanization contour
                 panel.revealPosition=basePanel.revealPosition;
                 scene.panels.push_back(std::move(panel));
             }
@@ -5182,7 +5182,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const unsigned expressiveFx=expressive?(unsigned(lm_lyrics_fx::Glow)|((expressiveStyle==1||expressiveStyle==4)?unsigned(lm_lyrics_fx::Trail):0U)):0U;
     // Beta12 Ultra: layered glow + soft shadow + trail are part of the
     // Ultra look even when the individual FX toggles are off.
-    const unsigned ultraFx=ultraLyric?(unsigned(lm_lyrics_fx::Glow)|unsigned(lm_lyrics_fx::Halo)|unsigned(lm_lyrics_fx::UltraGlow)|unsigned(lm_lyrics_fx::Shadow)|unsigned(lm_lyrics_fx::Trail)|unsigned(lm_lyrics_fx::TrailEcho)):0U;
+    const int typography=lyricTypography.load();
+    // Beta21: Soft Shadow already draws its shifted contour shadow and
+    // Clean means no shadow, so Ultra must not add a second FX Shadow
+    // for typography 1/3. Glow/halo/trail stay for both.
+    const unsigned ultraShadow=(typography==1||typography==3)?0U:unsigned(lm_lyrics_fx::Shadow);
+    const unsigned ultraFx=ultraLyric?(unsigned(lm_lyrics_fx::Glow)|unsigned(lm_lyrics_fx::Halo)|unsigned(lm_lyrics_fx::UltraGlow)|ultraShadow|unsigned(lm_lyrics_fx::Trail)|unsigned(lm_lyrics_fx::TrailEcho)):0U;
     const unsigned wantedFx=ultraFx|expressiveFx|(lyricFxGlow.load()?unsigned(lm_lyrics_fx::Glow):0U)|(lyricFxSplit.load()?unsigned(lm_lyrics_fx::Split):0U)|(lyricFxTrail.load()?unsigned(lm_lyrics_fx::Trail):0U);
     const bool particles=ultraLyric||lyricFxParticles.load()||(expressive&&(expressiveStyle==2||expressiveStyle==3||expressiveStyle==5));
     const bool impactFx=lyricV2Echo.load()||lyricV2Glitch.load()||lyricV2Glow.load();
@@ -5194,7 +5199,6 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
     const size_t quadBudget=32000; // base geometry is never reduced to make room for optional effects
     size_t count=0;
     int currentPart=-1;
-    const int typography=lyricTypography.load();
     // Beta4: no flat lyric backplate (Beta2's per-panel plate read as
     // nested boxes) and no special outline boost. Readability against
     // special scenes comes from protectSpecial dimming/clearance in the
@@ -5509,9 +5513,13 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         // at 1.8 while glyphs grew by the full factor (up to 4x, now
         // 6x), so large sizes overlapped in every non-Line placement.
         auto collect=[&](const auto& panels,int lane){for(const auto& p:panels){
-            if(!ordinaryScaling||p.playerSpatial||p.layoutPage<0||size_t(p.layoutPage)>=scalePages[lane].size())continue;
+            // Beta21: player-spatial ring panels join the bounds cap
+            // (glyphs previously grew by the full factor, up to 6x,
+            // uncapped and overlapping). The spread centre sum/count
+            // stays non-spatial only; ring anchors are not spread.
+            if(!ordinaryScaling||p.layoutPage<0||size_t(p.layoutPage)>=scalePages[lane].size())continue;
             auto& page=scalePages[lane][size_t(p.layoutPage)];
-            if(!p.reading){page.sum=page.sum+p.visualAnchor;++page.count;}
+            if(!p.reading&&!p.playerSpatial){page.sum=page.sum+p.visualAnchor;++page.count;}
             const Vec3 local=cameraLocal(rawBasis,p.visualAnchor-cam);
             if(local.z<=.35f)continue;
             float eff=p.motionScale*p.motionFit*p.continuityScale*p.screenFit;
@@ -5547,7 +5555,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         if(alpha<=0.f)return;
         // Glyphs grow by the same capped factor their anchors spread
         // by (see collect above), in every placement.
-        const float drawFactor=ordinaryScaling&&!panel.playerSpatial&&panel.layoutPage>=0&&
+        const float drawFactor=ordinaryScaling&&panel.layoutPage>=0&& // Beta21: spatial glyphs capped too
             size_t(panel.layoutPage)<scalePages[0].size()&&
             scalePages[leaving?1:0][size_t(panel.layoutPage)].bounds
             ?scalePages[leaving?1:0][size_t(panel.layoutPage)].k:ordinaryFactor;
@@ -5936,12 +5944,17 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 }
                 auto tint=wordTint[p.word];
                 const float focused=wordFocus[p.word];
-                if(fxMode&&!panel.reading){
+                // Beta21: skip tint work for passes that discard it:
+                // outline typography 0/1 non-Ultra inks black, and an
+                // effects mask of only Shadow/Split emits fixed colors.
+                const bool tintUsed=outline?(typography==2||ultraLyric)
+                    :!effects||(pixelMask&~unsigned(lm_lyrics_fx::Shadow|lm_lyrics_fx::Split))!=0;
+                if(tintUsed&&fxMode&&!panel.reading){
                     const float coordinate=lm_lyrics_fx::gradient(p.x,p.y,gradientWidth,fxDir);
                     tint=lm_lyrics_fx::color(fxMode,tint,coordinate,fxPhase,gradientStart,gradientEnd,scene.coverColors);
                 }
-                if(karaoke&&karaokeTint[p.word][0]>0.f)tint=expressiveWordsEnabled?lm_lyrics_fx::mix(tint,karaokeTint[p.word],expressiveStrength):karaokeTint[p.word];
-                if(karaoke&&karaokeActive[p.word]&&!scene.words.empty()){ // Beta13 per-letter fill, active word only
+                if(tintUsed&&karaoke&&karaokeTint[p.word][0]>0.f)tint=expressiveWordsEnabled?lm_lyrics_fx::mix(tint,karaokeTint[p.word],expressiveStrength):karaokeTint[p.word];
+                if(tintUsed&&karaoke&&karaokeActive[p.word]&&!scene.words.empty()){ // Beta13 per-letter fill, active word only
                     // Fraction from this word's cached pixel-x bounds:
                     // correct for Latin and East-Asian alike; progress
                     // cached once per word above, not recomputed per pixel.
@@ -5950,7 +5963,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     const auto kc=lm_lyrics_sky::karaokeColor(karaokeProgress[p.word],frac);
                     tint=lm_lyrics_fx::Color{kc.r,kc.g,kc.b};
                 }
-                if(!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
+                if(tintUsed&&!outline&&!leaving&&scene.waterVisual>.001f)tint=lm_lyrics_fx::mix(tint,{.55f,.85f,1.f},.22f*scene.waterVisual);
                 const float rawCoverage=float(p.coverage)/255.f;
                 const float coverage=pass==2?lm_lyrics_sky::coverageCurve(rawCoverage):rawCoverage;
                 const float opacity=alpha*(panel.reading?.72f:1.f)*wordAlpha*reveal*group.alpha*(outline&&typography==1?lm_lyrics_fx::shadowOpacity(coverage):coverage)*focused*(outline&&typography!=0?outlineStrength:1.f);

@@ -1018,6 +1018,43 @@ int main(){
         assert(small>0.f&&large>small*4.f);
         captureFlightVertices=false;flightVertices.clear();
     }
+    // Beta21: player-spatial ring follows distance 120 (12 blocks):
+    // anchors land beyond the old 4-block radius cap, and non-raster
+    // primary panels carry a contour outline.
+    lyricAroundPlayer=true;lyricLayoutMode=2;lyricTrackingMode=1;
+    lyricDistanceMode=1;lyricDistanceFirst=120;lyricDistanceBack=120;lyricDistanceFront=120;
+    lyricV2Radius=15;otherArcSpread=360;otherHeightTenths=0;otherVerticalRangeTenths=4;
+    scene=Scene{};pose.position={100,65,200};pose.yaw=0;pose.pitch=0;pose.time=nowMs();
+    cam=pose.position+Vec3{0,1.6f,-5.f};ptr(rp,profile->camera,cam);
+    publish("ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT",0,12000,3500,false,{}, {},0,{},"beta21 spatial");
+    renderHook(renderer.data(),screen.data(),nullptr);
+    float maxRing=0.f;bool spatialSeen=false;
+    for(const auto& p:scene.panels)if(p.playerSpatial&&!p.reading){
+        spatialSeen=true;const auto d=p.anchor-pose.position;
+        maxRing=std::max(maxRing,std::hypot(d.x,d.z));
+    }
+    assert(spatialSeen&&maxRing>4.f);
+    assert(!scene.panels.empty()&&!scene.panels.front().outline.empty());
+    // Beta21: Line romanization shares primary depth at distance 120,
+    // first person (was capped at visibleDistance 3.1) and third
+    // person (was missing the distance-past-4 term).
+    lyricAroundPlayer=false;lyricLayoutMode=10;lyricTrackingMode=3;
+    for(int side:{0,-1}){
+        scene=Scene{};pose.time=nowMs();
+        cam=pose.position+Vec3{0,1.6f,5.f*float(side)};ptr(rp,profile->camera,cam);
+        publish("HELLO WORLD",0,12000,3500,false,{}, {},0,"hello world reading",
+                side?"beta21 line third":"beta21 line first");
+        renderHook(renderer.data(),screen.data(),nullptr);
+        float primaryZ=0.f,readingZ=0.f;bool readingSeen=false;
+        for(const auto& p:scene.panels){
+            if(p.reading){readingSeen=true;readingZ=p.cameraLocal.z;
+                assert(!p.outline.empty());} // romanization contour
+            else if(primaryZ==0.f)primaryZ=p.cameraLocal.z;
+        }
+        assert(readingSeen&&primaryZ>4.f&&readingZ>4.f);
+        assert(std::abs(readingZ-primaryZ)<1.5f);
+    }
+    lyricDistanceFirst=22;lyricDistanceBack=38;lyricDistanceFront=38;
     lyricScaleReady=false;
     lyricTrackingMode=0;lyricLayoutMode=0;
     // Ambient-only render: verify mesh submission, shader restoration, independent toggle and all styles.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9020 Beta (Beta20) Special Environment integration guards.
+"""1.9.9021 Beta (Beta21) Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -23,6 +23,9 @@ Beta18: Language, 12-language UI, budget 332000 -> 560000.
 Beta19: Motion Line, Settings capsule highlight slide, Line truly
 one line, repeated immediate language switching, animation polish,
 optimization with no quality loss, budget stays 560000.
+Beta20: Steady Scale. Beta21: True Distance (i18n first open,
+spatial ring cap/distance, Line romanization depth, preset bounds,
+contour, Ultra shadow, Settings optimization), budget stays 560000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -46,7 +49,7 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9020 Beta (Beta20, Steady Scale) ---
+# --- Metadata 1.9.9021 Beta (Beta21, True Distance) ---
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.8 Beta1 = 1.9.8001, Beta17 = 1.9.8017,
 # 1.9.12 Beta1 = 1.9.12001, 1.9.9 Beta11 = 1.9.9011). Stable display
@@ -54,32 +57,32 @@ def check(cond, msg):
 # in the workflow, not from the beta display version).
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "20", "BETA_ITERATION != 20")
-beta_version = "1.9.9" + "20".zfill(3)
-check(beta_version == "1.9.9020", "beta version derivation != 1.9.9020")
+check(read("BETA_ITERATION").strip() == "21", "BETA_ITERATION != 21")
+beta_version = "1.9.9" + "21".zfill(3)
+check(beta_version == "1.9.9021", "beta version derivation != 1.9.9021")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.8" + "17".zfill(3) == "1.9.8017", "format example 1.9.8017 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == beta_version, "manifest version != 1.9.9020")
-check(levimod["version"] == beta_version, "levimod version != 1.9.9020")
+check(manifest["version"] == beta_version, "manifest version != 1.9.9021")
+check(levimod["version"] == beta_version, "levimod version != 1.9.9021")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.9020-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.9020-Beta-arm64-v8a.levipack")
-check(any("Beta20" in v for v in labels.values()), "levimod label not Beta20")
-check("Beta20" in levimod["changelog"] and "Steady Scale" in levimod["changelog"]
-      and "1.9.9020" in levimod["changelog"]
+check("Aurelis-Lyra-1.9.9021-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.9021-Beta-arm64-v8a.levipack")
+check(any("Beta21" in v for v in labels.values()), "levimod label not Beta21")
+check("Beta21" in levimod["changelog"] and "True Distance" in levimod["changelog"]
+      and "1.9.9021" in levimod["changelog"]
       and "560000" in levimod["changelog"]
-      and "docs/1.9.9-BETA20.md" in levimod["changelog"],
-      "levimod changelog missing Beta20 Steady Scale/budget")
+      and "docs/1.9.9-BETA21.md" in levimod["changelog"],
+      "levimod changelog missing Beta21 True Distance/budget")
 # metadata/levimc.toml is the distribution/stable sync identity: it
 # deliberately stays at VERSION 1.9.9 during beta so its v{{version}}
 # release URLs keep resolving to the stable release (see the comment
 # in that file and docs/1.9.9-BETA11.md). It is the one metadata file
 # that must NOT carry the beta display version.
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9 (stable sync)")
-check('version = "1.9.9020"' not in read("metadata/levimc.toml"),
+check('version = "1.9.9021"' not in read("metadata/levimc.toml"),
       "levimc.toml version carries beta version (breaks stable sync)")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
@@ -88,9 +91,11 @@ for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
               "1.9.9011 Beta", "1.9.12001 Beta"):
     check(token in cmake, f"CMake beta version formula missing {token}")
 check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
-for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20):
+for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21):
     check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
-check("1.9.9020 Beta" in read("README.md"), "README missing 1.9.9020 Beta")
+check("1.9.9021 Beta" in read("README.md"), "README missing 1.9.9021 Beta")
+check("True Distance" in read("README.md"), "README missing Beta21 True Distance")
+check("1.9.9020 Beta" in read("README.md"), "README missing Beta20 history")
 check("Steady Scale" in read("README.md"), "README missing Beta20 Steady Scale")
 check("1.9.9019 Beta" in read("README.md"), "README missing Beta19 history")
 check("1.9.9018 Beta" in read("README.md"), "README missing Beta18 history")
@@ -687,10 +692,45 @@ for token in ("Steady Scale", "1.9.9020 Beta", "560000", "10909",
               "Device checklist",
               "Aurelis-Lyra-1.9.9020-Beta-arm64-v8a"):
     check(token in doc20, f"docs/1.9.9-BETA20.md missing {token}")
+# --- Beta21: True Distance ---
+for token in ("i18nLoad(want).then(function(){i18nApply(true);})",
+              "searchHayMap!==i18nMap", "var q=settingsSearch.trim().toLowerCase()",
+              "staySet", "n._cap", "settingsCapsule._cap={f:capFrom,t:capTo",
+              "if(scrollRaf)return", "body._sr=requestAnimationFrame"):
+    check(token in web, f"Beta21 webui missing {token}")
+check("getComputedStyle(h).transform" not in web,
+      "Beta21 capPos still forces getComputedStyle reflow")
+for token in ("lineDepth=std::clamp(configuredDistance,1.2f,12.f)",
+              "lineDepth=std::max(1.1f,center.z*.88f)+std::max(0.f,configuredDistance-4.f)",
+              "readingY*lineDepth,lineDepth",
+              "bitmapMesh(readings[i])", "bitmapMesh(parts[i])",
+              "const Panel& basePanel=scene.panels[parent]",
+              "ultraShadow", "typography==1||typography==3",
+              "!p.reading&&!p.playerSpatial",
+              "const float drawFactor=ordinaryScaling&&panel.layoutPage>=0&&",
+              "tintUsed"):
+    check(token in world, f"Beta21 native missing {token}")
+check("ordinaryScaling||p.playerSpatial" not in world,
+      "Beta21 spatial ring still excluded from bounds collect")
+check(world.count("ordinaryScaling&&!panel.playerSpatial") == 1,
+      "Beta21 spread exclusion must remain the only spatial exclusion")
+check("std::clamp(maximum,.8f,12.f)" in read("src/LyricsPlacement.hpp"),
+      "Beta21 boundedRadius cap != 12")
+check("lm_lyrics_scale::maximum" in native
+      and "lm_lyrics_distance::maximum" in native,
+      "Beta21 preset bounds not derived from maximum constants")
+check("sizes[i]>(i?400:1)" not in native and "dists[i]>(i?80:1)" not in native,
+      "Beta21 preset load still rejects 600% / 12 blocks")
+doc21 = read("docs/1.9.9-BETA21.md")
+for token in ("True Distance", "1.9.9021 Beta", "560000", "10909",
+              "first open", "12 blocks", "600%", "Honest descopes",
+              "Device checklist",
+              "Aurelis-Lyra-1.9.9021-Beta-arm64-v8a"):
+    check(token in doc21, f"docs/1.9.9-BETA21.md missing {token}")
 if fail:
     print("beta199_special_smoke FAIL:")
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta20 (31 catalog, 233 internal keys, "
+print(f"beta199_special_smoke OK Beta21 (31 catalog, 233 internal keys, "
       f"webui {len(web.encode())}/560000)")

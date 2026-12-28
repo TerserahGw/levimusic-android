@@ -96,12 +96,12 @@ for (const token of [
   "settingsCapsule.classList.add('settings-capsule')",
   'mark(settingsCapsule,String(settingsSection))',
   "searchField.placeholder='Search settings'",
-  "includes(settingsSearch.trim().toLowerCase())",
+  "searchHay.filter(function(x){return x[1].includes(q);})",
   '.settings-layout{display:grid;grid-template-columns:var(--rail) minmax(0,1fr)',
   '.settings-body{min-height:0;min-width:0;overflow-y:auto',
   '.settings-head{position:sticky;top:0',
   "main.classList.toggle('settings-main',page==='settings')",
-  "sessionScroll[viewKey()]=body.scrollTop",
+  "sessionScroll[k]=body.scrollTop",
 ]) assert(html.includes(token), 'missing settings redesign token ' + token);
 assert(!html.includes("choice('Search settings'"), 'search popup must be replaced by inline search');
 console.log('beta199_lyrics3d_nav_smoke OK Beta16');
@@ -135,8 +135,8 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta17');
 // --- Beta19: Motion Line metadata/docs guards (feature token guards
 // for the capsule highlight slide / one-line Line placement are added
 // once the webui work lands; budget guard stays 560000 at the top) ---
-assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '20',
-  'BETA_ITERATION must be 20');
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '21',
+  'BETA_ITERATION must be 21');
 {
   const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
   for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',
@@ -174,3 +174,27 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta19');
   assert(html.includes('"lyricDistanceAll","3D Lyrics Distance (0.1 block)",28,120,12'));
 }
 console.log('beta199_lyrics3d_nav_smoke OK Beta20');
+
+// --- Beta21: True Distance metadata/docs + Settings optimization ---
+{
+  const doc21 = fs.readFileSync('docs/1.9.9-BETA21.md', 'utf8');
+  for (const token of ['True Distance', '1.9.9021 Beta', '560000', '10909',
+                       'first open', '12 blocks', '600%', 'Device checklist',
+                       'Aurelis-Lyra-1.9.9021-Beta-arm64-v8a'])
+    assert(doc21.includes(token), 'docs/1.9.9-BETA21.md missing ' + token);
+  const readme = fs.readFileSync('README.md', 'utf8');
+  assert(readme.includes('1.9.9021 Beta') && readme.includes('True Distance'),
+    'README missing Beta21 True Distance');
+  assert(readme.includes('1.9.9020 Beta'), 'README missing Beta20 history');
+  // i18n first-open forced apply; Settings stay-in-place body animation;
+  // JS capsule state (no getComputedStyle); haystack cache; rAF scroll.
+  for (const token of ['i18nLoad(want).then(function(){i18nApply(true);})',
+                       'staySet', "main.querySelector('.settings-body')",
+                       'settingsCapsule._cap={f:capFrom,t:capTo',
+                       'searchHayMap!==i18nMap',
+                       'if(scrollRaf)return', 'body._sr=requestAnimationFrame'])
+    assert(html.includes(token), 'Beta21 webui missing ' + token);
+  assert(!html.includes('getComputedStyle(h).transform'),
+    'Beta21 capPos still forces reflow');
+}
+console.log('beta199_lyrics3d_nav_smoke OK Beta21');

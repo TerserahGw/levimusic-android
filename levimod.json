@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9020",
+  "version": "1.9.9021",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9020-Beta-arm64-v8a.levipack": "Beta20 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9021-Beta-arm64-v8a.levipack": "Beta21 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9020 Beta (Beta20) Steady Scale: selected sub-category labels readable and Light Glass capsule highlight visible; Line no longer shrinks at screen edge or after fast movement; large 3D lyric size spreads anchors in every placement with no overlap; size up to 600% and distance up to 12 blocks global/per camera; Settings menu optimization with no feature or quality loss. WebUI budget stays 560000; versionCode stays 10909. See docs/1.9.9-BETA20.md."
+  "changelog": "1.9.9021 Beta (Beta21) True Distance: non-English UI applies on first open; player-spatial ring glyphs capped against overlap and ring radius follows distance to 12 blocks; Line romanization shares primary depth first and third person; custom presets keep 600% size and 12-block distance; romanization and Minecraft-font lyrics gain Soft Shadow/Neon contour; Ultra drops double shadow for Soft Shadow and any shadow for Clean; Settings animation/search/scroll optimization with no quality loss. WebUI budget stays 560000; versionCode stays 10909. See docs/1.9.9-BETA21.md."
 }

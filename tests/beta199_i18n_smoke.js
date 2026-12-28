@@ -71,3 +71,79 @@ assert(detect(['zh-Hans-CN']) === 'zh', 'detect zh');
 assert(detect(['ar-EG']) === 'en', 'fallback en');
 assert(detect([]) === 'en', 'fallback empty');
 console.log('beta199_i18n_smoke OK Beta19 (' + EN.length + ' keys x 12 languages)');
+
+// --- Beta21 execution harness: first-open async load regression ---
+// Slice the real i18n block into a vm with a deferred decompress:
+// i18nSync() starts the load, an intermediate rebuilt render calls
+// i18nApply(true) (clearing i18nDirty before the dictionary lands),
+// then the load resolves. The completion apply must still translate.
+// Also covers switching, English restore and Auto (cached) restore.
+(async () => {
+  const vm = require('vm');
+  const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
+  const slice = script.slice(script.indexOf('var I18N_CODES='),
+                             script.indexOf('\nfunction node('));
+  const deferreds = [];
+  const textNode = { nodeType: 3, nodeValue: 'Settings', parentElement: null };
+  const body = { nodeType: 1, className: '', parentElement: null };
+  const rootEl = { nodeType: 1, className: '', parentElement: body,
+                   getAttribute: () => null, querySelectorAll: () => [] };
+  textNode.parentElement = rootEl;
+  const ctx = {
+    console, Promise, Map, WeakMap, Uint8Array, Date, Number, String,
+    navigator: { languages: ['id-ID'], language: 'id-ID' },
+    state: { settings: { uiLanguage: 2 } }, // 2 = Bahasa Indonesia
+    root: rootEl,
+    document: { body, documentElement: {},
+      createTreeWalker: () => { let done = false;
+        return { nextNode: () => { if (done) return null; done = true;
+                                  return textNode; },
+                 currentNode: textNode }; } },
+    NodeFilter: { SHOW_TEXT: 4 },
+    stripHlPlace: () => {},
+    atob: () => 'x',
+    Blob: class { stream() { return { pipeThrough: () => ({}) }; } },
+    DecompressionStream: class {},
+    Response: class { text() { return new Promise(res => deferreds.push(res)); } },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(slice, ctx);
+  const dict = word => ctx.I18N_EN.map(k => k === 'Settings' ? word : k).join('\u0001');
+  const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+  // First open: load pending, intermediate rebuilt render, then resolve.
+  ctx.i18nSync();
+  assert(deferreds.length === 1, 'Beta21 harness: load not started');
+  ctx.i18nApply(true); // rebuilt render clears i18nDirty pre-load
+  assert(textNode.nodeValue === 'Settings', 'Beta21 harness: premature translate');
+  deferreds.shift()(dict('PengaturanX'));
+  await tick();
+  assert(textNode.nodeValue === 'PengaturanX',
+    'Beta21 first-open: UI stayed English after async load, got ' + textNode.nodeValue);
+  assert(ctx.document.documentElement.lang === 'id', 'Beta21 first-open: lang not id');
+
+  // Switch to Spanish (3): same deferred path with a live dictionary.
+  ctx.state.settings.uiLanguage = 3;
+  ctx.i18nSync();
+  ctx.i18nApply(true);
+  assert(deferreds.length === 1, 'Beta21 harness: es load not started');
+  deferreds.shift()(dict('AjustesX'));
+  await tick();
+  assert(textNode.nodeValue === 'AjustesX',
+    'Beta21 switching: es not applied, got ' + textNode.nodeValue);
+
+  // English restore (1): original labels come back.
+  ctx.state.settings.uiLanguage = 1;
+  ctx.i18nSync();
+  await tick();
+  assert(textNode.nodeValue === 'Settings',
+    'Beta21 English restore failed, got ' + textNode.nodeValue);
+
+  // Auto (0) with id-ID system language: cached id applies again.
+  ctx.state.settings.uiLanguage = 0;
+  ctx.i18nSync();
+  await tick();
+  assert(textNode.nodeValue === 'PengaturanX',
+    'Beta21 Auto restore failed, got ' + textNode.nodeValue);
+  console.log('beta199_i18n_smoke OK Beta21 first-open/switch/Auto/English harness');
+})().catch(e => { console.error('FAIL', e && e.message || e); process.exit(1); });
