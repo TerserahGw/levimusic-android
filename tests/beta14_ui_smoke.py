@@ -15,10 +15,10 @@ root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
 assert len(web.encode("utf-8")) < 560000, "webui over 560000 budget"
 
-# --- Ultra / animation inventory must match Beta13 exactly ---
+# --- Ultra / animation inventory: Beta13 set + Beta19 shadein (sheet shade fade) ---
 assert sorted(re.findall(r"@keyframes\s+([\w-]+)", web)) == [
     "artin", "drift", "env-beat", "envFloat", "expandPlaylist", "item-rise",
-    "pagein", "sheetin", "ultra-expand", "ultra-in", "ultra-lyric",
+    "pagein", "shadein", "sheetin", "ultra-expand", "ultra-in", "ultra-lyric",
     "ultra-orb", "ultra-shade", "ultra-sheet", "ultra-sheet2", "ultra-shimmer",
 ], "keyframe set changed"
 for token, count in [("lm-ultra", 53), ("lm-ultra-lowfps", 11),
@@ -54,7 +54,9 @@ props = transition_props()
 # overridden dead .mini declarations; live counts were 34/27/5. Beta11
 # Liquid Glass adds one transform (press squash/hover spring) and one
 # opacity (90ms touch-light ease) transition: 35/28/5.
-assert props["transform"] == 35 and props["opacity"] == 28, props
+# Beta19 animation polish adds transform/opacity-only transitions
+# (strip highlight, sheet exit, slider fill): 38/31, no layout props.
+assert props["transform"] == 38 and props["opacity"] == 31, props
 assert props["border-radius"] == 5, props
 # Layout-thrashing transitions converted/removed; only the isolated
 # contain:layout .mini width morph remains (scaleX would squash artwork).

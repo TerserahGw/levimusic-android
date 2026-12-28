@@ -7,6 +7,123 @@ namespace lm_lyrics_layout {
 struct Slot{float x=0,y=0,z=0,scale=1;};
 inline constexpr float motionHeadroom=1.45f;
 inline constexpr float safeX=.49f,safeY=.33f;
+// Line (mode 10) geometry, shared by every consumer: screen pack, flight
+// motion slots, front-view pack and the romanization row. One measured
+// row, sequential centres, one common scale, consistent gaps. Slot
+// extents reserve lineDrawHeadroom for the settled draw multipliers that
+// act on a single word (word emphasis, karaoke/ultra scale, spring
+// overshoot, focus) so the active word cannot grow into its neighbours;
+// the visible gap between headroom extents is exactly gap*scale.
+inline constexpr float lineDrawHeadroom=1.18f;
+inline constexpr float lineCenterY=.18f;
+inline constexpr float lineSafeHalfWidth=.47f;
+inline float lineWidth(float w){return std::max(.015f,w);}
+inline float lineHeight(float h){return std::max(.02f,h);}
+// Sequential row at a caller-chosen common scale and centre height.
+inline std::vector<Slot> lineRow(const std::vector<float>& widths,float gap,float scale,float y,size_t begin=0,size_t end=0){
+ if(!end||end>widths.size())end=widths.size();
+ if(begin>end)begin=end;
+ std::vector<Slot> out(end-begin);
+ float total=gap*float(end>begin?end-begin-1:0);
+ for(size_t i=begin;i<end;++i)total+=lineWidth(widths[i])*lineDrawHeadroom;
+ float x=-total*scale*.5f;
+ for(size_t i=begin;i<end;++i){
+  Slot& s=out[i-begin];
+  const float extent=lineWidth(widths[i])*lineDrawHeadroom;
+  s.x=x+extent*scale*.5f;s.y=y;s.z=0;s.scale=scale;
+  x+=(extent+gap)*scale;
+ }
+ return out;
+}
+inline std::vector<Slot> packLine(const std::vector<float>& widths,const std::vector<float>& heights,float gap){
+ const int n=int(widths.size());std::vector<Slot> out(widths.size());if(!n)return out;
+ gap=std::clamp(gap,.025f,.10f);
+ auto h=[&](int i){return lineHeight(heights.size()==widths.size()?heights[size_t(i)]:.12f);};
+ float maxH=.02f,total=gap*float(n-1);
+ for(int i=0;i<n;++i){maxH=std::max(maxH,h(i));total+=lineWidth(widths[size_t(i)])*lineDrawHeadroom;}
+ const float heightCap=.30f/(motionHeadroom*maxH);
+ const float singleScale=std::min({1.f,lineSafeHalfWidth*2.f/std::max(.01f,total),heightCap});
+ // Scale down first; wrap to two balanced rows only when one row would
+ // shrink below readability and wrapping actually buys scale back
+ // (a single dominant word gains nothing from a second row). The split
+ // balances measured row widths, not word counts.
+ int split=n;float scale=singleScale;
+ if(n>=2&&singleScale<.55f){
+  float prefix=0.f;float bestMax=1e9f;int bestSplit=n;
+  for(int k=1;k<n;++k){
+   prefix+=lineWidth(widths[size_t(k-1)])*lineDrawHeadroom;
+   const float rowA=prefix+gap*float(k-1);
+   const float rowB=total-prefix-gap*float(k); // total gap count n-1, rows use n-2
+   const float worst=std::max(rowA,rowB);
+   if(worst<bestMax-.0001f){bestMax=worst;bestSplit=k;}
+  }
+  // Two rows share one common scale; height fit keeps both rows and
+  // their headroom extents inside the safe band around lineCenterY.
+  const float twoHeightCap=.1425f/(lineDrawHeadroom*maxH);
+  const float wrapScale=std::min({1.f,lineSafeHalfWidth*2.f/std::max(.01f,bestMax),twoHeightCap});
+  if(wrapScale>singleScale*1.08f){split=bestSplit;scale=wrapScale;}
+ }
+ if(split>=n){
+  auto row=lineRow(widths,gap,scale,lineCenterY);
+  std::copy(row.begin(),row.end(),out.begin());
+  return out;
+ }
+ const float separation=std::clamp(maxH*scale*lineDrawHeadroom+.035f,.10f,.20f);
+ const float centerY=lineCenterY-.01f;
+ auto top=lineRow(widths,gap,scale,centerY+separation*.5f,0,size_t(split));
+ auto bottom=lineRow(widths,gap,scale,centerY-separation*.5f,size_t(split),size_t(n));
+ std::copy(top.begin(),top.end(),out.begin());
+ std::copy(bottom.begin(),bottom.end(),out.begin()+split);
+ return out;
+}
+// Romanization row: same sequential geometry, never larger than the
+// primary common scale, fitted to the same safe width on its own
+// measured widths (reading words do not inherit a parent word's x).
+inline std::vector<Slot> packLineRow(const std::vector<float>& widths,const std::vector<float>& heights,float gap,float scaleCap,float y){
+ const int n=int(widths.size());if(!n)return {};
+ gap=std::clamp(gap,.025f,.10f);
+ float maxH=.02f,total=gap*float(n-1);
+ for(int i=0;i<n;++i){
+  maxH=std::max(maxH,lineHeight(heights.size()==widths.size()?heights[size_t(i)]:.08f));
+  total+=lineWidth(widths[size_t(i)])*lineDrawHeadroom;
+ }
+ const float scale=std::min({std::max(.0001f,scaleCap),lineSafeHalfWidth*2.f/std::max(.01f,total),
+     .16f/(lineDrawHeadroom*maxH)});
+ return lineRow(widths,gap,scale,y);
+}
+inline float lineReadingY(float bottomY,float primaryMaxH,float primaryScale,float readingMaxH,float readingScale){
+ return bottomY-(lineHeight(primaryMaxH)*primaryScale*lineDrawHeadroom*.5f
+     +lineHeight(readingMaxH)*readingScale*lineDrawHeadroom*.5f+.028f);
+}
+// Third-person projection of a Line slot height. The old transform
+// compressed slot y by .57 and clamped each word independently, which
+// merged the two wrapped rows (and the reading row) into one band.
+// Preserve row separation exactly; shift the whole composition once.
+inline float lineThirdY(float baseY,float slotY){return baseY+lineCenterY*.57f+(slotY-lineCenterY);}
+inline float lineThirdShift(float baseY,float minSlotY,float maxSlotY){
+ const float lo=lineThirdY(baseY,minSlotY),hi=lineThirdY(baseY,maxSlotY);
+ float shift=0.f;
+ if(hi+shift>.28f)shift=.28f-hi;
+ if(lo+shift<-.40f)shift=-.40f-lo;
+ return shift;
+}
+// Draw-time expansion for the per-camera/global scale factor: anchors
+// spread around the composition centre by the same factor the glyphs
+// grow, capped so the measured bounds (headroom extents included)
+// stay inside the safe area. A full-width line therefore grows only
+// until it fills the safe width instead of overlapping; a short line
+// gets the full user factor. Bounds are angular, at factor 1.
+inline float lineExpansion(float centerX,float minX,float maxX,float centerY,float minY,float maxY,float factor){
+ float k=std::clamp(factor,.05f,4.f);
+ auto cap=[&](float center,float bound,float safe){
+  const float extent=bound-center;
+  if(extent>.0001f)k=std::min(k,(safe-center)/extent);
+  else if(extent<-.0001f)k=std::min(k,(-safe-center)/extent);
+ };
+ cap(centerX,maxX,safeX);cap(centerX,minX,safeX);
+ cap(centerY,maxY,.34f);cap(centerY,minY,.34f);
+ return std::clamp(k,.10f,4.f);
+}
 // Distinct angular templates. Fit glyphs to the topology, never flatten the
 // topology to a common grid. Real pages contain at most eight primary words.
 inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={},uint64_t seed=0,float variation=0.f,float depthVariation=0.f){
@@ -15,29 +132,7 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
  auto h=[&](int i){return heights.size()==widths.size()?std::max(.035f,heights[size_t(i)]):.12f;};
  auto w=[&](int i){return std::max(.045f,widths[size_t(i)]);};
  constexpr float pi=3.14159265359f;
- if(mode==10){ // Line: one full row, sequential measured widths, common scale.
-  // Scale down first; wrap to two balanced rows only when a single row
-  // would shrink below readability. y stays above the crosshair band.
-  float total=gap*float(n-1);for(int i=0;i<n;++i)total+=w(i);
-  const float fit=std::min(1.f,.94f/std::max(.01f,total));
-  const int rows=(fit<.55f&&n>3)?2:1;
-  const int first=rows==1?n:(n+1)/2;
-  for(int r=0;r<rows;++r){
-   const int begin=r?first:0,end=r?n:first;
-   float rowTotal=gap*float(std::max(0,end-begin-1));
-   float maxH=.035f;
-   for(int i=begin;i<end;++i){rowTotal+=w(i);maxH=std::max(maxH,h(i));}
-   const float scale=std::min({1.f,.94f/std::max(.01f,rowTotal),
-       .30f/(motionHeadroom*maxH)});
-   float x=-rowTotal*scale*.5f;
-   const float y=rows==1?.18f:(r?.07f:.25f);
-   for(int i=begin;i<end;++i){
-    Slot& s=out[size_t(i)];s.x=x+w(i)*scale*.5f;s.y=y;s.z=0;
-    s.scale=scale;x+=(w(i)+gap)*scale;
-   }
-  }
-  return out;
- }
+ if(mode==10)return packLine(widths,heights,gap);
  for(int i=0;i<n;++i){
   Slot s;const float f=n==1?0.f:2.f*float(i)/float(n-1)-1.f;
   if(n<=8){

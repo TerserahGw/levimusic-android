@@ -27,7 +27,8 @@ assert "root.classList.toggle('lm-ultra',on)" in web
 # Spring tokens (overshoot), long ease-out page transition, capped stagger (max 12).
 assert "--ease-spring:cubic-bezier(.34,1.56,.64,1)" in web
 assert "--ease-out-long:cubic-bezier(.16,1,.3,1)" in web
-assert "duration:560,easing:'cubic-bezier(.16,1,.3,1)'" in web, "Ultra page transition missing"
+# Beta19: direction-aware navFx transition; Ultra keeps 560ms duration.
+assert "duration:fx?300:(um?560:240)" in web, "Ultra page transition missing"
 assert "if(i<12){el.classList.add('ultra-in')" in web, "stagger cap 12 missing"
 assert "animation-delay:calc(var(--ui,0)*32ms)" in web
 for sel in [".track-row", ".tile", ".library-entry", ".studio-env-card", ".settings-card .choice"]:

@@ -3,6 +3,7 @@
 #include "../src/LyricsScreenLayout.hpp"
 #include "../src/LyricsMotionTracking.hpp"
 #include "../src/LyricsUniversalScale.hpp"
+#include "../src/LyricsFlightDynamics.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -15,38 +16,201 @@ int main(){
  assert(varied);
  assert(lm_lyrics_placement::layout(9)==lm_lyrics_placement::Layout::SkyHorizon);
  assert(lm_lyrics_scale::placement(9)==9&&lm_lyrics_motion::supportedLayout(9));
- // Beta17 Line (mode 10): one full row, sequential, common scale,
- // above crosshair, no overlap; long line wraps to two rows.
+ // Beta17 Line (mode 10) + Beta19 wiring regression. Beta17 smoke only
+ // checked pack() in isolation; on device the settled words overlapped
+ // because draw multiplied glyph scale by the per-camera factor
+ // (1.35 first person / 1.50 third by default) while Line anchors were
+ // excluded from expansion, romanization panels stacked at a parent x
+ // at unscaled size, and the third-person transform compressed/clamped
+ // wrapped rows into one band. Simulate the actual panel positions
+ // through each of those paths below.
  assert(lm_lyrics_placement::layout(10)==lm_lyrics_placement::Layout::Line);
  assert(lm_lyrics_placement::layout(99)==lm_lyrics_placement::Layout::Line);
  assert(lm_lyrics_scale::placement(10)==10&&lm_lyrics_motion::supportedLayout(10));
  {
+   using namespace lm_lyrics_layout;
+   const float H=lineDrawHeadroom;
+   // Settled draw multiplier on one word: emphasis + spring + focus.
+   const float anim=1.14f;
+   auto noOverlap=[&](const std::vector<Slot>& slots,
+                      const std::vector<float>& widths,
+                      const std::vector<float>& heights,float glyphK){
+     for(size_t i=0;i<slots.size();++i)for(size_t j=0;j<i;++j){
+       const float dx=std::abs(slots[i].x-slots[j].x);
+       const float dy=std::abs(slots[i].y-slots[j].y);
+       const float needX=.5f*(widths[i]+widths[j])*slots[i].scale*glyphK*anim;
+       const float needY=.5f*(heights[i]+heights[j])*slots[i].scale*glyphK*anim;
+       assert(dx>=needX-.001f||dy>=needY-.001f);
+     }
+   };
    std::vector<float> widths{.18f,.12f,.22f,.10f,.16f};
-   auto line=lm_lyrics_layout::pack(10,widths,.04f,true);
+   std::vector<float> heights{.055f,.05f,.06f,.05f,.055f};
+   auto line=pack(10,widths,.04f,true,heights);
    assert(line.size()==5);
    for(size_t i=0;i<line.size();++i){
-     assert(line[i].y>.10f); // crosshair clear
+     assert(line[i].y>.10f&&line[i].y==line[0].y); // one straight row
      assert(line[i].scale==line[0].scale); // common scale
-     if(i)assert(line[i].x>line[i-1].x); // sequential order
-     if(i){float need=.5f*(widths[i-1]+widths[i])*line[i].scale;
-       assert(line[i].x-line[i-1].x>=need-.001f);} // no overlap
+     if(i){
+       assert(line[i].x>line[i-1].x); // sequential order
+       // Consistent gaps: headroom extents are separated by gap*scale.
+       const float gapI=(line[i].x-line[i-1].x)
+         -.5f*(widths[i-1]+widths[i])*H*line[i].scale;
+       assert(std::abs(gapI-.04f*line[i].scale)<.001f);
+     }
    }
+   noOverlap(line,widths,heights,1.f);
    assert(std::abs(line.front().x+line.back().x)<.05f); // centred row
    // Latin + romanization widths: same geometry contract.
-   auto roma=lm_lyrics_layout::pack(10,{.30f,.08f,.26f},.04f,false);
+   auto roma=pack(10,{.30f,.08f,.26f},.04f,false);
    assert(roma[0].y==roma[1].y&&roma[1].y==roma[2].y);
-   // Very long line wraps to exactly two rows, still ordered.
-   std::vector<float> wide(12,.30f);
-   auto wrapped=lm_lyrics_layout::pack(10,wide,.04f,true);
-   int rows=0;float seenY[2]={-9,-9};
-   for(auto&sl:wrapped){bool known=false;
-     for(float y:seenY)if(std::abs(sl.y-y)<.001f)known=true;
-     if(!known&&rows<2)seenY[rows++]=sl.y;
-     assert(sl.y>.05f);}
-   assert(rows==2);
-   // Single word centred.
-   auto one=lm_lyrics_layout::pack(10,{.2f},.04f,true);
-   assert(std::abs(one[0].x)<.001f&&one[0].y>.10f);
+   // Device regression: expansion spreads anchors by the same capped
+   // factor glyphs grow by, at the default per-camera factors and
+   // beyond. The old wiring (anchors k=1, glyphs k=factor) overlaps
+   // for these widths; assert both that fact and the fixed geometry.
+   for(float factor:{.5f,1.35f,1.50f,2.0f,4.0f}){
+     float cx=0,cy=0,minX=1e6f,maxX=-1e6f,minY=1e6f,maxY=-1e6f;
+     for(size_t i=0;i<line.size();++i){
+       cx+=line[i].x;cy+=line[i].y;
+       const float hw=.5f*widths[i]*line[i].scale*H;
+       const float hh=.5f*heights[i]*line[i].scale*H;
+       minX=std::min(minX,line[i].x-hw);maxX=std::max(maxX,line[i].x+hw);
+       minY=std::min(minY,line[i].y-hh);maxY=std::max(maxY,line[i].y+hh);
+     }
+     cx/=float(line.size());cy/=float(line.size());
+     const float k=lineExpansion(cx,minX,maxX,cy,minY,maxY,factor);
+     assert(k<=factor+.001f);
+     std::vector<Slot> spread=line;
+     for(auto&sl:spread){sl.x=cx+(sl.x-cx)*k;sl.y=cy+(sl.y-cy)*k;}
+     noOverlap(spread,widths,heights,k);
+     for(size_t i=0;i<spread.size();++i){
+       assert(std::abs(spread[i].x)+.5f*widths[i]*spread[i].scale*k*H<=safeX+.001f);
+       assert(spread[i].y==spread[0].y); // still one straight line
+     }
+     if(factor>1.3f){
+       // Beta17 geometry: raw widths, no headroom reserve, anchors
+       // fixed while glyphs grew by the per-camera factor.
+       float rawTotal=.04f*float(widths.size()-1);
+       for(float w:widths)rawTotal+=w;
+       const float oldScale=std::min(1.f,.94f/rawTotal);
+       bool oldOverlaps=false;
+       for(size_t i=1;i<widths.size();++i){
+         const float separation=(.5f*(widths[i-1]+widths[i])+.04f)*oldScale;
+         const float need=.5f*(widths[i-1]+widths[i])*oldScale*factor;
+         if(separation<need)oldOverlaps=true;
+       }
+       assert(oldOverlaps); // the Beta17 device failure, reproduced
+     }
+   }
+   // Short line keeps the full user factor; full-width line is capped.
+   {
+     auto shortLine=packLine({.10f,.12f},{.05f,.05f},.04f);
+     assert(shortLine[0].scale==1.f);
+     const float k=lineExpansion(0,-.16f,.16f,.18f,.14f,.22f,1.35f);
+     assert(std::abs(k-1.35f)<.001f);
+     const float capped=lineExpansion(0,-.47f,.47f,.18f,.14f,.22f,1.35f);
+     assert(capped>1.f&&capped<1.1f);
+   }
+   // Long line: scale down first, then balanced two-row wrap only
+   // when one row is too small. Split balances measured widths.
+   {
+     std::vector<float> wide(12,.30f),wideH(12,.055f);
+     auto wrapped=packLine(wide,wideH,.04f);
+     int rows=0;float seenY[2]={-9,-9};
+     for(auto&sl:wrapped){bool known=false;
+       for(float y:seenY)if(std::abs(sl.y-y)<.001f)known=true;
+       if(!known&&rows<2)seenY[rows++]=sl.y;
+       assert(sl.y>.05f);assert(sl.scale==wrapped[0].scale);}
+     assert(rows==2);
+     noOverlap(wrapped,wide,wideH,1.f);
+     // Uneven widths: count split (4/4) is unbalanced, width split is not.
+     std::vector<float> uneven{.34f,.34f,.34f,.12f,.12f,.12f,.12f,.12f};
+     std::vector<float> unevenH(8,.055f);
+     auto balanced=packLine(uneven,unevenH,.04f);
+     int split=0;while(split<8&&balanced[size_t(split)].y==balanced[0].y)++split;
+     assert(split==3); // 1.02 vs .60, not count-split 1.14 vs .48
+     noOverlap(balanced,uneven,unevenH,1.f);
+     // One dominant word: wrapping buys no scale, stay on one line.
+     auto dominant=packLine({2.6f,.05f,.05f},{.06f,.05f,.05f},.04f);
+     assert(dominant[0].y==dominant[1].y&&dominant[1].y==dominant[2].y);
+     // Two huge words wrap instead of shrinking to unreadable.
+     auto two=packLine({.9f,.9f},{.06f,.06f},.04f);
+     assert(two[0].y>two[1].y&&two[0].x==0.f&&two[1].x==0.f);
+     // Single word and one very long word stay centred, no wrap.
+     auto one=packLine({.2f},{.05f},.04f);
+     assert(std::abs(one[0].x)<.001f&&one[0].y>.10f);
+     auto longOne=packLine({2.2f},{.06f},.04f);
+     assert(std::abs(longOne[0].x)<.001f);
+     assert(2.2f*longOne[0].scale*H<=.94f+.001f);
+   }
+   // Romanization row: more reading words than primary words, longer
+   // total width. Sequential own row at/below primary scale, clear of
+   // the primary row (old wiring stacked these at parent x values).
+   {
+     std::vector<float> readW{.20f,.16f,.22f,.14f,.18f,.12f,.20f};
+     std::vector<float> readH(7,.034f);
+     auto read=packLineRow(readW,readH,.04f,line[0].scale,0.f);
+     assert(read.size()==7&&read[0].scale<=line[0].scale);
+     const float ry=lineReadingY(line[0].y,.06f,line[0].scale,.034f,read[0].scale);
+     for(auto&sl:read)sl.y=ry;
+     for(size_t i=1;i<read.size();++i)assert(read[i].x>read[i-1].x);
+     noOverlap(read,readW,readH,1.f);
+     std::vector<Slot> both=line;both.insert(both.end(),read.begin(),read.end());
+     std::vector<float> bothW=widths;bothW.insert(bothW.end(),readW.begin(),readW.end());
+     std::vector<float> bothH=heights;bothH.insert(bothH.end(),readH.begin(),readH.end());
+     // Reading scale differs from primary; check cross-row clearance
+     // directly with each panel's own scale.
+     for(size_t i=0;i<line.size();++i)for(size_t j=0;j<read.size();++j){
+       const float dy=line[i].y-read[j].y;
+       const float need=.5f*(heights[i]*line[i].scale+readH[j]*read[j].scale)*anim;
+       assert(dy>=need-.001f);
+     }
+     (void)both;(void)bothW;(void)bothH;
+   }
+   // Third-person projection: row separation preserved exactly and
+   // the composition shifts as one piece (old .57 compression plus
+   // per-word clamp merged wrapped rows at high base heights).
+   {
+     std::vector<float> wide(12,.30f),wideH(12,.055f);
+     auto wrapped=packLine(wide,wideH,.04f);
+     float minY=wrapped[0].y,maxY=wrapped[0].y;
+     for(auto&sl:wrapped){minY=std::min(minY,sl.y);maxY=std::max(maxY,sl.y);}
+     for(float base:{-.35f,-.1f,0.f,.15f,.35f}){
+       const float shift=lineThirdShift(base,minY-.13f,maxY);
+       std::vector<Slot> third=wrapped;
+       for(auto&sl:third)sl.y=lineThirdY(base,sl.y)+shift;
+       assert(std::abs((third[0].y-third[11].y)-(wrapped[0].y-wrapped[11].y))<.001f);
+       for(auto&sl:third)assert(sl.y>=-.40f-.001f&&sl.y<=.28f+.001f);
+       noOverlap(third,wide,wideH,1.f);
+     }
+   }
+   // Flight + front view: front pack is the identical line geometry;
+   // composedLocal fit compresses positions no more than glyphs, and
+   // the guardian group fit is uniform, so neither can overlap.
+   {
+     std::vector<float> wide(12,.30f),wideH(12,.055f);
+     auto front=lm_flight::packFront(wide,wideH,10,7,50);
+     auto direct=packLine(wide,wideH,.025f+.00075f*50.f);
+     for(size_t i=0;i<wide.size();++i){
+       assert(std::abs(front[i].x-direct[i].x)<.001f);
+       assert(std::abs(front[i].y-direct[i].y)<.001f);
+       assert(std::abs(front[i].scale-direct[i].scale)<.001f);
+     }
+     struct V{float x,y,z;};
+     for(int view:{0,1,2})for(float speed:{0.f,8.f,24.f}){
+       const V center{.03f,.05f,6.f};
+       const auto fit=lm_flight::spatialFit(center,1.6f,.1f,2.f,.2f,.3f,view,speed,.4f,100);
+       std::vector<Slot> flown=direct;
+       for(auto&sl:flown){
+         const V local=lm_flight::composedLocal(center,sl.x,sl.y,0.f,fit,.2f);
+         sl.x=local.x/local.z;sl.y=local.y/local.z;
+       }
+       noOverlap(flown,wide,wideH,fit.scale);
+       const auto group=lm_flight::groupFit(-.5f,.5f,-.1f,.3f,.43f,.27f);
+       std::vector<Slot> guarded=direct;
+       for(auto&sl:guarded){sl.x=sl.x*group.scale+group.x;sl.y=sl.y*group.scale+group.y;}
+       noOverlap(guarded,wide,wideH,group.scale);
+     }
+   }
  }
  auto packed=lm_lyrics_layout::pack(9,{.2f,.3f,.15f,.25f,.2f,.3f,.15f,.25f},.04f,true);
  assert(packed.size()==8);for(auto&s:packed){assert(s.y>.05f);assert(s.scale>0.f);}

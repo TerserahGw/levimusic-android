@@ -131,3 +131,22 @@ assert(!html.includes("page==='settings'?[settingsTab,quality]"),
 // screenshot viewport (~431px content) with Pengaturan + spacer.
 assert(7 * 46 + 6 + 52 + 16 <= 431, 'capsule geometry must fit landscape');
 console.log('beta199_lyrics3d_nav_smoke OK Beta17');
+
+// --- Beta19: Motion Line metadata/docs guards (feature token guards
+// for the capsule highlight slide / one-line Line placement are added
+// once the webui work lands; budget guard stays 560000 at the top) ---
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '19',
+  'BETA_ITERATION must be 19');
+{
+  const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
+  for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',
+                       'highlight slides', 'one straight row',
+                       'Device checklist',
+                       'Aurelis-Lyra-1.9.9019-Beta-arm64-v8a'])
+    assert(doc19.includes(token), 'docs/1.9.9-BETA19.md missing ' + token);
+  const readme = fs.readFileSync('README.md', 'utf8');
+  assert(readme.includes('1.9.9019 Beta') && readme.includes('Motion Line'),
+    'README missing Beta19 Motion Line');
+  assert(readme.includes('1.9.9018 Beta'), 'README missing Beta18 history');
+}
+console.log('beta199_lyrics3d_nav_smoke OK Beta19');

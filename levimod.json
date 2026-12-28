@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9018",
+  "version": "1.9.9019",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9018-Beta-arm64-v8a.levipack": "Beta18 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9019-Beta-arm64-v8a.levipack": "Beta19 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9018 Beta (Beta18) Language: full interface in 12 languages (English, Indonesian, Spanish, Portuguese-BR, Japanese, Korean, Russian, German, French, Turkish, Simplified Chinese, Hindi) with automatic system-language detection and English fallback; switch any time in Advanced > Language (Auto + 12, immediate, persisted); song/artist/user playlist/Special Environment names stay original; lazy per-language dictionary parse. WebUI budget raised 332000 -> 560000 for the dictionaries; versionCode stays 10909. See docs/1.9.9-BETA18.md."
+  "changelog": "1.9.9019 Beta (Beta19) Motion Line: Settings capsule highlight slides between categories; Line placement is truly one lyric line with no overlap; repeated language switching applies immediately every time; UI animation polish and optimization with no quality loss at any tier. WebUI budget stays 560000; versionCode stays 10909. See docs/1.9.9-BETA19.md."
 }

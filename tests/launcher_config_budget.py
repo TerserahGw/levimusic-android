@@ -240,7 +240,8 @@ for k in ("lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","l
     assert f'if(k=="{k}")' in source and f'allSettings.set("{k}"' in ui
 assert 'const bool ordinaryScaling=lyricScaleReady.load()&&!cinematicView.valid;' in renderer
 assert 'lm_world3d::lyricScaleReady=true;' in source
-assert 'baseScale*=panel.continuityScale*panel.screenFit*ordinaryFactor;' in renderer
+# Beta19: Line drawFactor caps expansion so anchors/glyphs grow together.
+assert 'baseScale*=panel.continuityScale*panel.screenFit*drawFactor;' in renderer
 assert 'lyricPresetApply' in source and 'slot+"_scale"' in source
 print("Universal lyrics UI, reset and renderer routing verified")
 # Beta15 distance keys: internal router + Classic rows, launcher stays 108.

@@ -127,4 +127,4 @@ dctx.state = { settings: {} }; copied = ''; dctx.copyDiagnostics();
 assert(!copied.includes('Stream resolve'), 'absent stream fields must be omitted');
 
 console.log('Beta15 UI smoke passed (avatar, sheet/shade, footer, Aurelis API removal, offline/stream states, diagnostics, budget ' +
-  Buffer.byteLength(html, 'utf8') + '/332000)');
+  Buffer.byteLength(html, 'utf8') + '/560000)');

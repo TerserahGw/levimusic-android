@@ -1,5 +1,7 @@
-// Beta18 i18n smoke: 12 languages, dictionary completeness, detection,
-// fallback, Advanced > Language wiring, user-content skip.
+// Beta19 i18n smoke (Beta18 Language base; Beta19 adds repeated
+// immediate switching, guarded by feature tokens once they land):
+// 12 languages, dictionary completeness, detection, fallback,
+// Advanced > Language wiring, user-content skip.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -68,4 +70,4 @@ assert(detect(['pt-BR']) === 'pt', 'detect pt-BR');
 assert(detect(['zh-Hans-CN']) === 'zh', 'detect zh');
 assert(detect(['ar-EG']) === 'en', 'fallback en');
 assert(detect([]) === 'en', 'fallback empty');
-console.log('beta199_i18n_smoke OK Beta18 (' + EN.length + ' keys x 12 languages)');
+console.log('beta199_i18n_smoke OK Beta19 (' + EN.length + ' keys x 12 languages)');
