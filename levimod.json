@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9022",
+  "version": "1.9.9023",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9022-Beta-arm64-v8a.levipack": "Beta22 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9023-Beta-arm64-v8a.levipack": "Beta23 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9022 Beta (Beta22) Luxury Worlds: total rework of the 30 ordinary Special Environments into a Luxury World Transform (segmented sky, giant mega structure, ground wash, progress timeline, per-scene atmosphere) as luxurious as Incursion, which is unchanged exactly; new Unison lyrics source by videoId with attribution, LRCLIB word-sync Lyricsfile and plain tier, explicit-source failover to Auto, source diagnostics; 3D Lyrics Spacing moved to Scale & Size and now spreads every placement. WebUI budget stays 560000; versionCode stays 10909. See docs/1.9.9-BETA22.md."
+  "changelog": "1.9.9023 Beta (Beta23) Morph Capsule: long lyrics-source capsule at far left of Lyrics header (icon + active source, Auto/failover label, attribution in popup); every choice popup morphs from its button and shrinks back on close; popup/dialog/sheet/toast follow selected Modern UI style (Ambient/Frosted/Light Glass); cover letterbox, duplicate feat/embedded subtitle and active-lyric prominence cleaned. WebUI budget 560000 -> 568000; versionCode stays 10909. See docs/1.9.9-BETA23.md."
 }

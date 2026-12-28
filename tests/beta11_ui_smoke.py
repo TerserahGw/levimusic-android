@@ -69,8 +69,8 @@ assert "['presets','sparkle','Presets']" not in web and "type:'presets'" not in 
 assert "panel.appendChild(envControl('ambientComposition'))" in web
 
 # --- WebUI budget guard (Beta12: 288000 -> 292000; 1.9.9 Beta1: 292000 -> 308000 for Special Environment studio; 1.9.9 Beta11: 308000 -> 316000 for Liquid Glass (actual ~300027), actual ~290127) ---
-assert len(web.encode("utf-8")) < 560000, "webui over 560000 budget"
-assert "<560000" in (root / "tests" / "SettingsSliderSmoke.js").read_text(encoding="utf-8")
+assert len(web.encode("utf-8")) < 568000, "webui over 568000 budget"
+assert "<568000" in (root / "tests" / "SettingsSliderSmoke.js").read_text(encoding="utf-8")
 # NOTE: tests/beta10_world_moments_smoke.py still asserts the old 282000 guard;
 # it is outside the Beta11 WebUI edit scope and needed its guard bumped to 308000 then; Beta11 raises every guard to 316000.
 

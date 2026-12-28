@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9022 Beta (Beta22) Special Environment integration guards.
+"""1.9.9023 Beta (Beta23) Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -28,6 +28,8 @@ spatial ring cap/distance, Line romanization depth, preset bounds,
 contour, Ultra shadow, Settings optimization), budget stays 560000.
 Beta22: Luxury Worlds (30-scene world transform, Incursion unchanged,
 Unison source, Spacing in Scale & Size), budget stays 560000.
+Beta23: Morph Capsule (source capsule, popup morph, Modern UI
+popup/toast styles, cover/title cleanup), budget 560000 -> 568000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -51,7 +53,7 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9022 Beta (Beta22, Luxury Worlds) ---
+# --- Metadata 1.9.9023 Beta (Beta23, Morph Capsule) ---
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.8 Beta1 = 1.9.8001, Beta17 = 1.9.8017,
 # 1.9.12 Beta1 = 1.9.12001, 1.9.9 Beta11 = 1.9.9011). Stable display
@@ -59,32 +61,32 @@ def check(cond, msg):
 # in the workflow, not from the beta display version).
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "22", "BETA_ITERATION != 22")
-beta_version = "1.9.9" + "22".zfill(3)
-check(beta_version == "1.9.9022", "beta version derivation != 1.9.9022")
+check(read("BETA_ITERATION").strip() == "23", "BETA_ITERATION != 23")
+beta_version = "1.9.9" + "23".zfill(3)
+check(beta_version == "1.9.9023", "beta version derivation != 1.9.9023")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.8" + "17".zfill(3) == "1.9.8017", "format example 1.9.8017 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == beta_version, "manifest version != 1.9.9022")
-check(levimod["version"] == beta_version, "levimod version != 1.9.9022")
+check(manifest["version"] == beta_version, "manifest version != 1.9.9023")
+check(levimod["version"] == beta_version, "levimod version != 1.9.9023")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.9022-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.9022-Beta-arm64-v8a.levipack")
-check(any("Beta22" in v for v in labels.values()), "levimod label not Beta22")
-check("Beta22" in levimod["changelog"] and "Luxury Worlds" in levimod["changelog"]
-      and "1.9.9022" in levimod["changelog"]
-      and "560000" in levimod["changelog"]
-      and "docs/1.9.9-BETA22.md" in levimod["changelog"],
-      "levimod changelog missing Beta22 Luxury Worlds/budget")
+check("Aurelis-Lyra-1.9.9023-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.9023-Beta-arm64-v8a.levipack")
+check(any("Beta23" in v for v in labels.values()), "levimod label not Beta23")
+check("Beta23" in levimod["changelog"] and "Morph Capsule" in levimod["changelog"]
+      and "1.9.9023" in levimod["changelog"]
+      and "568000" in levimod["changelog"]
+      and "docs/1.9.9-BETA23.md" in levimod["changelog"],
+      "levimod changelog missing Beta23 Morph Capsule/budget")
 # metadata/levimc.toml is the distribution/stable sync identity: it
 # deliberately stays at VERSION 1.9.9 during beta so its v{{version}}
 # release URLs keep resolving to the stable release (see the comment
 # in that file and docs/1.9.9-BETA11.md). It is the one metadata file
 # that must NOT carry the beta display version.
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9 (stable sync)")
-check('version = "1.9.9022"' not in read("metadata/levimc.toml"),
+check('version = "1.9.9023"' not in read("metadata/levimc.toml"),
       "levimc.toml version carries beta version (breaks stable sync)")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
@@ -93,10 +95,11 @@ for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
               "1.9.9011 Beta", "1.9.12001 Beta"):
     check(token in cmake, f"CMake beta version formula missing {token}")
 check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
-for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22):
+for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23):
     check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
-check("1.9.9022 Beta" in read("README.md"), "README missing 1.9.9022 Beta")
-check("Luxury Worlds" in read("README.md"), "README missing Beta22 Luxury Worlds")
+check("1.9.9023 Beta" in read("README.md"), "README missing 1.9.9023 Beta")
+check("Morph Capsule" in read("README.md"), "README missing Beta23 Morph Capsule")
+check("1.9.9022 Beta" in read("README.md"), "README missing Beta22 history")
 check("1.9.9021 Beta" in read("README.md"), "README missing Beta21 history")
 check("1.9.9020 Beta" in read("README.md"), "README missing Beta20 history")
 check("Steady Scale" in read("README.md"), "README missing Beta20 Steady Scale")
@@ -125,7 +128,7 @@ check(scenes.count("Placement::") >= 31, "scene table incomplete")
 web = read("webui/index.html")
 for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
-check(len(web.encode("utf-8")) < 560000, "webui over 560000 budget")
+check(len(web.encode("utf-8")) < 568000, "webui over 568000 budget")
 
 # --- Keys: master + preview + 31x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
@@ -397,7 +400,7 @@ check(split_fn is not None and "50" in split_fn.group(0)
       and "16" in split_fn.group(0) and "58" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 34/50/16 (Low 30/58/12)")
 
-# --- Budget 560000 everywhere active (Beta18 raise, Beta19 keeps) ---
+# --- Budget 568000 everywhere active (Beta18 raise, Beta19 keeps) ---
 # Historical docs (Beta7-Beta10) keep their 308000 mentions below;
 # only the active guard copies must carry 560000 and no live 332000
 # comparison may remain in them.
@@ -407,8 +410,8 @@ for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta13_letterbox_smoke.py", "tests/beta14_ui_smoke.py",
              "tests/beta15_fix_stream_smoke.py", "tests/beta199_liquid_glass_smoke.js"):
     body = read(name)
-    check("<560000" in body or "< 560000" in body,
-          f"{name} budget not raised to 560000")
+    check("<568000" in body or "< 568000" in body,
+          f"{name} budget not raised to 568000")
     check("<332000" not in body and "< 332000" not in body and "<316000" not in body and "< 316000" not in body and "<308000" not in body and "< 308000" not in body
           and "<292000" not in body and "< 292000" not in body,
           f"{name} still guards an old WebUI budget")
@@ -587,6 +590,23 @@ for token in ("Luxury Worlds", "1.9.9022 Beta", "560000", "10909",
               "Honest descopes", "Device checklist",
               "Aurelis-Lyra-1.9.9022-Beta-arm64-v8a"):
     check(token in doc22, f"docs/1.9.9-BETA22.md missing {token}")
+# --- Beta23: Morph Capsule ---
+for token in ("src-capsule", "srcLabel", "lastAnchor=anchorSnap", "morphSheet",
+              "dismiss(true)", "choice'+(checked?' chosen':'')",
+              '[data-glass="frosted"] :is(.sheet,.update-toast',
+              '[data-glass="ambient"] :is(.sheet,.update-toast',
+              "seasonal-toast", "cleanTitle", "/maxresdefault.jpg",
+              ".lyric-line.current{transform:scale(1.06)"):
+    check(token in web, f"Beta23 webui missing {token}")
+check("h.appendChild(node('p','muted',state.settings.lyricDiag))" not in web,
+      "Beta23 floating lyricDiag label remains")
+doc23 = read("docs/1.9.9-BETA23.md")
+for token in ("Morph Capsule", "1.9.9023 Beta", "568000", "10909",
+              "source capsule", "morph", "Ambient", "Frosted", "Light Glass",
+              "Honest descopes", "Device checklist",
+              "Aurelis-Lyra-1.9.9023-Beta-arm64-v8a"):
+    check(token in doc23, f"docs/1.9.9-BETA23.md missing {token}")
+
 if fail:
     print("beta199_special_smoke FAIL:")
     for msg in fail:
@@ -802,5 +822,5 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta22 (31 catalog, 233 internal keys, "
-      f"webui {len(web.encode())}/560000)")
+print(f"beta199_special_smoke OK Beta23 (31 catalog, 233 internal keys, "
+      f"webui {len(web.encode())}/568000)")

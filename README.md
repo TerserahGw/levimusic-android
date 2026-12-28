@@ -16,9 +16,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9022 Beta (Beta22, in development)
+## 1.9.9023 Beta (Beta23, in development)
 
-- **Beta22 "Luxury Worlds":** total rework of the 30 ordinary Special
+- **Beta23 "Morph Capsule":** long lyrics-source capsule at the far
+  left of the Lyrics header, every choice popup morphing from its
+  button, popup/dialog/sheet/toast following the selected Modern UI
+  style, and cover/title/subtitle/active-lyric cleanup.
+  See [docs/1.9.9-BETA23.md](docs/1.9.9-BETA23.md).
+- **Beta22 "Luxury Worlds" (1.9.9022 Beta):** total rework of the 30 ordinary Special
   Environments into a Luxury World Transform as luxurious as
   Incursion (unchanged exactly), new Unison lyrics source with
   LRCLIB word-sync and plain tier plus failover and diagnostics,
