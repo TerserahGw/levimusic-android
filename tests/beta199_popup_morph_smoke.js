@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Beta23 Morph Capsule + Beta24 Anchored Morph + Beta25 Letter Progress
-// + Beta26 True Tempo: contained header, reverse close, tempo letters.
+// + Beta26 True Tempo + Beta27 Progressive Flow: plain title with
+// progressive blur, spring morph, flowing lyric wave.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -69,7 +70,7 @@ check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
 for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corner)',
                  "corner=(down?'t':'b')+(right?'r':'l')",
                  'below>=above||below>300', 'Math.min(340,vw-24)',
-                 "cubic-bezier(.16,1,.3,1)", '40+Math.min(i,10)*26',
+                 "cubic-bezier(.22,1,.36,1)", '30+Math.min(i,12)*22',
                  "'morph-close'", '.sheet.morphed .morph-close circle{cx:12px;opacity:0}',
                  '.sheet.morphed .morph-close path{stroke-dashoffset:0}',
                  "p.classList.add('morphed')", 'anchor.el.isConnected',
@@ -106,7 +107,7 @@ check(!web.includes("transform:open?'scale(.985)'"), 'morph scale transform rema
 
 // Beta25 player letter progress: helpers wired, 3D untouched by tokens.
 for (const t of ['function lyricLetter(p,f,w)', 'function splitLine(L)',
-                 'function paintLetters(letters,p,amp,dur)', 'lyric-letter',
+                 'function paintLetters(letters,p,amp,dur,wordEl)', 'lyric-letter',
                  'splitLine(lines[at])', 'paintLetters(w.letters,p,1,Math.max(120',
                  'paintLetters(L.romanLetters', "b.setAttribute('aria-label',l.line||'')"])
   check(web.includes(t), 'Beta25 letter progress missing ' + t);
@@ -128,23 +129,47 @@ if (li >= 0) {
   check(lyricLetter(1, .5).pre === 0, 'letter anticipation does not settle');
 }
 
-// Beta26 contained header: pill inside popover, close above blur,
-// title clears corner, Light corners round, no negative margin band.
-for (const t of ['--pop-head', 'top:8px;z-index:4', 'border-radius:16px',
-                 'box-shadow:0 -12px 0 2px var(--pop-head)',
+// Beta27 plain title + progressive blur: no capsule pill header,
+// three gradient-masked backdrop layers (blur grows upward), tint
+// gradient, neat top corners, first item clear at rest, all styles.
+for (const t of ['--pop-head', 'top:8px;z-index:4',
+                 '.sheet.popover .sheet-head{position:sticky;top:8px;z-index:4;min-height:40px;padding:9px 14px 8px;margin:0 0 10px;background:none;border:0;border-radius:0;box-shadow:none',
+                 "node('span','pop-fade')", '.pop-fade{display:none}',
+                 '.sheet.popover .pop-fade,.sheet.popover .sheet-head::before,.sheet.popover .sheet-head::after',
+                 'left:-8px;right:-8px;top:-8px;bottom:-10px;border-radius:22px 22px 0 0;pointer-events:none',
+                 'backdrop-filter:blur(2px)', 'backdrop-filter:blur(6px) saturate(1.08)',
+                 'backdrop-filter:blur(16px) saturate(1.15)',
+                 '-webkit-mask-image:linear-gradient(180deg,#000 60%,transparent 100%)',
+                 'mask-image:linear-gradient(180deg,#000 32%,transparent 76%)',
+                 'mask-image:linear-gradient(180deg,#000 0%,#000 16%,transparent 50%)',
+                 'background:linear-gradient(180deg,var(--pop-head) 0%',
                  '.sheet.popover.pop-tl .sheet-head{padding-left:50px}',
                  '.sheet.popover.pop-tr .sheet-head{padding-right:50px}',
                  '.lm-root[data-glass="light"] .sheet.popover{--pop-head:#0a1016d9;border-radius:22px}',
-                 '[data-glass="frosted"] .sheet.popover{--pop-head:#141c24e0}'])
-  check(web.includes(t), 'Beta26 header missing ' + t);
+                 '[data-glass="frosted"] .sheet.popover{--pop-head:#141c24e0}',
+                 '[data-glass="ambient"] .sheet.popover .pop-fade{background:linear-gradient(180deg'])
+  check(web.includes(t), 'Beta27 progressive blur missing ' + t);
+check(!web.includes('box-shadow:0 -12px 0 2px var(--pop-head)'),
+  'Beta26 capsule pill header shadow remains');
+check(!web.includes('min-height:44px;padding-top:10px'),
+  'Beta26 capsule pill header sizing remains');
+check(!web.includes('[data-glass="ambient"] .sheet.popover .sheet-head{background:linear-gradient'),
+  'Beta26 ambient pill header background remains');
 check(!web.includes('top:-8px;z-index:3'), 'negative-margin header blur remains');
 check(/\.morph-close\{[^}]*z-index:5/.test(web), 'morph close not above header');
-// Beta26 reverse close + spring open: items stagger back, shade bg fade.
+// Beta26 reverse close + Beta27 spring/optimization: visible-only
+// stagger with overshoot, reverse shrink, icon rotation morph.
 for (const t of ['function morphItems(p,open)', 'morphItems(sp,false)',
                  'morphItems(p,true)', 'items.length-1-i',
-                 "backgroundColor:'rgba(0,0,0,0)'", 'dur=open?460:360',
-                 "cubic-bezier(.34,1.4,.64,1)"])
-  check(web.includes(t), 'Beta26 morph missing ' + t);
+                 "backgroundColor:'rgba(0,0,0,0)'", 'dur=open?480:380',
+                 "cubic-bezier(.34,1.4,.64,1)",
+                 'top=p.scrollTop-40,bot=p.scrollTop+p.clientHeight+60',
+                 'x.offsetTop+x.offsetHeight>top&&x.offsetTop<bot',
+                 "scale(1.008)',offset:.68", "cubic-bezier(.34,1.35,.64,1)",
+                 'if(open)an.onfinish=function(){an.cancel();};',
+                 '.sheet.morphed .morph-close svg{transform:rotate(90deg)}',
+                 'transition:transform .36s cubic-bezier(.34,1.4,.64,1)'])
+  check(web.includes(t), 'Beta27 morph missing ' + t);
 check(!web.includes('old.animate([{opacity:1},{opacity:0}]'),
   'close still fades whole popover instead of reversing');
 // Beta26 tempo: word progress + clock slew execution.
@@ -186,6 +211,37 @@ if (ki >= 0) {
   check(lyricClock(10000, 1000, 1, 5000, 1650, true, false).pos === 5000,
     'track change does not snap');
 }
+// Beta27 flowing lyric wave: wide overlapping fill (not typed),
+// gaussian glow travelling with the wavefront, soft word halo.
+for (const t of ['function paintLetters(letters,p,amp,dur,wordEl)',
+                 'Math.max(.22,Math.min(.55,260/dur))',
+                 'glow=Math.exp(-d*d)*edge', 'x=x*x*x*(x*(x*6-15)+10)',
+                 'drop-shadow(0 0 ', 'wordEl._gq', "root.classList.contains('quality-light')",
+                 'paintLetters(w.letters,at>active?1:0,1,0,w.el)'])
+  check(web.includes(t), 'Beta27 flowing lyric missing ' + t);
+if (li >= 0) {
+  const lyricLetter = eval('(' + web.slice(li, web.indexOf('function splitInto(', li)) + ')');
+  // Overlap: at mid-word three letters are all partly filled at once.
+  const a = lyricLetter(.5, .3, .45).fill, b = lyricLetter(.5, .5, .45).fill,
+        c = lyricLetter(.5, .7, .45).fill;
+  check(a > .5 && a < 1 && b > .05 && b < .95 && c > 0 && c < .5,
+    'letters not blended/overlapping mid-word: ' + [a, b, c]);
+  // No typed jump: fill moves in small steps as progress advances.
+  let maxStep = 0, prevF = lyricLetter(0, .5, .45).fill;
+  for (let p = .01; p <= 1.001; p += .01) {
+    const f = lyricLetter(p, .5, .45).fill;
+    maxStep = Math.max(maxStep, f - prevF); prevF = f;
+  }
+  check(maxStep < .08, 'letter fill jumps like typing: ' + maxStep);
+  // Glow wave: peaks at the wavefront, neighbours partial, ends calm.
+  check(lyricLetter(.5, .5, .45).glow > .9, 'wavefront glow weak');
+  const nb = lyricLetter(.5, .65, .45).glow;
+  check(nb > .15 && nb < lyricLetter(.5, .5, .45).glow, 'neighbour glow not partial: ' + nb);
+  check(lyricLetter(0, .1, .45).glow === 0 && lyricLetter(1, .9, .45).glow === 0,
+    'glow not calm at word ends');
+  check(lyricLetter(.3, .3, .45).glow > lyricLetter(.3, .8, .45).glow,
+    'glow does not travel with sung position');
+}
 check(Buffer.byteLength(web, 'utf8') < 576000, 'webui over 576000 budget');
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-console.log('beta199_popup_morph_smoke OK Beta26 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');
+console.log('beta199_popup_morph_smoke OK Beta27 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');

@@ -16,9 +16,16 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9026 Beta (Beta26, in development)
+## 1.9.9027 Beta (Beta27, in development)
 
-- **Beta26 "True Tempo":** popup header blur contained and neat,
+- **Beta27 "Progressive Flow":** popup title back to a neat plain
+  title with progressive blur (items scrolling up under the header
+  blur increasingly the higher they go), springier optimized popup
+  open/close morph, and Music Player lyric progress flowing like
+  singing with overlapping letter fill and soft word glow instead
+  of stiff letter-by-letter typing (3D Lyrics unchanged). See
+  [docs/1.9.9-BETA27.md](docs/1.9.9-BETA27.md).
+- **Beta26 "True Tempo" (1.9.9026 Beta):** popup header blur contained and neat,
   close animation reverses open with spring stagger back to the
   trigger, and Music Player letter progress follows the song
   tempo instead of moving flat. See

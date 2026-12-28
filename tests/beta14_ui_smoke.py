@@ -59,7 +59,9 @@ props = transition_props()
 # (strip highlight, sheet exit, slider fill): 38/31, no layout props.
 # Beta24 dots-to-close icon morph adds cx/opacity + stroke-dashoffset
 # transitions on the morph icon only: opacity 32, still no layout props.
-assert props["transform"] == 38 and props["opacity"] == 32, props
+# Beta27 icon rotation morph adds one transform transition on the
+# morph icon svg only: transform 39, still no layout props.
+assert props["transform"] == 39 and props["opacity"] == 32, props
 assert props["cx"] == 1 and props["stroke-dashoffset"] == 1, props
 assert props["border-radius"] == 5, props
 # Layout-thrashing transitions converted/removed; only the isolated

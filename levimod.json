@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9026",
+  "version": "1.9.9027",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9026-Beta-arm64-v8a.levipack": "Beta26 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9027-Beta-arm64-v8a.levipack": "Beta27 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9026 Beta (Beta26) True Tempo: popup title/header blur contained in a neat glass pill (first item such as Auto no longer overlapped, morph close icon above the header, corners contained in every Modern UI style); popup close animation is the reverse of open (items stagger back toward the trigger, container shrinks into the button, close icon morphs back to dots) and open/close are springier, not flat; Music Player lyric letter progress follows the song tempo (playback clock slew instead of poll jumps, word-timing shaped progress, long marker gaps settle instead of crawling, weighted letters, romanization weighted by sung words); 3D Lyrics unchanged for this feature. WebUI budget 572000 -> 576000; versionCode stays 10909. See docs/1.9.9-BETA26.md."
+  "changelog": "1.9.9027 Beta (Beta27) Progressive Flow: popup title back to a neat plain title (Beta26 capsule pill header removed) with progressive blur — items scrolling up under the header blur increasingly the higher they go through three gradient-masked backdrop layers, title readable, first item not overlapped, corners neat in every Modern UI style and every anchored choice popup; popup open/close animation optimized and springier (visible-item stagger with gentle overshoot, reverse shrink back into the trigger, dots-to-close icon morph with rotation, no jerk); Music Player lyric progress flows like singing instead of stiff letter-by-letter typing (wide overlapping letter fill, gaussian wave glow, soft word halo, gentle grow/lift following tempo and word timing, romanization in sync, no right clip, reduced motion respected); 3D Lyrics unchanged for this feature. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA27.md."
 }
