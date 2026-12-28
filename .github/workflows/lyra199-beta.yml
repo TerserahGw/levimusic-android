@@ -1,23 +1,22 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta21 (BETA_ITERATION=21, display 1.9.9021 Beta,
-# filename Aurelis-Lyra-1.9.9021-Beta-arm64-v8a.*, versionCode stays
-# 10909): True Distance (i18n first-open apply, player-spatial ring
-# cap + radius follows distance to 12 blocks, Line romanization
-# primary depth, preset bounds 600%/12 blocks, romanization contour,
-# Ultra double-shadow drop, Settings optimization no quality loss);
-# Beta20 Steady Scale; Beta19 Motion Line;
-# Beta18 Language (12-language UI); Beta17 Line Lyrics;
-# Beta16 Settings Capsule; Beta15 3D Lyrics Studio; Beta14 Lyric Motion;
-# Beta13 Karaoke Sweep + Beta11 fixes before it; beta version format
-# (zero-padded 3-digit iteration appended to the patch component;
-# 1.9.12 Beta1 would be 1.9.12001 Beta). metadata/levimc.toml stays
-# 1.9.9 (stable sync).
+# Current iteration: Beta22 (BETA_ITERATION=22, display 1.9.9022 Beta,
+# filename Aurelis-Lyra-1.9.9022-Beta-arm64-v8a.*, versionCode stays
+# 10909): Luxury Worlds (30-scene Luxury World Transform rework,
+# Incursion unchanged exactly, Unison lyrics source + LRCLIB word-sync
+# + plain tier + failover + diagnostics, 3D Lyrics Spacing in
+# Scale & Size); Beta21 True Distance; Beta20 Steady Scale;
+# Beta19 Motion Line; Beta18 Language (12-language UI);
+# Beta17 Line Lyrics; Beta16 Settings Capsule; Beta15 3D Lyrics
+# Studio; Beta14 Lyric Motion; Beta13 Karaoke Sweep + Beta11 fixes
+# before it; beta version format (zero-padded 3-digit iteration
+# appended to the patch component; 1.9.12 Beta1 would be
+# 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
 # guard below stays 560000 (raised in Beta18 for i18n dictionaries;
-# Beta21 webui is 558217 bytes, so no raise),
+# Beta22 webui is 558337 bytes, so no raise),
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
-# Beta21 guards run below:
+# Beta22 guards run below:
 # tests/beta199_special_smoke.py (metadata Beta21/1.9.9021, version
 # format, budget 560000, signature/plume tokens, 88% arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
@@ -370,10 +369,13 @@ jobs:
             shared/java/com/reaaurelis/levimusic/bridge/WordTimedQrc.java \
             shared/java/com/reaaurelis/levimusic/bridge/WordTimedTtml.java \
             shared/java/com/reaaurelis/levimusic/bridge/LyricTitle.java \
-            tests/QrcParserSmoke.java tests/TtmlParserSmoke.java tests/LyricTitleSmoke.java
+            tests/QrcParserSmoke.java tests/TtmlParserSmoke.java tests/LyricTitleSmoke.java \
+            shared/java/com/reaaurelis/levimusic/bridge/LyricsSourceParse.java \
+            tests/LyricsSourceSmoke.java
           java -cp build/qrc-test com.reaaurelis.levimusic.bridge.QrcParserSmoke
           java -cp build/qrc-test com.reaaurelis.levimusic.bridge.TtmlParserSmoke
           java -cp build/qrc-test com.reaaurelis.levimusic.bridge.LyricTitleSmoke
+          java -cp build/qrc-test com.reaaurelis.levimusic.bridge.LyricsSourceSmoke
 
       - name: Verify native YRC parser
         run: |
