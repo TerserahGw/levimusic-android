@@ -1,18 +1,18 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta16 (BETA_ITERATION=16, display 1.9.9016 Beta,
-# filename Aurelis-Lyra-1.9.9016-Beta-arm64-v8a.*, versionCode stays
-# 10909): Settings Capsule (complete 3D Lyrics player categories,
-# Pengaturan capsule, side transitions, Settings left-capsule
-# redesign + inline search); Beta15 3D Lyrics Studio; Beta14 Lyric Motion; Beta13 Karaoke Sweep
+# Current iteration: Beta17 (BETA_ITERATION=17, display 1.9.9017 Beta,
+# filename Aurelis-Lyra-1.9.9017-Beta-arm64-v8a.*, versionCode stays
+# 10909): Line Lyrics (capsule overlap + glass Settings header fixes,
+# stable Settings render signature, Line placement mode 10);
+# Beta16 Settings Capsule; Beta15 3D Lyrics Studio; Beta14 Lyric Motion; Beta13 Karaoke Sweep
 # + Beta11 fixes before it; beta version format (zero-padded
 # 3-digit iteration appended to the patch component; 1.9.12 Beta1 would
 # be 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
-# guard below is 332000 (raised in Beta16 for Settings Capsule),
+# guard below is 332000 (raised in Beta16, unchanged in Beta17),
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
-# Beta16 guards run below:
-# tests/beta199_special_smoke.py (metadata Beta16/1.9.9016, version
+# Beta17 guards run below:
+# tests/beta199_special_smoke.py (metadata Beta17/1.9.9017, version
 # format, budget 332000, signature/plume tokens, 88% arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
 # tests/beta199_lyrics3d_nav_smoke.js (player nav/distance sync),
