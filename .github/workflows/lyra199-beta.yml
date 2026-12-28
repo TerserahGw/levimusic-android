@@ -1,12 +1,12 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta20 (BETA_ITERATION=20, display 1.9.9020 Beta,
-# filename Aurelis-Lyra-1.9.9020-Beta-arm64-v8a.*, versionCode stays
-# 10909): Steady Scale (readable selected sub-category labels, Light
-# Glass capsule highlight visible, Line steady at screen edge/after
-# fast movement, large size no overlap every placement, size 600%
-# distance 12 blocks, Settings optimization no quality loss);
-# Beta19 Motion Line;
+# Current iteration: Beta21 (BETA_ITERATION=21, display 1.9.9021 Beta,
+# filename Aurelis-Lyra-1.9.9021-Beta-arm64-v8a.*, versionCode stays
+# 10909): True Distance (i18n first-open apply, player-spatial ring
+# cap + radius follows distance to 12 blocks, Line romanization
+# primary depth, preset bounds 600%/12 blocks, romanization contour,
+# Ultra double-shadow drop, Settings optimization no quality loss);
+# Beta20 Steady Scale; Beta19 Motion Line;
 # Beta18 Language (12-language UI); Beta17 Line Lyrics;
 # Beta16 Settings Capsule; Beta15 3D Lyrics Studio; Beta14 Lyric Motion;
 # Beta13 Karaoke Sweep + Beta11 fixes before it; beta version format
@@ -15,15 +15,16 @@
 # 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
 # guard below stays 560000 (raised in Beta18 for i18n dictionaries;
-# Beta18 webui was 550401 bytes, so no raise for Beta19),
+# Beta21 webui is 558217 bytes, so no raise),
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
-# Beta20 guards run below:
-# tests/beta199_special_smoke.py (metadata Beta20/1.9.9020, version
+# Beta21 guards run below:
+# tests/beta199_special_smoke.py (metadata Beta21/1.9.9021, version
 # format, budget 560000, signature/plume tokens, 88% arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
 # tests/beta199_lyrics3d_nav_smoke.js (player nav/distance sync,
-# Beta19 metadata/docs guards),
-# tests/beta199_i18n_smoke.js (12-language dictionary/detection),
+# Beta21 metadata/docs + Settings optimization guards),
+# tests/beta199_i18n_smoke.js (12-language dictionary/detection +
+# Beta21 first-open/switch/Auto/English execution harness),
 # tests/special_environment_smoke.cpp (signature kinds/quads,
 # incursionLineQuads=0, composition spread, budgets),
 # tests/cinematic_special_focus_smoke.cpp (per-scene AFK distinctness,
@@ -33,7 +34,7 @@
 # tests/launcher_config_budget.py, tests/default_settings_smoke.cpp,
 # tests/release_metadata_smoke.py.
 # Packages: Aurelis-Lyra-<VERSION><beta:03d>-Beta-arm64-v8a
-# (Beta19: Aurelis-Lyra-1.9.9019-Beta-arm64-v8a).
+# (Beta21: Aurelis-Lyra-1.9.9021-Beta-arm64-v8a).
 name: Aurelis Lyra 1.9.9 Beta dual package
 on:
   push:
