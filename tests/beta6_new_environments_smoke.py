@@ -17,7 +17,8 @@ assert "ambientCaveEnv" in native and "ambientWaterEnv" in native, "auto environ
 assert "autoActive" in header, "auto-theme environment override missing"
 # Presets must not be cards in the list anymore.
 assert "type:'presets'" not in html, "preset cards still in catalog"
-assert "['presets'" not in html, "Presets filter tab still present"
+_studio_types = html.split("studioTypes=[['all'", 1)[1].split("];", 1)[0]
+assert "presets" not in _studio_types, "Presets filter tab still present in Cosmetic Studio"
 # Header must not be the opaque black patch.
 assert "rgba(10,15,20,.92)" not in html, "opaque black header still present"
 print("Beta6 new environments + Cosmetic layout smoke passed")

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9015",
+  "version": "1.9.9016",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9015-Beta-arm64-v8a.levipack": "Beta15 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9016-Beta-arm64-v8a.levipack": "Beta16 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9015 Beta (Beta15) 3D Lyrics Studio: Music Player gains a 3D Lyrics navigation below Lyrics/Up next replacing the full player area, with a left category capsule (Placement, Scale & Distance, Typography, Animation, Karaoke & FX) editing the same settings as Settings; Scale & Size gains lyric distance from the player, Universal or Per Camera (first/back/front), migrating legacy distances losslessly; Karaoke Continuity settles finished words and anticipates the next word, exit dip scales with motion, zero-duration cues finish; reserve/FX fast-paths and coverage LUT optimize with identical output and 32000 budget. WebUI budget stays 324000; versionCode stays 10909. See docs/1.9.9-BETA15.md."
+  "changelog": "1.9.9016 Beta (Beta16) Settings Capsule: the Music Player 3D Lyrics pane is complete (Layout, Scale & Distance, Typography & Colors, Motion, Karaoke, Effects & Audio Reactive, Presets) reusing the same categorized setting groups and keys as Settings, with a separate Pengaturan capsule at the bottom of the left category rail opening Settings; Lyrics/Up next/3D Lyrics transitions animate both ways with scroll preserved and reduced-motion respected; Settings is redesigned with main categories as a left capsule navigation in player style, right column scrolling on its own, sticky glass sub-category and inline search header, session persistence, and every previous setting still present and searchable. WebUI budget raised 324000 -> 332000; versionCode stays 10909. See docs/1.9.9-BETA16.md."
 }

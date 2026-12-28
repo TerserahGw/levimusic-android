@@ -1,6 +1,6 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync('webui/index.html', 'utf8');
-assert(Buffer.byteLength(html) < 324000, 'webui over 324000 budget');
+assert(Buffer.byteLength(html) < 332000, 'webui over 332000 budget');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
 
 // Nav order: Lyrics, Up next, then 3D Lyrics below.
@@ -18,7 +18,7 @@ for (const token of [
 ]) assert(html.includes(token), 'missing ' + token);
 // Left category capsule reuses the same capsule() component/style.
 assert(html.includes('pane3dNav=capsule(cats3d.map'), 'left capsule must reuse capsule()');
-for (const cat of ['Placement', 'Scale & Distance', 'Typography', 'Animation', 'Karaoke & FX'])
+for (const cat of ['Scale & Distance', 'Karaoke'])
   assert(html.includes("'" + cat + "'"), 'missing category ' + cat);
 // Important keys only, same keys/command as Settings (no duplicate state).
 for (const key of ['lyricPlacementStyle', 'lyricScaleMode', 'lyricDistanceMode',
@@ -37,4 +37,71 @@ for (const token of [
 // Session persistence of side + category.
 assert(html.includes('side:side,cat3d:cat3d'), 'session must persist side/cat3d');
 assert(html.includes("['lyrics','queue','lyrics3d'].includes(v.side)"), 'restore must validate side');
-console.log('beta199_lyrics3d_nav_smoke OK Beta15');
+console.log('beta199_lyrics3d_nav_smoke OK Beta15 (base)');
+
+// --- Beta16: complete categories, Pengaturan capsule, transitions,
+// Settings left-capsule redesign ---
+for (const cat of ['Layout & Placement', 'Typography & Colors', 'Effects & Audio Reactive', 'Presets'])
+  assert(html.includes("'" + cat + "'"), 'missing Beta16 category ' + cat);
+// Categories reuse the same categorized groups as Settings (sync by construction).
+for (const g of ['@3D Size & Scale', '@3D lyrics', '@3D colors', '@3D animation', '@3D effects', '@3D audio reactive', '@3D presets'])
+  assert(html.includes("'" + g + "'"), 'category must reuse Settings group ' + g);
+assert(html.includes('function cat3dKeys(cat)'), 'cat3dKeys resolver missing');
+// Every resolved 3D key must be a real setting definition.
+{
+  const vm2 = require('vm');
+  const ctx = { categorized: [] };
+  vm2.createContext(ctx);
+  const catsLine = html.split('\n').filter((l) => l.startsWith('var cats3d=') || l.startsWith('function cat3dKeys')).join('\n');
+  // Parse categorized group names/keys from source.
+  const groups = {};
+  for (const m of html.matchAll(/\['([^']+)','[^']*',\[([^\]]*)\]\]/g)) {
+    const keys = [...m[2].matchAll(/'([A-Za-z0-9_]+)'/g)].map((x) => x[1]);
+    if (keys.length) groups[m[1]] = keys;
+  }
+  ctx.categorized = Object.entries(groups).map(([n, k]) => [n, '', k]);
+  vm2.runInContext(catsLine + '\nthis.cats3d=cats3d;this.cat3dKeys=cat3dKeys;', ctx);
+  assert.strictEqual(ctx.cats3d.length, 7, 'seven 3D categories');
+  const defined = new Set([...html.matchAll(/allSettings\.set\("([A-Za-z0-9_]+)"/g)].map((x) => x[1]));
+  for (const m of html.matchAll(/\[\s*'([a-z][A-Za-z0-9_]*)','[^']*',/g)) defined.add(m[1]);
+  let total = 0;
+  for (const cat of ctx.cats3d) {
+    const keys = ctx.cat3dKeys(cat);
+    assert.strictEqual(new Set(keys).size, keys.length, 'duplicate key in ' + cat[0]);
+    for (const k of keys) assert(defined.has(k), 'undefined setting key in pane: ' + k);
+    total += keys.length;
+  }
+  assert(total >= 90, 'complete pane should expose >=90 keys, got ' + total);
+}
+// Separate Pengaturan capsule at bottom of left rail opens Settings.
+for (const token of [
+  "capsule([['settings','settings','Pengaturan']],'',function(){closePlayer();navTo('settings');})",
+  "setCap.classList.add('capsule-action')",
+  "append(rail3d,[pane3dNav,node('div','spacer'),setCap])",
+  '.capsule-action .highlight{display:none}',
+]) assert(html.includes(token), 'missing Pengaturan token ' + token);
+// Transition animation both ways, scroll preserved, motion gated.
+for (const token of [
+  'var sideOrder={lyrics:0,queue:1,lyrics3d:2},sideScroll={}',
+  'sideScroll[side]=from.scrollTop',
+  'to.scrollTop=sideScroll[x]',
+  'if(motionEnabled()){var slide=function(el,dx,dy)',
+  'slide(pane3dNav,-18,0)',
+]) assert(html.includes(token), 'missing transition token ' + token);
+// Settings redesign: left capsule main categories, right scroll, inline search.
+for (const token of [
+  "node('div','settings-layout')",
+  "node('div','settings-body')",
+  'settingsCapsule=capsule(sections.map',
+  "settingsCapsule.classList.add('settings-capsule')",
+  'mark(settingsCapsule,String(settingsSection))',
+  "searchField.placeholder='Search settings'",
+  "includes(settingsSearch.trim().toLowerCase())",
+  '.settings-layout{display:grid;grid-template-columns:var(--rail) minmax(0,1fr)',
+  '.settings-body{min-height:0;min-width:0;overflow-y:auto',
+  '.settings-head{position:sticky;top:0',
+  "main.classList.toggle('settings-main',page==='settings')",
+  "sessionScroll[viewKey()]=body.scrollTop",
+]) assert(html.includes(token), 'missing settings redesign token ' + token);
+assert(!html.includes("choice('Search settings'"), 'search popup must be replaced by inline search');
+console.log('beta199_lyrics3d_nav_smoke OK Beta16');
