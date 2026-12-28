@@ -16,5 +16,5 @@ assert "Minimal" in glow
 defaults = (root / "src/DefaultSettings.hpp").read_text(encoding="utf-8")
 assert '{"cineLetterDuration","true"}' in defaults
 assert (root / "tests/letterbox_dynamic_smoke.cpp").exists()
-assert len(web.encode("utf-8")) < 332000, "webui over 332000 budget"
+assert len(web.encode("utf-8")) < 560000, "webui over 560000 budget"
 print("beta13_letterbox_smoke OK")

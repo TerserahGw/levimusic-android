@@ -62,7 +62,7 @@ for token in ("sleepEndOfPlaylist", "sleepTracksLeft"):
 assert "End of playlist" in web
 
 # Web UI budget guard (Beta12: 288000 -> 292000; 1.9.9 Beta1: 292000 -> 308000 for Special Environment studio; 1.9.9 Beta11: 308000 -> 316000 for Liquid Glass (actual ~300027), actual ~290127).
-assert len(web.encode("utf-8")) < 332000, "webui over 332000 budget"
-assert "<332000" in (root / "tests/SettingsSliderSmoke.js").read_text()
+assert len(web.encode("utf-8")) < 560000, "webui over 560000 budget"
+assert "<560000" in (root / "tests/SettingsSliderSmoke.js").read_text()
 
 print("Beta10 world/moments boundaries passed")

@@ -1,6 +1,6 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync('webui/index.html', 'utf8');
-assert(Buffer.byteLength(html) < 332000, 'webui over 332000 budget');
+assert(Buffer.byteLength(html) < 560000, 'webui over 560000 budget');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
 
 // Nav order: Lyrics, Up next, then 3D Lyrics below.

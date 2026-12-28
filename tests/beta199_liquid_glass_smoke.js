@@ -1,7 +1,7 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync('webui/index.html', 'utf8');
 const bytes = Buffer.byteLength(html);
-assert(bytes < 332000, 'webui budget exceeded: ' + bytes);
+assert(bytes < 560000, 'webui budget exceeded: ' + bytes);
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 new vm.Script(script);
 

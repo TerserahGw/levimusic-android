@@ -2066,6 +2066,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"hudHighlightMs","Highlight smoothing (ms)",15,0,500,false},
     {"hudKaraokeStyle","Karaoke style",15,0,3,false},
     {"settingsAdvancedMode","Advanced settings mode",6,0,1,true},
+    {"uiLanguage","Language (0 Auto, 1-12)",6,0,12,false},
     {"hudContextLyrics","Previous and next lyric",15,0,1,true},
     {"hudPresetSlot","Custom HUD preset slot",15,1,3,false},
     {"hudPresetSave","Save current HUD to slot",15,0,1,true},
@@ -3580,6 +3581,7 @@ class LeviMusic {
     std::atomic<int> hudLyricWidth_{85},hudLyricPadding_{70},hudLyricWrap_{1},hudLyricExitMs_{420},hudLyricEmphasis_{75};
     std::map<std::string,float> hudTextMetrics_;
     std::atomic<bool> hudFullKaraoke_{true},settingsAdvancedMode_{false},hudContextLyrics_{false};
+    std::atomic<int> uiLanguage_{0}; // Beta18: 0 Auto, 1..12 fixed UI language
     std::atomic<int> hudCapsuleWeight_{1},hudCapsuleMusic_{0};
     std::atomic<bool> lyricSmartPrefetch_{true};
     std::atomic<int> hudCapsuleWordHeight_{115},hudCapsuleWordOpacity_{95},hudCapsuleWordColor_{0};
@@ -6931,6 +6933,8 @@ private:
             try{hudHighlightMs_=std::clamp(std::stoi(std::string(v)),0,500);}catch(...){}
         } else if(k=="settingsAdvancedMode") {
             settingsAdvancedMode_=v=="true"||v=="1";
+        } else if(k=="uiLanguage") {
+            try{uiLanguage_=std::clamp(std::stoi(std::string(v)),0,12);}catch(...){}
         } else if(k=="hudContextLyrics") {
             hudContextLyrics_=v=="true"||v=="1";
         } else if(k=="hudLyricPosition") {
@@ -7232,6 +7236,7 @@ private:
         if(k=="hudHighlightMs")return hudHighlightMs_;
         if(k=="hudKaraokeStyle")return hudKaraokeStyle_;
         if(k=="settingsAdvancedMode")return settingsAdvancedMode_;
+        if(k=="uiLanguage")return uiLanguage_;
         if(k=="hudContextLyrics")return hudContextLyrics_;
         if(k=="hudPresetSlot")return hudPresetSlot_;
         if(k=="hudPresetSave"||k=="hudPresetApply"||k=="hudPresetDelete")return 0;

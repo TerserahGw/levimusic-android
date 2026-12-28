@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9017 Beta (Beta17) Special Environment integration guards.
+"""1.9.9018 Beta (Beta18) Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -19,6 +19,7 @@ fixes + animation/optimization, budget stays 324000. Beta15: 3D Lyrics Studio
 player navigation, per-camera distance, Karaoke Continuity, fast-paths.
 Beta16: Settings Capsule, complete 3D pane, budget 324000 -> 332000.
 Beta17: Line Lyrics, capsule/header fixes, stable Settings signature.
+Beta18: Language, 12-language UI, budget 332000 -> 560000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -42,7 +43,7 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9017 Beta (Beta17, Line Lyrics) ---
+# --- Metadata 1.9.9018 Beta (Beta18, Language) ---
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.8 Beta1 = 1.9.8001, Beta17 = 1.9.8017,
 # 1.9.12 Beta1 = 1.9.12001, 1.9.9 Beta11 = 1.9.9011). Stable display
@@ -50,32 +51,32 @@ def check(cond, msg):
 # in the workflow, not from the beta display version).
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "17", "BETA_ITERATION != 17")
-beta_version = "1.9.9" + "17".zfill(3)
-check(beta_version == "1.9.9017", "beta version derivation != 1.9.9017")
+check(read("BETA_ITERATION").strip() == "18", "BETA_ITERATION != 18")
+beta_version = "1.9.9" + "18".zfill(3)
+check(beta_version == "1.9.9018", "beta version derivation != 1.9.9018")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.8" + "17".zfill(3) == "1.9.8017", "format example 1.9.8017 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == beta_version, "manifest version != 1.9.9017")
-check(levimod["version"] == beta_version, "levimod version != 1.9.9017")
+check(manifest["version"] == beta_version, "manifest version != 1.9.9018")
+check(levimod["version"] == beta_version, "levimod version != 1.9.9018")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.9017-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.9017-Beta-arm64-v8a.levipack")
-check(any("Beta17" in v for v in labels.values()), "levimod label not Beta17")
-check("Beta17" in levimod["changelog"] and "Line Lyrics" in levimod["changelog"]
-      and "1.9.9017" in levimod["changelog"]
-      and "332000" in levimod["changelog"]
-      and "docs/1.9.9-BETA17.md" in levimod["changelog"],
-      "levimod changelog missing Beta17 Line Lyrics/budget")
+check("Aurelis-Lyra-1.9.9018-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.9018-Beta-arm64-v8a.levipack")
+check(any("Beta18" in v for v in labels.values()), "levimod label not Beta18")
+check("Beta18" in levimod["changelog"] and "Language" in levimod["changelog"]
+      and "1.9.9018" in levimod["changelog"]
+      and "560000" in levimod["changelog"]
+      and "docs/1.9.9-BETA18.md" in levimod["changelog"],
+      "levimod changelog missing Beta18 Language/budget")
 # metadata/levimc.toml is the distribution/stable sync identity: it
 # deliberately stays at VERSION 1.9.9 during beta so its v{{version}}
 # release URLs keep resolving to the stable release (see the comment
 # in that file and docs/1.9.9-BETA11.md). It is the one metadata file
 # that must NOT carry the beta display version.
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9 (stable sync)")
-check('version = "1.9.9017"' not in read("metadata/levimc.toml"),
+check('version = "1.9.9018"' not in read("metadata/levimc.toml"),
       "levimc.toml version carries beta version (breaks stable sync)")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
@@ -84,9 +85,10 @@ for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
               "1.9.9011 Beta", "1.9.12001 Beta"):
     check(token in cmake, f"CMake beta version formula missing {token}")
 check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
-for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17):
+for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18):
     check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
-check("1.9.9017 Beta" in read("README.md"), "README missing 1.9.9017 Beta")
+check("1.9.9018 Beta" in read("README.md"), "README missing 1.9.9018 Beta")
+check("1.9.9017 Beta" in read("README.md"), "README missing Beta17 history")
 check("1.9.9016 Beta" in read("README.md"), "README missing Beta16 history")
 check("1.9.9015 Beta" in read("README.md"), "README missing Beta15 history")
 check("1.9.9014 Beta" in read("README.md"), "README missing Beta14 history")
@@ -109,7 +111,7 @@ check(scenes.count("Placement::") >= 31, "scene table incomplete")
 web = read("webui/index.html")
 for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
-check(len(web.encode("utf-8")) < 332000, "webui over 332000 budget")
+check(len(web.encode("utf-8")) < 560000, "webui over 560000 budget")
 
 # --- Keys: master + preview + 31x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
@@ -380,9 +382,9 @@ check(split_fn is not None and "40" in split_fn.group(0)
       and "20" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 40/40/20")
 
-# --- Budget 332000 everywhere active (Beta16 Settings Capsule raise) ---
+# --- Budget 560000 everywhere active (Beta18 Language raise) ---
 # Historical docs (Beta7-Beta10) keep their 308000 mentions below;
-# only the active guard copies must carry 332000 and no live 316000
+# only the active guard copies must carry 560000 and no live 332000
 # comparison may remain in them.
 for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta199_special_ui_smoke.js", "tests/beta10_world_moments_smoke.py",
@@ -390,9 +392,9 @@ for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta13_letterbox_smoke.py", "tests/beta14_ui_smoke.py",
              "tests/beta15_fix_stream_smoke.py", "tests/beta199_liquid_glass_smoke.js"):
     body = read(name)
-    check("<332000" in body or "< 332000" in body,
-          f"{name} budget not raised to 332000")
-    check("<316000" not in body and "< 316000" not in body and "<308000" not in body and "< 308000" not in body
+    check("<560000" in body or "< 560000" in body,
+          f"{name} budget not raised to 560000")
+    check("<332000" not in body and "< 332000" not in body and "<316000" not in body and "< 316000" not in body and "<308000" not in body and "< 308000" not in body
           and "<292000" not in body and "< 292000" not in body,
           f"{name} still guards an old WebUI budget")
 
@@ -621,5 +623,22 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta17 (31 catalog, 233 internal keys, "
-      f"webui {len(web.encode())}/332000)")
+# --- Beta18: Language ---
+for token in ("I18N_CODES", "i18nDetect", "i18nLoad", "DecompressionStream",
+              'allSettings.set("uiLanguage"',
+              "['Advanced',['Language','Account'"):
+    check(token in web, f"Beta18 webui missing {token}")
+check('{"uiLanguage","Language (0 Auto, 1-12)",6,0,12,false}' in native,
+      "Beta18 native uiLanguage row missing")
+doc18 = read("docs/1.9.9-BETA18.md")
+for token in ("Language", "1.9.9018 Beta", "560000", "10909",
+              "Advanced > Language", "Device checklist",
+              "Aurelis-Lyra-1.9.9018-Beta-arm64-v8a"):
+    check(token in doc18, f"docs/1.9.9-BETA18.md missing {token}")
+if fail:
+    print("beta199_special_smoke FAIL:")
+    for msg in fail:
+        print(" -", msg)
+    sys.exit(1)
+print(f"beta199_special_smoke OK Beta18 (31 catalog, 233 internal keys, "
+      f"webui {len(web.encode())}/560000)")

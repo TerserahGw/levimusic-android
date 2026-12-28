@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9017",
+  "version": "1.9.9018",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9017-Beta-arm64-v8a.levipack": "Beta17 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9018-Beta-arm64-v8a.levipack": "Beta18 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9017 Beta (Beta17) Line Lyrics: fixes the Beta16 screenshot issues - the 3D Lyrics left category capsule no longer overlaps icon/label (it shared flex:1 with the spacer), the separate Pengaturan capsule is clearly visible at the bottom, and the Settings header/search is glass with the search icon inside the pill instead of a black slab; Settings no longer reloads itself on poll (stable render signature, volatile diagnostics/stream/quality excluded, scroll/search focus/category/slider preserved); new Line placement (mode 10) puts the whole lyric in one full row with karaoke sweep, hopping note and hierarchy, scaling down first and wrapping to two rows only when needed, available in the player pane, Settings and Classic with the same key; optimization without feature or quality loss. WebUI budget stays 332000; versionCode stays 10909. See docs/1.9.9-BETA17.md."
+  "changelog": "1.9.9018 Beta (Beta18) Language: full interface in 12 languages (English, Indonesian, Spanish, Portuguese-BR, Japanese, Korean, Russian, German, French, Turkish, Simplified Chinese, Hindi) with automatic system-language detection and English fallback; switch any time in Advanced > Language (Auto + 12, immediate, persisted); song/artist/user playlist/Special Environment names stay original; lazy per-language dictionary parse. WebUI budget raised 332000 -> 560000 for the dictionaries; versionCode stays 10909. See docs/1.9.9-BETA18.md."
 }

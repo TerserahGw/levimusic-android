@@ -2,7 +2,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 new vm.Script(script); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 332000, 'webui over 332000 budget: ' + Buffer.byteLength(html, 'utf8'));
+assert(Buffer.byteLength(html, 'utf8') < 560000, 'webui over 560000 budget: ' + Buffer.byteLength(html, 'utf8'));
 
 // --- Avatar: root cause was .choice span:first-child{flex:1} beating .avatar{flex:none}
 assert(html.includes('.choice span:first-child:not(.avatar),.switch-row span:not(.avatar){flex:1;min-width:0}'),

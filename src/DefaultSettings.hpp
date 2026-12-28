@@ -355,6 +355,7 @@ inline void seedFresh(std::map<std::string,std::string>& settings){
         {"otherPlacement","2"},
         {"otherVerticalRange","8"},
         {"settingsAdvancedMode","true"},
+        {"uiLanguage","0"},
         {"worldFont","1"},
         {"specialAnchorMode","0"},
         {"specialFollowDistance","18"},
