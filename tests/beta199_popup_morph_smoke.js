@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Beta23 Morph Capsule guards: source capsule, popup morph anchor,
-// Modern UI popup/toast styles, cover/title/subtitle cleanup.
+// Beta23 Morph Capsule guards + Beta24 Anchored Morph: lyric clip fix,
+// corner-anchored spring popover, icon morph, stagger, adaptive open.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -20,9 +20,9 @@ check(web.includes("if(diag)items.push(node('p','muted',diag))"),
 // Morph: central anchor capture, popup consumes fresh anchor, nested
 // replace is instant, close shrinks back, motion gate inside morphSheet.
 for (const t of ['lastAnchor=anchorSnap(t)', 'Date.now()-lastAnchor.t<600',
-                 'morphSheet(p,anchor.rect,p.getBoundingClientRect(),true)',
-                 'morphSheet(sp,sheetAnchor.rect,sp.getBoundingClientRect(),false)',
-                 'dismiss(true)', "if(!motionEnabled()||!p.animate)return 0",
+                 'anchorPopover(p,anchor)', 'morphSheet(p,true)',
+                 'morphSheet(sp,false)', "sp.classList.remove('morphed')",
+                 'dismiss(true)', "if(!motionEnabled()||!p.animate||!sheetMorph)return 0",
                  ".sheet.morphing{animation:none!important}"])
   check(web.includes(t), 'morph missing ' + t);
 check((web.match(/\bpopup\(/g) || []).length >= 60, 'popup call sites shrank');
@@ -37,7 +37,7 @@ check(!web.includes('#141820e8'), 'seasonal toast hardcoded bg remains');
 // Cleanup: cover upgrade + fallback, feat dedupe, subtitle, active lyric.
 for (const t of ["/maxresdefault.jpg", "/mqdefault.jpg", 'function cleanTitle(',
                  'cleanTitle(state.title,state.artist)',
-                 '.lyric-line.current{transform:scale(1.06)'])
+                 '.lm-root .lyric-line.current'])
   check(web.includes(t), 'cleanup missing ' + t);
 check(!web.includes("state.engine?' · '+state.engine"), 'duplicate embedded subtitle remains');
 
@@ -54,6 +54,45 @@ if (m) {
   check(cleanTitle('Plain Song', 'A') === 'Plain Song', 'plain title changed');
 }
 
+// Beta24 lyric clip: no scale overflow on active/neighbour lines,
+// whole-word wrap, right gutter.
+for (const t of ['.lm-root.lm-ultra .lyric-line.current{transform:none',
+                 '.lyrics-scroll{padding-right:12px}',
+                 '.lyric-text{max-width:100%;overflow-wrap:break-word',
+                 'box-shadow:inset 3px 0 0 var(--lm-accent'])
+  check(web.includes(t), 'lyric clip fix missing ' + t);
+check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
+  'active lyric scale clip remains');
+
+// Beta24 anchored popover: corner anchor, spring, stagger, adaptive,
+// dots->close icon morph, reverse shrink.
+for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corner)',
+                 "corner=(down?'t':'b')+(right?'r':'l')",
+                 'below>=above||below>300', 'Math.min(340,vw-24)',
+                 "cubic-bezier(.34,1.32,.64,1)", 'delay:50+Math.min(i,10)*30',
+                 "'morph-close'", '.sheet.morphed .morph-close circle{cx:12px;opacity:0}',
+                 '.sheet.morphed .morph-close path{stroke-dashoffset:0}',
+                 "p.classList.add('morphed')", 'anchor.el.isConnected',
+                 "el.classList.contains('morph-close')"])
+  check(web.includes(t), 'anchored popover missing ' + t);
+
+// popClip geometry (extract and run): initial clip is the trigger
+// rect capped to the popover, anchored at the named corner.
+const pi = web.indexOf('function popClip(p,r,corner){');
+check(pi >= 0, 'popClip not extractable');
+if (pi >= 0) {
+  const popClip = eval('(' + web.slice(pi, web.indexOf('function morphSheet(', pi)) + ')');
+  const pop = { offsetWidth: 340, offsetHeight: 400 };
+  check(popClip(pop, { width: 46, height: 46 }, 'tr') ===
+        'inset(0px 0px 354px 294px round 22px)', 'tr clip wrong: ' + popClip(pop, { width: 46, height: 46 }, 'tr'));
+  check(popClip(pop, { width: 300, height: 40 }, 'tl') ===
+        'inset(0px 40px 360px 0px round 22px)', 'tl clip wrong');
+  check(popClip(pop, { width: 46, height: 46 }, 'br') ===
+        'inset(354px 0px 0px 294px round 22px)', 'br clip wrong');
+  check(popClip(pop, { width: 900, height: 52 }, 'tl') ===
+        'inset(0px 0px 348px 0px round 22px)', 'wide row clip wrong');
+}
+
 check(Buffer.byteLength(web, 'utf8') < 568000, 'webui over 568000 budget');
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-console.log('beta199_popup_morph_smoke OK Beta23 (webui ' + Buffer.byteLength(web, 'utf8') + '/568000)');
+console.log('beta199_popup_morph_smoke OK Beta24 (webui ' + Buffer.byteLength(web, 'utf8') + '/568000)');

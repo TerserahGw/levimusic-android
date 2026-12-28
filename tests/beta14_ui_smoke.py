@@ -15,13 +15,14 @@ root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
 assert len(web.encode("utf-8")) < 568000, "webui over 568000 budget"
 
-# --- Ultra / animation inventory: Beta13 set + Beta19 shadein (sheet shade fade) ---
+# --- Ultra / animation inventory: Beta13 set + Beta19 shadein (sheet shade fade)
+# + Beta24 lyric clip selector (.lm-root.lm-ultra current line, count 53 -> 54) ---
 assert sorted(re.findall(r"@keyframes\s+([\w-]+)", web)) == [
     "artin", "drift", "env-beat", "envFloat", "expandPlaylist", "item-rise",
     "pagein", "shadein", "sheetin", "ultra-expand", "ultra-in", "ultra-lyric",
     "ultra-orb", "ultra-shade", "ultra-sheet", "ultra-sheet2", "ultra-shimmer",
 ], "keyframe set changed"
-for token, count in [("lm-ultra", 53), ("lm-ultra-lowfps", 11),
+for token, count in [("lm-ultra", 54), ("lm-ultra-lowfps", 11),
                      ("ultra-sheet", 4), ("ultra-shade", 2), ("ultra-in", 7),
                      ("ultra-shimmer", 2), ("ultra-orb", 2),
                      ("ultra-expand", 2), ("ultra-lyric", 2),
@@ -56,7 +57,10 @@ props = transition_props()
 # opacity (90ms touch-light ease) transition: 35/28/5.
 # Beta19 animation polish adds transform/opacity-only transitions
 # (strip highlight, sheet exit, slider fill): 38/31, no layout props.
-assert props["transform"] == 38 and props["opacity"] == 31, props
+# Beta24 dots-to-close icon morph adds cx/opacity + stroke-dashoffset
+# transitions on the morph icon only: opacity 32, still no layout props.
+assert props["transform"] == 38 and props["opacity"] == 32, props
+assert props["cx"] == 1 and props["stroke-dashoffset"] == 1, props
 assert props["border-radius"] == 5, props
 # Layout-thrashing transitions converted/removed; only the isolated
 # contain:layout .mini width morph remains (scaleX would squash artwork).
