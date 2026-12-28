@@ -1,11 +1,10 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta22 (BETA_ITERATION=22, display 1.9.9022 Beta,
-# filename Aurelis-Lyra-1.9.9022-Beta-arm64-v8a.*, versionCode stays
-# 10909): Luxury Worlds (30-scene Luxury World Transform rework,
-# Incursion unchanged exactly, Unison lyrics source + LRCLIB word-sync
-# + plain tier + failover + diagnostics, 3D Lyrics Spacing in
-# Scale & Size); Beta21 True Distance; Beta20 Steady Scale;
+# Current iteration: Beta23 (BETA_ITERATION=23, display 1.9.9023 Beta,
+# filename Aurelis-Lyra-1.9.9023-Beta-arm64-v8a.*, versionCode stays
+# 10909): Morph Capsule (lyrics source capsule, popup morph from
+# button, Modern UI popup/toast styles, cover/title cleanup);
+# Beta22 Luxury Worlds; Beta21 True Distance; Beta20 Steady Scale;
 # Beta19 Motion Line; Beta18 Language (12-language UI);
 # Beta17 Line Lyrics; Beta16 Settings Capsule; Beta15 3D Lyrics
 # Studio; Beta14 Lyric Motion; Beta13 Karaoke Sweep + Beta11 fixes
@@ -13,12 +12,14 @@
 # appended to the patch component; 1.9.12 Beta1 would be
 # 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
-# guard below stays 560000 (raised in Beta18 for i18n dictionaries;
-# Beta22 webui is 558337 bytes, so no raise),
+# guard below is 568000 (raised Beta23 560000 -> 568000;
+# Beta23 webui is 562952 bytes),
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
-# Beta22 guards run below:
-# tests/beta199_special_smoke.py (metadata Beta21/1.9.9021, version
-# format, budget 560000, signature/plume tokens, 88% arithmetic),
+# Beta23 guards run below:
+# tests/beta199_popup_morph_smoke.js (source capsule, popup morph,
+# Modern UI popup/toast styles, cover/title cleanup),
+# tests/beta199_special_smoke.py (metadata Beta23/1.9.9023, version
+# format, budget 568000, signature/plume tokens, 88% arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
 # tests/beta199_lyrics3d_nav_smoke.js (player nav/distance sync,
 # Beta21 metadata/docs + Settings optimization guards),
@@ -33,7 +34,7 @@
 # tests/launcher_config_budget.py, tests/default_settings_smoke.cpp,
 # tests/release_metadata_smoke.py.
 # Packages: Aurelis-Lyra-<VERSION><beta:03d>-Beta-arm64-v8a
-# (Beta21: Aurelis-Lyra-1.9.9021-Beta-arm64-v8a).
+# (Beta23: Aurelis-Lyra-1.9.9023-Beta-arm64-v8a).
 name: Aurelis Lyra 1.9.9 Beta dual package
 on:
   push:
@@ -104,6 +105,7 @@ jobs:
           node tests/beta199_special_ui_smoke.js
           node tests/beta199_lyrics3d_nav_smoke.js
           node tests/beta199_i18n_smoke.js
+          node tests/beta199_popup_morph_smoke.js
           g++ -std=c++20 -Wall -Wextra -Werror tests/beta199_sky_lyrics_smoke.cpp -o /tmp/lyra-sky-lyrics && /tmp/lyra-sky-lyrics
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/special_environment_smoke.cpp -o /tmp/lyra-special-env && /tmp/lyra-special-env
           g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/cinematic_special_focus_smoke.cpp -o /tmp/lyra-cine-special && /tmp/lyra-cine-special
@@ -412,7 +414,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 560000, f"Modern UI size {html_bytes} exceeds 560000-byte budget"
+          assert html_bytes < 568000, f"Modern UI size {html_bytes} exceeds 568000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
