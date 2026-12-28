@@ -1,4 +1,8 @@
-// Aurelis Lyra 1.9.9 Beta10 "Rework Unik" smoke (Beta9 sections kept).
+// Aurelis Lyra 1.9.9 Beta22 "Luxury World Transform" smoke:
+// shared world engine + 30-row descriptor table (sky/mega/ground
+// sublayers, worldU timeline, world >=38% emitted Ultra / >=35%
+// Low, fingerprint distinctness, Incursion golden counts + FNV
+// geometry hash exact vs pre-Beta22). Beta10/Beta9 sections kept.
 // Beta9: Incursion (song 31, The End Of The World / Sienna Spiro)
 // is a sky event (Placement::SkyEvent), not a ground domain: two
 // planets (peak radius 28/24) starting tiny/far from two directions,
@@ -29,6 +33,8 @@
 //   //   tests/special_environment_smoke.cpp -o /tmp/special_environment_smoke
 #include "../src/SpecialScenes.hpp"
 #include "../src/AmbientEnvironment.hpp"
+#include "../src/LyraCinematic.hpp"
+#include <cstdint>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -1313,6 +1319,263 @@ int main() {
     }
     std::printf("beta10 signature ultra quads min=%d max=%d, "
                 "incursion lineQuads=0\n", sigUltraMin, sigUltraMax);
+  }
+
+
+  // ---- Beta22: Luxury World Transform + Incursion golden ----
+  {
+    // Budget split hero/domain/particle 34/50/16 (Low 30/58/12).
+    const auto sp0 = lp::budgetSplit(264);
+    assert(sp0.hero == 80 && sp0.domain == 153 && sp0.particle == 31);
+    const auto sp1 = lp::budgetSplit(792);
+    assert(sp1.hero == 270 && sp1.domain == 396 && sp1.particle == 126);
+    const auto sp2 = lp::budgetSplit(1408);
+    assert(sp2.hero == 479 && sp2.domain == 704 && sp2.particle == 225);
+    const auto sp3 = lp::budgetSplit(3168);
+    assert(sp3.hero == 1078 && sp3.domain == 1584 && sp3.particle == 506);
+    // Descriptor table: 30 distinct mega kinds; AFK azimuthOffset
+    // aligned to the mega bearing, aimPitch .20-.24 (sky/mega).
+    {
+      std::set<int> megaKinds;
+      for (int i = 0; i < 30; ++i) {
+        megaKinds.insert(int(worldDescriptor(i).mega));
+        const auto* shot = lyra_camera::specialSceneShot(i);
+        assert(shot);
+        assert(std::abs(shot->azimuthOffset -
+                        worldDescriptor(i).bearing) < 1e-4f);
+        assert(shot->aimPitch >= .20f && shot->aimPitch <= .24f);
+      }
+      assert(megaKinds.size() == 30);
+    }
+    // worldU keyframes (smoothstep): intro present, chorus full,
+    // bridge eased, outro settled but never gone.
+    assert(std::abs(worldUForProgress(0.f) - .25f) < 1e-4f);
+    assert(std::abs(worldUForProgress(.10f) - .45f) < 1e-4f);
+    assert(std::abs(worldUForProgress(.32f) - .75f) < 1e-4f);
+    assert(std::abs(worldUForProgress(.50f) - 1.f) < 1e-4f);
+    assert(std::abs(worldUForProgress(.68f) - .92f) < 1e-4f);
+    assert(std::abs(worldUForProgress(.85f) - .80f) < 1e-4f);
+    assert(std::abs(worldUForProgress(1.f) - .55f) < 1e-4f);
+
+    auto render22 = [](int index, int tier, Variant variant,
+                       float progress = .5f, bool preview = false,
+                       int budgetOverride = -1, bool domain = true,
+                       float* maxEdge = nullptr) {
+      SceneParams p;
+      p.index = index; p.tier = tier; p.time = 3.7f; p.beat = .8f;
+      p.energy = .9f; p.progress = progress; p.preview = preview;
+      p.budgetOverride = budgetOverride;
+      p.settings = defaultSettings(index);
+      p.global.domain = domain ? 1 : 0;
+      p.eye = {0, kEyeHeight, 0}; p.camera = p.eye; p.hasCamera = true;
+      p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+      p.variant = variant;
+      return renderScene(
+          p, [&](const std::array<Vec, 4>& pts, Color,
+                 const std::array<float, 4>& alpha) {
+            for (const Vec& v : pts)
+              assert(std::isfinite(v.x) && std::isfinite(v.y) &&
+                     std::isfinite(v.z));
+            for (float a : alpha) assert(a >= 0.f && a <= 1.f);
+            if (maxEdge)
+              for (int k = 0; k < 4; ++k)
+                *maxEdge = std::max(
+                    *maxEdge, lp::length(pts[size_t(k)] -
+                                         pts[size_t((k + 1) % 4)]));
+          });
+    };
+    // All 30 x tiers x variants: world dominates, sublayers sum,
+    // footing present, hero base on the floor, budget respected.
+    float minRatioUltra = 9.f, minRatioLow = 9.f, maxEdge = 0;
+    for (int i = 0; i < 30; ++i)
+      for (int tier = 0; tier < 4; ++tier)
+        for (Variant variant :
+             {Variant::Normal, Variant::Cave, Variant::Underwater}) {
+          const SceneReport r = render22(
+              i, tier, variant, .5f, false, -1, true,
+              tier == 3 && variant == Variant::Normal ? &maxEdge
+                                                      : nullptr);
+          assert(r.emitted <= r.budget);
+          assert(r.worldQuads > 0 && r.signatureQuads == r.worldQuads);
+          assert(r.signatureKind == i);
+          assert(r.worldQuads ==
+                 r.skyQuads + r.megaQuads + r.groundQuads);
+          assert(r.skyQuads > 0 && r.megaQuads > 0 &&
+                 r.groundQuads > 0);
+          // Sublayer shares ~30/45/25 (Low sky share rises for dome).
+          const float skyShare = float(r.skyQuads) / r.worldQuads;
+          const float megaShare = float(r.megaQuads) / r.worldQuads;
+          assert(skyShare >= .24f && skyShare <= .46f);
+          assert(megaShare >= .34f && megaShare <= .52f);
+          const float ratio = float(r.worldQuads) / float(r.emitted);
+          if (tier == 3) {
+            assert(ratio >= .38f);
+            minRatioUltra = std::min(minRatioUltra, ratio);
+          }
+          if (tier == 0) {
+            assert(ratio >= .35f);
+            minRatioLow = std::min(minRatioLow, ratio);
+          }
+          assert(r.innerFloorQuads > 0 && r.steppingStoneQuads > 0);
+          if (heroGrounded(i))
+            assert(std::abs(r.heroBaseY - r.domainCenter.y) < .05f);
+          assert(r.megaAngularDeg >= 20.f &&
+                 r.megaAngularDeg <= 45.f);  // chorus angular size
+          assert(std::abs(r.worldU - 1.f) < 1e-4f);
+        }
+    assert(maxEdge <= 44.f);  // segmented large geometry, no fullscreen
+    // Domain off: world off with it (hero-only), report zero.
+    for (int i : {0, 8, 18, 29}) {
+      const SceneReport r = render22(i, 3, Variant::Normal, .5f,
+                                     false, -1, false);
+      assert(r.worldQuads == 0 && r.domainQuads == 0);
+      assert(r.skyQuads == 0 && r.megaQuads == 0 &&
+             r.groundQuads == 0);
+      assert(r.emitted > 0 && r.emitted <= r.budget);
+    }
+    // Crossfade override (half budget): world still dominates.
+    for (int tier : {0, 3})
+      for (int i = 0; i < 30; ++i) {
+        const SceneReport r = render22(
+            i, tier, Variant::Normal, .5f, false,
+            lp::sceneQuadBudget(tier) / 2);
+        assert(r.emitted <= r.budget && r.worldQuads > 0);
+        assert(float(r.worldQuads) / float(r.emitted) >=
+               (tier == 3 ? .38f : .35f));
+      }
+    // Timeline: worldU + mega angular intro < verse < chorus,
+    // bridge < chorus, preview = chorus, outro world still present.
+    for (int i : {0, 3, 8, 12, 18, 25, 29}) {
+      const auto intro = render22(i, 3, Variant::Normal, 0.f);
+      const auto verse = render22(i, 3, Variant::Normal, .25f);
+      const auto chorus = render22(i, 3, Variant::Normal, .5f);
+      const auto bridge = render22(i, 3, Variant::Normal, .68f);
+      const auto outro = render22(i, 3, Variant::Normal, 1.f);
+      const auto preview = render22(i, 3, Variant::Normal, 0.f, true);
+      assert(intro.worldU < verse.worldU &&
+             verse.worldU < chorus.worldU);
+      assert(bridge.worldU < chorus.worldU);
+      assert(intro.megaAngularDeg < verse.megaAngularDeg &&
+             verse.megaAngularDeg < chorus.megaAngularDeg);
+      assert(bridge.megaAngularDeg < chorus.megaAngularDeg);
+      assert(chorus.megaAngularDeg >= 25.f &&
+             chorus.megaAngularDeg <= 45.f);
+      assert(std::abs(preview.worldU - chorus.worldU) < 1e-4f);
+      assert(std::abs(preview.megaAngularDeg -
+                      chorus.megaAngularDeg) < .01f);
+      assert(outro.worldQuads > 0 && outro.worldU > .4f);
+    }
+    // Pairwise distinctness fingerprint: alpha-weighted histogram
+    // (8 azimuth x 4 elevation x 3 radius) + bbox, min L1 distance
+    // calibrated at Ultra/Low (measured ~0.33, threshold 0.25).
+    for (int tier : {0, 3}) {
+      using Hist = std::array<double, 8 * 4 * 3 + 6>;
+      std::array<Hist, 30> hists;
+      for (int i = 0; i < 30; ++i) {
+        Hist h{}; h.fill(0);
+        double tot = 0;
+        Vec mn{1e9f, 1e9f, 1e9f}, mx{-1e9f, -1e9f, -1e9f};
+        SceneParams p;
+        p.index = i; p.tier = tier; p.time = 3.7f; p.beat = .8f;
+        p.energy = .9f; p.progress = .5f;
+        p.settings = defaultSettings(i);
+        p.eye = {0, kEyeHeight, 0}; p.anchor = {0, 0, 0};
+        p.forward = {0, 0, 1};
+        renderScene(p, [&](const std::array<Vec, 4>& pts, Color,
+                           const std::array<float, 4>& alpha) {
+          Vec c{}; double a = 0;
+          for (int k = 0; k < 4; ++k) {
+            c = c + pts[size_t(k)] * .25f;
+            a += alpha[size_t(k)] / 4;
+            const Vec& v = pts[size_t(k)];
+            mn.x = std::min(mn.x, v.x); mn.y = std::min(mn.y, v.y);
+            mn.z = std::min(mn.z, v.z); mx.x = std::max(mx.x, v.x);
+            mx.y = std::max(mx.y, v.y); mx.z = std::max(mx.z, v.z);
+          }
+          const float az = std::atan2(c.x, c.z);
+          const int azb = int((az + 3.14159f) / 6.28318f * 8) % 8;
+          const float el = std::atan2(
+              c.y - kEyeHeight,
+              std::max(.1f, std::hypot(c.x, c.z)));
+          const int elb = el < -.1f ? 0 : el < .1f ? 1
+                          : el < .35f ? 2 : 3;
+          const float rr = lp::length(c);
+          const int rb = rr < 8.f ? 0 : rr < 25.f ? 1 : 2;
+          h[size_t((azb * 4 + elb) * 3 + rb)] += a;
+          tot += a;
+        });
+        for (int k = 0; k < 96; ++k) h[size_t(k)] /= tot;
+        h[96] = (mx.x - mn.x) / 120; h[97] = (mx.y - mn.y) / 120;
+        h[98] = (mx.z - mn.z) / 120; h[99] = mn.y / 60;
+        h[100] = mx.y / 60; h[101] = std::hypot(mx.x, mx.z) / 120;
+        hists[size_t(i)] = h;
+      }
+      double minL1 = 9;
+      for (int i = 0; i < 30; ++i)
+        for (int j = i + 1; j < 30; ++j) {
+          double d = 0;
+          for (int k = 0; k < 102; ++k)
+            d += std::abs(hists[size_t(i)][size_t(k)] -
+                          hists[size_t(j)][size_t(k)]);
+          minL1 = std::min(minL1, d);
+        }
+      assert(minL1 >= .25);
+      std::printf("beta22 fingerprint tier%d minL1=%.3f\n", tier,
+                  minL1);
+    }
+    // Incursion golden: exact counts + FNV-1a quantized geometry
+    // hash captured from the pre-Beta22 code (time 10, beat .6,
+    // energy .8, duration 240). Any Incursion change breaks this.
+    {
+      struct Golden { float progress; int emitted, planet, sky,
+                      impact, surroundings; uint64_t hash; };
+      static constexpr Golden kGolden[6] = {
+          {0.f, 1961, 538, 550, 523, 350, 0x796aca25c4e4dd38ULL},
+          {.25f, 2223, 761, 550, 562, 350, 0xbdf6a3efa05accecULL},
+          {.5f, 2960, 1290, 550, 770, 350, 0xb2f34fce24a13fb8ULL},
+          {.68f, 2922, 1224, 550, 798, 350, 0x6e2ca102c0e76247ULL},
+          {.85f, 2867, 1169, 550, 798, 350, 0x0d9acbb618294979ULL},
+          {.985f, 2658, 960, 550, 798, 350, 0x49aac25926e099f3ULL}};
+      for (const Golden& g : kGolden) {
+        SceneParams p;
+        p.index = kIncursionIndex; p.time = 10.f; p.beat = .6f;
+        p.energy = .8f; p.progress = g.progress;
+        p.durationSec = 240.f;
+        p.settings = defaultSettings(kIncursionIndex);
+        p.eye = {0, 1.6f, 0}; p.anchor = {0, 0, 0};  // golden capture eye
+        p.forward = {0, 0, 1};
+        uint64_t hash = 1469598103934665603ULL;
+        auto mix = [&](uint64_t v) {
+          for (int b = 0; b < 8; ++b) {
+            hash ^= (v >> (b * 8)) & 0xff;
+            hash *= 1099511628211ULL;
+          }
+        };
+        const SceneReport r = renderScene(
+            p, [&](const std::array<Vec, 4>& pts, Color rgb,
+                   const std::array<float, 4>& alpha) {
+              for (const Vec& v : pts) {
+                mix(uint64_t(int64_t(std::llround(v.x * 1000))));
+                mix(uint64_t(int64_t(std::llround(v.y * 1000))));
+                mix(uint64_t(int64_t(std::llround(v.z * 1000))));
+              }
+              for (float ch : rgb)
+                mix(uint64_t(int64_t(std::llround(ch * 1000))));
+              for (float a : alpha)
+                mix(uint64_t(int64_t(std::llround(a * 1000))));
+            });
+        assert(r.emitted == g.emitted && r.planetQuads == g.planet);
+        assert(r.skyQuads == g.sky && r.impactQuads == g.impact);
+        assert(r.surroundingsQuads == g.surroundings);
+        assert(r.incursionLineQuads == 0);
+        assert(r.worldQuads == 0 && r.megaQuads == 0 &&
+               r.groundQuads == 0);
+        assert(hash == g.hash);
+      }
+    }
+    std::printf("beta22 world ratio min ultra=%.3f low=%.3f "
+                "maxEdge=%.1f incursion golden+hash exact\n",
+                minRatioUltra, minRatioLow, maxEdge);
   }
 
   std::printf("special_environment_smoke: ALL PASS "

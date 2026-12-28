@@ -7,6 +7,14 @@ namespace lm_lyrics_layout {
 struct Slot{float x=0,y=0,z=0,scale=1;};
 inline constexpr float motionHeadroom=1.45f;
 inline constexpr float safeX=.49f,safeY=.33f;
+// Beta22 spacing: one key (lyricSpacing, default 25, range 0-100)
+// drives the literal Line gap, the anchor spread of every other
+// placement and the anti-overlap clearance. All three helpers are
+// exactly 1.0 / the historical gap at the default 25, so existing
+// installs that never touched the slider keep identical geometry.
+inline float spacingGap(int spacing){const int s=std::clamp(spacing,0,100);return s==25?.047f:.032f+.0006f*float(s);}
+inline float spacingRatio(int spacing){return spacingGap(spacing)/.047f;}
+inline float spacingSpread(int spacing){return std::clamp(std::sqrt(spacingRatio(spacing)),.82f,1.35f);}
 // Line (mode 10) geometry, shared by every consumer: screen pack, flight
 // motion slots, front-view pack and the romanization row. One measured
 // row, sequential centres, one common scale, consistent gaps. Slot
@@ -132,7 +140,7 @@ inline float lineExpansion(float,float minX,float maxX,float,float minY,float ma
 }
 // Distinct angular templates. Fit glyphs to the topology, never flatten the
 // topology to a common grid. Real pages contain at most eight primary words.
-inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={},uint64_t seed=0,float variation=0.f,float depthVariation=0.f){
+inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float gap,bool smartDepth,const std::vector<float>& heights={},uint64_t seed=0,float variation=0.f,float depthVariation=0.f,float spread=1.f){
  const int n=int(widths.size());std::vector<Slot> out(widths.size());if(!n)return out;
  gap=std::clamp(gap,.025f,.10f);
  auto h=[&](int i){return heights.size()==widths.size()?std::max(.035f,heights[size_t(i)]):.12f;};
@@ -196,9 +204,41 @@ inline std::vector<Slot> pack(int mode,const std::vector<float>& widths,float ga
   const float amount=std::clamp(variation,0.f,1.f),depth=std::clamp(depthVariation,0.f,1.f);
   if(mode==1||mode==6||mode==8){const float phase=float(seed%251)*2.399963f+float(i)*1.73f;s.x=std::clamp(s.x*(1.f+.12f*amount)+.025f*amount*std::sin(phase),-.42f,.42f);s.y=std::clamp(s.y+.025f*amount*std::cos(phase),-.28f,.28f);s.scale*=1.f-.09f*amount*(.5f+.5f*std::cos(phase));}
   if(smartDepth)s.z=std::clamp(s.z*(1.f+.75f*depth),-.28f,.32f);else s.z=0;
+  out[size_t(i)]=s;
+ }
+ // Beta22 spacing spread (modes 0-9; Line returned above and uses the
+ // literal gap instead): move anchors away from / toward the template
+ // centroid, fitted per axis back inside the safe anchor bounds so a
+ // large spacing can never push a word off screen or shrink it to
+ // nothing in the glyph fit below. Per-axis (not uniform) because
+ // Sky Horizon's template already sits above the y bound: a uniform
+ // fit would make spacing 100 tighter than the default there. An
+ // axis never shrinks below its default extent when spread>1, the
+ // centroid is preserved exactly, and the effective spread stays
+ // monotonic in the slider. spread==1 (default 25) is skipped
+ // entirely, keeping the historical geometry bit-identical.
+ if(spread!=1.f&&n>1){
+  float cx=0.f,cy=0.f;
+  for(const auto& s:out){cx+=s.x;cy+=s.y;}
+  cx/=float(n);cy/=float(n);
+  const float want=std::clamp(spread,.5f,1.5f);
+  float fitX=want,fitY=want;
+  for(const auto& s:out){
+   const float dx=s.x-cx,dy=s.y-cy;
+   if(dx>.0001f)fitX=std::min(fitX,(.43f-cx)/dx);
+   if(dx<-.0001f)fitX=std::min(fitX,(-.43f-cx)/dx);
+   if(dy>.0001f)fitY=std::min(fitY,(.29f-cy)/dy);
+   if(dy<-.0001f)fitY=std::min(fitY,(-.29f-cy)/dy);
+  }
+  if(want>1.f){fitX=std::max(fitX,1.f);fitY=std::max(fitY,1.f);}
+  fitX=std::max(fitX,.05f);fitY=std::max(fitY,.05f);
+  for(auto& s:out){s.x=cx+(s.x-cx)*fitX;s.y=cy+(s.y-cy)*fitY;}
+ }
+ for(int i=0;i<n;++i){
+  Slot& s=out[size_t(i)];
   const float sx=(safeX-std::abs(s.x))*2.f/(motionHeadroom*w(i));
   const float sy=(safeY-std::abs(s.y))*2.f/(motionHeadroom*h(i));
-  s.scale=std::max(.0001f,std::min({s.scale,sx,sy}));out[size_t(i)]=s;
+  s.scale=std::max(.0001f,std::min({s.scale,sx,sy}));
  }
  // Pairwise monotonic reduction: every solved pair stays solved because
  // subsequent passes can only shrink extents. No positional clamping or pile-up.

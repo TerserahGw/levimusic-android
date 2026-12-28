@@ -135,8 +135,8 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta17');
 // --- Beta19: Motion Line metadata/docs guards (feature token guards
 // for the capsule highlight slide / one-line Line placement are added
 // once the webui work lands; budget guard stays 560000 at the top) ---
-assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '21',
-  'BETA_ITERATION must be 21');
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '22',
+  'BETA_ITERATION must be 22');
 {
   const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
   for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',
@@ -198,3 +198,83 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta20');
     'Beta21 capPos still forces reflow');
 }
 console.log('beta199_lyrics3d_nav_smoke OK Beta21');
+
+// --- Beta22 part C: 3D Lyrics Spacing lives with size/distance ---
+{
+  // Categorized groups: spacing moved (not duplicated) from
+  // '3D placement' to the end of '3D Size & Scale', after distance.
+  const groups = {};
+  for (const m of html.matchAll(/\['([^']+)','[^']*',\[([^\]]*)\]\]/g)) {
+    const keys = [...m[2].matchAll(/'([A-Za-z0-9_]+)'/g)].map((x) => x[1]);
+    if (keys.length) groups[m[1]] = keys;
+  }
+  const sizeKeys = groups['3D Size & Scale'];
+  assert(sizeKeys, 'missing 3D Size & Scale group');
+  assert.strictEqual(sizeKeys[sizeKeys.length - 1], 'lyricSpacing',
+    'spacing must close 3D Size & Scale');
+  assert.strictEqual(sizeKeys[sizeKeys.length - 2], 'lyricDistanceFront',
+    'spacing must sit right after lyricDistanceFront');
+  assert(!groups['3D placement'].includes('lyricSpacing'),
+    'spacing must leave 3D placement');
+  const categorizedHits = Object.values(groups)
+    .filter((keys) => keys.includes('lyricSpacing')).length;
+  assert.strictEqual(categorizedHits, 1, 'spacing in exactly one group');
+  // Player 3D Lyrics: scale category (via @3D Size & Scale) has it,
+  // layout category does not.
+  const ctx = { categorized: Object.entries(groups).map(([n, k]) => [n, '', k]) };
+  vm.createContext(ctx);
+  const catsLine = html.split('\n')
+    .filter((l) => l.startsWith('var cats3d=') || l.startsWith('function cat3dKeys')).join('\n');
+  vm.runInContext(catsLine + '\nthis.cats3d=cats3d;this.cat3dKeys=cat3dKeys;', ctx);
+  const byId = {};
+  for (const cat of ctx.cats3d) byId[cat[0]] = ctx.cat3dKeys(cat);
+  assert(byId.scale.includes('lyricSpacing'), 'player Scale category must include spacing');
+  assert(!byId.layout.includes('lyricSpacing'), 'player Layout category must drop spacing');
+  const paneHits = Object.values(byId).filter((keys) => keys.includes('lyricSpacing')).length;
+  assert.strictEqual(paneHits, 1, 'spacing in exactly one player category');
+  // Basic mode (webui) lists it with size/distance; label unchanged.
+  assert(html.includes("'lyricDistanceFront','lyricSpacing','ambientAuroraMode'"),
+    'webui basicKeys must include spacing after distance');
+  assert(html.includes('allSettings.set("lyricSpacing",["lyricSpacing","Adaptive spacing (%)",25,100,0])'),
+    'spacing definition/default/label must be unchanged');
+  // Native Classic: page 1 (3D SIZE & SCALE) without moving the row
+  // in quickSettings (preset tokens are positional), basic allowlist
+  // includes it, launcher fallback matches the fresh default 25.
+  const cpp = fs.readFileSync('src/LeviMusic.cpp', 'utf8');
+  assert(cpp.includes('{"lyricSpacing","Adaptive spacing (%)",1,0,100,false}'),
+    'native spacing row must be on page 1');
+  assert(!cpp.includes('{"lyricSpacing","Adaptive spacing (%)",12,'),
+    'native spacing row must leave page 12');
+  assert(cpp.includes('"lyricDistanceFront","lyricSpacing","ambientAuroraMode"'),
+    'native basic allowlist must include spacing');
+  assert(cpp.includes('remembered("lyricSpacing","25")'),
+    'launcher spacing fallback must be 25');
+  assert(!cpp.includes('remembered("lyricSpacing","65")'),
+    'launcher spacing fallback 65 must be gone');
+  const qsStart = cpp.indexOf('quickSettings=std::to_array');
+  const qsEnd = cpp.indexOf('\n});', qsStart);
+  assert(qsStart >= 0 && qsEnd > qsStart, 'quickSettings array not found');
+  const rows = [...cpp.slice(qsStart, qsEnd).matchAll(/\{"([^"]+)"/g)].map((x) => x[1]);
+  assert.strictEqual(rows.indexOf('lyricSpacing'), 533,
+    'quickSettings spacing index must stay 533 (preset token position)');
+  const world = fs.readFileSync('src/WorldLyrics3D.hpp', 'utf8');
+  assert(world.includes('lyricSpacing{25}'), 'atomic spacing init must be 25');
+  assert(!world.includes('lyricSpacing{65}'), 'atomic spacing init 65 must be gone');
+}
+console.log('beta199_lyrics3d_nav_smoke OK Beta22 spacing');
+
+// --- Beta22: Luxury Worlds metadata/docs + Unison source ---
+{
+  const doc22 = fs.readFileSync('docs/1.9.9-BETA22.md', 'utf8');
+  for (const token of ['Luxury Worlds', '1.9.9022 Beta', '560000', '10909',
+                       'Incursion', 'unchanged', 'Unison', 'Spacing',
+                       'Device checklist',
+                       'Aurelis-Lyra-1.9.9022-Beta-arm64-v8a'])
+    assert(doc22.includes(token), 'docs/1.9.9-BETA22.md missing ' + token);
+  const readme = fs.readFileSync('README.md', 'utf8');
+  assert(readme.includes('1.9.9022 Beta') && readme.includes('Luxury Worlds'),
+    'README missing Beta22 Luxury Worlds');
+  assert(html.includes("'Unison'") && html.includes('lyricDiag'),
+    'Beta22 webui Unison/diagnostics missing');
+}
+console.log('beta199_lyrics3d_nav_smoke OK Beta22');

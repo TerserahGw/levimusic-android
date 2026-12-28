@@ -642,7 +642,7 @@ inline std::atomic<bool> lyricIdleMotion{true},lyricExitAnimation{true},lyricSmo
 inline std::atomic<bool> lyricIntro{false},lyricIntroArtist{true},lyricEnding{false};
 inline std::atomic<int> lyricIntroStyle{0},lyricIntroSeconds{3},lyricIntroPlacement{0},lyricInstrumentStyle{0},lyricEndingStyle{0},lyricTransitionMs{620};
 inline std::atomic<int64_t> lyricPreviewUntil{0};
-inline std::atomic<int> lyricLayoutMode{0},lyricTrackingMode{0},lyricSpacing{65},lyricTrackingSmoothness{75},lyricIntensityPreset{5};
+inline std::atomic<int> lyricLayoutMode{0},lyricTrackingMode{0},lyricSpacing{25},lyricTrackingSmoothness{75},lyricIntensityPreset{5};
 inline std::atomic<bool> lyricAntiOverlap{true},lyricSmartDepth{true},lyricHoppingNote{true};
 inline std::atomic<int> lyricSkyDarkness{0};
 inline std::atomic<int> lyricFocusMode{0},lyricFocusStrength{65};
@@ -4163,7 +4163,12 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
         const int fontPercent=chosenFont;
         const int advancedMode=chosenLayout;
         scene.layoutMode=advancedMode;scene.layoutSpacing=lyricSpacing.load();scene.flightSpacing=lyricV5Spacing.load();scene.layoutDepth=lyricSmartDepth.load();scene.layoutThirdPerson=thirdPerson;scene.layoutAroundPlayer=lyricAroundPlayer.load();scene.layoutDistance=chosenDistance;scene.layoutFont=chosenFont;scene.layoutGlobalScale=globalScale;scene.layoutHeight=chosenHeight;scene.layoutArc=chosenArc;scene.layoutRange=chosenRange;scene.layoutRadius=chosenRadius;scene.viewSide=viewSide;scene.currentPage=0;scene.pageChangedAt=observed;
-        float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f):1.f);
+        // Legacy (mode 0) anchors are a world grid: spacing scales the
+        // grid step (identity at the default 25). Advanced modes use
+        // the pack spread below; their historical step factor is kept
+        // untouched so old values render exactly as before.
+        float step=(.2f+float(fontPercent)*.01f*.66f)*(advancedMode?(.70f+float(lyricSpacing.load())*.009f)
+            :lm_lyrics_layout::spacingSpread(lyricSpacing.load()));
         if(advancedMode&&lyricAntiOverlap.load()&&meshes)for(const auto& mesh:*meshes)
             step=std::max(step,std::min(2.0f,mesh.width*mesh.scale*float(fontPercent)*.01f+.15f));
         const size_t columns=lyricScatterFov.load()<50?2:fontPercent>145?3:4;
@@ -4194,7 +4199,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             const size_t last=std::min(widths.size(),first+size_t(pageSize));
             const std::vector<float> page(widths.begin()+first,widths.begin()+last);
             const std::vector<float> pageHeights(heights.begin()+first,heights.begin()+last);
-            const auto packed=lm_lyrics_layout::pack(advancedMode,page,.032f+float(lyricSpacing.load())*.0006f,lyricSmartDepth.load(),pageHeights,layoutSeed+first,spatialVariation,spatialDepth);
+            const auto packed=lm_lyrics_layout::pack(advancedMode,page,lm_lyrics_layout::spacingGap(lyricSpacing.load()),lyricSmartDepth.load(),pageHeights,layoutSeed+first,spatialVariation,spatialDepth,lm_lyrics_layout::spacingSpread(lyricSpacing.load()));
             slots.insert(slots.end(),packed.begin(),packed.end());
         }
         // Preserve the screen-packed layout before projecting onto a world ring.
@@ -4212,10 +4217,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 continue;
             }
             const std::vector<float> pageWidths(widths.begin()+first,widths.begin()+last),pageHeights(heights.begin()+first,heights.begin()+last);
-            const float motionGap=.025f+.00075f*float(lyricV5Spacing.load());
-            const auto spaced=lm_lyrics_layout::pack(advancedMode,pageWidths,motionGap,lyricSmartDepth.load(),pageHeights,layoutSeed+first,spatialVariation,spatialDepth);
+            const float motionGap=(.025f+.00075f*float(lyricV5Spacing.load()))
+                *lm_lyrics_layout::spacingRatio(lyricSpacing.load());
+            const auto spaced=lm_lyrics_layout::pack(advancedMode,pageWidths,motionGap,lyricSmartDepth.load(),pageHeights,layoutSeed+first,spatialVariation,spatialDepth,lm_lyrics_layout::spacingSpread(lyricSpacing.load()));
             std::copy(spaced.begin(),spaced.end(),motionSlots.begin()+first);
-            const auto packed=lm_flight::packFront(pageWidths,pageHeights,advancedMode,layoutSeed+first,lyricV5Spacing.load());
+            const auto packed=lm_flight::packFront(pageWidths,pageHeights,advancedMode,layoutSeed+first,lyricV5Spacing.load(),lm_lyrics_layout::spacingSpread(lyricSpacing.load()),lm_lyrics_layout::spacingRatio(lyricSpacing.load()));
             frontSlots.insert(frontSlots.end(),packed.begin(),packed.end());
         }
         // Scatter / Orbit / Arc / Cinematic now occupy actual world sectors,
@@ -4301,7 +4307,8 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 const float dx=std::abs(a.x-b.x),dy=std::abs(a.y-b.y);
                 const float ex=.5f*lm_lyrics_layout::motionHeadroom*(widths[i]*a.scale+widths[j]*b.scale);
                 const float ey=.5f*lm_lyrics_layout::motionHeadroom*(heights[i]*a.scale+heights[j]*b.scale);
-                const float factor=std::clamp(std::max((dx-std::min(.025f,dx*.20f))/std::max(.0001f,ex),(dy-std::min(.018f,dy*.20f))/std::max(.0001f,ey)),.001f,1.f);
+                const float clear=lm_lyrics_layout::spacingRatio(lyricSpacing.load());
+                const float factor=std::clamp(std::max((dx-std::min(.025f*clear,dx*.20f))/std::max(.0001f,ex),(dy-std::min(.018f*clear,dy*.20f))/std::max(.0001f,ey)),.001f,1.f);
                 a.scale*=factor;b.scale*=factor;
                 if(playerArc){a.scale=std::max(.20f,a.scale);b.scale=std::max(.20f,b.scale);}
             }
@@ -4455,7 +4462,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                 for(float h:heights)primaryMaxH=std::max(primaryMaxH,h);
                 for(const auto& s:motionSlots)bottomY=std::min(bottomY,s.y);
                 readingSlots=lm_lyrics_layout::packLineRow(readingWidths,readingHeights,
-                    .032f+float(lyricSpacing.load())*.0006f,slots[0].scale,0.f);
+                    lm_lyrics_layout::spacingGap(lyricSpacing.load()),slots[0].scale,0.f);
                 float readingMaxH=.02f;
                 for(float h:readingHeights)readingMaxH=std::max(readingMaxH,h);
                 readingY=lm_lyrics_layout::lineReadingY(bottomY,primaryMaxH,slots[0].scale,

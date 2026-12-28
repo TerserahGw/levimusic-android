@@ -241,6 +241,142 @@ int main(){
      }
    }
  }
+ // Beta22 part C: 3D Lyrics Spacing. One slider (default 25) drives
+ // the Line gap, anchor spread in modes 0-9, flight/front geometry
+ // and anti-overlap clearance; at 25 every path is the historical
+ // geometry exactly, so untouched installs do not move.
+ {
+   using namespace lm_lyrics_layout;
+   assert(std::abs(spacingGap(0)-.032f)<1e-6f);
+   assert(spacingGap(25)==.047f&&spacingRatio(25)==1.f&&spacingSpread(25)==1.f);
+   assert(std::abs(spacingGap(100)-.092f)<1e-6f);
+   assert(spacingRatio(0)<1.f&&spacingRatio(100)>1.9f);
+   assert(spacingSpread(0)>.82f&&spacingSpread(0)<.83f);
+   assert(spacingSpread(100)==1.35f); // sqrt(ratio) clamped
+   assert(spacingGap(-5)==spacingGap(0)&&spacingGap(500)==spacingGap(100));
+   std::vector<float> w8{.18f,.12f,.22f,.10f,.16f,.14f,.20f,.11f},h8(8,.055f);
+   std::vector<float> widths{.18f,.12f,.22f,.10f,.16f};
+   std::vector<float> heights{.055f,.05f,.06f,.05f,.055f};
+   auto noOverlap=[&](const std::vector<Slot>& slots,
+                      const std::vector<float>& ws,
+                      const std::vector<float>& hs,float glyphK){
+     for(size_t a=0;a<slots.size();++a)for(size_t b=0;b<a;++b){
+       const float dx=std::abs(slots[a].x-slots[b].x);
+       const float dy=std::abs(slots[a].y-slots[b].y);
+       const float needX=.5f*(ws[a]+ws[b])*slots[a].scale*glyphK*1.14f;
+       const float needY=.5f*(hs[a]+hs[b])*slots[a].scale*glyphK*1.14f;
+       assert(dx>=needX-.001f||dy>=needY-.001f);
+     }
+   };
+   // Identity at the default in every placement, screen + front.
+   for(int mode=0;mode<=10;++mode){
+     auto now=pack(mode,widths,spacingGap(25),true,heights,12345,0.f,0.f,spacingSpread(25));
+     auto before=pack(mode,widths,.047f,true,heights,12345,0.f,0.f);
+     assert(now.size()==before.size());
+     for(size_t i=0;i<now.size();++i){
+       assert(now[i].x==before[i].x&&now[i].y==before[i].y);
+       assert(now[i].z==before[i].z&&now[i].scale==before[i].scale);
+     }
+     auto frontNow=lm_flight::packFront(widths,heights,mode,7,50,spacingSpread(25),spacingRatio(25));
+     auto frontBefore=lm_flight::packFront(widths,heights,mode,7,50);
+     for(size_t i=0;i<widths.size();++i){
+       assert(frontNow[i].x==frontBefore[i].x&&frontNow[i].y==frontBefore[i].y);
+       assert(frontNow[i].scale==frontBefore[i].scale);
+     }
+   }
+   // Line front branch ignores spread/ratio entirely (literal gap).
+   {
+     auto lineFront=lm_flight::packFront(w8,h8,10,7,50,spacingSpread(100),spacingRatio(100));
+     auto lineDirect=packLine(w8,h8,.0625f);
+     for(size_t i=0;i<w8.size();++i){
+       assert(lineFront[i].x==lineDirect[i].x&&lineFront[i].y==lineDirect[i].y);
+       assert(lineFront[i].scale==lineDirect[i].scale);
+     }
+   }
+   // Monotonic anchor spread + unmoved centroid, modes 1-9 (and the
+   // mode 0 grid), at a full page and a short page.
+   auto meanPair=[](const std::vector<Slot>& v){
+     double total=0;int count=0;
+     for(size_t i=0;i<v.size();++i)for(size_t j=0;j<i;++j){
+       total+=std::hypot(v[i].x-v[j].x,v[i].y-v[j].y);++count;}
+     return count?total/count:0.0;
+   };
+   for(const auto& page:{w8,widths}){
+     const std::vector<float> pageH(page.size(),.055f);
+     for(int mode=0;mode<=9;++mode){
+       double mean[3];float cx[3],cy[3];int at=0;
+       for(int spacing:{0,25,100}){
+         auto v=pack(mode,page,spacingGap(spacing),true,pageH,0,0.f,0.f,spacingSpread(spacing));
+         mean[at]=meanPair(v);cx[at]=0;cy[at]=0;
+         for(const auto& slot:v){cx[at]+=slot.x;cy[at]+=slot.y;
+           assert(std::abs(slot.x)<=.45f&&slot.y>=-.31f&&slot.y<=.31f);
+           assert(slot.scale>.01f);} // never shrunk to nothing
+         cx[at]/=float(v.size());cy[at]/=float(v.size());++at;
+       }
+       assert(mean[0]<mean[1]&&mean[1]<mean[2]);
+       assert(std::abs(cx[0]-cx[1])<1e-5f&&std::abs(cx[2]-cx[1])<1e-5f);
+       assert(std::abs(cy[0]-cy[1])<1e-5f&&std::abs(cy[2]-cy[1])<1e-5f);
+     }
+   }
+   // Line: literal gap at 0/25/100, one straight row, wrap <= 2 rows
+   // even at maximum spacing on a long line.
+   for(int spacing:{0,25,100}){
+     auto v=pack(10,widths,spacingGap(spacing),true,heights);
+     for(size_t i=0;i<v.size();++i){
+       assert(v[i].y==v[0].y&&v[i].scale==v[0].scale);
+       if(i){
+         assert(v[i].x>v[i-1].x);
+         const float gapI=(v[i].x-v[i-1].x)
+           -.5f*(widths[i-1]+widths[i])*lineDrawHeadroom*v[i].scale;
+         assert(std::abs(gapI-spacingGap(spacing)*v[i].scale)<.001f);
+       }
+     }
+     noOverlap(v,widths,heights,1.f);
+   }
+   {
+     std::vector<float> wide(12,.30f),wideH(12,.055f);
+     auto wrapped=packLine(wide,wideH,spacingGap(100));
+     int rows=0;float seenY[2]={-9,-9};
+     for(const auto& slot:wrapped){bool known=false;
+       for(float y:seenY)if(std::abs(slot.y-y)<.001f)known=true;
+       if(!known&&rows<2)seenY[rows++]=slot.y;}
+     assert(rows==2);
+     noOverlap(wrapped,wide,wideH,1.f);
+   }
+   // Anti-overlap at large size + maximum spacing: gap .092, spread
+   // 1.35, draw factors 1.35 / 1.50 / 6 in every placement, plus a
+   // narrow page where the expansion factor really exceeds 1.
+   for(const auto& page:{widths,std::vector<float>{.07f,.05f,.08f,.04f,.06f}}){
+     const std::vector<float> pageH(page.size(),.05f);
+     for(int mode=0;mode<=10;++mode)for(float factor:{1.35f,1.50f,6.f}){
+       auto slots=pack(mode,page,spacingGap(100),true,pageH,12345,0.f,0.f,spacingSpread(100));
+       float cx=0,cy=0,minX=1e6f,maxX=-1e6f,minY=1e6f,maxY=-1e6f;
+       const float head=mode==10?lineDrawHeadroom:motionHeadroom;
+       for(size_t i=0;i<slots.size();++i){
+         cx+=slots[i].x;cy+=slots[i].y;
+         const float hw=.5f*page[i]*slots[i].scale*head;
+         const float hh=.5f*pageH[i]*slots[i].scale*head;
+         minX=std::min(minX,slots[i].x-hw);maxX=std::max(maxX,slots[i].x+hw);
+         minY=std::min(minY,slots[i].y-hh);maxY=std::max(maxY,slots[i].y+hh);
+       }
+       cx/=float(slots.size());cy/=float(slots.size());
+       const float k=compositionExpansion(minX,maxX,minY,maxY,factor);
+       assert(k>.1f&&k<=factor+.001f);
+       for(auto& slot:slots){slot.x=cx+(slot.x-cx)*k;slot.y=cy+(slot.y-cy)*k;}
+       noOverlap(slots,page,pageH,k);
+     }
+   }
+   // Front view: mean |x| grows with spacing in modes 1-9.
+   for(int mode=1;mode<=9;++mode){
+     double meanX[3];int at=0;
+     for(int spacing:{0,25,100}){
+       auto v=lm_flight::packFront(w8,h8,mode,7,50,spacingSpread(spacing),spacingRatio(spacing));
+       double total=0;for(const auto& slot:v)total+=std::abs(slot.x);
+       meanX[at++]=total/double(v.size());
+     }
+     assert(meanX[0]<meanX[1]&&meanX[1]<meanX[2]);
+   }
+ }
  auto packed=lm_lyrics_layout::pack(9,{.2f,.3f,.15f,.25f,.2f,.3f,.15f,.25f},.04f,true);
  assert(packed.size()==8);for(auto&s:packed){assert(s.y>.05f);assert(s.scale>0.f);}
  // per-letter karaoke fill monotonic in progress and letter position

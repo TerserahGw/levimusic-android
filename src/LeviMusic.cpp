@@ -2046,7 +2046,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricV2Preset","Motion preset",11,0,6,false},
     {"worldLyrics3D","3D Floating Lyrics",8,0,1,true},
     {"lyricsOffset","Song lyric offset (ms)",0,-3000,3000,false},
-    {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions)",0,0,8,false},
+    {"lyricSource","Lyrics source (0 Auto / 1 Local / 2 lrc.red / 3 TTML / 4 LRCLIB / 5 NetEase / 6 QQ / 7 LiriQo / 8 Captions / 9 Unison)",0,0,9,false},
     {"lyricTrailFollow","Legacy tracking: follow and rise",12,0,1,true},
     {"lyricAnimationStyle","3D animation style",9,0,8,false},
     {"lyricExpressiveWords","Expressive word karaoke",9,0,1,true},
@@ -2516,7 +2516,7 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"ambientStreamRadius","Stream radius (blocks)",19,8,220,false},
     {"ambientStreamSize","Stream size (%)",19,25,400,false},
     {"lyricTrackingMode","Tracking mode",12,0,4,false},
-    {"lyricSpacing","Adaptive spacing (%)",12,0,100,false},
+    {"lyricSpacing","Adaptive spacing (%)",1,0,100,false},
     {"lyricTrackingSmoothness","Tracking smoothness (%)",12,0,100,false},
     {"lyricAntiOverlap","Intelligent anti-overlap",12,0,1,true},
     {"lyricSmartDepth","Smart depth",12,0,1,true},
@@ -2880,6 +2880,7 @@ class LeviMusic {
     std::string renameTarget_,pendingDelete_;
     int libraryMode_=0; // 0 Search, 1 saved playlists, 2 saved tracks, 3 Up Next radio/playlist queue
     std::vector<Lyric> lyrics_, lyricsSource_,lyricsDisplayBase_;
+    std::string lyricDiag_;  // Beta22 source/sync/attribution diagnostics
     uint64_t lyricPaintRevision_=1,paintedLyricRevision_=0;
     std::vector<Lyric> paintLyricsCache_;
     std::string lyricTrackKey_;
@@ -3734,7 +3735,7 @@ public:
     }
     std::string oreSnapshot(bool web=false){
         if(!enabled_||(!web&&!lm_oreui::profileSupported))return "{}";
-        std::string title,artist,art,playlist,language,info,stats,session;
+        std::string title,artist,art,playlist,language,info,stats,session,lyricDiag;
         lyra_keys::Bindings webKeys{};
         std::vector<Track> search,queue,songs;
         std::vector<std::string> names;
@@ -3743,7 +3744,7 @@ public:
         uint64_t lyricsRevision=0;std::shared_ptr<const std::string> lyricsJson;
         {
             std::lock_guard lock(mu_);
-            title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;info=info_;stats=listeningStats_;
+            title=title_;artist=artist_;art=coverUrl_;playlist=activePlaylist_;info=info_;stats=listeningStats_;lyricDiag=lyricDiag_;
             webKeys=keybinds_;session=webSession_;if(web)keyNavigation=std::exchange(webKeyNavigation_,-1);
 #if defined(LEVI_STANDALONE)
             language=romanizationLanguage_;
@@ -3941,6 +3942,7 @@ public:
             }}
             const auto presetNameKey="custom3d_name"+std::to_string(lyricPresetSlot_.load());
             out+=",\"lyricPresetName\":"+jsonQuoted(remembered(presetNameKey.c_str(),""));
+            out+=",\"lyricDiag\":"+jsonQuoted(lyricDiag);
             out+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language);
             for(size_t i=0;i<webKeys.size();++i)out+=","+jsonQuoted(lyra_keys::actions[i].key)+":"+std::to_string(webKeys[i]);
         }
@@ -4550,7 +4552,7 @@ public:
             .config("lyricFocusStrength","3D Focus Strength",pl::modmenu::ConfigType::SliderInt,remembered("lyricFocusStrength","65"),"0","100")
             .config("lyricEnvironment","Environmental Lyrics",pl::modmenu::ConfigType::Toggle,remembered("lyricEnvironment","false"))
             .config("lyricTrackingMode","3D Tracking mode",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingMode","0"),"0","4")
-            .config("lyricSpacing","3D Adaptive spacing (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricSpacing","65"),"0","100")
+            .config("lyricSpacing","3D Adaptive spacing (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricSpacing","25"),"0","100")
             .config("lyricTrackingSmoothness","3D Tracking smoothness (%)",pl::modmenu::ConfigType::SliderInt,remembered("lyricTrackingSmoothness","75"),"0","100")
             .config("lyricAntiOverlap","3D Intelligent anti-overlap",pl::modmenu::ConfigType::Toggle,remembered("lyricAntiOverlap","true"))
             .config("lyricSmartDepth","3D Smart depth",pl::modmenu::ConfigType::Toggle,remembered("lyricSmartDepth","true"))
@@ -5465,7 +5467,7 @@ private:
             auto fn=env->GetStaticMethodID(cls,"lyrics","(Ljava/lang/String;)Ljava/lang/String;");
             if(fn&&!clearException(env,"shared lyric method")){
                 std::string query="{\"id\":"+jsonQuoted(req.track.id)+",\"title\":"+jsonQuoted(req.track.title)+
-                    ",\"artist\":"+jsonQuoted(req.track.artist)+",\"duration\":"+std::to_string(req.duration)+",\"language\":"+jsonQuoted(req.language)+",\"source\":"+std::to_string(req.preferred)+"}";
+                    ",\"artist\":"+jsonQuoted(req.track.artist)+",\"album\":"+jsonQuoted(req.track.album)+",\"duration\":"+std::to_string(req.duration)+",\"language\":"+jsonQuoted(req.language)+",\"source\":"+std::to_string(req.preferred)+"}";
                 auto j=toJava(env,query);
                 auto value=j?static_cast<jstring>(env->CallStaticObjectMethod(cls,fn,j)):nullptr;
                 if(!clearException(env,"shared embedded lyrics")&&value){
@@ -5478,6 +5480,14 @@ private:
                             else if(lines[i].ms<reading[k].ms)++i;else ++k;
                         }
                         auto source=optString(env,root,"source");
+                        // Beta22 diagnostics: source, sync tier and
+                        // required provider attribution (Unison).
+                        {std::lock_guard lock(mu_);
+                         lyricDiag_=source;
+                         auto level=optString(env,root,"syncLevel");
+                         if(!level.empty()&&level!="none")lyricDiag_+=" · "+level;
+                         auto attribution=optString(env,root,"attribution");
+                         if(!attribution.empty())lyricDiag_+=" · "+attribution;}
                         __android_log_print(ANDROID_LOG_INFO,"LeviMusicLyrics","Embedded source: %s, %zu lines",source.c_str(),lines.size());
                     }
                 }
@@ -5548,7 +5558,7 @@ private:
     void selectLyricTrackLocked(const Track& track){
         lyricTrackKey_=track.id.empty()?track.title+"|"+track.artist:track.id;
         songLyricOffset_=0;lyricPreferred_=0;lyricsDisplayBase_.clear();lyricsSource_.clear();
-        try{std::ifstream f(offsetPathLocked());int v=0;if(f>>v)songLyricOffset_=std::clamp(v,-3000,3000);auto path=offsetPathLocked();path+=".source";std::ifstream source(path);if(source>>v)lyricPreferred_=std::clamp(v,0,8);}catch(...){}
+        try{std::ifstream f(offsetPathLocked());int v=0;if(f>>v)songLyricOffset_=std::clamp(v,-3000,3000);auto path=offsetPathLocked();path+=".source";std::ifstream source(path);if(source>>v)lyricPreferred_=std::clamp(v,0,9);}catch(...){}
     }
     void applyLyricOffsetLocked(){
         ++lyricPaintRevision_;lyrics_=lyricsDisplayBase_;const int offset=songLyricOffset_.load();
@@ -5813,7 +5823,7 @@ private:
             return;
         }
         if(k=="lyricSource"){
-            try{int source=std::clamp(std::stoi(std::string(v)),0,8);std::lock_guard lock(mu_);
+            try{int source=std::clamp(std::stoi(std::string(v)),0,9);std::lock_guard lock(mu_);
                 if(lyricTrackKey_.empty()||lastLyricTrack_.track.title.empty())return;
                 lyricPreferred_=source;auto path=offsetPathLocked();path+=".source";std::filesystem::create_directories(path.parent_path());std::ofstream out(path,std::ios::trunc);out<<source;
                 lyricRequest_=lastLyricTrack_;lyricRequest_.preferred=source;lyricRequest_.serial=++lyricSerial_;lyricPending_=true;lyricCv_.notify_one();
@@ -7091,7 +7101,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront","ambientAuroraMode","ambientEnvironment","specialEnvEnabled","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront","lyricSpacing","ambientAuroraMode","ambientEnvironment","specialEnvEnabled","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -10326,9 +10336,9 @@ private:
                                  char buf[64];
                                  if(smoothRate>=1048576)std::snprintf(buf,sizeof(buf),"%.1f MB/s",smoothRate/1048576.0);
                                  else std::snprintf(buf,sizeof(buf),"%.0f KB/s",smoothRate/1024.0);
-                                 rate=std::string(" \u00b7 ")+buf;
+                                 rate=std::string(" · ")+buf;
                                  if(total>bytes){long long eta=llround(double(total-bytes)/smoothRate);
-                                     if(eta>0&&eta<3600)rate+=" \u00b7 "+std::to_string(eta)+"s left";}
+                                     if(eta>0&&eta<3600)rate+=" · "+std::to_string(eta)+"s left";}
                              }
                          }else{lastBytes=-1;smoothRate=0;}}
                         {std::lock_guard lock(mu_);offlineStatus_=song+": "+msg+(status=="running"?" ("+progress+"%"+rate+")":"");}

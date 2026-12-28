@@ -113,7 +113,7 @@ template<class V> struct Composition {
 // Immutable per-page slots for front view: pack against the actual glyph
 // dimensions, not a slot size calculated for the unrelated orbit layout.
 struct FrontSlot{float x=0,y=0,scale=1;};
-inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights,int mode=0,uint64_t seed=0,int spacing=50){
+inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const std::vector<float>& heights,int mode=0,uint64_t seed=0,int spacing=50,float spread=1.f,float ratio=1.f){
     std::vector<FrontSlot> result(widths.size());
     const int n=int(widths.size()),rows=std::max(1,(n+1)/2);
     if(mode==10){ // Line front view: identical geometry to the screen
@@ -148,11 +148,15 @@ inline std::vector<FrontSlot> packFront(const std::vector<float>& widths,const s
           case 8:radius=.30f+.025f*wave;height=.20f;shift=.018f*lane;break;
           default:break;
         }
+        // Beta22: lyricSpacing spread/ratio (1.0 at the default 25,
+        // so front geometry is unchanged until the slider moves).
+        // Line returned above and never reaches this branch.
+        radius*=spread;height*=spread;shift*=spread;
         s.x=lane*radius;s.y=row*height+shift;
         const float w=std::max(.001f,widths[size_t(i)]);
         const float h=std::max(.001f,heights.size()==widths.size()?heights[size_t(i)]:.12f);
         // Reserve room for the avatar and animation in both columns.
-        const float gap=.045f+.0006f*float(std::clamp(spacing,0,100));
+        const float gap=(.045f+.0006f*float(std::clamp(spacing,0,100)))*ratio;
         const float maxWidth=.20f,maxHeight=rows==1?.15f:std::min(.15f,std::max(.035f,(2.f*height-gap)/float(rows-1)));
         s.scale=std::clamp(std::min(maxWidth/w,maxHeight/h)/1.35f,.0001f,1.f);
     }

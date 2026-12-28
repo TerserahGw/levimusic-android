@@ -1,4 +1,7 @@
-// Aurelis Lyra 1.9.9 Beta10 cinematic special-focus smoke
+// Aurelis Lyra 1.9.9 Beta22 cinematic special-focus smoke
+// (Beta22: ordinary shots retuned aimPitch .20-.24 toward the
+// Luxury World Transform sky/mega, azimuthOffset aligned to the
+// mega bearing; Incursion shot untouched).
 // (Beta9 Incursion Impact retained, per-scene shots added).
 // Pure framing math from LyraCinematic.hpp (host stub build):
 //  - ordinary special scenes (catalog 0..29) each own a distinct
@@ -388,7 +391,7 @@ int main() {
       assert(shot.azimuthLock >= .10f && shot.azimuthLock <= .60f);
       assert(shot.driftAmp >= .05f && shot.driftAmp <= .36f);
       assert(shot.driftRate >= .026f && shot.driftRate <= .095f);
-      assert(shot.aimPitch >= -.03f && shot.aimPitch <= .20f);
+      assert(shot.aimPitch >= .20f && shot.aimPitch <= .24f);  // Beta22
       assert(shot.speedScale >= .62f && shot.speedScale <= 1.08f);
       assert(std::abs(shot.azimuthOffset) <= .48f);
     }

@@ -16,9 +16,15 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9021 Beta (Beta21, in development)
+## 1.9.9022 Beta (Beta22, in development)
 
-- **Beta21 "True Distance":** non-English UI applies on first open,
+- **Beta22 "Luxury Worlds":** total rework of the 30 ordinary Special
+  Environments into a Luxury World Transform as luxurious as
+  Incursion (unchanged exactly), new Unison lyrics source with
+  LRCLIB word-sync and plain tier plus failover and diagnostics,
+  and 3D Lyrics Spacing in Scale & Size spreading every placement.
+  See [docs/1.9.9-BETA22.md](docs/1.9.9-BETA22.md).
+- **Beta21 "True Distance" (1.9.9021 Beta):** non-English UI applies on first open,
   player-spatial ring capped against overlap and following distance
   to 12 blocks, Line romanization at primary depth, presets keep
   600% / 12 blocks, romanization contour, no Ultra double shadow,

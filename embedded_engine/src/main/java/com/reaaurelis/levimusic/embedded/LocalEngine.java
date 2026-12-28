@@ -284,7 +284,7 @@ public final class LocalEngine {
             String title=j.optString("title"),artist=j.optString("artist"),language=j.optString("language","auto");
             if(title.isEmpty()||title.length()>500||artist.length()>500)return "";
             String url=VIDEO_ID.matcher(video).matches()?HOST+video:"";
-            return LyricsFinder.find(hostContext,title,artist,Math.max(0,j.optInt("duration")),url,language,j.optInt("source",0)).toString();
+            return LyricsFinder.find(hostContext,title,artist,j.optString("album"),Math.max(0,j.optInt("duration")),url,language,j.optInt("source",0)).toString();
         }catch(Exception|LinkageError e){return failed("Lyrics",e);}
     }
     public static String startDiscovery(String input){try{if(cancelled||!initialize())return "";DiscoveryDispatcher d=dispatcher;return d==null?"":d.start(input);}catch(Exception|LinkageError e){return failed("Discovery start",e);}}

@@ -152,10 +152,16 @@ struct BudgetSplit { int hero = 0, domain = 0, particle = 0; };
 inline BudgetSplit budgetSplit(int total) {
   total = std::max(0, total);
   BudgetSplit b;
-  // Low (264) domain core alone nearly fills 40%; give it 50% there
-  // (hero fill thins, authored hero model unchanged).
-  b.domain = total * (total <= 300 ? 50 : 40) / 100;
-  b.particle = total * 20 / 100;
+  // Beta22 Luxury World Transform: hero/domain/particle 34/50/16
+  // (Low total<=300: 30/58/12) so the transformed world, built
+  // first inside the domain share, is the dominant layer.
+  if (total <= 300) {
+    b.domain = total * 58 / 100;
+    b.particle = total * 12 / 100;
+  } else {
+    b.domain = total * 50 / 100;
+    b.particle = total * 16 / 100;
+  }
   b.hero = total - b.domain - b.particle;
   return b;
 }

@@ -77,6 +77,10 @@ struct SpecialFraming{bool active=false,incursion=false;
  float collisionBearing=0.f,azimuth=0.f,azimuthLock=0.f,
        driftAmp=0.f,driftRate=0.f,aimPitch=0.f,roll=0.f,impact=0.f;
  float progress=0.f,approach=0.f,flash=0.f,ending=0.f;};
+// Beta22 retune: aimPitch .20-.24 for every ordinary scene (the
+// Luxury World Transform sky/mega sits high) and azimuthOffset
+// aligned to the scene's mega bearing in the SpecialScenes world
+// descriptor table, so the AFK camera frames hero + mega together.
 // Beta10 per-scene AFK shot, catalog indices 0..29 (index 30 is
 // Incursion, choreographed separately in specialFraming). Values
 // are the VERSE baseline; specialFraming adds the shared phase
@@ -99,65 +103,65 @@ inline constexpr SpecialSceneShot kNeutralSpecialShot{
  1.02f,.05f,.45f,0.f,0.f,0.f,0.f,.85f,0.f};
 inline constexpr std::array<SpecialSceneShot,30> kSpecialSceneShots{{
  // 0 Moonlight Piano: slow piano orbit, slight look-up to the moon
- {.98f,.10f,.48f,.16f,.22f,.035f,.10f,.68f,-.35f},
+ {.98f,.10f,.48f,.16f,.22f,.035f,.20f,.68f,-.35f},
  // 1 Sakura Piano: gentle orbit under falling petals, higher
- {1.00f,.16f,.44f,.14f,.26f,.040f,.14f,.72f,.30f},
+ {1.00f,.16f,.44f,.14f,.26f,.040f,.22f,.72f,.30f},
  // 2 Wedding Aisle: straight dolly down the aisle, almost no drift
- {.99f,.06f,.56f,.58f,.05f,.030f,.04f,.78f,0.f},
+ {.99f,.06f,.56f,.58f,.05f,.030f,.24f,.78f,0.f},
  // 3 Event Horizon: wide, low, hard look-up at the sky event
- {1.06f,.03f,.62f,.44f,.12f,.028f,.20f,.70f,-.12f},
+ {1.06f,.03f,.62f,.44f,.12f,.028f,.21f,.70f,-.12f},
  // 4 Storm Deck: tracking sway, wide fast drift, responsive
- {1.02f,.14f,.52f,.34f,.30f,.085f,.06f,1.02f,.22f},
+ {1.02f,.14f,.52f,.34f,.30f,.085f,.23f,1.02f,.22f},
  // 5 Rising Tide: slow high rise, wide, look-up
- {1.05f,.24f,.46f,.20f,.20f,.038f,.16f,.66f,-.28f},
+ {1.05f,.24f,.46f,.20f,.20f,.038f,.20f,.66f,-.28f},
  // 6 Lunar Orbit: surround orbit, loosest lock, widest drift
- {1.07f,.22f,.42f,.10f,.34f,.045f,.18f,.74f,.45f},
+ {1.07f,.22f,.42f,.10f,.34f,.045f,.22f,.74f,.45f},
  // 7 Planet Drift: widest slowest drift of the catalog
- {1.07f,.18f,.40f,.12f,.36f,.026f,.15f,.62f,-.48f},
+ {1.07f,.18f,.40f,.12f,.36f,.026f,.24f,.62f,-.48f},
  // 8 Opera Stage: stage dolly, strong hero aim, small drift
- {.97f,.14f,.64f,.56f,.07f,.034f,.07f,.88f,.10f},
+ {.97f,.14f,.64f,.56f,.07f,.034f,.21f,.88f,.10f},
  // 9 Sketch World: playful close orbit, quick drift
- {.95f,.12f,.50f,.18f,.28f,.095f,.03f,1.06f,-.40f},
+ {.95f,.12f,.50f,.18f,.28f,.095f,.23f,1.06f,-.40f},
  // 10 Neon Highway: journey tracking, locked behind, fastest ease
- {.96f,.05f,.58f,.48f,.09f,.070f,.05f,1.08f,.06f},
+ {.96f,.05f,.58f,.48f,.09f,.070f,.20f,1.08f,.06f},
  // 11 Disco Orbit: close orbit, high, lively drift
- {.96f,.20f,.54f,.15f,.30f,.080f,.09f,1.00f,.38f},
+ {.96f,.20f,.54f,.15f,.30f,.080f,.22f,1.00f,.38f},
  // 12 Golden Carousel: carousel orbit, wide steady drift
- {1.01f,.16f,.50f,.22f,.32f,.060f,.08f,.92f,-.32f},
+ {1.01f,.16f,.50f,.22f,.32f,.060f,.24f,.92f,-.32f},
  // 13 Midnight Mirror: intimate close, slow, near-level aim
- {.95f,.08f,.60f,.36f,.10f,.032f,-.01f,.64f,.18f},
+ {.95f,.08f,.60f,.36f,.10f,.032f,.21f,.64f,.18f},
  // 14 Bloom Field: low wide field shot, slight look-down
- {1.06f,.04f,.44f,.24f,.24f,.042f,-.03f,.76f,-.20f},
+ {1.06f,.04f,.44f,.24f,.24f,.042f,.23f,.76f,-.20f},
  // 15 Starlight Dance: dance orbit, medium everything, look-up
- {1.00f,.15f,.52f,.26f,.27f,.065f,.11f,.96f,.34f},
+ {1.00f,.15f,.52f,.26f,.27f,.065f,.20f,.96f,.34f},
  // 16 Rainy Piano: intimate piano, locked-ish, slow, tiny drift
- {.96f,.07f,.55f,.38f,.08f,.030f,.02f,.66f,-.16f},
+ {.96f,.07f,.55f,.38f,.08f,.030f,.22f,.66f,-.16f},
  // 17 Fallen Kingdom: epic wide and high, strong aim
- {1.07f,.26f,.58f,.32f,.16f,.036f,.13f,.72f,.14f},
+ {1.07f,.26f,.58f,.32f,.16f,.036f,.24f,.72f,.14f},
  // 18 Star Vault: sky look-up, lowest camera, strongest aim
- {1.05f,.02f,.66f,.50f,.10f,.027f,.20f,.68f,.08f},
+ {1.05f,.02f,.66f,.50f,.10f,.027f,.21f,.68f,.08f},
  // 19 Ember Heart: closest, strongest aim, low and still
- {.95f,.06f,.68f,.42f,.07f,.038f,.06f,.80f,-.08f},
+ {.95f,.06f,.68f,.42f,.07f,.038f,.23f,.80f,-.08f},
  // 20 Pain Forge: close/low/strong like Ember but fast and locked
- {.95f,.05f,.66f,.46f,.06f,.055f,.04f,1.04f,.12f},
+ {.95f,.05f,.66f,.46f,.06f,.055f,.20f,1.04f,.12f},
  // 21 Paper Sky: highest wide drift under the paper sky
- {1.07f,.28f,.45f,.18f,.33f,.050f,.17f,.70f,.42f},
+ {1.07f,.28f,.45f,.18f,.33f,.050f,.22f,.70f,.42f},
  // 22 Lost City: journey tracking through the city, medium lock
- {1.03f,.13f,.54f,.40f,.18f,.052f,.07f,.90f,-.24f},
+ {1.03f,.13f,.54f,.40f,.18f,.052f,.24f,.90f,-.24f},
  // 23 Desert Road: road tracking, high lock, low camera
- {1.00f,.04f,.57f,.54f,.08f,.045f,.05f,.98f,-.05f},
+ {1.00f,.04f,.57f,.54f,.08f,.045f,.21f,.98f,-.05f},
  // 24 Ice Palace: wide, high, slow, look-up at the palace
- {1.06f,.25f,.56f,.34f,.14f,.031f,.14f,.64f,.20f},
+ {1.06f,.25f,.56f,.34f,.14f,.031f,.23f,.64f,.20f},
  // 25 Coral Stage: underwater sway, wide slow drift
- {1.02f,.19f,.53f,.30f,.29f,.044f,.08f,.78f,-.36f},
+ {1.02f,.19f,.53f,.30f,.29f,.044f,.20f,.78f,-.36f},
  // 26 Magic Carpet: flight shot, highest camera, wide drift
- {1.04f,.28f,.51f,.28f,.31f,.058f,.12f,.94f,.26f},
+ {1.04f,.28f,.51f,.28f,.31f,.058f,.22f,.94f,.26f},
  // 27 Marigold Bridge: bridge dolly line, high lock, small drift
- {1.01f,.11f,.59f,.52f,.09f,.036f,.06f,.82f,.04f},
+ {1.01f,.11f,.59f,.52f,.09f,.036f,.24f,.82f,.04f},
  // 28 Casita Rooms: close interior orbit, quick small drift
- {.97f,.13f,.49f,.21f,.23f,.068f,.01f,.98f,-.44f},
+ {.97f,.13f,.49f,.21f,.23f,.068f,.21f,.98f,-.44f},
  // 29 Golden Stage: tightest stage lock, strongest stage aim
- {.98f,.15f,.67f,.60f,.05f,.042f,.09f,.92f,.07f},
+ {.98f,.15f,.67f,.60f,.05f,.042f,.23f,.92f,.07f},
 }};
 // Table entry for catalog 0..29, nullptr otherwise (Incursion and
 // unknown indices have no table shot).
