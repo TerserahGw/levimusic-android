@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Beta23 Morph Capsule guards + Beta24 Anchored Morph: lyric clip fix,
-// corner-anchored spring popover, icon morph, stagger, adaptive open.
+// Beta23 Morph Capsule + Beta24 Anchored Morph + Beta25 Letter Progress:
+// popover no-jerk/vertical-only/neat items, player per-letter progress.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -69,7 +69,7 @@ check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
 for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corner)',
                  "corner=(down?'t':'b')+(right?'r':'l')",
                  'below>=above||below>300', 'Math.min(340,vw-24)',
-                 "cubic-bezier(.34,1.32,.64,1)", 'delay:50+Math.min(i,10)*30',
+                 "cubic-bezier(.22,1,.36,1)", 'delay:40+Math.min(i,10)*26',
                  "'morph-close'", '.sheet.morphed .morph-close circle{cx:12px;opacity:0}',
                  '.sheet.morphed .morph-close path{stroke-dashoffset:0}',
                  "p.classList.add('morphed')", 'anchor.el.isConnected',
@@ -93,6 +93,41 @@ if (pi >= 0) {
         'inset(0px 0px 348px 0px round 22px)', 'wide row clip wrong');
 }
 
-check(Buffer.byteLength(web, 'utf8') < 568000, 'webui over 568000 budget');
+// Beta25 popover: stable first frame, no overshoot jerk, vertical-only
+// scroll, neat aligned items, long text wraps.
+for (const t of ["p.classList.add('popover','morphing');p.style.visibility='hidden'",
+                 'p.scrollLeft=0', 'overflow-x:hidden', 'touch-action:pan-y',
+                 'overscroll-behavior:contain', '.sheet .choice>small:empty{display:none}',
+                 '.sheet .choice>span{flex:1;min-width:0;overflow-wrap:anywhere',
+                 'position:sticky'])
+  check(web.includes(t), 'Beta25 popover missing ' + t);
+check(!web.includes('cubic-bezier(.34,1.32,.64,1)'), 'overshoot clip easing (upward jerk) remains');
+check(!web.includes("transform:open?'scale(.985)'"), 'morph scale transform remains');
+
+// Beta25 player letter progress: helpers wired, 3D untouched by tokens.
+for (const t of ['function lyricLetter(p,f)', 'function splitLine(L)',
+                 'function paintLetters(letters,p,amp)', 'lyric-letter',
+                 'splitLine(lines[at])', 'paintLetters(w.letters,p,1)',
+                 'paintLetters(L.romanLetters', "b.setAttribute('aria-label',l.line||'')"])
+  check(web.includes(t), 'Beta25 letter progress missing ' + t);
+// lyricLetter behavior: fill monotonic in progress and letter position,
+// pulse peaks mid-letter and settles to 0 at both ends.
+const li = web.indexOf('function lyricLetter(p,f){');
+check(li >= 0, 'lyricLetter not extractable');
+if (li >= 0) {
+  const lyricLetter = eval('(' + web.slice(li, web.indexOf('function splitInto(', li)) + ')');
+  check(lyricLetter(0, .1).fill === 0 && lyricLetter(0, .1).pulse === 0, 'letter start not pending');
+  check(lyricLetter(1, .9).fill === 1 && lyricLetter(1, .9).pulse < .01, 'letter end not settled bright');
+  let prev = -1, mono = true;
+  for (let p = 0; p <= 1.001; p += .05) { const f = lyricLetter(p, .5).fill; if (f < prev) mono = false; prev = f; }
+  check(mono, 'letter fill not monotonic');
+  check(lyricLetter(.5, .2).fill > lyricLetter(.5, .8).fill, 'earlier letter not ahead');
+  check(lyricLetter(.487, .5).pulse > .8, 'active letter pulse weak: ' + lyricLetter(.487, .5).pulse);
+  check(lyricLetter(-1, .5).fill === 0 && lyricLetter(2, .5).fill === 1, 'letter progress not clamped');
+  check(lyricLetter(.36, .5).pre > .2 && lyricLetter(.36, .5).fill === 0, 'letter anticipation missing');
+  check(lyricLetter(1, .5).pre === 0, 'letter anticipation does not settle');
+}
+
+check(Buffer.byteLength(web, 'utf8') < 572000, 'webui over 572000 budget');
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-console.log('beta199_popup_morph_smoke OK Beta24 (webui ' + Buffer.byteLength(web, 'utf8') + '/568000)');
+console.log('beta199_popup_morph_smoke OK Beta25 (webui ' + Buffer.byteLength(web, 'utf8') + '/572000)');

@@ -16,9 +16,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9024 Beta (Beta24, in development)
+## 1.9.9025 Beta (Beta25, in development)
 
-- **Beta24 "Anchored Morph":** lyrics no longer clipped at the
+- **Beta25 "Letter Progress":** popover morph opens without the
+  upward jerk, scrolls vertically only, items neat and aligned;
+  Music Player lyrics fill letter by letter with the active letter
+  growing, rising and glowing then settling (3D Lyrics unchanged).
+  See [docs/1.9.9-BETA25.md](docs/1.9.9-BETA25.md).
+- **Beta24 "Anchored Morph" (1.9.9024 Beta):** lyrics no longer clipped at the
   right edge, and every choice popup is a morphing anchored
   popover expanding from its trigger corner with spring motion,
   dots-to-close icon morph, staggered items and adaptive

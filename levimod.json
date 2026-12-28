@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9024",
+  "version": "1.9.9025",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9024-Beta-arm64-v8a.levipack": "Beta24 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9025-Beta-arm64-v8a.levipack": "Beta25 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9024 Beta (Beta24) Anchored Morph: lyrics no longer clipped at the right edge (active line prominence without scale overflow, whole-word wrap, right gutter); every choice popup is a morphing anchored popover expanding from its trigger corner with spring container transform, dots-to-close icon morph, staggered items, reverse shrink and adaptive positioning, following the selected Modern UI style with reduced-motion support. WebUI budget stays 568000; versionCode stays 10909. See docs/1.9.9-BETA24.md."
+  "changelog": "1.9.9025 Beta (Beta25) Letter Progress: morphing anchored popover open/close improved (no upward jerk on open, stable first frame, vertical-only scroll, neat aligned items with long text wrapping); Music Player lyric progress animation fills letter by letter following the singing, active letter grows, rises and glows then settles, finished bright and pending dim, romanization synced, line-only lyrics get smooth synthesized timing; 3D Lyrics unchanged for this feature. WebUI budget 568000 -> 572000; versionCode stays 10909. See docs/1.9.9-BETA25.md."
 }
