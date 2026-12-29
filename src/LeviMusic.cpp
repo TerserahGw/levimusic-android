@@ -10549,8 +10549,8 @@ private:
             if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
             if(spectrumNeeded()&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();
-                else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());
-                lyra_camera::publishEnvelopeBeat(lm_world3d::beatPulseSerial.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatPulseTime.load())),lm_world3d::beatStrength.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatUpdated.load())));
+                else if(player.isPlaying(env)){lm_world3d::publishAudioEnvelope(player.intensity());
+                lyra_camera::publishEnvelopeBeat(lm_world3d::beatPulseSerial.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatPulseTime.load())),lm_world3d::beatStrength.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatUpdated.load())));}
                 else{lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=2;lyra_music_signal::shared.clear();}
             }else if(!useBridge_.load()){lyra_music_signal::shared.clear();lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=lm_world3d::experimentalBeats.load()?2:0;}
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}
