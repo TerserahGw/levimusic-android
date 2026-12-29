@@ -61,8 +61,10 @@ props = transition_props()
 # transitions on the morph icon only: opacity 32, still no layout props.
 # Beta27 icon rotation morph adds one transform transition on the
 # morph icon svg only: transform 39, still no layout props.
-assert props["transform"] == 39 and props["opacity"] == 32, props
-assert props["cx"] == 1 and props["stroke-dashoffset"] == 1, props
+# Beta29 removes the popup morph-close X and its svg/circle/path
+# transitions: transform 38, opacity 31, cx/stroke-dashoffset gone.
+assert props["transform"] == 38 and props["opacity"] == 31, props
+assert props["cx"] == 0 and props["stroke-dashoffset"] == 0, props
 assert props["border-radius"] == 5, props
 # Layout-thrashing transitions converted/removed; only the isolated
 # contain:layout .mini width morph remains (scaleX would squash artwork).

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9028",
+  "version": "1.9.9029",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9028-Beta-arm64-v8a.levipack": "Beta28 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9029-Beta-arm64-v8a.levipack": "Beta29 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9028 Beta (Beta28) Seamless Choice: popup progressive blur now extends to the very top edge of the popover (sticky plain title at top:0, blur layers from the top edge, solid tint stop) so no sharp item strip remains visible above the title while scrolling, title readable in every Modern UI style; selected popup item indicator much clearer and neater (accent gradient, inset ring and bar, white semibold label, accent value, check in a glowing accent circle, aria-current); popup open/close animation quality improved (longer spring clip, tighter visible-item stagger with gentle overshoot, reverse shrink into the trigger) and Music Player lyric progress wave widened and softened following tempo, optimized light (cheaper middle blur layer, letter paint cache skips unchanged frames) with no quality or feature loss; 3D Lyrics unchanged for this feature. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA28.md."
+  "changelog": "1.9.9029 Beta (Beta29) Clean Morph: popup close X removed everywhere (the fixed morph-close floated far below or over items in Settings because it lived inside the scrolling transformed popover; close by tapping outside, the trigger again, or Escape), popup title stable in one left position in every corner instead of shifting centre/right/left with corner padding, full popup audit (Settings, Player, Library, Search, Cosmetic, profile, language, preset, sort, filter, quality, dots) fixing last-item stagger exclusion, double CSS+WAAPI choice animation, offscreen top/bottom clamping and horizontal scroll lock; open/close animation improved especially close (440ms reverse shrink with corner-directed translate/scale, reverse item stagger), UI optimized light (will-change only while morphing, smaller WebUI) with no animation, visual or feature quality loss; progressive blur to top edge and clear selected indicator kept. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA29.md."
 }

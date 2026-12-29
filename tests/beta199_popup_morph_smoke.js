@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Beta23 Morph Capsule + Beta24 Anchored Morph + Beta25 Letter Progress
 // + Beta26 True Tempo + Beta27 Progressive Flow + Beta28 Seamless
-// Choice: blur to top edge, clear selected mark, animation quality.
+// Choice + Beta29 Clean Morph: no popup X, stable title, audit.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -22,7 +22,7 @@ check(web.includes("if(diag)items.push(node('p','muted',diag))"),
 // replace is instant, close shrinks back, motion gate inside morphSheet.
 for (const t of ['lastAnchor=anchorSnap(t)', 'Date.now()-lastAnchor.t<600',
                  'anchorPopover(p,anchor)', 'morphSheet(p,true)',
-                 'morphSheet(sp,false)', "sp.classList.remove('morphed')",
+                 'morphSheet(sp,false)',
                  'dismiss(true)', "if(!motionEnabled()||!p.animate||!sheetMorph)return 0",
                  ".sheet.morphing{animation:none!important}"])
   check(web.includes(t), 'morph missing ' + t);
@@ -71,10 +71,7 @@ for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corne
                  "corner=(down?'t':'b')+(right?'r':'l')",
                  'below>=above||below>300', 'Math.min(340,vw-24)',
                  "cubic-bezier(.22,1,.36,1)", '24+Math.min(i,12)*20',
-                 "'morph-close'", '.sheet.morphed .morph-close circle{cx:12px;opacity:0}',
-                 '.sheet.morphed .morph-close path{stroke-dashoffset:0}',
-                 "p.classList.add('morphed')", 'anchor.el.isConnected',
-                 "el.classList.contains('morph-close')"])
+                 'anchor.el.isConnected'])
   check(web.includes(t), 'anchored popover missing ' + t);
 
 // popClip geometry (extract and run): initial clip is the trigger
@@ -144,8 +141,6 @@ for (const t of ['--pop-head', 'top:0;z-index:4',
                  'mask-image:linear-gradient(180deg,#000 32%,transparent 76%)',
                  'mask-image:linear-gradient(180deg,#000 0%,#000 16%,transparent 50%)',
                  'background:linear-gradient(180deg,var(--pop-head) 0%',
-                 '.sheet.popover.pop-tl .sheet-head{padding-left:50px}',
-                 '.sheet.popover.pop-tr .sheet-head{padding-right:50px}',
                  '.lm-root[data-glass="light"] .sheet.popover{--pop-head:#0a1016d9;border-radius:22px}',
                  '[data-glass="frosted"] .sheet.popover{--pop-head:#141c24e0}',
                  '[data-glass="ambient"] .sheet.popover .pop-fade{background:linear-gradient(180deg'])
@@ -157,19 +152,15 @@ check(!web.includes('min-height:44px;padding-top:10px'),
 check(!web.includes('[data-glass="ambient"] .sheet.popover .sheet-head{background:linear-gradient'),
   'Beta26 ambient pill header background remains');
 check(!web.includes('top:-8px;z-index:3'), 'negative-margin header blur remains');
-check(/\.morph-close\{[^}]*z-index:5/.test(web), 'morph close not above header');
 // Beta26 reverse close + Beta27 spring/optimization: visible-only
 // stagger with overshoot, reverse shrink, icon rotation morph.
 for (const t of ['function morphItems(p,open)', 'morphItems(sp,false)',
                  'morphItems(p,true)', 'items.length-1-i',
-                 "backgroundColor:'rgba(0,0,0,0)'", 'dur=open?500:380',
-                 "cubic-bezier(.34,1.4,.64,1)",
-                 'top=p.scrollTop-40,bot=p.scrollTop+p.clientHeight+60',
+                 "backgroundColor:'rgba(0,0,0,0)'",                  'top=p.scrollTop-40,bot=p.scrollTop+p.clientHeight+60',
                  'x.offsetTop+x.offsetHeight>top&&x.offsetTop<bot',
                  "scale(1.01)',offset:.66", "cubic-bezier(.34,1.35,.64,1)",
                  'if(open)an.onfinish=function(){an.cancel();};',
-                 '.sheet.morphed .morph-close svg{transform:rotate(90deg)}',
-                 'transition:transform .36s cubic-bezier(.34,1.4,.64,1)'])
+                 'dur=open?500:440'])
   check(web.includes(t), 'Beta27 morph missing ' + t);
 check(!web.includes('old.animate([{opacity:1},{opacity:0}]'),
   'close still fades whole popover instead of reversing');
@@ -252,7 +243,7 @@ for (const t of ['padding:0 8px 8px', 'var(--pop-head) 24%',
                  '.sheet .choice.chosen>span{color:#fff;font-weight:650}',
                  '.sheet .choice.chosen .lm-glyph{width:22px;height:22px;padding:4px;box-sizing:border-box;border-radius:50%;background:var(--lm-accent);color:#0b1116',
                  "b.setAttribute('aria-current','true')",
-                 'letters._k===pk2', 'duration:open?400:240'])
+                 'letters._k===pk2', 'duration:open?400:300'])
   check(web.includes(t), 'Beta28 seamless choice missing ' + t);
 check(!web.includes('position:sticky;top:8px'),
   'Beta27 sticky offset sharp strip above title remains');
@@ -260,4 +251,34 @@ check(!web.includes('.sheet .choice.chosen{box-shadow:inset 3px 0 0'),
   'weak Beta27 selected indicator remains');
 check(Buffer.byteLength(web, 'utf8') < 576000, 'webui over 576000 budget');
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-console.log('beta199_popup_morph_smoke OK Beta28 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');
+console.log('beta199_popup_morph_smoke OK Beta29 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');
+
+// Beta29 Clean Morph: no popup X anywhere, stable left title in
+// every corner, audit fixes, richer close, light optimization.
+check(!web.includes('morph-close'), 'popup morph-close X remains');
+check(!web.includes("iconButton('close','Close',dismiss,'circle')"),
+  'popup header close X remains');
+check(!web.includes('pop-tl .sheet-head{padding-left:50px}'),
+  'corner title padding-left shift remains');
+check(!web.includes('pop-tr .sheet-head{padding-right:50px}'),
+  'corner title padding-right shift remains');
+for (const t of ['.sheet.popover .sheet-head{justify-content:flex-start;text-align:left}',
+                 'flex:1;text-align:left}',
+                 "append(h,[node('span','pop-fade'),node('strong','',title)]);",
+                 "if(e.target===sheet)dismiss();",
+                 "if(e.key==='Escape'){if(sheet){dismiss();}",
+                 'all=Array.prototype.slice.call(p.children)',
+                 '.sheet.popover .choice{animation:none}',
+                 '.sheet.popover.morphing{will-change:clip-path,transform}',
+                 "p.style.top=Math.max(12,r.top)+'px'",
+                 "p.style.bottom=Math.max(12,vh-r.bottom)+'px'",
+                 "if(p.scrollLeft)p.scrollLeft=0;",
+                 'dur=open?500:440',
+                 "scale(.985)'", "scale(1.004)'",
+                 'Math.min(items.length-1-i,12)*16',
+                 'duration:open?400:300'])
+  check(web.includes(t), 'Beta29 clean morph missing ' + t);
+check(!web.includes('p.children,0,-1'),
+  'last popup item still excluded from stagger');
+check(!web.includes('animation:none;will-change:clip-path,transform}'),
+  'permanent popover will-change remains');
