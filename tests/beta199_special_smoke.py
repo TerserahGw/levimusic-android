@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9 Stable Special Environment integration guards.
+"""1.9.10 Beta1 Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -45,7 +45,9 @@ budget stays 576000. Beta29: Clean Morph (popup X removed, stable
 title, full popup audit, close animation, light optimization),
 budget stays 576000. Beta30: True Side (Settings popup same
 side as tapped value via touch point, full bug audit),
-budget stays 576000.
+budget stays 576000. 1.9.10 Beta1: Vast Worlds (30 vast
+surrounding worlds, Incursion unchanged, Special default off,
+toast/seek/search fixes), budget 576000 -> 580000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -69,27 +71,25 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9 Stable ---
-check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
-check(read("RELEASE_CHANNEL").strip() == "stable", "RELEASE_CHANNEL != stable")
-check(read("BETA_ITERATION").strip() == "0", "BETA_ITERATION != 0")
+# --- Metadata 1.9.10 Beta1 ---
+check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
+check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
+check(read("BETA_ITERATION").strip() == "1", "BETA_ITERATION != 1")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
-check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
+check(manifest["version"] == "1.9.10001", "manifest version != 1.9.10001")
+check(levimod["version"] == "1.9.10001", "levimod version != 1.9.10001")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.9-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.9-arm64-v8a.levipack")
-check(any("Stable" in v for v in labels.values()), "levimod label not Stable")
-check("1.9.9 Stable" in levimod["changelog"]
-      and "Special Environment" in levimod["changelog"]
-      and "Incursion" not in levimod["changelog"]
-      and "Liquid Glass" not in levimod["changelog"]
-      and "docs/1.9.9-STABLE.md" in levimod["changelog"],
-      "levimod changelog missing Stable highlights")
-check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
+check("Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack")
+check(any("Beta1" in v for v in labels.values()), "levimod label not Beta1")
+check("Vast Worlds" in levimod["changelog"]
+      and "1.9.10001 Beta" in levimod["changelog"]
+      and "docs/1.9.10-BETA1.md" in levimod["changelog"],
+      "levimod changelog missing Beta1 highlights")
+check('version = "1.9.10"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.10")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
 for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
@@ -143,14 +143,13 @@ check(scenes.count("Placement::") >= 31, "scene table incomplete")
 web = read("webui/index.html")
 for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
-check(len(web.encode("utf-8")) < 576000, "webui over 576000 budget")
+check(len(web.encode("utf-8")) < 580000, "webui over 580000 budget")
 
 # --- Keys: master + preview + 31x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
 world = read("src/WorldLyrics3D.hpp")
 for token in ('"specialEnvEnabled"', '"specialEnvPreview"',
               "parseSpecialKey", "specialKeyName",
-              'savedSettings_.try_emplace("specialEnvEnabled","true")',
               'savedSettings_.erase("specialEnvPreview")'):
     check(token in native, f"LeviMusic missing {token}")
 start = native.index("bool ok=pl::modmenu::ModuleBuilder")
@@ -161,7 +160,7 @@ check(not any(k.startswith("special") or re.match(r"sp\d", k)
               for k in launcher_keys), "special keys leaked into launcher registry")
 check('{"specialEnvEnabled","Special Environment (31 song scenes)",17,0,1,true}' in native,
       "Classic master row missing")
-check('{"specialEnvEnabled","true"}' in read("src/SettingsReset.hpp"),
+check('{"specialEnvEnabled","false"}' in read("src/SettingsReset.hpp"),
       "ordinary reset master missing")
 
 # --- Force-off-others render wiring ---
@@ -415,7 +414,7 @@ check(split_fn is not None and "50" in split_fn.group(0)
       and "16" in split_fn.group(0) and "58" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 34/50/16 (Low 30/58/12)")
 
-# --- Budget 576000 everywhere active (Beta26 raise; stays in Beta27) ---
+# --- Budget 580000 everywhere active (1.9.10 Beta1 raise) ---
 # Historical docs (Beta7-Beta10) keep their 308000 mentions below;
 # only the active guard copies must carry 560000 and no live 332000
 # comparison may remain in them.
@@ -425,8 +424,8 @@ for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta13_letterbox_smoke.py", "tests/beta14_ui_smoke.py",
              "tests/beta15_fix_stream_smoke.py", "tests/beta199_liquid_glass_smoke.js"):
     body = read(name)
-    check("<576000" in body or "< 576000" in body,
-          f"{name} budget not raised to 576000")
+    check("<580000" in body or "< 580000" in body,
+          f"{name} budget not raised to 580000")
     check("<332000" not in body and "< 332000" not in body and "<316000" not in body and "< 316000" not in body and "<308000" not in body and "< 308000" not in body
           and "<292000" not in body and "< 292000" not in body,
           f"{name} still guards an old WebUI budget")
@@ -623,7 +622,7 @@ for token in ("Morph Capsule", "1.9.9023 Beta", "568000", "10909",
     check(token in doc23, f"docs/1.9.9-BETA23.md missing {token}")
 # --- Beta24: Anchored Morph ---
 for token in ("anchorPopover", "popClip", "sheetMorph",
-              "cubic-bezier(.16,1,.3,1)", "24+Math.min(i,12)*20",
+              "cubic-bezier(.16,1,.3,1)", "16+Math.min(i,10)*16",
               ".lm-root.lm-ultra .lyric-line.current{transform:none",
               ".lyrics-scroll{padding-right:12px}"):
     check(token in web, f"Beta24 webui missing {token}")
@@ -684,7 +683,7 @@ for token in ("justify-content:flex-start;text-align:left",
               "all=Array.prototype.slice.call(p.children)",
               ".sheet.popover .choice{animation:none}",
               ".sheet.popover.morphing{will-change:clip-path,transform}",
-              "dur=open?500:440", "duration:open?400:300"):
+              "dur=open?500:440", "duration:open?360:280"):
     check(token in web, f"Beta29 webui missing {token}")
 check("morph-close" not in web, "Beta29 popup morph-close X remains")
 check("pop-tl .sheet-head{padding-left:50px}" not in web,
@@ -934,5 +933,5 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta30 (31 catalog, 233 internal keys, "
-      f"webui {len(web.encode())}/576000)")
+print(f"beta199_special_smoke OK 1.9.10 Beta1 (31 catalog, 233 internal keys, "
+      f"webui {len(web.encode())}/580000)")

@@ -273,3 +273,14 @@ assert 'if(k=="specialEnvEnabled")' in source and 'if(k=="specialEnvPreview")' i
 assert 'parseSpecialKey(k,spField)' in source and 'specialKeyName(e,f)' in source
 assert 'allSettings.set(\'specialEnvEnabled\'' in ui or "specialEnvEnabled" in ui
 print("Special Environment: 233 internal keys, launcher registry unchanged at 108")
+# 1.9.10 Beta1: Special Environment defaults OFF with a one-time
+# versioned migration; no seeded-true path remains in native code.
+assert dict(ordinary)['specialEnvEnabled']=='false'
+assert 'migrateSpecialEnvDefaultOff(savedSettings_)' in source
+assert 'specialEnvEnabled_{false}' in source
+assert 'specialSetMaster(false)' in source
+assert 'try_emplace("specialEnvEnabled","true")' not in source
+assert 'kSpecialEnvDefaultMarker' in source
+assert 'specialEnvDefault1910' in reset_source
+assert 'migrateSpecialEnvDefaultOff' in reset_source
+print("Special Environment 1.9.10: default OFF, one-time migration marker, explicit ON preserved")

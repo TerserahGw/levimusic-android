@@ -13,7 +13,7 @@ import subprocess
 
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert len(web.encode("utf-8")) < 576000, "webui over 576000 budget"
+assert len(web.encode("utf-8")) < 580000, "webui over 580000 budget"
 
 # --- Ultra / animation inventory: Beta13 set + Beta19 shadein (sheet shade fade)
 # + Beta24 lyric clip selector (.lm-root.lm-ultra current line, count 53 -> 54) ---

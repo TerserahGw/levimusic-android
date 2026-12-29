@@ -7,7 +7,7 @@
 // contract is unchanged; webui is 303834 bytes, over the old 302000
 // budget (guard here raised to 316000 in Beta11 (was 308000); other guards are the parent's).
 // Keys contract (native must register the same):
-//   specialEnvEnabled  bool, default true (master toggle)
+//   specialEnvEnabled  bool, default false (1.9.10 Beta1: master off by default)
 //   specialEnvPreview  int via command('setting'): 0=stop, 1..31=preview index+1
 //   Beta2 globals (LUXURY STAGE): specialAnchorMode 0 [World,Follow,Orbit],
 //     specialFollowDistance 18 [8,32] (native clamp 6..48),
@@ -27,8 +27,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 576000, 'webui over 576000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 576000, raised in Beta11 for Liquid Glass)');
+assert(Buffer.byteLength(html, 'utf8') < 580000, 'webui over 580000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 580000, raised 576000->580000 in 1.9.10 Beta1)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -126,8 +126,8 @@ const regEnd = html.indexOf('\nnewEnvs.forEach(function(e){var k=e[5];');
 assert(regStart > 0 && regEnd > regStart, 'special settings registration block');
 vm.runInContext(html.slice(regStart, regEnd), ctx);
 const spec = (k) => ctx.allSettings.get(k);
-assert.deepStrictEqual(Array.from(spec('specialEnvEnabled')), ['specialEnvEnabled', 'Special Environment', true],
-  'master toggle default on');
+assert.deepStrictEqual(Array.from(spec('specialEnvEnabled')), ['specialEnvEnabled', 'Special Environment', false],
+  'master toggle default off (1.9.10 Beta1)');
 assert.deepStrictEqual(Array.from(spec('specialEnvPreview').slice(2)), [0, 31, 0], 'preview spec 0..31');
 const suffixes = ['Int', 'Col', 'Spd', 'Beat', 'Size', 'Dist', 'Part'];
 assert.deepStrictEqual(Array.from(ctx.spSuffix), suffixes);
@@ -169,7 +169,8 @@ assert.strictEqual(globalKeys.filter((k) => spec(k)).length, 14, '9 Beta2 + 5 Be
 assert.strictEqual([...ctx.allSettings.keys()].filter((k) => k.startsWith('special') || /^sp\d/.test(k)).length, 233,
   'master + preview + 14 globals + 217 per-env = 233');
 
-// --- Preview command + stop semantics ---
+// --- Preview command + stop semantics (master explicitly on) ---
+ctx.state = { settings: { specialEnvEnabled: true } };
 commands.length = 0;
 ctx.spTogglePreview(4);
 const norm=(v)=>JSON.parse(JSON.stringify(v));
@@ -205,7 +206,7 @@ for (const token of [
   'spTogglePreview(i)',
   'SPECIAL ENVIRONMENT PREVIEW',
   'FIXED PAIRING',
-  "studioSwitch('Special Environment',envValue('specialEnvEnabled')!==false",
+  "studioSwitch('Special Environment',envValue('specialEnvEnabled')===true",
   'envControl(spKey(spSel,j))',                            // per-env settings in preview panel
   'special?spPreviewPanel():studioPreview(selected)',
   "if(x[0]!=='special')spStopPreview();studioCategory=x[0]", // leaving category stops preview
@@ -443,7 +444,7 @@ assert.strictEqual(JSON.stringify(ctx.spSig()), skySig, 'sky diag stays out of s
 // after Incursion finished; with no shown/preview/leaving scene the
 // banner must fall back and the diag line must empty, instead of
 // keeping "Incursion ... FLASH" until the next special scene.
-ctx.state = { settings: {}, specialEnv: { ...ctx.state.specialEnv,
+ctx.state = { settings: { specialEnvEnabled: true }, specialEnv: { ...ctx.state.specialEnv,
   active: false, leaving: false, preview: false, flash: 0.9 } };
 const staleBanner = ctx.spBannerText();
 assert(!staleBanner.includes('Incursion') && !staleBanner.includes('FLASH'),
@@ -469,4 +470,27 @@ assert(!bannerSpan.textContent.includes('Incursion'), bannerSpan.textContent);
 assert.strictEqual(diag.textContent, '', 'diag node cleared in place');
 ctx.root = null;
 
-console.log('beta199 Beta9 special environment UI smoke passed (233 keys)');
+
+// --- 1.9.10 Beta1: Special Environment default off, coherent UI ---
+assert.strictEqual((html.match(/studioSwitch\('Special Environment',envValue\('specialEnvEnabled'\)===true/g) || []).length, 2,
+  'both studio switches must use ===true');
+assert(!html.includes("envValue('specialEnvEnabled')!==false"),
+  'switch must not treat missing value as on');
+assert(!html.includes("envValue('specialEnvEnabled')===false"),
+  'banner/preview must not treat missing value as on');
+// Missing setting (fresh install): banner says off, preview blocked.
+ctx.state = { settings: {}, specialEnv: { active: false } };
+assert(ctx.spBannerText().includes('Special Environment is off'),
+  'missing setting banner must say off: ' + ctx.spBannerText());
+commands.length = 0; ctx.spPreview = -1;
+ctx.spTogglePreview(3);
+assert.strictEqual(commands.length, 0, 'preview must be blocked when master off/missing');
+assert.strictEqual(ctx.spPreview, -1);
+// Explicit on: banner invites, preview allowed (already covered above).
+ctx.state = { settings: { specialEnvEnabled: true }, specialEnv: { active: false } };
+assert(ctx.spBannerText().includes('Plays automatically'),
+  'explicit on banner: ' + ctx.spBannerText());
+assert(html.includes("if(envValue('specialEnvEnabled')!==true&&!prev){pv.disabled=true;"),
+  'preview button disabled when off/missing');
+
+console.log('beta199 Beta9+1.9.10Beta1 special environment UI smoke passed (233 keys)');

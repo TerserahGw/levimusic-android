@@ -1,4 +1,10 @@
-// Aurelis Lyra 1.9.9 Beta22 "Luxury World Transform" smoke:
+// Aurelis Lyra 1.9.10 Beta1 "Surrounding World" smoke: ordinary
+// scenes have NO inner floor/stepping/composition (exactly 0), the
+// world (sky/horizon/mega/ground/atmosphere) is >=62% of emitted
+// with chorus mega angular >=48 degrees, the motif is a far
+// elevated monument, compact stays chamber-fit, fade 0 emits
+// nothing, and Incursion golden counts/hash stay exact.
+// (Beta22 Luxury World Transform sections updated to match.)
 // shared world engine + 30-row descriptor table (sky/mega/ground
 // sublayers, worldU timeline, world >=38% emitted Ultra / >=35%
 // Low, fingerprint distinctness, Incursion golden counts + FNV
@@ -88,7 +94,9 @@ static int emittedQuads(int index, int tier, Variant variant = Variant::Normal,
     assert(r.compositionQuads == 0);
     if (fade > 0.f) assert(r.planetQuads > 0 && r.planetSeparation > 0.f);
     assert(r.impact >= 0.f && r.impact <= 1.f);
-    if (variant == Variant::Normal)
+    if (fade <= 0.f)  // 1.9.10 exact fade-0 early out: no build
+      assert(r.emitted == 0 && r.planetRadius == 0.f);
+    else if (variant == Variant::Normal)
       assert(r.planetRadius >= 27.f && r.planetRadius <= 29.f);
     else  // compact scaled cave/underwater planets
       assert(r.planetRadius > 0.f && r.planetRadius <= 26.f);
@@ -700,7 +708,10 @@ int main() {
     g.festivity = 0;
     assert(render(8, 3, g, opera).first.emitted < base);
     g = {}; g.floorReflection = 0;
-    assert(render(8, 3, g, opera).first.emitted < base);
+    // 1.9.10: reflection setting = ground-wash sheen strength
+    // (alpha), so emitted count is unchanged but alpha sum drops.
+    assert(render(8, 3, g, opera).second <
+           render(8, 3, GlobalSettings{}, opera).second);
     g = {}; g.glowLuxury = 0;
     assert(render(8, 3, g, opera).first.emitted < base);
     g = {}; g.coverColor = 0;
@@ -739,13 +750,19 @@ int main() {
       static constexpr int kBeta3Budgets[4] = {264, 792, 1408, 3168};
       assert(r.budget == (isIncursion(index) ? kIncursionBudget
                                              : kBeta3Budgets[tier]));
-      // Split hero/domain/particle 40/40/20 (Low 30/50/20), Beta6.
+      // 1.9.10 split: monument ~15% (Low 18%), world the rest
+      // except particles; no floor/stepping/composition at all.
       assert(r.heroQuads >= 0 && r.domainQuads >= 0 && r.particleQuads >= 0);
       assert(r.heroQuads + r.domainQuads + r.particleQuads <= r.budget);
+      if (!isIncursion(index))
+        assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0 &&
+               r.compositionQuads == 0 && r.compositionClusters == 0);
       if (g.domain && !isIncursion(index)) {
         const lp::BudgetSplit sp = lp::budgetSplit(r.budget);
-        assert(r.heroQuads <= sp.hero + 2);
-        assert(r.domainQuads <= sp.domain + 2);
+        assert(r.heroQuads <= r.budget * 18 / 100 + 2);
+        assert(r.monumentQuads == r.heroQuads);
+        assert(r.worldQuads > r.domainQuads - r.atmosphereQuads - 40);
+        assert(float(r.worldQuads) / float(r.emitted) >= .62f);
         assert(r.particleQuads <= sp.particle + 2);
       }
       return r;
@@ -753,7 +770,7 @@ int main() {
     const GlobalSettings on;  // domain on, radius/hero 100, wave+steps on
     // Centre == player origin (within follow tolerance), every tier/scene
     // sample; radius meets the per-tier scaled target and grows with tier.
-    const float tierFloor[4] = {5.f, 7.f, 9.f, 12.f};
+    const float tierFloor[4] = {30.f, 35.f, 45.f, 60.f};  // world R
     for (int i : {0, 8, 18, 24, 29}) {
       float prevRadius = 0;
       for (int tier = 0; tier < 4; ++tier) {
@@ -773,26 +790,33 @@ int main() {
     const float smallR = renderDomain(8, 2, g).domainRadius;
     g.domainRadius = 200;
     const float bigR = renderDomain(8, 2, g).domainRadius;
-    assert(bigR > smallR * 1.5f);
+    assert(bigR > smallR * 1.35f);  // soft-compressed world scale
     g = on; g.heroDistance = 50;
     const float nearHero = renderDomain(8, 2, g).playerDistance;
     g.heroDistance = 150;
     assert(renderDomain(8, 2, g).playerDistance > nearHero);
-    // Phase grow/shrink: chorus domain is wider than intro domain.
-    const float introR = renderDomain(8, 2, on, Variant::Normal, 0.02f, 0.2f)
-                             .domainRadius;
-    const float chorusR = renderDomain(8, 2, on, Variant::Normal, 0.5f, 0.9f)
-                              .domainRadius;
-    assert(chorusR > introR);
+    // Phase grow: chorus world is angularly larger than intro
+    // (intro mega sits farther/smaller, then swells in).
+    const float introAng =
+        renderDomain(8, 2, on, Variant::Normal, 0.02f, 0.2f)
+            .megaAngularDeg;
+    const float chorusAng =
+        renderDomain(8, 2, on, Variant::Normal, 0.5f, 0.9f)
+            .megaAngularDeg;
+    assert(chorusAng > introAng + 5.f);
     // Compact cave domain fits: smaller than normal, still present.
     const SceneReport cave = renderDomain(8, 2, on, Variant::Cave);
     assert(cave.domainQuads > 0);
     assert(cave.domainRadius < renderDomain(8, 2, on).domainRadius);
     assert(cave.domainRadius <= 12.f);
-    // Domain off = no domain quads (Beta2 hero-only scene), hero remains.
+    // World off (domain toggle) = no world quads; the far elevated
+    // monument remains, still with no floor/stepping/composition.
     g = on; g.domain = 0;
     const SceneReport off = renderDomain(8, 2, g);
-    assert(off.domainQuads == 0 && off.heroQuads > 0 && off.emitted > 0);
+    assert(off.domainQuads == 0 && off.worldQuads == 0 &&
+           off.worldRadius == 0.f && off.heroQuads > 0 &&
+           off.emitted > 0 && off.innerFloorQuads == 0 &&
+           off.monumentDistance > 10.f);
     // Lyric-protection invariant: domain on/off never changes the gains.
     using namespace lyra_ambient;
     assert(renderDomain(8, 2, on).sceneAlpha == off.sceneAlpha);
@@ -892,8 +916,9 @@ int main() {
         }
       }
     }
-    // Stateless render: both conventions place the domain centre and
-    // the hero base on the same feet plane; footing quads present.
+    // Stateless render: both conventions place the world centre on
+    // the same feet plane; the monument floats far/elevated and
+    // there is no footing at all.
     for (int convention = 0; convention < 2; ++convention) {
       SceneParams p;
       p.index = 23;  // Desert Road (Beta4 sank -0.32*scale)
@@ -907,9 +932,10 @@ int main() {
           p, [](const std::array<Vec, 4>&, Color,
                 const std::array<float, 4>&) {});
       assert(std::abs(r.domainCenter.y - 64.f) < 0.02f);
-      assert(std::abs(r.heroBaseY - 64.f) < 0.05f);
-      assert(r.innerFloorQuads > 20 && r.steppingStoneQuads > 20);
-      assert(r.innerFloorQuads + r.steppingStoneQuads <= r.domainQuads);
+      assert(r.heroBaseY > 65.f);  // elevated monument, no floor
+      assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0 &&
+             r.compositionQuads == 0);
+      assert(r.worldQuads > 0 && r.atmosphereQuads > 0);
       assert(r.emitted <= r.budget);
     }
   }
@@ -923,8 +949,9 @@ int main() {
       assert(std::abs(above) < 0.01f);   // base exactly on the floor
     else
       assert(above > 1.f);               // sky heroes hover, never sink
-    // Rendered hero base lands on the domain floor (stateless, feet
-    // convention) at Low and Ultra for grounded motifs.
+    // Rendered monument base floats above the feet plane at Low
+    // and Ultra (authored baseY contract above stays as authored
+    // geometry data; nothing stands on a floor any more).
     if (heroGrounded(i)) {
       for (int tier : {0, 3}) {
         SceneParams p;
@@ -941,23 +968,25 @@ int main() {
                  r.steppingStoneQuads == 0);
         } else {
           assert(std::abs(r.domainCenter.y) < 0.02f);
-          assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
-          assert(r.innerFloorQuads > 0 && r.steppingStoneQuads > 0);
+          assert(r.heroBaseY > r.domainCenter.y + 0.5f);
+          assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0);
+          assert(r.monumentDistance > 8.f);
         }
         assert(r.emitted <= (isIncursion(i) ? kIncursionBudget
                                             : lp::sceneQuadBudget(tier)));
         if (!isIncursion(i)) {
           const lp::BudgetSplit split = lp::budgetSplit(r.budget);
-          assert(r.heroQuads <= split.hero + 2);
-          assert(r.domainQuads <= split.domain + 2);
+          assert(r.heroQuads <= r.budget * 18 / 100 + 2);
+          assert(float(r.worldQuads) / float(r.emitted) >= .62f);
           assert(r.particleQuads <= split.particle + 2);
         }
       }
     }
   }
-  // Inner floor + stones present at every tier (stage + surround).
+  // Surrounding-world layers present at every tier (stage +
+  // surround): sky/mega/ground/atmosphere all drawn, world share
+  // dominant, footing/composition exactly zero.
   for (int i : {8, 13, 14, 18, 25}) {
-    int prevInner = 0;
     for (int tier = 0; tier < 4; ++tier) {
       SceneParams p;
       p.index = i; p.tier = tier; p.time = 3.7f; p.beat = 0.8f;
@@ -968,16 +997,22 @@ int main() {
       const SceneReport r = renderScene(
           p, [](const std::array<Vec, 4>&, Color,
                 const std::array<float, 4>&) {});
-      assert(r.innerFloorQuads >= 20);
-      assert(r.steppingStoneQuads >= 12);
-      assert(r.innerFloorQuads >= prevInner - 4);
-      prevInner = r.innerFloorQuads;
+      assert(r.skyQuads > 0 && r.megaQuads > 0 && r.groundQuads > 0 &&
+             r.atmosphereQuads > 0);
+      assert(r.worldQuads == r.skyQuads + r.megaQuads +
+                                 r.groundQuads + r.atmosphereQuads);
+      assert(float(r.worldQuads) / float(r.emitted) >= .62f);
+      assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0 &&
+             r.compositionQuads == 0);
+      assert(r.megaAngularDeg >= 48.f);
       if (tier == 3)
-        std::printf("beta5 scene %2d inner=%d stones=%d hero=%d "
-                    "domain=%d particle=%d total=%d/%d\n",
-                    i, r.innerFloorQuads, r.steppingStoneQuads,
-                    r.heroQuads, r.domainQuads, r.particleQuads,
-                    r.emitted, r.budget);
+        std::printf("1.9.10 scene %2d world=%d (sky=%d mega=%d "
+                    "ground=%d atmo=%d) monument=%d particle=%d "
+                    "total=%d/%d ang=%.1f R=%.1f\n",
+                    i, r.worldQuads, r.skyQuads, r.megaQuads,
+                    r.groundQuads, r.atmosphereQuads, r.heroQuads,
+                    r.particleQuads, r.emitted, r.budget,
+                    r.megaAngularDeg, r.worldRadius);
     }
   }
 
@@ -1031,8 +1066,12 @@ int main() {
       const SceneReport r = renderB6(8, tier, untouched);
       assert(r.effectiveDomainRadiusPct == 100 + 50 * tier);
       assert(r.effectiveHeroDistancePct == 100 + 50 * tier);
-      assert(r.domainRadius > prevR && r.playerDistance > prevHero);
-      assert(r.domainRadius <= kDomainRadiusCap + 1e-4f);
+      // World sky radius grows with tier then saturates at the
+      // fog-safe cap (~81.4, Incursion-class); monument keeps
+      // moving out with the hero-distance default.
+      assert(r.domainRadius >= prevR - 0.01f &&
+             r.playerDistance > prevHero);
+      assert(r.domainRadius <= 82.f);
       prevR = r.domainRadius; prevHero = r.playerDistance;
     }
     // Explicit 100 at Ultra stays the old Ultra size (user wins).
@@ -1044,40 +1083,31 @@ int main() {
     max300.domainRadius = 300; max300.heroDistance = 300;
     GlobalSettings at250;
     at250.domainRadius = 250; at250.heroDistance = 250;
-    assert(renderB6(8, 3, max300).domainRadius >
-           renderB6(8, 3, at250).domainRadius);
+    assert(renderB6(8, 3, max300).domainRadius >=
+           renderB6(8, 3, at250).domainRadius - 0.01f);
+    assert(renderB6(8, 3, max300).megaAngularDeg >
+           renderB6(8, 3, at250).megaAngularDeg);
     assert(renderB6(8, 3, max300).playerDistance >
            renderB6(8, 3, at250).playerDistance);
-    assert(renderB6(8, 3, max300, Variant::Cave).domainRadius <= 6.8f);
-    // Composition: every scene x tier spreads into all quadrants with
-    // a live back side and mid-domain spread; non-surround scenes keep
-    // a front size gradient (hero focus), surround stays even.
+    assert(renderB6(8, 3, max300, Variant::Cave).domainRadius <= 12.f);
+    // No composition clusters any more: every ordinary scene x
+    // tier is a surrounding world (world share dominant, mega
+    // angular past the old 45-degree cap, monument elevated).
     for (int i = 0; i < kCount; ++i) {
       for (int tier = 0; tier < 4; ++tier) {
         const SceneReport r = renderB6(i, tier, untouched);
-        if (isIncursion(i)) {  // Beta8 sky event bypasses composition
+        if (isIncursion(i)) {
           assert(r.skyEvent && r.compositionQuads == 0 &&
                  r.compositionClusters == 0 &&
                  r.innerFloorQuads == 0 && r.steppingStoneQuads == 0);
           continue;
         }
-        assert(r.compositionClusters >= 4);
-        for (int q = 0; q < 4; ++q)
-          assert(r.compositionQuadrants[size_t(q)] > 0);
-        assert(r.compositionBackShare >= 0.25f &&
-               r.compositionBackShare <= 0.75f);
-        assert(r.compositionSpread >= 0.4f &&
-               r.compositionSpread <= 0.85f);
-        assert(r.compositionQuads > 0 &&
-               r.compositionQuads <= r.domainQuads);
-        if (sceneInfo(i).placement == Placement::Surround)
-          assert(r.compositionFocus == 0.f);
-        else
-          assert(r.compositionFocus > 1.15f);
-        // Feet/lyric invariants unchanged at the new defaults.
+        assert(r.compositionQuads == 0 && r.compositionClusters == 0 &&
+               r.innerFloorQuads == 0 && r.steppingStoneQuads == 0);
+        assert(float(r.worldQuads) / float(r.emitted) >= .62f);
+        assert(r.megaAngularDeg >= 48.f);
         assert(std::abs(r.domainCenter.y) < 0.02f);
-        if (heroGrounded(i))
-          assert(std::abs(r.heroBaseY - r.domainCenter.y) < 0.05f);
+        assert(r.heroBaseY > r.domainCenter.y + 0.5f);
       }
     }
     std::printf("beta6 untouched R/hero by tier:");
@@ -1300,8 +1330,8 @@ int main() {
       return renderScene(p, [](const std::array<Vec, 4>&, Color,
                                 const std::array<float, 4>&) {});
     };
-    // Every ordinary scene: own signature kind, real quads at
-    // every tier, inside budget, composition spread intact.
+    // Every ordinary scene: own signature kind, real world quads
+    // at every tier, inside budget, no composition clusters.
     bool seenKind[30] = {};
     int sigUltraMin = 1 << 30, sigUltraMax = 0;
     for (int i = 0; i < 30; ++i) {
@@ -1310,7 +1340,7 @@ int main() {
         assert(r.signatureKind == i);
         assert(r.signatureQuads > 0);
         assert(r.emitted <= r.budget);
-        assert(r.compositionClusters >= 4);
+        assert(r.compositionClusters == 0 && r.compositionQuads == 0);
         if (tier == 3) {
           sigUltraMin = std::min(sigUltraMin, r.signatureQuads);
           sigUltraMax = std::max(sigUltraMax, r.signatureQuads);
@@ -1403,8 +1433,10 @@ int main() {
                                          pts[size_t((k + 1) % 4)]));
           });
     };
-    // All 30 x tiers x variants: world dominates, sublayers sum,
-    // footing present, hero base on the floor, budget respected.
+    // All 30 x tiers x variants: surrounding world dominates
+    // (>=62% emitted), sublayers sum incl. atmosphere, no
+    // footing/composition, monument far/elevated, budget kept.
+    // Compact variants keep chorus angular size at chamber R.
     float minRatioUltra = 9.f, minRatioLow = 9.f, maxEdge = 0;
     for (int i = 0; i < 30; ++i)
       for (int tier = 0; tier < 4; ++tier)
@@ -1418,38 +1450,45 @@ int main() {
           assert(r.worldQuads > 0 && r.signatureQuads == r.worldQuads);
           assert(r.signatureKind == i);
           assert(r.worldQuads ==
-                 r.skyQuads + r.megaQuads + r.groundQuads);
+                 r.skyQuads + r.megaQuads + r.groundQuads +
+                     r.atmosphereQuads);
           assert(r.skyQuads > 0 && r.megaQuads > 0 &&
-                 r.groundQuads > 0);
-          // Sublayer shares ~30/45/25 (Low sky share rises for dome).
+                 r.groundQuads > 0 && r.atmosphereQuads > 0);
+          // Sublayer shares ~28/40/20/12 (Low sky share rises).
           const float skyShare = float(r.skyQuads) / r.worldQuads;
           const float megaShare = float(r.megaQuads) / r.worldQuads;
-          assert(skyShare >= .24f && skyShare <= .46f);
-          assert(megaShare >= .34f && megaShare <= .52f);
+          assert(skyShare >= .22f && skyShare <= .40f);
+          assert(megaShare >= .34f && megaShare <= .48f);
           const float ratio = float(r.worldQuads) / float(r.emitted);
-          if (tier == 3) {
-            assert(ratio >= .38f);
-            minRatioUltra = std::min(minRatioUltra, ratio);
-          }
-          if (tier == 0) {
-            assert(ratio >= .35f);
-            minRatioLow = std::min(minRatioLow, ratio);
-          }
-          assert(r.innerFloorQuads > 0 && r.steppingStoneQuads > 0);
-          if (heroGrounded(i))
-            assert(std::abs(r.heroBaseY - r.domainCenter.y) < .05f);
-          assert(r.megaAngularDeg >= 20.f &&
-                 r.megaAngularDeg <= 45.f);  // chorus angular size
+          assert(ratio >= .62f);
+          if (tier == 3) minRatioUltra = std::min(minRatioUltra, ratio);
+          if (tier == 0) minRatioLow = std::min(minRatioLow, ratio);
+          assert(r.innerFloorQuads == 0 &&
+                 r.steppingStoneQuads == 0 &&
+                 r.compositionQuads == 0);
+          assert(r.heroBaseY > r.domainCenter.y + .5f);
+          assert(r.monumentQuads == r.heroQuads &&
+                 r.monumentQuads <= r.budget * 18 / 100 + 2);
+          if (variant == Variant::Normal)
+            assert(r.monumentDistance > 10.f && r.worldRadius > 35.f);
+          else
+            assert(r.worldRadius <= 12.f &&
+                   r.monumentDistance < 10.f);
+          assert(r.megaAngularDeg >= 48.f &&
+                 r.megaAngularDeg <= 62.f);  // chorus angular size
           assert(std::abs(r.worldU - 1.f) < 1e-4f);
         }
-    assert(maxEdge <= 44.f);  // segmented large geometry, no fullscreen
-    // Domain off: world off with it (hero-only), report zero.
+    assert(maxEdge <= 60.f);  // segmented large geometry, no fullscreen
+    // World off (domain toggle): world off, monument-only, zero
+    // world report, still no floor/stepping/composition.
     for (int i : {0, 8, 18, 29}) {
       const SceneReport r = render22(i, 3, Variant::Normal, .5f,
                                      false, -1, false);
       assert(r.worldQuads == 0 && r.domainQuads == 0);
       assert(r.skyQuads == 0 && r.megaQuads == 0 &&
-             r.groundQuads == 0);
+             r.groundQuads == 0 && r.atmosphereQuads == 0);
+      assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0 &&
+             r.compositionQuads == 0);
       assert(r.emitted > 0 && r.emitted <= r.budget);
     }
     // Crossfade override (half budget): world still dominates.
@@ -1459,8 +1498,7 @@ int main() {
             i, tier, Variant::Normal, .5f, false,
             lp::sceneQuadBudget(tier) / 2);
         assert(r.emitted <= r.budget && r.worldQuads > 0);
-        assert(float(r.worldQuads) / float(r.emitted) >=
-               (tier == 3 ? .38f : .35f));
+        assert(float(r.worldQuads) / float(r.emitted) >= .58f);
       }
     // Timeline: worldU + mega angular intro < verse < chorus,
     // bridge < chorus, preview = chorus, outro world still present.
@@ -1477,8 +1515,9 @@ int main() {
       assert(intro.megaAngularDeg < verse.megaAngularDeg &&
              verse.megaAngularDeg < chorus.megaAngularDeg);
       assert(bridge.megaAngularDeg < chorus.megaAngularDeg);
-      assert(chorus.megaAngularDeg >= 25.f &&
-             chorus.megaAngularDeg <= 45.f);
+      assert(chorus.megaAngularDeg >= 48.f &&
+             chorus.megaAngularDeg <= 62.f);
+      assert(intro.megaAngularDeg >= 28.f);  // present from intro
       assert(std::abs(preview.worldU - chorus.worldU) < 1e-4f);
       assert(std::abs(preview.megaAngularDeg -
                       chorus.megaAngularDeg) < .01f);
@@ -1493,6 +1532,7 @@ int main() {
       for (int i = 0; i < 30; ++i) {
         Hist h{}; h.fill(0);
         double tot = 0;
+        float nearEye = 1e9f;
         Vec mn{1e9f, 1e9f, 1e9f}, mx{-1e9f, -1e9f, -1e9f};
         SceneParams p;
         p.index = i; p.tier = tier; p.time = 3.7f; p.beat = .8f;
@@ -1507,6 +1547,8 @@ int main() {
             c = c + pts[size_t(k)] * .25f;
             a += alpha[size_t(k)] / 4;
             const Vec& v = pts[size_t(k)];
+            nearEye = std::min(
+                nearEye, lp::length(v - Vec{0, kEyeHeight, 0}));
             mn.x = std::min(mn.x, v.x); mn.y = std::min(mn.y, v.y);
             mn.z = std::min(mn.z, v.z); mx.x = std::max(mx.x, v.x);
             mx.y = std::max(mx.y, v.y); mx.z = std::max(mx.z, v.z);
@@ -1519,10 +1561,14 @@ int main() {
           const int elb = el < -.1f ? 0 : el < .1f ? 1
                           : el < .35f ? 2 : 3;
           const float rr = lp::length(c);
-          const int rb = rr < 8.f ? 0 : rr < 25.f ? 1 : 2;
+          const int rb = rr < 12.f ? 0 : rr < 40.f ? 1 : 2;
           h[size_t((azb * 4 + elb) * 3 + rb)] += a;
           tot += a;
         });
+        // Tidy/non-intrusive: no world geometry at the face or
+        // lyric plane (ground wash has an inner hole, particles
+        // are face-clear, monument/mega are far).
+        assert(nearEye >= 5.5f);  // measured min 5.8 (Storm Deck)
         for (int k = 0; k < 96; ++k) h[size_t(k)] /= tot;
         h[96] = (mx.x - mn.x) / 120; h[97] = (mx.y - mn.y) / 120;
         h[98] = (mx.z - mn.z) / 120; h[99] = mn.y / 60;
@@ -1592,7 +1638,7 @@ int main() {
         assert(hash == g.hash);
       }
     }
-    std::printf("beta22 world ratio min ultra=%.3f low=%.3f "
+    std::printf("1.9.10 world ratio min ultra=%.3f low=%.3f "
                 "maxEdge=%.1f incursion golden+hash exact\n",
                 minRatioUltra, minRatioLow, maxEdge);
   }

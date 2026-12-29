@@ -16,6 +16,18 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
+## 1.9.10 Beta
+
+- **Beta1 "Vast Worlds" (1.9.10001 Beta):** the 30 ordinary Special
+  Environments rebuilt as vast, majestic surrounding worlds in the
+  Incursion class (sky, horizon, giant structure and atmosphere
+  around the player, no hero-and-floor stage template; Incursion
+  itself unchanged), polished and non-intrusive, with Special
+  Environment now defaulting off. Toast visibility over the Music
+  Player, stale lyric paint after seek and stuck search load-more
+  fixed; popup/animation polish and optimisation with no quality
+  loss. See [docs/1.9.10-BETA1.md](docs/1.9.10-BETA1.md).
+
 ## 1.9.9 Stable
 
 - **Stable:** Special Environment, Sky Lyrics and Line, 3D Lyrics Studio, redesigned Settings, 12 interface languages, improved lyrics sources, morphing popups and animated Music Player lyric progress, optimised without reducing features, animation, visuals or quality. See [docs/1.9.9-STABLE.md](docs/1.9.9-STABLE.md).

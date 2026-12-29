@@ -70,7 +70,7 @@ check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
 for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corner)',
                  "corner=(down?'t':'b')+(right?'r':'l')",
                  'below>=above||below>300', 'Math.min(340,vw-24)',
-                 "cubic-bezier(.22,1,.36,1)", '24+Math.min(i,12)*20',
+                 "cubic-bezier(.22,1,.36,1)", '16+Math.min(i,10)*16',
                  'place=popPlace(r,anchor.x,vw)'])
   check(web.includes(t), 'anchored popover missing ' + t);
 
@@ -189,7 +189,7 @@ if (wi >= 0) {
 const ki = web.indexOf('function lyricClock(');
 check(ki >= 0, 'lyricClock not extractable');
 if (ki >= 0) {
-  const lyricClock = eval('(' + web.slice(ki, web.indexOf('function lyricLetter(', ki)) + ')');
+  const lyricClock = eval('(' + web.slice(ki, web.indexOf('var seekHoldUntil=0;', ki)) + ')');
   const ahead = lyricClock(10000, 1000, 1, 10910, 1650, true, true);
   check(ahead.pos === 10650 && ahead.rate > 1 && ahead.rate <= 1.18,
     'clock ahead correction jumps or rate unbounded: ' + JSON.stringify(ahead));
@@ -243,13 +243,13 @@ for (const t of ['padding:0 8px 8px', 'var(--pop-head) 24%',
                  '.sheet .choice.chosen>span{color:#fff;font-weight:650}',
                  '.sheet .choice.chosen .lm-glyph{width:22px;height:22px;padding:4px;box-sizing:border-box;border-radius:50%;background:var(--lm-accent);color:#0b1116',
                  "b.setAttribute('aria-current','true')",
-                 'letters._k===pk2', 'duration:open?400:300'])
+                 'letters._k===pk2', 'duration:open?360:280'])
   check(web.includes(t), 'Beta28 seamless choice missing ' + t);
 check(!web.includes('position:sticky;top:8px'),
   'Beta27 sticky offset sharp strip above title remains');
 check(!web.includes('.sheet .choice.chosen{box-shadow:inset 3px 0 0'),
   'weak Beta27 selected indicator remains');
-check(Buffer.byteLength(web, 'utf8') < 576000, 'webui over 576000 budget');
+check(Buffer.byteLength(web, 'utf8') < 580000, 'webui over 580000 budget');
 
 // Beta29 Clean Morph: no popup X anywhere, stable left title in
 // every corner, audit fixes, richer close, light optimization.
@@ -273,8 +273,8 @@ for (const t of ['.sheet.popover .sheet-head{justify-content:flex-start;text-ali
                  "if(p.scrollLeft)p.scrollLeft=0;",
                  'dur=open?500:440',
                  "scale(.985)'", "scale(1.004)'",
-                 'Math.min(items.length-1-i,12)*16',
-                 'duration:open?400:300'])
+                 'Math.min(items.length-1-i,10)*14',
+                 'duration:open?360:280'])
   check(web.includes(t), 'Beta29 clean morph missing ' + t);
 check(!web.includes('p.children,0,-1'),
   'last popup item still excluded from stagger');
@@ -309,6 +309,93 @@ if (ppi >= 0) {
   pl = popPlace({ left: 300, right: 700, width: 400 }, 690, 720); // narrow
   check(pl.left >= 12 && pl.left + pl.w <= 708, 'narrow placement off screen');
 }
+
+// 1.9.10 Beta1 popup tidy/smooth: header title never staggered,
+// open animations cancelled before reverse close, values right-aligned.
+for (const t of ["!x.classList.contains('sheet-head')",
+                 'sp.getAnimations({subtree:true})',
+                 '.sheet .choice>small{flex:0 1 auto;max-width:42%;overflow-wrap:anywhere;line-height:1.3;text-align:right}'])
+  check(web.includes(t), 'Beta1 popup tidy missing ' + t);
+
+// 1.9.10 Beta1 seek: snap + immediate repaint + native-lag hold.
+const vm = require('vm');
+const si = web.indexOf('var seekHoldUntil=0;');
+check(si >= 0, 'seekTo not extractable');
+if (si >= 0) {
+  const calls = [], fills = [];
+  const mkWord = () => ({ fill: 'stale', letters: [], el: { style: { setProperty: (k, v) => fills.push(v) } } });
+  const sctx = {
+    state: { duration: 100000, elapsed: 5000 }, basePos: 5000, baseAt: 0,
+    clockRate: 1.1, drag: false, seek: {}, performance,
+    lines: [
+      { start: 0, end: 4000, words: [mkWord()], romanLetters: [] },
+      { start: 4000, end: 8000, words: [mkWord()], romanLetters: [] },
+      { start: 8000, end: 12000, words: [mkWord()], romanLetters: [] },
+    ],
+    paintLetters: (l, f) => calls.push(['paint', f]),
+    updateSeek: () => calls.push(['seekbar']),
+    updateLyrics: (f) => calls.push(['lyrics', f]),
+    command: (a, v) => calls.push([a, v]),
+  };
+  vm.createContext(sctx);
+  vm.runInContext(web.slice(si, web.indexOf('function lyricLetter(', si)), sctx);
+  sctx.seekTo(6000);
+  check(sctx.state.elapsed === 6000 && sctx.basePos === 6000 && sctx.clockRate === 1,
+    'seek does not snap local clock: ' + sctx.state.elapsed + '/' + sctx.basePos);
+  check(JSON.stringify(calls.filter((c) => c[0] === 'lyrics')) === '[["lyrics",true]]',
+    'seek does not force immediate lyric repaint');
+  check(JSON.stringify(calls[calls.length - 1]) === '["seek",6000]', 'seek command not sent');
+  check(fills.join(',') === '100%,0%', 'lines before/after seek not repainted: ' + fills);
+  check(sctx.lines[0].words[0].fill === null && sctx.lines[2].words[0].fill === null,
+    'stale word fill cache not cleared on seek');
+  // Native lag: pre-seek report held to predicted, close/expired pass.
+  check(sctx.seekHold(1000, 6100, 2000, 1000) === 6100, 'lagging native report not held');
+  check(sctx.seekHold(6050, 6100, 2000, 1000) === 6050, 'close native report wrongly held');
+  check(sctx.seekHold(1000, 6100, 2000, 3000) === 1000, 'expired seek hold still active');
+  sctx.seekTo(999999);
+  check(sctx.state.elapsed === 100000, 'seek not clamped to duration');
+  sctx.seekTo(-5);
+  check(sctx.state.elapsed === 0, 'seek not clamped to zero');
+}
+for (const t of ['seekTo(l.ms);', 'drag=false;seekTo(seek.value);',
+                 'state.elapsed=Number(seek.value)||0;updateLyrics(true);',
+                 'seekHold(Number(d.elapsed)||0,pred,seekHoldUntil,Date.now())',
+                 'if(drag&&seek)d.elapsed=Number(seek.value)||0'])
+  check(web.includes(t), 'Beta1 seek wiring missing ' + t);
+check(!web.includes("command('seek',Math.max(0,Number(l.ms)||0))"),
+  'lyric click still seeks without local snap');
+
+// 1.9.10 Beta1 search load-more: failed/empty page retries on
+// scroll/re-entry/tap with backoff + cap, never permanently stuck.
+const mi = web.indexOf('var batchObservers=[],lastMoreSize=-1,morePending=-1');
+check(mi >= 0, 'moreGate not extractable');
+if (mi >= 0) {
+  const mctx = {};
+  vm.createContext(mctx);
+  vm.runInContext(web.slice(mi, web.indexOf('function rows(', mi)), mctx);
+  const g = mctx.moreGate;
+  check(g(20, false, 0, false) === true, 'first load-more not requested');
+  check(g(20, true, 100, false) === false, 'duplicate while loading');
+  check(g(20, false, 200, false) === false, 'empty page retries instantly (loop)');
+  check(g(20, false, 4000, false) === true, 'empty page never retries on scroll');
+  check(g(20, false, 11999, false) === false, 'backoff not applied');
+  check(g(20, false, 12000, false) === true, 'second retry blocked');
+  check(g(20, false, 28000, false) === true, 'third retry blocked');
+  check(g(20, false, 100000, false) === false, 'auto retry not capped');
+  check(g(20, false, 100000, true) === true, 'tap-to-retry blocked after cap');
+  check(g(40, false, 100100, false) === true, 'grown list does not chain load-more');
+  mctx.lastMoreSize = -1; // re-entry / new search reset
+  check(g(40, false, 100200, false) === true, 're-entry does not reset load-more');
+}
+for (const t of ['moreGate(list.length,!!state.searchLoadingMore,Date.now(),false)',
+                 'moreGate(list.length,false,Date.now(),true)',
+                 "moreTries?'Retry':''",
+                 "if(x==='search'&&page!==x)lastMoreSize=-1;",
+                 'while(at<list.length)next();next(true);'])
+  check(web.includes(t), 'Beta1 load-more wiring missing ' + t);
+check(!web.includes('lastMoreSize!==list.length&&sentinel.isConnected'),
+  'permanent lastMoreSize lock remains');
+
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
 for (const t of ['var anchor=(lastAnchor&&Date.now()-lastAnchor.t<600)?lastAnchor:null;lastAnchor=null;glassClear(true);dismiss(true);',
                  "p.querySelector('.choice.chosen')",
@@ -316,4 +403,4 @@ for (const t of ['var anchor=(lastAnchor&&Date.now()-lastAnchor.t<600)?lastAncho
                  'discoveryTabScroll'])
   check(web.includes(t), 'Beta30 audit fix missing ' + t);
 check(!web.includes('anchor.el.isConnected'), 'nested popup anchor still requires connected trigger');
-console.log('beta199_popup_morph_smoke OK Beta30 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');
+console.log('beta199_popup_morph_smoke OK Beta30+1.9.10Beta1 (webui ' + Buffer.byteLength(web, 'utf8') + '/580000, was 576000)');

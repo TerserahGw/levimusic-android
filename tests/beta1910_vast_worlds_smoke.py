@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""1.9.10 Beta1 Vast Worlds guards.
+
+Pins Beta1 identity (1.9.10001 Beta), Special Environment default
+off in native + WebUI, Incursion golden tokens, and the
+toast/seek/search audit fixes so they cannot silently regress.
+Behavioral coverage: tests/special_environment_smoke.cpp (world
+geometry, Incursion golden, default-off migration) and the JS
+smokes (popup morph / special UI execution harnesses).
+"""
+import json
+import pathlib
+
+root = pathlib.Path(__file__).resolve().parent.parent
+
+
+def read(p):
+    return (root / p).read_text(encoding="utf-8", errors="ignore")
+
+
+fail = []
+
+
+def check(cond, msg):
+    if not cond:
+        fail.append(msg)
+
+
+check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
+check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
+check(read("BETA_ITERATION").strip() == "1", "BETA_ITERATION != 1")
+check("1.9.10" + "1".zfill(3) == "1.9.10001", "format example broken")
+manifest = json.loads(read("manifest.json"))
+levimod = json.loads(read("levimod.json"))
+check(manifest["version"] == "1.9.10001", "manifest != 1.9.10001")
+check(levimod["version"] == "1.9.10001", "levimod != 1.9.10001")
+labels = levimod["release_assets"]["labels"]
+check("Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Beta1 levipack")
+check(any("Beta1" in v for v in labels.values()), "label not Beta1")
+for token in ("Vast Worlds", "1.9.10001 Beta", "580000", "10910",
+              "docs/1.9.10-BETA1.md"):
+    check(token in levimod["changelog"], f"changelog missing {token}")
+check('version = "1.9.10"' in read("metadata/levimc.toml"),
+      "levimc.toml != target stable 1.9.10")
+doc = read("docs/1.9.10-BETA1.md")
+for token in ("Vast Worlds", "1.9.10001 Beta", "580000", "10910",
+              "Device checklist", "default", "Incursion is unchanged",
+              "Aurelis-Lyra-1.9.10001-Beta-arm64-v8a"):
+    check(token in doc, f"docs/1.9.10-BETA1.md missing {token}")
+readme = read("README.md")
+check("1.9.10001 Beta" in readme and "Vast Worlds" in readme,
+      "README missing Beta1 Vast Worlds")
+check("1.9.9 Stable" in readme, "README lost 1.9.9 Stable history")
+
+native = read("src/LeviMusic.cpp")
+scenes = read("src/SpecialScenes.hpp")
+web = read("webui/index.html")
+# Default off: native seed/reset/WebUI registry all agree.
+check('savedSettings_.try_emplace("specialEnvEnabled","true")' not in native,
+      "native still seeds Special Environment on")
+check("allSettings.set('specialEnvEnabled',['specialEnvEnabled','Special Environment',false])" in web,
+      "WebUI Special Environment default is not false")
+check("envValue('specialEnvEnabled')!==false" not in web,
+      "WebUI still treats missing Special value as on")
+# Incursion golden pinned (unchanged exactly).
+smoke = read("tests/special_environment_smoke.cpp")
+for token in ("0x796aca25c4e4dd38", "0xb2f34fce24a13fb8",
+              "0x49aac25926e099f3"):
+    check(token in smoke, f"Incursion golden token {token} missing")
+check("Placement::SkyEvent" in scenes, "Incursion SkyEvent missing")
+check(len(web.encode("utf-8")) < 580000, "webui over 580000 budget")
+
+if fail:
+    print("beta1910_vast_worlds_smoke FAIL:")
+    for f in fail:
+        print(" -", f)
+    raise SystemExit(1)
+print(f"beta1910_vast_worlds_smoke OK Beta1 (webui {len(web.encode())}/580000)")

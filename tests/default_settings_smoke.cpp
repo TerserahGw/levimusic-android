@@ -1,4 +1,5 @@
 #include "../src/DefaultSettings.hpp"
+#include "../src/SettingsReset.hpp"
 #include <cassert>
 int main(){
  std::map<std::string,std::string> fresh;lm_defaults::seedFresh(fresh);
@@ -95,4 +96,40 @@ int main(){
  std::map<std::string,std::string> explicitOn{{"cineEnabled","true"}};
  lm_defaults::seedCamera(explicitOn);
  assert(explicitOn.at("cineEnabled")=="true");
+ // 1.9.10 Beta1: Special Environment defaults OFF, one-time
+ // versioned migration. Reset profile row is OFF too.
+ assert(lm_defaults::ordinaryResetValue("specialEnvEnabled")=="false");
+ const char* marker=lm_defaults::kSpecialEnvDefaultMarker;
+ // Fresh install (no key): OFF + marker.
+ std::map<std::string,std::string> spFresh;
+ assert(lm_defaults::migrateSpecialEnvDefaultOff(spFresh));
+ assert(spFresh.at("specialEnvEnabled")=="false"&&spFresh.at(marker)=="1");
+ // Seeded pre-1.9.10 "true" (indistinguishable from explicit ON):
+ // becomes OFF exactly once.
+ std::map<std::string,std::string> spSeeded{{"specialEnvEnabled","true"}};
+ assert(lm_defaults::migrateSpecialEnvDefaultOff(spSeeded));
+ assert(spSeeded.at("specialEnvEnabled")=="false"&&spSeeded.at(marker)=="1");
+ // Explicit OFF stays OFF.
+ std::map<std::string,std::string> spOff{{"specialEnvEnabled","false"}};
+ lm_defaults::migrateSpecialEnvDefaultOff(spOff);
+ assert(spOff.at("specialEnvEnabled")=="false"&&spOff.at(marker)=="1");
+ std::map<std::string,std::string> spOff0{{"specialEnvEnabled","0"}};
+ lm_defaults::migrateSpecialEnvDefaultOff(spOff0);
+ assert(spOff0.at("specialEnvEnabled")=="false");
+ // Later explicit ON (marker present) is respected forever:
+ // migration never repeatedly overrides it.
+ spSeeded["specialEnvEnabled"]="true";
+ assert(!lm_defaults::migrateSpecialEnvDefaultOff(spSeeded));
+ assert(spSeeded.at("specialEnvEnabled")=="true");
+ assert(!lm_defaults::migrateSpecialEnvDefaultOff(spSeeded));
+ assert(spSeeded.at("specialEnvEnabled")=="true");
+ // Migrated install, key missing: defaults OFF, ON still possible
+ // afterwards via the toggle (marker already present).
+ std::map<std::string,std::string> spMigrated{{marker,"1"}};
+ assert(lm_defaults::migrateSpecialEnvDefaultOff(spMigrated));
+ assert(spMigrated.at("specialEnvEnabled")=="false");
+ // Invalid stored value without marker: OFF.
+ std::map<std::string,std::string> spBad{{"specialEnvEnabled","yes"}};
+ lm_defaults::migrateSpecialEnvDefaultOff(spBad);
+ assert(spBad.at("specialEnvEnabled")=="false"&&spBad.at(marker)=="1");
 }

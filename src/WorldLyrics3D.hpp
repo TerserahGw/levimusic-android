@@ -2330,6 +2330,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
      focus.heroZ=shownReport.anchorPos.z;
      focus.bearing=std::atan2(focus.heroX-focus.centerX,
                               focus.heroZ-focus.centerZ);
+     // 1.9.10: the monument sits ON the mega bearing, and the AFK
+     // shot table adds that bearing as azimuthOffset -- publish
+     // the locked world bearing so it is not counted twice.
+     if(!incShown&&ctrl.shown>=0&&ctrl.shown<30)
+      focus.bearing-=lyra_special::worldDescriptor(ctrl.shown).bearing;
      focus.heroDistance=shownReport.playerDistance;
      focus.domainRadius=shownReport.domainRadius;
      focus.chorus=shownReport.chorus;

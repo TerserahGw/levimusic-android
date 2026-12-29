@@ -2899,7 +2899,7 @@ class LeviMusic {
     std::string offlineQueueJson_="[]"; // Beta10 pending downloads [{id,title,artist,art}], mu_
     std::atomic<bool> offlineBusy_{false},offlinePaused_{false};
     std::atomic<bool> ambientAutoTheme_{false},ambientLivingBeat_{false},autoThemeBaselineDirty_{false};
-    std::atomic<bool> specialEnvEnabled_{true};
+    std::atomic<bool> specialEnvEnabled_{false}; // 1.9.10 default OFF
     std::string specialToastTitle_,specialToastSub_;int specialToastSeq_=0;bool specialToastSongShown_=false;int specialToastIndex_=-1; // mu_
     std::atomic<int> ambientCaveEnv_{0},ambientWaterEnv_{0},ambientNightEnv_{0};
     std::atomic<int> ambientCaveTheme_{3},ambientWaterTheme_{5},autoThemeAppliedEnv_{-1},accentHue_{-1},cosmeticPresetSlot_{1},hudCardShape_{0};
@@ -4381,9 +4381,13 @@ public:
                 const int v=lyra_newenv::defaultFor(e,f);
                 savedSettings_.try_emplace(key,lyra_newenv::toggles[size_t(f)]?(v?"true":"false"):std::to_string(v));
             }
-            // 1.9.9 Special Environment: master on; per-env keys seeded
-            // with signature defaults (try_emplace keeps stored values).
-            savedSettings_.try_emplace("specialEnvEnabled","true");
+            // 1.9.10 Special Environment defaults OFF: one-time
+            // versioned migration (seeded pre-1.9.10 "true" is
+            // indistinguishable from explicit ON, so it becomes
+            // OFF once; explicit OFF stays; a later explicit ON is
+            // recorded with the marker and respected forever).
+            // Per-env keys seeded with signature defaults below.
+            lm_defaults::migrateSpecialEnvDefaultOff(savedSettings_);
             for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
                 savedSettings_.try_emplace(specialKeyName(e,f),
                     std::to_string(lyra_special::getField(lyra_special::defaultSettings(e),f)));
@@ -4513,6 +4517,9 @@ public:
             hudGesturePointers_.clear();
         }
         restoringSettings_=true;
+        // 1.9.10 default OFF: controller starts off until the
+        // restored (migrated) setting below says otherwise.
+        lm_world3d::specialSetMaster(false);
         lm_world3d::lyricScaleReady=false;
         // The pinned preloader rejects modules with more than 128 configs.
         // Beta2 advanced settings live in quickSettings / in-game UI and are
@@ -6551,6 +6558,11 @@ private:
             const bool changed=specialEnvEnabled_.exchange(on)!=on;
             lm_world3d::specialSetMaster(on);
             persistSetting(k,on?"true":"false");
+            // Record that the 1.9.10 default-off migration has run
+            // and this value is the user's explicit choice, so it
+            // is never overridden on a later load. Also covers
+            // backup import / page reset (both route through here).
+            persistSetting(lm_defaults::kSpecialEnvDefaultMarker,"1");
             if(on)lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
             // Beta7 global-toggle toast via the same update-toast
             // popup (state.specialEnv.toast* / Classic info line).

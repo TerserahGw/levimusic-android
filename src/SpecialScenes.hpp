@@ -1,4 +1,21 @@
 #pragma once
+// Aurelis Lyra 1.9.10 Beta1 "Surrounding World": the 30 ordinary
+// Special Environments are no longer a hero on a floor in front of
+// the player. There is NO inner floor, stepping-stone path, plinth,
+// gate, composition clusters or perimeter ring. Each song instead
+// transforms the whole surrounding world at Incursion class scale:
+// a segmented sky + horizon silhouette in every azimuth, a giant
+// unique mega structure (angular size well past the old 45 degree
+// cap at chorus), a low-alpha ground wash / terrain horizon, a
+// surrounding atmosphere volume, and the authored motif retained
+// only as a far, elevated monument on the mega bearing (never a
+// stage hero at the lyric plane). Budget share moves from the
+// monument (~15%) to the world (~70% of emitted). The domain
+// toggle now means exactly "surrounding world on/off": off leaves
+// the distant monument + particles, still with no floor. Compact
+// cave/underwater keeps the same angular size at chamber distance.
+// Incursion (index 30) is unchanged exactly (golden counts/hash)
+// and bypasses all of this, as before.
 // Aurelis Lyra 1.9.9 Beta22 "Luxury World Transform": the 30 ordinary
 // Special Environments are reworked as a transformed world around the
 // player (segmented sky dome + horizon silhouette + zenith motif, a
@@ -822,11 +839,18 @@ struct SceneReport {
   // Beta22 Luxury World Transform diagnostics (ordinary scenes;
   // zero for Incursion / domain off). skyQuads above doubles as the
   // sky-transform count for ordinary scenes.
-  int worldQuads = 0;   // sky + mega + ground transform quads
+  int worldQuads = 0;   // sky + mega + ground + atmosphere quads
   int megaQuads = 0;    // giant mega-structure quads
   int groundQuads = 0;  // ground wash / terrain-ring quads
   float worldU = 0;     // song-progress world envelope 0..1
   float megaAngularDeg = 0;  // mega silhouette angular size, degrees
+  // 1.9.10 Beta1 Surrounding World diagnostics (ordinary scenes;
+  // zero for Incursion / world off). heroQuads is kept as the
+  // monument count for existing diagnostics consumers.
+  int atmosphereQuads = 0;  // surrounding atmosphere volume quads
+  int monumentQuads = 0;    // far elevated motif monument (= hero)
+  float worldRadius = 0;    // sky-dome radius of the world event
+  float monumentDistance = 0;  // monument centre from player feet
 };
 
 // ---------------------------------------------------------------------------
@@ -1012,8 +1036,10 @@ struct Ctx {
   float worldU = 1.f;
   bool worldCompact = false;  // cave/underwater compact world scale
   int worldQuads = 0, skyTransformQuads = 0, megaQuads = 0;
-  int groundQuads = 0;
+  int groundQuads = 0, atmosphereQuads = 0;
   float megaAngularDeg = 0;
+  float worldDist = 0, worldRadius = 0, worldF = 1;
+  float monumentUnit = 1;  // title/intro unscaled unit at monument
   const AnchorState::Ripple* ripples = nullptr;
   int rippleCount = 0;
 
@@ -2362,16 +2388,30 @@ struct Ctx {
     const WorldDescriptor& d = worldDescriptor(index);
     WorldFrame w;
     w.R = std::max(domainR, 5.f);
-    // Compact cave/underwater: same angular size, chamber distances.
-    w.f = worldCompact ? .16f : std::clamp(w.R / 27.f, .55f, 1.25f);
+    // Compact cave/underwater: same angular size, chamber distances
+    // (sky radius ~10.8, inside the Incursion compact envelope).
+    // Soft-compressed so 250->300 percent still grows the world
+    // (distance saturates separately, below).
+    w.f = worldCompact ? .145f
+                       : std::clamp(std::pow(w.R / 27.f, .4f),
+                                    .55f, 1.42f);
     const float ou = std::clamp((progress01 - .85f) / .15f, 0.f, 1.f);
     w.outroU = ou * ou * (3.f - 2.f * ou);
-    w.swell = 1.f + .06f * chorus +
-              (phase2 == Phase2::Chorus ? .05f : 0.f) + .03f * beat;
-    w.pulse = .55f + .45f * beat + .35f * chorus;
+    // Chorus swell is a world event now, not a hero pulse: the
+    // whole mega/sky/atmosphere breathes up on the chorus moment.
+    w.swell = 1.f + .10f * chorus +
+              (phase2 == Phase2::Chorus ? .07f : 0.f) + .04f * beat;
+    w.pulse = std::min(1.15f, .55f + .45f * beat + .45f * chorus);
     float bearing = d.bearing;
-    float dist = 54.f * w.f * (1.10f - .10f * worldU);
-    float megaS = 18.2f * d.scale * w.f * (.62f + .38f * worldU) *
+    // 1.9.10: farther and much larger than Beta22 (54 / 18.2):
+    // chorus angular size ~48-56 degrees, intro already ~32.
+    // Distance saturates near the Incursion sky radius (fog-safe)
+    // while mega scale keeps growing with f, so untouched Ultra
+    // (250%) gets a larger angular world, not a fog-eaten one.
+    float dist = std::min(63.f * w.f, worldCompact ? 63.f * w.f
+                                                   : 69.f) *
+                 (1.09f - .09f * worldU);
+    float megaS = 25.5f * d.scale * w.f * (.58f + .42f * worldU) *
                   w.swell;
     float cy = megaS * .74f;
     switch (d.outro) {
@@ -2396,6 +2436,9 @@ struct Ctx {
     w.cy = cy;
     megaAngularDeg =
         2.f * std::atan(megaS / std::max(1.f, dist)) * 57.29578f;
+    worldDist = dist;
+    worldRadius = dist * 1.18f;  // skyTransform dome radius
+    worldF = w.f;
     return w;
   }
   // Sky Transform: 2-zone segmented dome (azimuth segments
@@ -2409,7 +2452,8 @@ struct Ctx {
     const int az = lp::segmentsFor(tier, 16, 24, 32, 44);
     const float Rd = w.dist * 1.18f;
     const int skyBudget = b.budget;  // sublayer cap from caller
-    const float skyA = (.30f + .10f * worldU) * w.alphaMul;
+    const float skyA = (.23f + .08f * worldU + .04f * chorus) *
+        w.alphaMul;  // tidy: sky never fights lyrics/HUD
     for (int zone = 0; zone < 2; ++zone) {
       const float e0 = zone ? .40f : .03f;
       const float e1 = zone ? .88f : .40f;
@@ -2500,44 +2544,55 @@ struct Ctx {
                   (.65f + .35f * worldU);
       const Color sil = lp::blendColor(C(3), C(i & 1 ? 0 : 2), .42f);
       const float yaw = -a + lp::kPi / 2;
+      // Perimeter-wave setting, repurposed: a light wave travelling
+      // the horizon silhouette (there is no perimeter ring any more).
+      float waveF = 1.f;
+      if (global.perimeterWave) {
+        float dd = std::fmod(a - t * 1.15f, lp::kTau);
+        if (dd > lp::kPi) dd -= lp::kTau;
+        if (dd < -lp::kPi) dd += lp::kTau;
+        waveF = .78f + .45f * std::exp(-dd * dd * 2.2f) *
+                           (.35f + .65f * beat);
+      }
+      const float ham = std::min(1.f, w.alphaMul * waveF);
       switch (d.profile) {
         case ProfileKind::Waves: case ProfileKind::Wall:
         case ProfileKind::Dunes: case ProfileKind::Tide:
           coneS(x, hgt * .5f, z, w.megaS * .30f, hgt, sil,
-                .88f * w.alphaMul, 7,
+                .88f * ham, 7,
                 .18f * std::sin(t * 1.2f + float(i)), true);
           break;
         case ProfileKind::Skyline: case ProfileKind::Fog:
         case ProfileKind::Rooms: case ProfileKind::Ruins:
           box(x, hgt * .5f, z, w.megaS * .30f, hgt, w.megaS * .30f,
-              sil, .92f * w.alphaMul, yaw);
+              sil, .92f * ham, yaw);
           mote(x, hgt + w.megaS * .05f, z, w.megaS * .035f, C(1),
                .7f * w.pulse);
           break;
         case ProfileKind::Arches: case ProfileKind::Curtain:
           panel(x, hgt * .5f, z, w.megaS * .42f, hgt, sil,
-                .80f * w.alphaMul, yaw, true);
+                .80f * ham, yaw, true);
           ringFlatS(x, hgt, z, w.megaS * .16f, w.megaS * .21f,
                     materialMat(d.accent, .8f), .5f * w.pulse, 8);
           break;
         case ProfileKind::Grove: case ProfileKind::Field:
         case ProfileKind::Reef:
           cylS(x, hgt * .3f, z, w.megaS * .045f, hgt * .6f, C(3),
-               .95f * w.alphaMul, 6);
+               .95f * ham, 6);
           b.sphere(at(x, hgt * .85f, z), {}, w.megaS * .24f,
                    std::max(6, segS / 2), 4, i & 1 ? C(0) : C(1),
-                   alpha * .90f * w.alphaMul, true);
+                   alpha * .90f * ham, true);
           break;
         case ProfileKind::Aurora: case ProfileKind::Web:
         case ProfileKind::Stars:
           gradPanel(x, hgt * .7f, z, w.megaS * .55f, hgt * 1.5f,
-                    C(i % 3), .34f * w.alphaMul, 0.f, yaw);
+                    C(i % 3), .34f * ham, 0.f, yaw);
           starCross(x, hgt * 1.25f, z, w.megaS * .09f, C(1),
                     .65f * w.pulse);
           break;
         default:  // spires / shards / rays / embers / lava / rain...
           coneS(x, hgt * .5f, z, w.megaS * .16f, hgt, sil,
-                .92f * w.alphaMul, 6,
+                .92f * ham, 6,
                 .10f * std::sin(t + float(i)), true);
           layeredMote(x, hgt + w.megaS * .06f, z, w.megaS * .045f,
                       materialMat(d.accent, .9f), .8f * w.pulse);
@@ -2588,8 +2643,8 @@ struct Ctx {
         (d.outro == OutroKind::Rise ? w.outroU * .8f * w.f : 0.f);
     const int ringsN = 3;
     for (int ring = 0; ring < ringsN; ++ring) {
-      const float r0 = groundR * (.14f + .29f * float(ring));
-      const float r1 = groundR * (.14f + .29f * float(ring + 1));
+      const float r0 = groundR * (.20f + .27f * float(ring));
+      const float r1 = groundR * (.20f + .27f * float(ring + 1));
       for (int i = 0; i < az; ++i) {
         const float a0 = lp::kTau * float(i) / float(az);
         const float a1 = lp::kTau * float(i + 1) / float(az);
@@ -2608,8 +2663,11 @@ struct Ctx {
             C(3), (i + ring) % 3 == 0 ? materialMat(d.accent, .7f)
                                       : C((i + ring) % 3),
             .45f);
+        // Floor-reflection setting, repurposed as ground-wash sheen
+        // strength (no floor disc exists to reflect on).
         const float aW = std::min(
-            .34f, (.16f + .18f * worldU) * pat) * w.alphaMul;
+            .26f, (.12f + .14f * worldU) * pat) * w.alphaMul *
+            (global.floorReflection ? 1.f : .68f);
         b.quadAlpha(
             P(std::cos(a0) * r0, washY, std::sin(a0) * r0),
             P(std::cos(a1) * r0, washY, std::sin(a1) * r0),
@@ -2644,6 +2702,19 @@ struct Ctx {
       else
         coneS(x, hgt * .5f, z, w.megaS * .17f, hgt, col,
               .9f * w.alphaMul, 6, 0, true);
+    }
+    // Footstep ripples ride the ground wash (expanding rings where
+    // the player actually stepped; no inner floor disc under them).
+    if (global.footsteps && ripples) {
+      for (int i = 0; i < rippleCount; ++i) {
+        const Vec dd = ripples[i].pos - domainRoot.pos;
+        const float lx = lp::dot(dd, domainRoot.right);
+        const float lz = lp::dot(dd, domainRoot.forward);
+        const float r = .5f + ripples[i].age * 2.6f;
+        ringFlatS(lx, washY + .05f, lz, r - .07f, r + .07f, C(1),
+                  (1.f - ripples[i].age / 1.6f) * .55f,
+                  lp::segmentsFor(tier, 8, 12, 16, 20));
+      }
     }
     // Ground detail to target: wash motes, guide lines, terrain
     // ornaments in azimuth zones (descriptor accent every 4th).
@@ -2977,12 +3048,14 @@ struct Ctx {
              11.f - float(i) * 1.1f, .55f, .4f, C(3), .9f);
         ringAt(0, 5.f, -4.f, 7.f, 7.7f, C(1), .55f * w.pulse,
                t * .06f);
+        // Road stays in the mega silhouette at 1.9.10 scale
+        // (authored lz run used to reach the player's feet).
         for (int segI = 0; segI < 6; ++segI)  // segmented road
-          bx(0, groundLy + .2f, 20.f - float(segI) * 5.7f, 7.f, .4f,
-             5.8f, C(3), .96f);
+          bx(0, groundLy + .2f, 8.f - float(segI) * 2.2f, 7.f, .4f,
+             2.4f, C(3), .96f);
         for (int i = 0; i < n; ++i) {
-          const float lz = 16.f - float(i) * 3.2f +
-                           std::fmod(t * 9.f, 3.2f);
+          const float lz = 7.f - float(i) * 1.1f +
+                           std::fmod(t * 9.f, 1.1f);
           bx(0, groundLy + .5f, lz, .7f, .18f, 2.f, C(1), .97f);
           for (int sd = -1; sd <= 1; sd += 2) {
             cylAt(float(sd) * 5.2f, groundLy + 3.4f, lz, .24f, 6.8f,
@@ -3268,11 +3341,11 @@ struct Ctx {
         ringAt(0, 3.4f, -5.f, 8.3f, 9.f, C(1), .5f * w.pulse,
                t * .05f);
         for (int segI = 0; segI < 6; ++segI)  // segmented road
-          bx(0, groundLy + .2f, 18.f - float(segI) * 5.4f, 6.f, .4f,
-             5.5f, C(3), .96f);
+          bx(0, groundLy + .2f, 8.f - float(segI) * 2.2f, 6.f, .4f,
+             2.4f, C(3), .96f);
         for (int i = 0; i < n; ++i) {
-          const float lz = 15.f - float(i) * 3.f +
-                           std::fmod(t * 7.f, 3.f);
+          const float lz = 7.f - float(i) * 1.1f +
+                           std::fmod(t * 7.f, 1.1f);
           bx(0, groundLy + .5f, lz, .6f, .18f, 2.2f, C(1), .97f);
           for (int sd = -1; sd <= 1; sd += 2) {
             coneAt(float(sd) * (7.f + hash(uint32_t(i + sd)) * 4.f),
@@ -3482,21 +3555,132 @@ struct Ctx {
     }
     megaQuads = int(b.quads.size()) - before;
   }
-  // World entry: sublayer targets sky 30 / mega 45 / ground 25 of
-  // the world target, each hard-capped so no sublayer starves the
-  // others; signatureQuads mirrors worldQuads for diagnostics.
+  // Surrounding atmosphere volume (1.9.10): the air itself is part
+  // of the world event -- descriptor-kind motes/streaks/flakes in
+  // EVERY azimuth at world radii (never a near-player particle
+  // ball), zoned colour toward the mega bearing, chorus lift +
+  // swell. Alpha is capped well under the scene cap so lyrics and
+  // HUD stay clean; sizes scale with the world so they read at
+  // distance and stay chamber-fit when compact.
+  void worldAtmosphere(int index, const WorldFrame& w, int target) {
+    const WorldDescriptor& d = worldDescriptor(index);
+    const int before = int(b.quads.size());
+    enum class Motion { Fall, Rise, Streak, Orbit, Drift };
+    Motion motion = Motion::Drift;
+    float speed = .05f;
+    switch (d.atmosphere) {
+      case AtmosphereKind::Petals: case AtmosphereKind::MarigoldPetals:
+      case AtmosphereKind::Snow: case AtmosphereKind::Ash:
+      case AtmosphereKind::Confetti: case AtmosphereKind::PaperBits:
+      case AtmosphereKind::Pollen:
+        motion = Motion::Fall; speed = .045f; break;
+      case AtmosphereKind::Bubbles: case AtmosphereKind::Embers:
+      case AtmosphereKind::Sparks: case AtmosphereKind::Plankton:
+      case AtmosphereKind::StarLanterns: case AtmosphereKind::Bells:
+        motion = Motion::Rise; speed = .055f; break;
+      case AtmosphereKind::Rain: case AtmosphereKind::StormRain:
+      case AtmosphereKind::NeonStreaks: case AtmosphereKind::Infall:
+        motion = Motion::Streak; speed = .16f; break;
+      case AtmosphereKind::MoonMotes: case AtmosphereKind::OrbitDust:
+      case AtmosphereKind::AsteroidDust:
+      case AtmosphereKind::ShardGlints:
+      case AtmosphereKind::DoorSparkles:
+        motion = Motion::Orbit; speed = .10f; break;
+      default: break;
+    }
+    const bool flake = d.atmosphere == AtmosphereKind::Petals ||
+        d.atmosphere == AtmosphereKind::MarigoldPetals ||
+        d.atmosphere == AtmosphereKind::Confetti ||
+        d.atmosphere == AtmosphereKind::PaperBits;
+    const float bearingA = std::atan2(w.dx, w.dz);
+    const float lift = (chorus * 2.2f +
+        (phase2 == Phase2::Chorus ? 1.2f : 0.f)) * w.f;
+    int attempts = 0;
+    for (int i = 0; int(b.quads.size()) - before < target &&
+                    attempts < target * 4 + 40;
+         ++i, ++attempts) {
+      const float h1 = hash(uint32_t(11100 + i * 7 + index));
+      const float h2 = hash(uint32_t(11101 + i * 7 + index));
+      const float h3 = hash(uint32_t(11102 + i * 7 + index));
+      // Stratified azimuth (golden angle) so every direction is
+      // dressed early even at Low; radius biased to the horizon.
+      float a = float(i) * 2.39996f + d.bearing;
+      const float r = w.dist * (.30f + .68f * std::sqrt(h2));
+      const float cycle = std::fmod(
+          h3 + t * speed * (0.6f + 0.8f * h1), 1.f);
+      const float top = w.megaS * (1.15f + .55f * h3);
+      float y = top * h3 + lift;
+      switch (motion) {
+        case Motion::Fall:
+          y = top * (1.f - cycle) + lift;
+          a += std::sin(t * 1.3f + h1 * 9.f) * .05f;
+          break;
+        case Motion::Rise:
+          y = top * cycle + lift;
+          a += std::sin(t * 1.1f + h1 * 7.f) * .04f;
+          break;
+        case Motion::Orbit:
+          a += t * speed * (0.5f + h2) * (d.rotation < 0 ? -1.f : 1.f);
+          y = top * (.25f + .6f * h3) +
+              std::sin(t + h1 * 6.f) * w.megaS * .04f + lift;
+          break;
+        case Motion::Streak:
+          y = top * (1.f - std::fmod(cycle * 3.f, 1.f)) + lift;
+          break;
+        case Motion::Drift:
+          a += t * .03f;
+          y = top * (.15f + .7f * h3) + lift;
+          break;
+      }
+      const float x = std::cos(a) * r, z = std::sin(a) * r;
+      const float zone = .62f + .38f * std::max(
+          0.f, std::cos(a - bearingA));
+      const float tw = std::min(.95f, (.28f + .62f * std::abs(
+          std::sin(t * 2.1f + h1 * 23.f))) * w.alphaMul * zone *
+          (.75f + .45f * chorus));
+      const Color col = (i % 5 == 4)
+          ? materialMat(d.accent, .85f) : C(i % 3);
+      const float sz = w.megaS * (.016f + .020f * h3) *
+                       (1.f + .35f * beat + .30f * chorus);
+      if (motion == Motion::Streak) {
+        const float len = w.megaS * (.05f + .06f * h3);
+        if (d.atmosphere == AtmosphereKind::Infall)
+          lineFade(x, y, z, x * .86f, y + len * .4f, z * .86f,
+                   sz * .5f, col, tw * .8f, tw * .1f);
+        else if (d.atmosphere == AtmosphereKind::NeonStreaks)
+          lineFade(x, y, z, x - std::sin(a) * len, y,
+                   z + std::cos(a) * len, sz * .5f, col,
+                   tw * .1f, tw * .85f);
+        else
+          lineFade(x, y, z, x + len * .12f, y + len, z, sz * .45f,
+                   col, tw * .7f, tw * .1f);
+      } else if (flake) {
+        box(x, y, z, sz * 2.4f, sz * .5f, sz * 1.8f, col,
+            tw * .9f, t * 1.7f + h1 * 9.f, t + h2 * 7.f, 0, true);
+      } else if (i % 11 == 1) {
+        layeredMote(x, y, z, sz * 1.6f, col, tw * .85f);
+      } else {
+        mote(x, y, z, sz, col, tw * .8f);
+      }
+    }
+    atmosphereQuads = int(b.quads.size()) - before;
+  }
+  // World entry (1.9.10): sublayer targets sky 28 / mega 40 /
+  // ground 20 / atmosphere 12 of the world target (Low sky rises
+  // so the dome fits), each hard-capped so no sublayer starves
+  // the others; signatureQuads mirrors worldQuads for diagnostics.
   void luxuryWorldTransform(int index, int worldTarget) {
     signatureKind = index;
     const WorldFrame w = worldFrame(index);
     const int before = int(b.quads.size());
-    // ~30/45/25; Low sky share rises so the 16-azimuth 2-zone dome
-    // plus zenith/profile fit the small world budget.
     const int skyTarget = worldTarget *
-        (tier == 0 ? 40 : 30) / 100;
+        (tier == 0 ? 34 : 28) / 100;
     const int megaTarget = worldTarget *
-        (tier == 0 ? 40 : 45) / 100;
-    const int groundTarget = std::max(
-        0, worldTarget - skyTarget - megaTarget);
+        (tier == 0 ? 38 : 40) / 100;
+    const int groundTarget = worldTarget *
+        (tier == 0 ? 16 : 20) / 100;
+    const int atmoTarget = std::max(
+        0, worldTarget - skyTarget - megaTarget - groundTarget);
     const int savedBudget = b.budget;
     b.budget = before + skyTarget;
     skyTransform(index, w, skyTarget);
@@ -3504,29 +3688,32 @@ struct Ctx {
     megaStructure(index, w, megaTarget);
     b.budget = int(b.quads.size()) + groundTarget;
     groundTransform(index, w, groundTarget);
+    b.budget = int(b.quads.size()) + atmoTarget;
+    worldAtmosphere(index, w, atmoTarget);
     b.budget = savedBudget;
     worldQuads = int(b.quads.size()) - before;
     signatureQuads = worldQuads;
   }
-  // Domain particle volume: full cylinder around the player (radius
-  // ~0.68R = 10-16 blocks nominal), no elliptical compression.
+  // Surrounding particle volume: full cylinder around the player
+  // at world radius (domainR is the world sky radius in 1.9.10),
+  // no elliptical compression, sizes scaled to read at distance.
   void domainParticles(int index) {
     const int base = lp::segmentsFor(tier, 16, 36, 64, 110);
     int want = int(float(base) * float(set.particleDensity) / 100.f *
                    (.55f + .45f * phase) * compact);
     want = std::min(want, b.remaining());
-    const float Rp = domainR * .68f;
-    const float height = std::min(11.f, domainR * .5f);
-    const float pScale = std::clamp(domainR / 21.f, 1.f, 2.f);
+    const float Rp = worldRadius * .72f;
+    const float height = std::min(30.f, worldRadius * .42f);
+    const float pScale = std::clamp(worldRadius / 21.f, 1.f, 3.4f);
     for (int i = 0; i < want; ++i) {
       const float h1 = hash(uint32_t(5200 + i * 4));
       const float h2 = hash(uint32_t(5201 + i * 4));
       const float h3 = hash(uint32_t(5202 + i * 4));
       const float cycle = std::fmod(h3 + t * .04f * (.6f + .8f * h1), 1.f);
       const float a = float(i) * 2.39996f + h1 * .4f + t * .05f;
-      const float r = Rp * std::sqrt(h2);
+      const float r = Rp * (.22f + .78f * std::sqrt(h2));  // face-clear
       float y = .3f + height * cycle;
-      float alpha = .7f * std::sin(cycle * lp::kPi);
+      float alpha = .55f * std::sin(cycle * lp::kPi);
       switch (motifGroup(index)) {
         case MotifGroup::Piano: y = .3f + height * (1.f - cycle); break;
         case MotifGroup::Sky:
@@ -5551,10 +5738,15 @@ inline void buildFx(Ctx& c, int index) {
   c.root = c.heroRoot;
   c.introReveal();
   if (c.global.intro && c.introAge < 4.2f) {
+    // Title glyphs keep their authored size at the monument (the
+    // monument root scale would make them span the whole sky).
+    const Transform monumentRoot = c.root;
+    c.root.scale = {c.monumentUnit, c.monumentUnit, c.monumentUnit};
     const float fadeIn = std::clamp(c.introAge / .7f, 0.f, 1.f);
     const float fadeOut = std::clamp((4.2f - c.introAge) / 1.1f, 0.f, 1.f);
     c.titleGlyphs(kCatalog[size_t(index)].environment.data(),
                   std::min(fadeIn, fadeOut) * .95f);
+    c.root = monumentRoot;
   }
   c.chorusBurst(index);
   c.replayFx();
@@ -5610,12 +5802,17 @@ inline void buildFx(Ctx& c, int index) {
           (c.beatPhase >= 0.f ? c.beatPhase * lp::kTau : 0.f)));
       const bool inDomain = c.domainOn && (i & 1);
       c.root = inDomain ? c.domainRoot : c.heroRoot;
-      const float maxR = inDomain ? c.domainR * .78f : 8.5f;
+      // 1.9.10: worldRadius is the sky radius; the fill dresses
+      // the surrounding world, sizes scaled by worldF (below).
+      const float maxR = inDomain ? c.worldRadius * .80f : 8.5f;
       const float maxY = inDomain
-          ? std::min(11.f, c.domainR * .55f) : 7.f;
+          ? std::min(34.f, c.worldRadius * .48f) : 7.f;
       const float baseY = inDomain ? .3f : -2.f;
+      const float fxS = inDomain ? std::max(1.f, c.worldF * 2.6f)
+                                 : 1.f;
       float a = h1 * lp::kTau + d.bearing;
-      float r = maxR * std::sqrt(h2);
+      float r = maxR * (inDomain ? .20f + .80f * std::sqrt(h2)
+                                 : std::sqrt(h2));  // face-clear
       const float cycle = std::fmod(
           h3 + c.t * speed * (0.6f + 0.8f * h1), 1.f);
       float y = baseY + maxY * h3 + c.chorus * .6f;
@@ -5648,25 +5845,28 @@ inline void buildFx(Ctx& c, int index) {
       const Color col = (i % 5 == 4)
           ? c.materialMat(d.accent, .85f) : c.C(sector % 3);
       if (motion == Motion::Streak) {
-        const float len = .8f + h3 * .9f;
+        const float len = (.8f + h3 * .9f) * fxS;
         if (d.atmosphere == AtmosphereKind::Infall)
-          c.line(x, y, z, x * .72f, y + len * .4f, z * .72f, .045f,
+          c.line(x, y, z, x * .72f, y + len * .4f, z * .72f, .045f * fxS,
                  col, tw * .8f);
         else if (d.atmosphere == AtmosphereKind::NeonStreaks)
           c.line(x, y, z, x - std::sin(a) * len, y,
-                 z + std::cos(a) * len, .05f, col, tw * .85f);
+                 z + std::cos(a) * len, .05f * fxS, col, tw * .85f);
         else
-          c.line(x, y, z, x + .14f, y + len, z, .04f, col, tw * .7f);
+          c.line(x, y, z, x + .14f * fxS, y + len, z, .04f * fxS,
+                 col, tw * .7f);
       } else if (flake) {
-        c.box(x, y, z, .16f + .12f * h3, .035f, .12f + .1f * h2, col,
+        c.box(x, y, z, (.16f + .12f * h3) * fxS, .035f * fxS,
+              (.12f + .1f * h2) * fxS, col,
               tw * .9f, c.t * 1.7f + h1 * 9.f, c.t + h2 * 7.f, 0,
               true);
       } else if (i % 11 == 1) {
-        c.layeredMote(x, y, z, .11f, col, tw * .85f);
+        c.layeredMote(x, y, z, .11f * fxS, col, tw * .85f);
       } else {
         const float sz = d.atmosphere == AtmosphereKind::FogMotes
             ? .20f + .16f * h3 : .06f + .08f * h3;
-        c.mote(x, y, z, sz * (1.f + .3f * c.beat), col, tw * .8f);
+        c.mote(x, y, z, sz * fxS * (1.f + .3f * c.beat), col,
+               tw * .8f);
       }
     }
     c.root = c.heroRoot;
@@ -5725,6 +5925,24 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
                          : incursion ? kIncursionBudget
                                      : lp::sceneQuadBudget(tier);
 
+  // Exact optimisation: fade 0 emits only zero-alpha quads, which
+  // every consumer drops. Skip the whole scene build (anchor state
+  // freezes, exactly as the caller's fade<=.004 skip already did).
+  if (std::clamp(p.fade, 0.f, 1.f) <= 0.f) {
+    SceneReport report;
+    report.budget = budget;
+    report.motif = info.motif;
+    report.anchorPos = p.anchor;
+    report.domainCenter = p.anchor;
+    report.qualityTier = tier;
+    report.incursion = incursion;
+    report.skyEvent = incursion;
+    report.effectiveDomainRadiusPct = effDomainPct;
+    report.effectiveHeroDistancePct = effHeroPct;
+    report.phase = phase2For(p.progress, std::clamp(p.energy, 0.f, 1.f),
+                             p.playing || p.preview);
+    return report;
+  }
   detail::Ctx c;
   c.b = Builder(p.eye, budget);
   c.b.flipWinding = true;  // right=cross(forward,up): determinant -1 basis
@@ -5820,6 +6038,9 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.glow = fade * std::min(1.f, alphaCap * (0.8f + 0.45f * c.beat +
                                              0.35f * c.chorus)) *
            luxury * introAlpha;
+  // Ordinary worlds: glow never exceeds the lyric-protection alpha
+  // cap (luxury/beat could push it to 1.0). Incursion untouched.
+  if (!incursion) c.glow = std::min(c.glow, fade * alphaCap);
 
   const Vec up{0, 1, 0};
   Vec fwd = anchored ? anchorOut.fwd
@@ -5837,10 +6058,8 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   const Vec domainCenter = anchored
       ? anchorOut.domainCenter
       : Vec{p.anchor.x, p.anchor.y - eyeOffset, p.anchor.z};
-  const Vec heroPos = anchored
-      ? anchorOut.pos
-      : domainCenter + right * heroLocal.x + up * heroLocal.y +
-            fwd * heroLocal.z;
+  // 1.9.10: no near hero position; the monument is placed from
+  // the world frame below (anchor supplies centre + bearing).
 
   const bool compact = p.variant != Variant::Normal;
   c.compact = compact ? 0.55f : 1.f;  // particle-count factor
@@ -5944,46 +6163,60 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.progress01 = p.preview ? .5f : std::clamp(p.progress, 0.f, 1.f);
   c.worldU = worldUForProgress(c.progress01);
   c.worldCompact = compact;
+  // World frame first: the monument placement below is derived
+  // from the mega distance/bearing, so motif and mega compose as
+  // one surrounding world instead of hero-in-front-of-backdrop.
+  const detail::Ctx::WorldFrame frame = c.worldFrame(index);
   if (anchored) {
     c.ripples = anchorOut.ripples.data();
     c.rippleCount = anchorOut.rippleCount;
   }
 
-  // Hero scale: primary breathing + slow secondary breathing + bass
-  // layer + chorus swell + intro scale-in.
+  // Monument scale: breathing + bass + chorus swell + intro, at
+  // world scale. The authored motif is a far elevated monument on
+  // the mega bearing, integrated into the mega silhouette -- not
+  // a stage hero at the lyric plane, and never grounded on a
+  // floor (there is no floor/plinth/stepping path any more).
   const float breathe = 1.f + .018f * std::sin(c.t * .9f) +
                         .012f * std::sin(c.t * .37f + 1.3f) + .03f * c.bass +
                         .020f * c.chorus * std::sin(c.t * 1.8f);
   const float pulse = (1.f + 0.05f * c.beat) * breathe *
                       (.82f + .18f * c.intro);
-  float scale = info.scale * float(set.size) / 100.f *
-                (compact ? 0.38f : 1.f) * pulse * (0.82f + 0.18f * c.phase);
-  if (!compact && info.placement != Placement::Surround) {
-    // Beta6: a farther hero grows partly with distance so it stays
-    // the focus instead of shrinking to a speck at 250/300 percent.
-    scale *= std::pow(heroScaleForPct(global.heroDistance), 0.45f);
-  }
-  if (info.placement == Placement::Surround && !compact) {
-    // Surround hero ring (r~13 local) stays outside the lyric plane.
-    const float wantRadius = p.lyricDistance + 3.5f;
-    scale = std::max(scale, wantRadius / 13.f);
-  }
-  c.heroRoot.pos = heroPos;
-  // Idle float: grounded heroes stay planted on the domain floor
-  // (breathing scale is compensated so the base does not sink), sky /
-  // hovering heroes keep their gentle float.
-  if (heroGrounded(index)) {
-    // Beta5 baseY contract: root height must be -baseY*scale for the
-    // authored base to sit on the domain floor. heroLocal.y already
-    // carries -baseY*info.scale (shrunk in compact variants); add the
-    // difference for the actual scale (size setting / phase /
-    // breathing pulse / compact shrink) so the base stays exactly on
-    // the floor instead of sinking or floating as the model scales.
-    c.heroRoot.pos.y += std::sin(c.t * .7f) * .015f +
-                        (-info.baseY * scale - heroLocal.y);
-  } else {
-    c.heroRoot.pos.y += std::sin(c.t * .7f) * .07f;
-  }
+  const bool surround = info.placement == Placement::Surround;
+  // Journey motifs are authored deep (road/highway/carpet run
+  // toward the viewer): smaller + farther so they never reach
+  // the lyric plane when scaled to monument size.
+  const bool journey = motifGroup(index) == MotifGroup::Journey;
+  const float monumentMul = compact
+      ? (surround ? .30f : .40f)  // authored depth stays in chamber
+      : (surround ? 1.55f : journey ? 1.55f : 2.70f) * frame.f;
+  float scale = info.scale * float(set.size) / 100.f * monumentMul *
+                pulse * (0.82f + 0.18f * c.phase);
+  const float distF = std::clamp(
+      std::pow(float(global.heroDistance) / 250.f, .35f) *
+          std::pow(float(set.distance) / 100.f, .30f),
+      compact ? .80f : .50f, compact ? 1.05f : 1.15f);
+  const float monumentDist = frame.dist *
+      (compact ? .72f : surround ? .62f : journey ? .80f : .68f) *
+      distF;
+  const float bearing = worldDescriptor(index).bearing;
+  const Vec monumentDir = right * std::sin(bearing) +
+                          fwd * std::cos(bearing);
+  // Elevation guarantees the authored base floats above the feet
+  // plane at every tier/size (deep-base motifs at Low included).
+  const float elevation = std::max(
+      compact ? 1.5f
+              : frame.megaS * .46f +
+                    (motifGroup(index) == MotifGroup::Sky
+                         ? frame.megaS * .14f : 0.f) +
+                    frame.megaS * .05f * c.chorus,
+      -info.baseY * scale + (compact ? .6f : 1.5f * frame.f));
+  c.heroLocal = {std::sin(bearing) * monumentDist, elevation,
+                 std::cos(bearing) * monumentDist};
+  c.monumentUnit = compact ? .55f : 1.15f * frame.f;
+  c.heroRoot.pos = domainCenter + monumentDir * monumentDist +
+                   up * (elevation + std::sin(c.t * .7f) * .07f *
+                                         frame.f);
   c.heroRoot.right = right;
   c.heroRoot.up = up;
   c.heroRoot.forward = fwd;
@@ -5994,16 +6227,17 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.domainRoot.forward = fwd;
   c.domainRoot.scale = {1, 1, 1};
 
-  // Budget phases: strict hero/domain/particle caps (Beta22
-  // 34/50/16, Low 30/58/12). Domain off gives the hero the domain
-  // share too (Beta2-like) and variant dressing counts as hero, so
-  // domainQuads/worldQuads stay 0. Fill targets scale with
-  // festivity, particle density, song phase and intro so those
-  // settings still visibly thin/thicken the scene; hero/particle
-  // fill is trimmed so the world transform is >=38% of emitted at
-  // Ultra (>=35% at Low).
+  // Budget phases (1.9.10): the surrounding world is the scene.
+  // Monument ~15% (Low 18%), world takes everything except the
+  // particle share (~69% of budget, >=62% of emitted at chorus),
+  // particles keep their Beta22 share. World off (domain toggle)
+  // gives the monument the world share too -- still far/elevated,
+  // still no floor -- and worldQuads/domainQuads stay 0. Fill
+  // targets scale with festivity/phase/intro as before.
   const lp::BudgetSplit split = lp::budgetSplit(budget);
-  const int heroCap = domainOn ? split.hero : split.hero + split.domain;
+  const int heroCap = domainOn
+      ? budget * (tier == 0 ? 18 : 15) / 100
+      : split.hero + split.domain;
   const float festF = .50f + .50f * std::min(1.f, c.festivity());
   const float phaseF = .80f + .20f * std::clamp(c.phase / 1.16f, 0.f, 1.f);
   const float introF = .72f + .28f * c.intro;
@@ -6013,56 +6247,59 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.root = c.heroRoot;
   c.b.budget = heroCap;
   {
-    // Authored-large heroes tessellate at descriptor heroSegScale
-    // (0.8) so they fit the smaller hero share untruncated; the
-    // world/domain tessellation is restored afterwards.
-    const float hs = worldDescriptor(index).heroSegScale;
+    // Authored-large monuments tessellate at descriptor
+    // heroSegScale so they fit the smaller monument share
+    // untruncated; world tessellation is restored afterwards.
+    // Monument alpha sits a step under the scene cap: it is part
+    // of the world silhouette, never a bright stage object
+    // competing with lyrics/HUD.
+    const float hs = std::min(worldDescriptor(index).heroSegScale,
+                              tier == 0 ? .80f : .62f);
     const int seg0 = c.seg, segS0 = c.segS, rings0 = c.rings;
     if (hs < 1.f) {
       c.seg = std::max(8, int(float(c.seg) * hs));
       c.segS = std::max(6, int(float(c.segS) * hs));
       c.rings = std::max(3, int(float(c.rings) * hs));
     }
+    const float alpha0 = c.alpha, glow0 = c.glow;
+    c.alpha *= .84f;
+    c.glow *= .88f;
     detail::buildScene(c, index);
     detail::buildLuxury(c, index);
     if (!domainOn) detail::buildVariant(c, p.variant);
     detail::buildHeroDetail(c, index);
+    c.alpha = alpha0;
+    c.glow = glow0;
     c.seg = seg0; c.segS = segS0; c.rings = rings0;
   }
   const int heroQuads = int(c.b.quads.size());
 
   c.root = c.domainRoot;
   if (domainOn) {
-    // Floor reflection off removes its layer for real (no backfill);
-    // compact variants reserve share for variant dressing.
-    const float reflF = global.floorReflection ? 1.f : .94f;
-    const float compactF2 = compact
-        ? (tier == 0 ? 1.f : tier == 3 ? .95f : .92f) : 1.f;
-    c.domainTarget = heroQuads +
-        int(float(split.domain) *
-            std::min(tier == 0 ? .98f : .93f,
-                     fillF * reflF * compactF2 +
-                         (tier == 0 ? .06f : .02f)));
-    // Beta22: Luxury World Transform FIRST inside the domain share,
-    // capped at 72% of it; lower tiers use a fraction of the cap so
-    // the trimmed core (footing/stones/composition) still fits, and
-    // festivity/phase/intro thin the world with the rest. Then the
-    // trimmed domain core takes the remainder (no generic fill).
-    const int worldCap = int(float(split.domain) * .72f);
-    const float tierF = lp::segmentsFor(tier, 82, 86, 90, 100) / 100.f;
+    // The whole surrounding world, and nothing else: sky/horizon,
+    // mega structure, ground wash, atmosphere volume. No
+    // buildDomain -- no inner floor, stepping stones, plinth,
+    // gate, composition clusters or perimeter ring exist in the
+    // ordinary path any more (their counters stay exactly 0).
+    const int worldCap = std::max(
+        0, budget - heroCap - split.particle);
     const float compactWorldF = !compact ? 1.f
-        : tier == 0 ? .98f : tier == 1 ? .80f : tier == 2 ? .82f
+        : tier == 0 ? .98f : tier == 1 ? .88f : tier == 2 ? .90f
                                                           : .97f;
-    const float worldFillF =
-        std::clamp(fillF / .92f, .45f, 1.f) * compactWorldF;
     const int worldTarget = std::max(
-        0, std::min(worldCap,
-                    int(float(worldCap) * tierF * worldFillF)));
-    c.b.budget = heroQuads + worldTarget;
-    c.luxuryWorldTransform(index, worldTarget);
+        0, int(float(worldCap) *
+               std::min(.96f, fillF + .04f) * compactWorldF));
+    c.domainTarget = heroQuads + worldTarget;
     c.b.budget = c.domainTarget;
-    c.buildDomain(index);
-    detail::buildVariant(c, p.variant);
+    c.luxuryWorldTransform(index, worldTarget);
+    if (compact) {
+      // Cave/water dressing inside the compact world envelope,
+      // lifted to chamber height (authored around y=-2.2).
+      c.root = c.domainRoot;
+      c.root.pos.y += 2.0f;
+      detail::buildVariant(c, p.variant);
+      c.root = c.domainRoot;
+    }
   }
   const int domainQuads = int(c.b.quads.size()) - heroQuads;
 
@@ -6119,10 +6356,16 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   report.skyQuads = c.skyTransformQuads;
   report.megaQuads = c.megaQuads;
   report.groundQuads = c.groundQuads;
+  report.atmosphereQuads = c.atmosphereQuads;
+  report.monumentQuads = heroQuads;
+  report.worldRadius = domainOn ? c.worldRadius : 0.f;
+  report.monumentDistance = monumentDist;
   report.worldU = domainOn ? c.worldU : 0.f;
   report.megaAngularDeg = domainOn ? c.megaAngularDeg : 0.f;
   report.domainCenter = domainCenter;
-  report.domainRadius = c.domainR;
+  // domainRadius now reports the surrounding-world sky radius
+  // (there is no floor disc); 0 when the world is toggled off.
+  report.domainRadius = domainOn ? c.worldRadius : 0.f;
   report.heroQuads = heroQuads;
   report.domainQuads = domainQuads;
   report.particleQuads = particleQuads;

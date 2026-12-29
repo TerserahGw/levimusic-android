@@ -2,7 +2,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 new vm.Script(script); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 576000, 'webui over 576000 budget: ' + Buffer.byteLength(html, 'utf8'));
+assert(Buffer.byteLength(html, 'utf8') < 580000, 'webui over 580000 budget: ' + Buffer.byteLength(html, 'utf8'));
 
 // --- Avatar: root cause was .choice span:first-child{flex:1} beating .avatar{flex:none}
 assert(html.includes('.choice span:first-child:not(.avatar),.switch-row span:not(.avatar){flex:1;min-width:0}'),
@@ -126,5 +126,20 @@ for (const line of ['Stream resolve ms: 812', 'Stream first sound ms: 1400', 'St
 dctx.state = { settings: {} }; copied = ''; dctx.copyDiagnostics();
 assert(!copied.includes('Stream resolve'), 'absent stream fields must be omitted');
 
+
+// 1.9.10 Beta1: toast lives above Player, below popup menu. It was
+// inside .app-layer (opacity 0 + visibility hidden when player-open).
+assert(html.includes('append(app,[main,rail,mini,status]);root.appendChild(app);'),
+  'toast must not be appended inside app-layer');
+assert(!html.includes('append(app,[main,rail,mini,status,updateToast])'),
+  'toast still inside app-layer');
+const iPlayer = html.indexOf('root.appendChild(playerPane);root.appendChild(updateToast);');
+const iMenu = html.indexOf("menuHost=node('div','menu-host');root.appendChild(menuHost);");
+assert(iPlayer > 0 && iMenu > iPlayer, 'toast must be reparented after player, before menu host');
+assert(html.includes('.update-toast{position:absolute;z-index:80;'), 'toast z-index 80');
+assert(html.includes('.menu-host{position:absolute;inset:0;z-index:90;pointer-events:none}'),
+  'menu host must stack above toast');
+assert(html.includes('.player-open .app-layer{opacity:0;'), 'app-layer fade premise');
+
 console.log('Beta15 UI smoke passed (avatar, sheet/shade, footer, Aurelis API removal, offline/stream states, diagnostics, budget ' +
-  Buffer.byteLength(html, 'utf8') + '/576000)');
+  Buffer.byteLength(html, 'utf8') + '/580000)');

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9",
+  "version": "1.9.10001",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9-arm64-v8a.levipack": "Stable — ARM64-v8a"
+      "Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack": "Beta1 \u2014 ARM64-v8a"
     }
   },
-  "changelog": "1.9.9 Stable: Special Environment for 31 fixed songs with unique 3D worlds and dedicated Cinematic AFK views; Sky Lyrics and Line placements with improved 3D lyric quality; 3D Lyrics Studio with distance, size and spacing controls; redesigned Settings with capsule navigation; 12 interface languages with automatic detection; improved lyrics sources with automatic fallback; morphing popups and animated Music Player lyric progress; performance optimised without reducing features, animation, visuals or quality. See docs/1.9.9-STABLE.md."
+  "changelog": "1.9.10001 Beta (Beta1) Vast Worlds: 30 Special Environments rebuilt as vast surrounding worlds (Incursion unchanged), Special Environment now defaults off, toast/seek/search fixes, popup and animation polish, optimisation without quality loss. WebUI budget 580000; versionCode 10910. See docs/1.9.10-BETA1.md."
 }

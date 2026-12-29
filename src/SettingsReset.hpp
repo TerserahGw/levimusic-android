@@ -1,4 +1,6 @@
 #pragma once
+#include <map>
+#include <string>
 #include <string_view>
 namespace lm_defaults {
 // Resettable ordinary preferences only. Fresh profile overrides take precedence
@@ -150,7 +152,7 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"lyricFocusStrength","65"},
     {"lyricEnvironment","true"},
     {"ambientEnvironment","true"},
-    {"specialEnvEnabled","true"}, // 1.9.9; sp{i}* reset via router
+    {"specialEnvEnabled","false"}, // 1.9.10 default OFF; sp{i}* via router
     {"specialAnchorMode","0"}, // 1.9.9 Beta2 global special settings
     {"specialFollowDistance","18"},
     {"specialFestivity","100"},
@@ -441,6 +443,39 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"lyricThirdStabilization","85"},
     {"lyricScreenFraming","80"}
 };
+// 1.9.10 Beta1: Special Environment defaults OFF. One-time
+// versioned migration, run on load before settings are restored:
+//   marker present  -> already migrated; the stored value (incl. a
+//                      later explicit ON) is respected forever.
+//   marker absent   -> first 1.9.10 load: explicit OFF stays OFF;
+//                      ON / absent / invalid becomes OFF, because a
+//                      pre-1.9.10 seeded "true" (written for every
+//                      install since 1.9.9) is indistinguishable
+//                      from an explicit ON -- Ana's default-OFF
+//                      direction wins that ambiguity, once.
+// The marker is persisted with the settings file on the next
+// write (and immediately when the user toggles), so the migration
+// never repeatedly overrides a later explicit ON. Returns true
+// when it changed the map.
+inline constexpr const char* kSpecialEnvDefaultMarker =
+    "specialEnvDefault1910";
+inline bool migrateSpecialEnvDefaultOff(
+    std::map<std::string, std::string>& settings) {
+  const auto marker = settings.find(kSpecialEnvDefaultMarker);
+  if (marker != settings.end() && marker->second == "1") {
+    // Migrated install with the key somehow missing: default OFF.
+    return settings.try_emplace("specialEnvEnabled", "false").second;
+  }
+  settings[kSpecialEnvDefaultMarker] = "1";
+  const auto it = settings.find("specialEnvEnabled");
+  if (it != settings.end() &&
+      (it->second == "false" || it->second == "0")) {
+    it->second = "false";  // explicit OFF stays OFF (canonicalised)
+    return true;
+  }
+  settings["specialEnvEnabled"] = "false";
+  return true;
+}
 inline std::string_view ordinaryResetValue(std::string_view key){
     for(const auto& row:ordinaryResetProfile)if(key==row[0])return row[1];
     return {};
