@@ -1,9 +1,10 @@
 # Generic 1.9.9 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.9 or dispatch manually.
-# Current iteration: Beta27 (BETA_ITERATION=27, display 1.9.9027 Beta,
-# filename Aurelis-Lyra-1.9.9027-Beta-arm64-v8a.*, versionCode stays
-# 10909): Progressive Flow (plain popup title, progressive header
-# blur, spring morph, flowing Music Player lyric wave, 3D unchanged);
+# Current iteration: Beta28 (BETA_ITERATION=28, display 1.9.9028 Beta,
+# filename Aurelis-Lyra-1.9.9028-Beta-arm64-v8a.*, versionCode stays
+# 10909): Seamless Choice (popup blur to top edge, clear selected
+# item indicator, animation quality + light optimization);
+# Beta27 Progressive Flow;
 # Beta26 True Tempo;
 # Beta25 Letter Progress;
 # Beta24 Anchored Morph;
@@ -16,14 +17,14 @@
 # appended to the patch component; 1.9.12 Beta1 would be
 # 1.9.12001 Beta). metadata/levimc.toml stays 1.9.9 (stable sync).
 # Concurrency group lyra199-beta-<ref> is unique to 1.9.9. WebUI budget
-# guard below is 576000 (stays 576000 in Beta27 for plain title/
-# progressive blur/spring morph/flowing lyrics; Beta27 webui
-# is 575201 bytes),
+# guard below is 576000 (stays 576000 in Beta28 for blur-to-top/
+# selected indicator/animation quality; Beta28 webui
+# is 575956 bytes),
 # matching tests/SettingsSliderSmoke.js (tests must be raised together).
 # Beta23 guards run below:
 # tests/beta199_popup_morph_smoke.js (source capsule, anchored
 # popover morph, lyric clip fix, Modern UI popup/toast styles),
-# tests/beta199_special_smoke.py (metadata Beta27/1.9.9027, version
+# tests/beta199_special_smoke.py (metadata Beta28/1.9.9028, version
 # format, budget 576000, signature/plume tokens, 88% arithmetic),
 # tests/beta199_special_ui_smoke.js (SKY EVENT card/banner),
 # tests/beta199_lyrics3d_nav_smoke.js (player nav/distance sync,
