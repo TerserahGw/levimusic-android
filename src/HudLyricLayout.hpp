@@ -12,7 +12,7 @@ inline float fallbackWidth(const std::string& s){float w=0;for(size_t i=0;i<s.si
 struct Row{std::string text;size_t offset=0;};
 template<class Measure> inline std::vector<Row> wrap(const std::string& text,float width,int lines,Measure measure){
     if(lines<2||measure(text)<=width||text.empty())return {{text,0}};
-    std::vector<size_t> ends{0};for(size_t i=0;i<text.size();) {i=next(text,i);ends.push_back(i);}
+    std::vector<size_t> ends{0};ends.reserve(text.size()+1);for(size_t i=0;i<text.size();) {i=next(text,i);ends.push_back(i);}
     size_t lo=0,hi=ends.size()-1;
     while(lo<hi){size_t mid=(lo+hi+1)/2;if(measure(text.substr(0,ends[mid]))<=width)lo=mid;else hi=mid-1;}
     size_t cut=ends[lo];const auto space=text.rfind(' ',cut);
@@ -62,7 +62,7 @@ template<class Measure> inline Window scrollWindow(const std::string& full,float
 // frame only searches these advances and measures the visible slice.
 struct ScrollMetrics {std::vector<size_t> offsets;std::vector<float> widths;};
 template<class Measure> inline ScrollMetrics scrollMetrics(const std::string& full,Measure measure){
-    ScrollMetrics m;m.offsets.push_back(0);m.widths.push_back(0.f);
+    ScrollMetrics m;m.offsets.reserve(full.size()+1);m.widths.reserve(full.size()+1);m.offsets.push_back(0);m.widths.push_back(0.f);
     for(size_t i=0;i<full.size();){
         i=next(full,i);m.offsets.push_back(i);
         m.widths.push_back(std::max(m.widths.back(),measure(full.substr(0,i))));

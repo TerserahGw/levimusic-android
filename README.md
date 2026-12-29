@@ -16,9 +16,12 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9030 Beta (Beta30, in development)
+## 1.9.9 Stable
 
-- **Beta30 "True Side":** Settings choice popup opens on the
+- **Stable:** Special Environment, Sky Lyrics and Line, 3D Lyrics Studio, redesigned Settings, 12 interface languages, improved lyrics sources, morphing popups and animated Music Player lyric progress, optimised without reducing features, animation, visuals or quality. See [docs/1.9.9-STABLE.md](docs/1.9.9-STABLE.md).
+
+[1.9.9 changelog](release-notes/v1.9.9.md)
+- **Beta30 "True Side" (1.9.9030 Beta):** Settings choice popup opens on the
   same side as the tapped value (right value opens right), full
   error/bug audit with found bugs fixed, UI optimized light with
   no quality loss. See [docs/1.9.9-BETA30.md](docs/1.9.9-BETA30.md).
@@ -196,7 +199,7 @@ Do not install both packages at once. No Bridge APK or pairing is required. Back
 | Requirement | Supported |
 | --- | --- |
 | Platform | Android ARM64 (arm64-v8a) |
-| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.8 Stable) |
+| Native Minecraft profiles | 1.26.52, 1.26.60, 1.26.62.1, 1.26.66.1, audited 1.26.70.3, 1.26.71.1 (1.9.9 Stable) |
 | Cinematic AFK View | Exact 1.26.70.3 and 1.26.71.1 profiles; experimental |
 
 Native visual features depend on the matching Minecraft binary. Modified or unsupported builds may fall back to reduced functionality. Modern UI availability depends on the native profile and device tier. On supported builds, its default is selected adaptively; Classic remains available as a setting and as a fallback if WebView cannot open. Online playback and lyric availability depend on the source.

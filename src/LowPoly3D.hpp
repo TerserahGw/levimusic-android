@@ -613,6 +613,7 @@ struct Builder {
     std::vector<std::array<int, 3>> tris;
     const int n = int(poly.size());
     if (n < 3) return tris;
+    tris.reserve(size_t(n - 2));
     float area2 = 0;
     for (int i = 0; i < n; ++i) {
       const auto& a = poly[size_t(i)];
@@ -620,6 +621,7 @@ struct Builder {
       area2 += a[0] * b[1] - b[0] * a[1];
     }
     std::vector<int> idx;
+    idx.reserve(size_t(n));
     for (int i = 0; i < n; ++i) idx.push_back(area2 >= 0 ? i : n - 1 - i);
     auto cross2 = [&](int a, int b, int c) {
       const auto& A = poly[size_t(a)]; const auto& B = poly[size_t(b)];
@@ -780,6 +782,7 @@ struct Builder {
     // sweeping into the tail. `xoff`/`shrink` derive lid/soundboard.
     auto outline = [&](float xoff, float shrink) {
       std::vector<std::array<float, 2>> pts;
+      pts.reserve(9);
       auto add = [&](float x, float z) {
         pts.push_back({xoff + x * shrink, z * shrink});
       };
@@ -845,10 +848,11 @@ struct Builder {
     {
       Transform lid = t.translated({w * .5f, bodyY + h * .62f, 0});
       lid.roll = -lidOpen * 0.85f;
-      extrudeXZ(lid, {0, 0, 0}, outline(-w * .5f, .99f), h * .12f, body,
-                alpha);
+      const auto lidOutline = outline(-w * .5f, .99f);
+      extrudeXZ(lid, {0, 0, 0}, lidOutline, h * .12f, body, alpha);
       std::vector<Vec> rim;
-      for (const auto& pt : outline(-w * .5f, .99f))
+      rim.reserve(lidOutline.size());
+      for (const auto& pt : lidOutline)
         rim.push_back(lid.apply({pt[0], h * .08f, pt[1]}));
       if (tier >= 1) polyline(rim, size * .014f, gold, alpha * .85f, true);
       // Prop stick from soundboard to raised lid.

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9030",
+  "version": "1.9.9",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9030-Beta-arm64-v8a.levipack": "Beta30 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9-arm64-v8a.levipack": "Stable — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9030 Beta (Beta30) True Side: Settings choice popup now opens on the same side as the tapped value (touch point decides the side instead of the wide row centre, so a right-side value like Color tint Album Color opens right with correct morph corner anchor, on screen, stable title, progressive blur and selected indicator kept); full error/bug audit across popup, Settings, Player, Library, Search, Cosmetic, language, Special Environment and 3D Lyrics with found bugs fixed (see docs); UI optimized light with no animation, visual or feature quality loss. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA30.md."
+  "changelog": "1.9.9 Stable: Special Environment for 31 fixed songs with unique 3D worlds and dedicated Cinematic AFK views; Sky Lyrics and Line placements with improved 3D lyric quality; 3D Lyrics Studio with distance, size and spacing controls; redesigned Settings with capsule navigation; 12 interface languages with automatic detection; improved lyrics sources with automatic fallback; morphing popups and animated Music Player lyric progress; performance optimised without reducing features, animation, visuals or quality. See docs/1.9.9-STABLE.md."
 }

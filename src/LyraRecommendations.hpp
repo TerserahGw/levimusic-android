@@ -37,7 +37,7 @@ template<class T> std::map<std::string,int> affinity(const std::vector<T>& favor
 template<class T> std::vector<T> rank(const std::vector<T>& candidates,const std::set<std::string>& excluded,
     const std::map<std::string,int>& taste,size_t limit,const std::string& seedArtist={}){
     struct Candidate {T track;std::string artist;int affinity=0;size_t position=0;};
-    std::vector<Candidate> pool;std::vector<T> out;auto seen=excluded;
+    std::vector<Candidate> pool;pool.reserve(std::min<size_t>(150,candidates.size()));std::vector<T> out;out.reserve(limit);auto seen=excluded;
     std::set<std::pair<std::string,std::string>> recordingNames;
     for(const auto& t:candidates)if(pool.size()<150&&!t.id.empty()&&!t.id.starts_with("browse:")&&seen.insert(t.id).second){
         auto key=artistKey(t.artist);

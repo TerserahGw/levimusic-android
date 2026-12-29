@@ -32,12 +32,13 @@ template<class Track> void stamp(std::vector<Track>& tracks,const std::vector<Tr
 }
 inline std::vector<std::string> tokens(std::string_view query){
     std::istringstream input{key(std::string(query.substr(0,512)))};
-    std::vector<std::string> out;std::string term;
+    std::vector<std::string> out;out.reserve(32);std::string term;
     while(input>>term){if(out.size()>=32)return {};out.push_back(std::move(term));}
     return out;
 }
 template<class Track> void collect(const std::vector<Track>& source,std::string_view collection,const std::vector<std::string>& terms,std::set<std::string>& seen,std::vector<Track>& out,size_t limit=5000){
     if(terms.empty()||out.size()>=limit)return;
+    out.reserve(std::min(limit, out.size()+source.size()));
     const auto name=key(std::string(collection));
     for(const auto& t:source){
         if(out.size()>=limit)break;

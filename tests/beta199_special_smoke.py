@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9030 Beta (Beta30) Special Environment integration guards.
+"""1.9.9 Stable Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -69,41 +69,27 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9030 Beta (Beta30, True Side) ---
-# Beta version format: zero-padded 3-digit iteration appended to the
-# patch component (1.9.8 Beta1 = 1.9.8001, Beta17 = 1.9.8017,
-# 1.9.12 Beta1 = 1.9.12001, 1.9.9 Beta11 = 1.9.9011). Stable display
-# stays plain VERSION. versionCode stays 10909 (derived from VERSION
-# in the workflow, not from the beta display version).
+# --- Metadata 1.9.9 Stable ---
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
-check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "30", "BETA_ITERATION != 30")
-beta_version = "1.9.9" + "30".zfill(3)
-check(beta_version == "1.9.9030", "beta version derivation != 1.9.9030")
+check(read("RELEASE_CHANNEL").strip() == "stable", "RELEASE_CHANNEL != stable")
+check(read("BETA_ITERATION").strip() == "0", "BETA_ITERATION != 0")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
-check("1.9.8" + "17".zfill(3) == "1.9.8017", "format example 1.9.8017 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == beta_version, "manifest version != 1.9.9030")
-check(levimod["version"] == beta_version, "levimod version != 1.9.9030")
+check(manifest["version"] == "1.9.9", "manifest version != 1.9.9")
+check(levimod["version"] == "1.9.9", "levimod version != 1.9.9")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.9030-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.9030-Beta-arm64-v8a.levipack")
-check(any("Beta30" in v for v in labels.values()), "levimod label not Beta30")
-check("Beta30" in levimod["changelog"] and "True Side" in levimod["changelog"]
-      and "1.9.9030" in levimod["changelog"]
-      and "576000" in levimod["changelog"]
-      and "docs/1.9.9-BETA30.md" in levimod["changelog"],
-      "levimod changelog missing Beta30 True Side/budget")
-# metadata/levimc.toml is the distribution/stable sync identity: it
-# deliberately stays at VERSION 1.9.9 during beta so its v{{version}}
-# release URLs keep resolving to the stable release (see the comment
-# in that file and docs/1.9.9-BETA11.md). It is the one metadata file
-# that must NOT carry the beta display version.
-check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9 (stable sync)")
-check('version = "1.9.9030"' not in read("metadata/levimc.toml"),
-      "levimc.toml version carries beta version (breaks stable sync)")
+check("Aurelis-Lyra-1.9.9-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.9-arm64-v8a.levipack")
+check(any("Stable" in v for v in labels.values()), "levimod label not Stable")
+check("1.9.9 Stable" in levimod["changelog"]
+      and "Special Environment" in levimod["changelog"]
+      and "Incursion" not in levimod["changelog"]
+      and "Liquid Glass" not in levimod["changelog"]
+      and "docs/1.9.9-STABLE.md" in levimod["changelog"],
+      "levimod changelog missing Stable highlights")
+check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
 for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
@@ -113,7 +99,8 @@ for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
 check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
 for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30):
     check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
-check("1.9.9030 Beta" in read("README.md"), "README missing 1.9.9030 Beta")
+check("1.9.9 Stable" in read("README.md"), "README missing 1.9.9 Stable")
+check("1.9.9030 Beta" in read("README.md"), "README missing Beta30 history")
 check("1.9.9029 Beta" in read("README.md"), "README missing Beta29 history")
 check("True Side" in read("README.md"), "README missing Beta30 True Side")
 check("Clean Morph" in read("README.md"), "README missing Beta29 Clean Morph")
