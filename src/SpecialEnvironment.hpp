@@ -257,7 +257,23 @@ inline std::vector<std::string> titleCandidates(std::string_view rawTitle,
     parts.push_back(rawTitle.substr(start));
     for (size_t i = 0; i < parts.size(); ++i) {
       const std::string seg = stripDecorations(parts[i]);
-      if (seg.empty() || isDecoration(seg)) continue;
+      if (seg.empty()) continue;
+      // A segment that exactly names a catalog title/alias is the song,
+      // never decoration ("Hans Zimmer - Interstellar Main Theme":
+      // "theme" is a decoration word but the segment is the title).
+      bool catalog = false;
+      for (const auto& e : kCatalog) {
+        if (seg == normalize(e.title)) { catalog = true; break; }
+        std::string_view al = e.titleAliases;
+        while (!al.empty() && !catalog) {
+          const size_t bar = al.find('|');
+          if (seg == normalize(al.substr(0, bar))) catalog = true;
+          if (bar == std::string_view::npos) break;
+          al.remove_prefix(bar + 1);
+        }
+        if (catalog) break;
+      }
+      if (!catalog && isDecoration(seg)) continue;
       add(seg);
       // Every other segment may be the credited artist.
       for (size_t j = 0; j < parts.size(); ++j)
@@ -468,7 +484,7 @@ inline std::string serializeSettings(const Settings& s) {
 }
 inline Settings parseSettings(std::string_view text) {
   Settings s;
-  if (text.rfind("SPENV1", 0) != 0) return s;
+  if (text != "SPENV1" && text.rfind("SPENV1;", 0) != 0) return s;
   text.remove_prefix(6);
   while (!text.empty()) {
     if (text.front() == ';') text.remove_prefix(1);
@@ -694,6 +710,27 @@ struct Controller {
       return;
     }
     const bool wasForcing = forceOffOthers;
+    if (want >= 0 && want == leaving && shown >= 0) {
+      // Crossfade reversal (A -> B -> A before the fade ends): swap
+      // shown/leaving and keep both fades, instead of overwriting the
+      // leaving scene and restarting A from invisible.
+      const int oldShown = shown;
+      const float oldFade = shownFade;
+      shown = want;
+      shownFade = leavingFade;
+      leaving = oldShown;
+      leavingFade = oldFade;
+      leavingProgress = lastProgress;
+      leavingDurationSec = lastDurationSec;
+      leavingEnergy = lastEnergy;
+      leavingPhase = phase;
+      leavingPhaseScale = phaseScaleSmooth;
+      leavingPlaying = lastPlaying;
+      leavingPreview = lastPreview;
+      forceOffOthers = true;
+      toasts.push_back({ToastEvent::Type::Activated, want, preview >= 0});
+      return;
+    }
     if (shown >= 0 && shown != want) {
       leaving = shown;
       leavingFade = shownFade;

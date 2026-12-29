@@ -16,9 +16,13 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
-## 1.9.9029 Beta (Beta29, in development)
+## 1.9.9030 Beta (Beta30, in development)
 
-- **Beta29 "Clean Morph":** popup close X removed everywhere (it
+- **Beta30 "True Side":** Settings choice popup opens on the
+  same side as the tapped value (right value opens right), full
+  error/bug audit with found bugs fixed, UI optimized light with
+  no quality loss. See [docs/1.9.9-BETA30.md](docs/1.9.9-BETA30.md).
+- **Beta29 "Clean Morph" (1.9.9029 Beta):** popup close X removed everywhere (it
   floated far below or over items in Settings), popup title stable
   in one left position in every corner, full popup audit fixes,
   open/close animation improved especially close, UI optimized light

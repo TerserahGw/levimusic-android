@@ -2,9 +2,16 @@
   "type": "preload-native",
   "name": "Aurelis Lyra",
   "author": "Liliyana Rea de Aurelis",
-  "version": "1.9.9029",
+  "version": "1.9.9030",
   "entry": "liblevimusic.so",
-  "minecraft_versions": [],
+  "minecraft_versions": [
+    "1.26.52",
+    "1.26.60",
+    "1.26.62.1",
+    "1.26.66.1",
+    "1.26.70.3",
+    "1.26.71.1"
+  ],
   "icon": "icon.jpg",
   "description": "An immersive music and visual experience for Minecraft Bedrock: an integrated music player, synchronized 3D lyrics, music-reactive skies, and cinematic camera effects."
 }

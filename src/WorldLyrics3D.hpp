@@ -218,6 +218,7 @@ struct SpecialState{
  lyra_special::Settings settings;
  std::string title,artist;
  bool playing=false;
+ bool stopped=false;
  float progress=0.f;
  int matched=-1;
 };
@@ -365,13 +366,13 @@ inline void specialSetPreview(int index){
 }
 inline int specialSetSetting(int env,int field,int value){
  std::lock_guard lock(specialMutex);
- if(env<0||env>=lyra_special::kCount)return value;
+ if(env<0||env>=lyra_special::kCount||field<0||field>=lyra_special::kSettingFields)return value;
  lyra_special::setField(specialState.settings[env],field,value);
  return lyra_special::getField(specialState.settings[env],field);
 }
 inline int specialGetSetting(int env,int field){
  std::lock_guard lock(specialMutex);
- if(env<0||env>=lyra_special::kCount)return 0;
+ if(env<0||env>=lyra_special::kCount||field<0||field>=lyra_special::kSettingFields)return 0;
  return lyra_special::getField(specialState.settings[env],field);
 }
 inline lyra_special::Settings specialSettingsSnapshot(){
@@ -389,11 +390,14 @@ inline void specialOnSong(const std::string& title,const std::string& artist,
  std::lock_guard lock(specialMutex);
  auto& st=specialState;
  st.progress=totalMs>0?std::clamp(float(elapsedMs)/float(totalMs),0.f,1.f):0.f;
- if(st.title==title&&st.artist==artist&&st.playing==playing)return;
- st.title=title;st.artist=artist;st.playing=playing;
  // Ended (position at duration) counts as stopped, not held-paused.
+ // Stopped is part of the change check: pause (held) then stop/seek
+ // to start with the same metadata must still restore.
  const bool stopped=!playing&&(title.empty()||elapsedMs<=0||
      (totalMs>0&&elapsedMs>=totalMs-500));
+ if(st.title==title&&st.artist==artist&&st.playing==playing&&
+    st.stopped==stopped)return;
+ st.title=title;st.artist=artist;st.playing=playing;st.stopped=stopped;
  st.matched=stopped?-1:lyra_special::matchSpecial(title,artist);
  if(stopped)st.controller.onPlaybackStopped();
  else st.controller.onSong(st.matched,playing);

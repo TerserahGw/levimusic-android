@@ -51,37 +51,10 @@ inline std::vector<Slot> packLine(const std::vector<float>& widths,const std::ve
  for(int i=0;i<n;++i){maxH=std::max(maxH,h(i));total+=lineWidth(widths[size_t(i)])*lineDrawHeadroom;}
  const float heightCap=.30f/(motionHeadroom*maxH);
  const float singleScale=std::min({1.f,lineSafeHalfWidth*2.f/std::max(.01f,total),heightCap});
- // Scale down first; wrap to two balanced rows only when one row would
- // shrink below readability and wrapping actually buys scale back
- // (a single dominant word gains nothing from a second row). The split
- // balances measured row widths, not word counts.
- int split=n;float scale=singleScale;
- if(n>=2&&singleScale<.55f){
-  float prefix=0.f;float bestMax=1e9f;int bestSplit=n;
-  for(int k=1;k<n;++k){
-   prefix+=lineWidth(widths[size_t(k-1)])*lineDrawHeadroom;
-   const float rowA=prefix+gap*float(k-1);
-   const float rowB=total-prefix-gap*float(k); // total gap count n-1, rows use n-2
-   const float worst=std::max(rowA,rowB);
-   if(worst<bestMax-.0001f){bestMax=worst;bestSplit=k;}
-  }
-  // Two rows share one common scale; height fit keeps both rows and
-  // their headroom extents inside the safe band around lineCenterY.
-  const float twoHeightCap=.1425f/(lineDrawHeadroom*maxH);
-  const float wrapScale=std::min({1.f,lineSafeHalfWidth*2.f/std::max(.01f,bestMax),twoHeightCap});
-  if(wrapScale>singleScale*1.08f){split=bestSplit;scale=wrapScale;}
- }
- if(split>=n){
-  auto row=lineRow(widths,gap,scale,lineCenterY);
-  std::copy(row.begin(),row.end(),out.begin());
-  return out;
- }
- const float separation=std::clamp(maxH*scale*lineDrawHeadroom+.035f,.10f,.20f);
- const float centerY=lineCenterY-.01f;
- auto top=lineRow(widths,gap,scale,centerY+separation*.5f,0,size_t(split));
- auto bottom=lineRow(widths,gap,scale,centerY-separation*.5f,size_t(split),size_t(n));
- std::copy(top.begin(),top.end(),out.begin());
- std::copy(bottom.begin(),bottom.end(),out.begin()+split);
+ // One straight row always (Ana's Line rule): long lines scale down,
+ // never wrap/stack into a second row.
+ auto row=lineRow(widths,gap,singleScale,lineCenterY);
+ std::copy(row.begin(),row.end(),out.begin());
  return out;
 }
 // Romanization row: same sequential geometry, never larger than the

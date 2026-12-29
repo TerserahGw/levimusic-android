@@ -139,8 +139,8 @@ int main(){
      noOverlap(slots,widths,heights,k);
    }
    }
-   // Long line: scale down first, then balanced two-row wrap only
-   // when one row is too small. Split balances measured widths.
+   // Long line: Beta30 one straight row always (Ana's Line rule);
+   // scale down, never wrap/stack.
    {
      std::vector<float> wide(12,.30f),wideH(12,.055f);
      auto wrapped=packLine(wide,wideH,.04f);
@@ -149,21 +149,21 @@ int main(){
        for(float y:seenY)if(std::abs(sl.y-y)<.001f)known=true;
        if(!known&&rows<2)seenY[rows++]=sl.y;
        assert(sl.y>.05f);assert(sl.scale==wrapped[0].scale);}
-     assert(rows==2);
+     assert(rows==1);
      noOverlap(wrapped,wide,wideH,1.f);
-     // Uneven widths: count split (4/4) is unbalanced, width split is not.
+     // Uneven widths stay on the same single row.
      std::vector<float> uneven{.34f,.34f,.34f,.12f,.12f,.12f,.12f,.12f};
      std::vector<float> unevenH(8,.055f);
      auto balanced=packLine(uneven,unevenH,.04f);
      int split=0;while(split<8&&balanced[size_t(split)].y==balanced[0].y)++split;
-     assert(split==3); // 1.02 vs .60, not count-split 1.14 vs .48
+     assert(split==8);
      noOverlap(balanced,uneven,unevenH,1.f);
      // One dominant word: wrapping buys no scale, stay on one line.
      auto dominant=packLine({2.6f,.05f,.05f},{.06f,.05f,.05f},.04f);
      assert(dominant[0].y==dominant[1].y&&dominant[1].y==dominant[2].y);
-     // Two huge words wrap instead of shrinking to unreadable.
+     // Two huge words scale down on one row, never stack.
      auto two=packLine({.9f,.9f},{.06f,.06f},.04f);
-     assert(two[0].y>two[1].y&&two[0].x==0.f&&two[1].x==0.f);
+     assert(two[0].y==two[1].y&&two[0].x<0.f&&two[1].x>0.f);
      // Single word and one very long word stay centred, no wrap.
      auto one=packLine({.2f},{.05f},.04f);
      assert(std::abs(one[0].x)<.001f&&one[0].y>.10f);
@@ -318,8 +318,8 @@ int main(){
        assert(std::abs(cy[0]-cy[1])<1e-5f&&std::abs(cy[2]-cy[1])<1e-5f);
      }
    }
-   // Line: literal gap at 0/25/100, one straight row, wrap <= 2 rows
-   // even at maximum spacing on a long line.
+   // Line: literal gap at 0/25/100, one straight row even at
+   // maximum spacing on a long line.
    for(int spacing:{0,25,100}){
      auto v=pack(10,widths,spacingGap(spacing),true,heights);
      for(size_t i=0;i<v.size();++i){
@@ -340,7 +340,7 @@ int main(){
      for(const auto& slot:wrapped){bool known=false;
        for(float y:seenY)if(std::abs(slot.y-y)<.001f)known=true;
        if(!known&&rows<2)seenY[rows++]=slot.y;}
-     assert(rows==2);
+     assert(rows==1);
      noOverlap(wrapped,wide,wideH,1.f);
    }
    // Anti-overlap at large size + maximum spacing: gap .092, spread

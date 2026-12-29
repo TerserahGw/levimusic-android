@@ -138,6 +138,9 @@ int main() {
   assert(matchSpecial("River Flows In You [Lyrics]", "Yiruma - Topic") == 1);
   assert(matchSpecial("Canon in D Major (Remastered 2024)", "") == 2);
   assert(matchSpecial("Interstellar Main Theme (Official Video)", "Hans Zimmer") == 3);
+  // Beta30: dash form, "theme" decoration must not eat the title segment.
+  assert(matchSpecial("Hans Zimmer - Interstellar Main Theme", "") == 3);
+  assert(matchSpecial("Interstellar Main Theme - Hans Zimmer", "") == 3);
   assert(matchSpecial("He's a Pirate", "Cover Artist") == 4);     // apostrophe
   assert(matchSpecial("He’s a Pirate!", "") == 4);                // curly ’
   assert(matchSpecial("Fly Me To The Moon (feat. Count Basie)", "Frank Sinatra") == 6);
@@ -265,6 +268,22 @@ int main() {
   assert(toasts[0].index == 20);
   ctl.onSong(-1, true);                         // already restored: silent
   assert(ctl.takeToasts().empty());
+  // Beta30 crossfade reversal A->B->A keeps both fades (no pop).
+  {
+    Controller rev;
+    rev.onSong(8, true);
+    for (int i = 0; i < 20; ++i) rev.update(0.1f, 0.5f, 0.5f, true);
+    rev.onSong(20, true);
+    rev.update(0.1f, 0.5f, 0.5f, true);        // B fading in, A out
+    const float aFade = rev.leavingFade, bFade = rev.shownFade;
+    assert(rev.shown == 20 && rev.leaving == 8 && aFade > 0.f);
+    rev.onSong(8, true);                       // back to A mid-fade
+    assert(rev.shown == 8 && rev.leaving == 20);
+    assert(rev.shownFade == aFade && rev.leavingFade == bFade);
+  }
+  // Beta30: future SPENV header is rejected, not misparsed as v1.
+  assert(parseSettings("SPENV10;0:200,0,100,100,100,100,100")
+             .env[0].intensity == defaultSettings(0).intensity);
 
   // Master toggle off mid-song restores; back on re-activates the song.
   ctl.onSong(3, true);

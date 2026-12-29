@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Beta23 Morph Capsule + Beta24 Anchored Morph + Beta25 Letter Progress
 // + Beta26 True Tempo + Beta27 Progressive Flow + Beta28 Seamless
-// Choice + Beta29 Clean Morph: no popup X, stable title, audit.
+// Choice + Beta29 Clean Morph + Beta30 True Side: touch-point anchor.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -20,7 +20,7 @@ check(web.includes("if(diag)items.push(node('p','muted',diag))"),
 
 // Morph: central anchor capture, popup consumes fresh anchor, nested
 // replace is instant, close shrinks back, motion gate inside morphSheet.
-for (const t of ['lastAnchor=anchorSnap(t)', 'Date.now()-lastAnchor.t<600',
+for (const t of ['lastAnchor=anchorSnap(t,e)', 'Date.now()-lastAnchor.t<600',
                  'anchorPopover(p,anchor)', 'morphSheet(p,true)',
                  'morphSheet(sp,false)',
                  'dismiss(true)', "if(!motionEnabled()||!p.animate||!sheetMorph)return 0",
@@ -71,7 +71,7 @@ for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corne
                  "corner=(down?'t':'b')+(right?'r':'l')",
                  'below>=above||below>300', 'Math.min(340,vw-24)',
                  "cubic-bezier(.22,1,.36,1)", '24+Math.min(i,12)*20',
-                 'anchor.el.isConnected'])
+                 'place=popPlace(r,anchor.x,vw)'])
   check(web.includes(t), 'anchored popover missing ' + t);
 
 // popClip geometry (extract and run): initial clip is the trigger
@@ -250,8 +250,6 @@ check(!web.includes('position:sticky;top:8px'),
 check(!web.includes('.sheet .choice.chosen{box-shadow:inset 3px 0 0'),
   'weak Beta27 selected indicator remains');
 check(Buffer.byteLength(web, 'utf8') < 576000, 'webui over 576000 budget');
-if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-console.log('beta199_popup_morph_smoke OK Beta29 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');
 
 // Beta29 Clean Morph: no popup X anywhere, stable left title in
 // every corner, audit fixes, richer close, light optimization.
@@ -282,3 +280,40 @@ check(!web.includes('p.children,0,-1'),
   'last popup item still excluded from stagger');
 check(!web.includes('animation:none;will-change:clip-path,transform}'),
   'permanent popover will-change remains');
+
+// Beta30 True Side: a wide Settings row tapped on its right-side
+// value opens on the right (touch point decides the side, not the
+// row centre); left tap stays left; small triggers unchanged;
+// placement always on screen.
+for (const t of ['function popPlace(r,x,vw)', 'anchorSnap(t,e)',
+                 'place=popPlace(r,anchor.x,vw)',
+                 'e.clientX>=r.left&&e.clientX<=r.right?e.clientX:null'])
+  check(web.includes(t), 'Beta30 true side missing ' + t);
+check(!web.includes('right=r.left+r.width/2>vw/2'),
+  'wide-row centre side classification remains');
+const ppi = web.indexOf('function popPlace(r,x,vw){');
+check(ppi >= 0, 'popPlace not extractable');
+if (ppi >= 0) {
+  const popPlace = eval('(' + web.slice(ppi, web.indexOf('function popClip(', ppi)) + ')');
+  const row = { left: 130, right: 1050, width: 920 }; // Settings choice row
+  let pl = popPlace(row, 950, 1200); // tapped Album Color value, right
+  check(pl.right && pl.left === 710, 'right value tap not right: ' + JSON.stringify(pl));
+  pl = popPlace(row, 200, 1200); // tapped label, left
+  check(!pl.right && pl.left === 130, 'left label tap not left: ' + JSON.stringify(pl));
+  pl = popPlace({ left: 1100, right: 1146, width: 46 }, 1123, 1200); // dots
+  check(pl.right && pl.left === 806, 'right dots placement wrong: ' + JSON.stringify(pl));
+  pl = popPlace({ left: 20, right: 66, width: 46 }, 43, 1200);
+  check(!pl.right && pl.left === 20, 'left button placement wrong');
+  pl = popPlace(row, null, 1200); // keyboard/no touch: centre fallback
+  check(!pl.right && pl.left === 130, 'no-touch centre fallback wrong');
+  pl = popPlace({ left: 300, right: 700, width: 400 }, 690, 720); // narrow
+  check(pl.left >= 12 && pl.left + pl.w <= 708, 'narrow placement off screen');
+}
+if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
+for (const t of ['var anchor=(lastAnchor&&Date.now()-lastAnchor.t<600)?lastAnchor:null;lastAnchor=null;glassClear(true);dismiss(true);',
+                 "p.querySelector('.choice.chosen')",
+                 "root.addEventListener('pointerup',function(){settingsDragging=false;}",
+                 'discoveryTabScroll'])
+  check(web.includes(t), 'Beta30 audit fix missing ' + t);
+check(!web.includes('anchor.el.isConnected'), 'nested popup anchor still requires connected trigger');
+console.log('beta199_popup_morph_smoke OK Beta30 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');

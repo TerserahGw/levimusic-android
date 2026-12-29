@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9029",
+  "version": "1.9.9030",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9029-Beta-arm64-v8a.levipack": "Beta29 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9030-Beta-arm64-v8a.levipack": "Beta30 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9029 Beta (Beta29) Clean Morph: popup close X removed everywhere (the fixed morph-close floated far below or over items in Settings because it lived inside the scrolling transformed popover; close by tapping outside, the trigger again, or Escape), popup title stable in one left position in every corner instead of shifting centre/right/left with corner padding, full popup audit (Settings, Player, Library, Search, Cosmetic, profile, language, preset, sort, filter, quality, dots) fixing last-item stagger exclusion, double CSS+WAAPI choice animation, offscreen top/bottom clamping and horizontal scroll lock; open/close animation improved especially close (440ms reverse shrink with corner-directed translate/scale, reverse item stagger), UI optimized light (will-change only while morphing, smaller WebUI) with no animation, visual or feature quality loss; progressive blur to top edge and clear selected indicator kept. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA29.md."
+  "changelog": "1.9.9030 Beta (Beta30) True Side: Settings choice popup now opens on the same side as the tapped value (touch point decides the side instead of the wide row centre, so a right-side value like Color tint Album Color opens right with correct morph corner anchor, on screen, stable title, progressive blur and selected indicator kept); full error/bug audit across popup, Settings, Player, Library, Search, Cosmetic, language, Special Environment and 3D Lyrics with found bugs fixed (see docs); UI optimized light with no animation, visual or feature quality loss. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA30.md."
 }

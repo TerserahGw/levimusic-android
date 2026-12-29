@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.9029 Beta (Beta29) Special Environment integration guards.
+"""1.9.9030 Beta (Beta30) Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -43,6 +43,8 @@ Beta28: Seamless Choice (popup blur to top edge, clearer selected
 item indicator, animation quality + light optimization),
 budget stays 576000. Beta29: Clean Morph (popup X removed, stable
 title, full popup audit, close animation, light optimization),
+budget stays 576000. Beta30: True Side (Settings popup same
+side as tapped value via touch point, full bug audit),
 budget stays 576000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
@@ -67,7 +69,7 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.9029 Beta (Beta29, Clean Morph) ---
+# --- Metadata 1.9.9030 Beta (Beta30, True Side) ---
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.8 Beta1 = 1.9.8001, Beta17 = 1.9.8017,
 # 1.9.12 Beta1 = 1.9.12001, 1.9.9 Beta11 = 1.9.9011). Stable display
@@ -75,32 +77,32 @@ def check(cond, msg):
 # in the workflow, not from the beta display version).
 check(read("VERSION").strip() == "1.9.9", "VERSION != 1.9.9")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "29", "BETA_ITERATION != 29")
-beta_version = "1.9.9" + "29".zfill(3)
-check(beta_version == "1.9.9029", "beta version derivation != 1.9.9029")
+check(read("BETA_ITERATION").strip() == "30", "BETA_ITERATION != 30")
+beta_version = "1.9.9" + "30".zfill(3)
+check(beta_version == "1.9.9030", "beta version derivation != 1.9.9030")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.8" + "17".zfill(3) == "1.9.8017", "format example 1.9.8017 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == beta_version, "manifest version != 1.9.9029")
-check(levimod["version"] == beta_version, "levimod version != 1.9.9029")
+check(manifest["version"] == beta_version, "manifest version != 1.9.9030")
+check(levimod["version"] == beta_version, "levimod version != 1.9.9030")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.9029-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.9029-Beta-arm64-v8a.levipack")
-check(any("Beta29" in v for v in labels.values()), "levimod label not Beta29")
-check("Beta29" in levimod["changelog"] and "Clean Morph" in levimod["changelog"]
-      and "1.9.9029" in levimod["changelog"]
+check("Aurelis-Lyra-1.9.9030-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.9030-Beta-arm64-v8a.levipack")
+check(any("Beta30" in v for v in labels.values()), "levimod label not Beta30")
+check("Beta30" in levimod["changelog"] and "True Side" in levimod["changelog"]
+      and "1.9.9030" in levimod["changelog"]
       and "576000" in levimod["changelog"]
-      and "docs/1.9.9-BETA29.md" in levimod["changelog"],
-      "levimod changelog missing Beta29 Clean Morph/budget")
+      and "docs/1.9.9-BETA30.md" in levimod["changelog"],
+      "levimod changelog missing Beta30 True Side/budget")
 # metadata/levimc.toml is the distribution/stable sync identity: it
 # deliberately stays at VERSION 1.9.9 during beta so its v{{version}}
 # release URLs keep resolving to the stable release (see the comment
 # in that file and docs/1.9.9-BETA11.md). It is the one metadata file
 # that must NOT carry the beta display version.
 check('version = "1.9.9"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.9 (stable sync)")
-check('version = "1.9.9029"' not in read("metadata/levimc.toml"),
+check('version = "1.9.9030"' not in read("metadata/levimc.toml"),
       "levimc.toml version carries beta version (breaks stable sync)")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
@@ -109,9 +111,11 @@ for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
               "1.9.9011 Beta", "1.9.12001 Beta"):
     check(token in cmake, f"CMake beta version formula missing {token}")
 check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
-for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29):
+for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30):
     check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
-check("1.9.9029 Beta" in read("README.md"), "README missing 1.9.9029 Beta")
+check("1.9.9030 Beta" in read("README.md"), "README missing 1.9.9030 Beta")
+check("1.9.9029 Beta" in read("README.md"), "README missing Beta29 history")
+check("True Side" in read("README.md"), "README missing Beta30 True Side")
 check("Clean Morph" in read("README.md"), "README missing Beta29 Clean Morph")
 check("1.9.9028 Beta" in read("README.md"), "README missing Beta28 history")
 check("Seamless Choice" in read("README.md"), "README missing Beta28 Seamless Choice")
@@ -698,6 +702,18 @@ for token in ("justify-content:flex-start;text-align:left",
 check("morph-close" not in web, "Beta29 popup morph-close X remains")
 check("pop-tl .sheet-head{padding-left:50px}" not in web,
       "Beta29 corner title shift remains")
+# --- Beta30: True Side (touch-point popup side, bug audit) ---
+for token in ("function popPlace(r,x,vw)", "anchorSnap(t,e)",
+              "place=popPlace(r,anchor.x,vw)"):
+    check(token in web, f"Beta30 webui missing {token}")
+check("right=r.left+r.width/2>vw/2" not in web,
+      "Beta30 wide-row centre side classification remains")
+doc30 = read("docs/1.9.9-BETA30.md")
+for token in ("True Side", "1.9.9030 Beta", "576000", "10909",
+              "Settings", "touch point", "audit",
+              "Honest descopes", "Device checklist",
+              "Aurelis-Lyra-1.9.9030-Beta-arm64-v8a"):
+    check(token in doc30, f"docs/1.9.9-BETA30.md missing {token}")
 doc29 = read("docs/1.9.9-BETA29.md")
 for token in ("Clean Morph", "1.9.9029 Beta", "576000", "10909",
               "Settings", "Escape", "Honest descopes", "Device checklist",
@@ -931,5 +947,5 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK Beta29 (31 catalog, 233 internal keys, "
+print(f"beta199_special_smoke OK Beta30 (31 catalog, 233 internal keys, "
       f"webui {len(web.encode())}/576000)")
