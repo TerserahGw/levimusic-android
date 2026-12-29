@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Beta23 Morph Capsule + Beta24 Anchored Morph + Beta25 Letter Progress
-// + Beta26 True Tempo + Beta27 Progressive Flow: plain title with
-// progressive blur, spring morph, flowing lyric wave.
+// + Beta26 True Tempo + Beta27 Progressive Flow + Beta28 Seamless
+// Choice: blur to top edge, clear selected mark, animation quality.
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
@@ -70,7 +70,7 @@ check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
 for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corner)',
                  "corner=(down?'t':'b')+(right?'r':'l')",
                  'below>=above||below>300', 'Math.min(340,vw-24)',
-                 "cubic-bezier(.22,1,.36,1)", '30+Math.min(i,12)*22',
+                 "cubic-bezier(.22,1,.36,1)", '24+Math.min(i,12)*20',
                  "'morph-close'", '.sheet.morphed .morph-close circle{cx:12px;opacity:0}',
                  '.sheet.morphed .morph-close path{stroke-dashoffset:0}',
                  "p.classList.add('morphed')", 'anchor.el.isConnected',
@@ -132,12 +132,13 @@ if (li >= 0) {
 // Beta27 plain title + progressive blur: no capsule pill header,
 // three gradient-masked backdrop layers (blur grows upward), tint
 // gradient, neat top corners, first item clear at rest, all styles.
-for (const t of ['--pop-head', 'top:8px;z-index:4',
-                 '.sheet.popover .sheet-head{position:sticky;top:8px;z-index:4;min-height:40px;padding:9px 14px 8px;margin:0 0 10px;background:none;border:0;border-radius:0;box-shadow:none',
+for (const t of ['--pop-head', 'top:0;z-index:4',
+                 '.sheet.popover .sheet-head{position:sticky;top:0;z-index:4;min-height:48px;padding:17px 14px 8px;margin:0 0 10px;background:none;border:0;border-radius:0;box-shadow:none',
+                 'padding:0 8px 8px',
                  "node('span','pop-fade')", '.pop-fade{display:none}',
                  '.sheet.popover .pop-fade,.sheet.popover .sheet-head::before,.sheet.popover .sheet-head::after',
-                 'left:-8px;right:-8px;top:-8px;bottom:-10px;border-radius:22px 22px 0 0;pointer-events:none',
-                 'backdrop-filter:blur(2px)', 'backdrop-filter:blur(6px) saturate(1.08)',
+                 'left:-8px;right:-8px;top:-2px;bottom:-10px;border-radius:22px 22px 0 0;pointer-events:none',
+                 'backdrop-filter:blur(2px)', 'backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)',
                  'backdrop-filter:blur(16px) saturate(1.15)',
                  '-webkit-mask-image:linear-gradient(180deg,#000 60%,transparent 100%)',
                  'mask-image:linear-gradient(180deg,#000 32%,transparent 76%)',
@@ -161,11 +162,11 @@ check(/\.morph-close\{[^}]*z-index:5/.test(web), 'morph close not above header')
 // stagger with overshoot, reverse shrink, icon rotation morph.
 for (const t of ['function morphItems(p,open)', 'morphItems(sp,false)',
                  'morphItems(p,true)', 'items.length-1-i',
-                 "backgroundColor:'rgba(0,0,0,0)'", 'dur=open?480:380',
+                 "backgroundColor:'rgba(0,0,0,0)'", 'dur=open?500:380',
                  "cubic-bezier(.34,1.4,.64,1)",
                  'top=p.scrollTop-40,bot=p.scrollTop+p.clientHeight+60',
                  'x.offsetTop+x.offsetHeight>top&&x.offsetTop<bot',
-                 "scale(1.008)',offset:.68", "cubic-bezier(.34,1.35,.64,1)",
+                 "scale(1.01)',offset:.66", "cubic-bezier(.34,1.35,.64,1)",
                  'if(open)an.onfinish=function(){an.cancel();};',
                  '.sheet.morphed .morph-close svg{transform:rotate(90deg)}',
                  'transition:transform .36s cubic-bezier(.34,1.4,.64,1)'])
@@ -214,7 +215,7 @@ if (ki >= 0) {
 // Beta27 flowing lyric wave: wide overlapping fill (not typed),
 // gaussian glow travelling with the wavefront, soft word halo.
 for (const t of ['function paintLetters(letters,p,amp,dur,wordEl)',
-                 'Math.max(.22,Math.min(.55,260/dur))',
+                 'Math.max(.24,Math.min(.6,280/dur))',
                  'glow=Math.exp(-d*d)*edge', 'x=x*x*x*(x*(x*6-15)+10)',
                  'drop-shadow(0 0 ', 'wordEl._gq', "root.classList.contains('quality-light')",
                  'paintLetters(w.letters,at>active?1:0,1,0,w.el)'])
@@ -242,6 +243,21 @@ if (li >= 0) {
   check(lyricLetter(.3, .3, .45).glow > lyricLetter(.3, .8, .45).glow,
     'glow does not travel with sung position');
 }
+
+// Beta28 Seamless Choice: blur reaches the top edge (no sharp strip
+// above the title on scroll), clear selected indicator, paint cache.
+for (const t of ['padding:0 8px 8px', 'var(--pop-head) 24%',
+                 '.lm-root .sheet .choice.chosen{background:linear-gradient(90deg',
+                 'inset 0 0 0 1px color-mix(in srgb,var(--lm-accent) 48%,transparent),inset 4px 0 0 var(--lm-accent)',
+                 '.sheet .choice.chosen>span{color:#fff;font-weight:650}',
+                 '.sheet .choice.chosen .lm-glyph{width:22px;height:22px;padding:4px;box-sizing:border-box;border-radius:50%;background:var(--lm-accent);color:#0b1116',
+                 "b.setAttribute('aria-current','true')",
+                 'letters._k===pk2', 'duration:open?400:240'])
+  check(web.includes(t), 'Beta28 seamless choice missing ' + t);
+check(!web.includes('position:sticky;top:8px'),
+  'Beta27 sticky offset sharp strip above title remains');
+check(!web.includes('.sheet .choice.chosen{box-shadow:inset 3px 0 0'),
+  'weak Beta27 selected indicator remains');
 check(Buffer.byteLength(web, 'utf8') < 576000, 'webui over 576000 budget');
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-console.log('beta199_popup_morph_smoke OK Beta27 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');
+console.log('beta199_popup_morph_smoke OK Beta28 (webui ' + Buffer.byteLength(web, 'utf8') + '/576000)');

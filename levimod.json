@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.9027",
+  "version": "1.9.9028",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.9027-Beta-arm64-v8a.levipack": "Beta27 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.9028-Beta-arm64-v8a.levipack": "Beta28 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.9027 Beta (Beta27) Progressive Flow: popup title back to a neat plain title (Beta26 capsule pill header removed) with progressive blur — items scrolling up under the header blur increasingly the higher they go through three gradient-masked backdrop layers, title readable, first item not overlapped, corners neat in every Modern UI style and every anchored choice popup; popup open/close animation optimized and springier (visible-item stagger with gentle overshoot, reverse shrink back into the trigger, dots-to-close icon morph with rotation, no jerk); Music Player lyric progress flows like singing instead of stiff letter-by-letter typing (wide overlapping letter fill, gaussian wave glow, soft word halo, gentle grow/lift following tempo and word timing, romanization in sync, no right clip, reduced motion respected); 3D Lyrics unchanged for this feature. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA27.md."
+  "changelog": "1.9.9028 Beta (Beta28) Seamless Choice: popup progressive blur now extends to the very top edge of the popover (sticky plain title at top:0, blur layers from the top edge, solid tint stop) so no sharp item strip remains visible above the title while scrolling, title readable in every Modern UI style; selected popup item indicator much clearer and neater (accent gradient, inset ring and bar, white semibold label, accent value, check in a glowing accent circle, aria-current); popup open/close animation quality improved (longer spring clip, tighter visible-item stagger with gentle overshoot, reverse shrink into the trigger) and Music Player lyric progress wave widened and softened following tempo, optimized light (cheaper middle blur layer, letter paint cache skips unchanged frames) with no quality or feature loss; 3D Lyrics unchanged for this feature. WebUI budget stays 576000; versionCode stays 10909. See docs/1.9.9-BETA28.md."
 }
