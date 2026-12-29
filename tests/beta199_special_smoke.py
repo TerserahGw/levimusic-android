@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta1 Special Environment integration guards.
+"""1.9.10 Beta2 Special Environment integration guards.
 
 Pins metadata, the fixed 31-song catalog, the 233 internal setting keys
 (master + preview + 31x7 per-env + 9 Beta2 globals + 5 Beta3 domain
@@ -48,6 +48,9 @@ side as tapped value via touch point, full bug audit),
 budget stays 576000. 1.9.10 Beta1: Vast Worlds (30 vast
 surrounding worlds, Incursion unchanged, Special default off,
 toast/seek/search fixes), budget 576000 -> 580000.
+1.9.10 Beta2: Living Detail (per-song model-detail layer inside the
+same world budget, gameplay camera beat, Incursion unchanged),
+budget stays 580000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -71,24 +74,27 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.10 Beta1 ---
+# --- Metadata 1.9.10 Beta2 ---
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "1", "BETA_ITERATION != 1")
+check(read("BETA_ITERATION").strip() == "2", "BETA_ITERATION != 2")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10001", "manifest version != 1.9.10001")
-check(levimod["version"] == "1.9.10001", "levimod version != 1.9.10001")
+check(manifest["version"] == "1.9.10002", "manifest version != 1.9.10002")
+check(levimod["version"] == "1.9.10002", "levimod version != 1.9.10002")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack")
-check(any("Beta1" in v for v in labels.values()), "levimod label not Beta1")
-check("Vast Worlds" in levimod["changelog"]
-      and "1.9.10001 Beta" in levimod["changelog"]
-      and "docs/1.9.10-BETA1.md" in levimod["changelog"],
-      "levimod changelog missing Beta1 highlights")
+check("Aurelis-Lyra-1.9.10002-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.10002-Beta-arm64-v8a.levipack")
+check(any("Beta2" in v for v in labels.values()), "levimod label not Beta2")
+check("Living Detail" in levimod["changelog"]
+      and "1.9.10002 Beta" in levimod["changelog"]
+      and "docs/1.9.10-BETA2.md" in levimod["changelog"],
+      "levimod changelog missing Beta2 highlights")
+check("1.9.10001 Beta" in read("README.md")
+      and "Vast Worlds" in read("README.md"),
+      "README lost Beta1 Vast Worlds history")
 check('version = "1.9.10"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.10")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
@@ -933,5 +939,5 @@ if fail:
     for msg in fail:
         print(" -", msg)
     sys.exit(1)
-print(f"beta199_special_smoke OK 1.9.10 Beta1 (31 catalog, 233 internal keys, "
+print(f"beta199_special_smoke OK 1.9.10 Beta2 (31 catalog, 233 internal keys, "
       f"webui {len(web.encode())}/580000)")

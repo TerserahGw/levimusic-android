@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta1 Vast Worlds guards.
+"""1.9.10 Beta2 Living Detail guards (Beta1 Vast Worlds retained).
 
-Pins Beta1 identity (1.9.10001 Beta), Special Environment default
+Pins Beta2 identity (1.9.10002 Beta), Special Environment default
 off in native + WebUI, Incursion golden tokens, and the
 toast/seek/search audit fixes so they cannot silently regress.
 Behavioral coverage: tests/special_environment_smoke.cpp (world
@@ -28,29 +28,38 @@ def check(cond, msg):
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "1", "BETA_ITERATION != 1")
-check("1.9.10" + "1".zfill(3) == "1.9.10001", "format example broken")
+check(read("BETA_ITERATION").strip() == "2", "BETA_ITERATION != 2")
+check("1.9.10" + "2".zfill(3) == "1.9.10002", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10001", "manifest != 1.9.10001")
-check(levimod["version"] == "1.9.10001", "levimod != 1.9.10001")
+check(manifest["version"] == "1.9.10002", "manifest != 1.9.10002")
+check(levimod["version"] == "1.9.10002", "levimod != 1.9.10002")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Beta1 levipack")
-check(any("Beta1" in v for v in labels.values()), "label not Beta1")
-for token in ("Vast Worlds", "1.9.10001 Beta", "580000", "10910",
-              "docs/1.9.10-BETA1.md"):
+check("Aurelis-Lyra-1.9.10002-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Beta2 levipack")
+check(any("Beta2" in v for v in labels.values()), "label not Beta2")
+for token in ("Living Detail", "1.9.10002 Beta", "580000", "10910",
+              "docs/1.9.10-BETA2.md", "gameplay camera beat",
+              "model-detail"):
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml != target stable 1.9.10")
+doc2 = read("docs/1.9.10-BETA2.md")
+for token in ("Living Detail", "1.9.10002 Beta", "580000", "10910",
+              "578124", "Device checklist", "Incursion is unchanged",
+              "Aurelis-Lyra-1.9.10002-Beta-arm64-v8a",
+              "Gameplay camera beat", "worldDetail"):
+    check(token in doc2, f"docs/1.9.10-BETA2.md missing {token}")
 doc = read("docs/1.9.10-BETA1.md")
 for token in ("Vast Worlds", "1.9.10001 Beta", "580000", "10910",
               "Device checklist", "default", "Incursion is unchanged",
               "Aurelis-Lyra-1.9.10001-Beta-arm64-v8a"):
     check(token in doc, f"docs/1.9.10-BETA1.md missing {token}")
 readme = read("README.md")
+check("1.9.10002 Beta" in readme and "Living Detail" in readme,
+      "README missing Beta2 Living Detail")
 check("1.9.10001 Beta" in readme and "Vast Worlds" in readme,
-      "README missing Beta1 Vast Worlds")
+      "README lost Beta1 Vast Worlds history")
 check("1.9.9 Stable" in readme, "README lost 1.9.9 Stable history")
 
 native = read("src/LeviMusic.cpp")
@@ -76,4 +85,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_vast_worlds_smoke OK Beta1 (webui {len(web.encode())}/580000)")
+print(f"beta1910_vast_worlds_smoke OK Beta2 (webui {len(web.encode())}/580000)")

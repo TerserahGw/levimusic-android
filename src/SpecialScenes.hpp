@@ -1,4 +1,17 @@
 #pragma once
+// Aurelis Lyra 1.9.10 Beta2 model detail: within the SAME world
+// budget the ordinary sublayers reallocate to sky 22 / mega 35 /
+// detail 14 / ground 17 / atmosphere 12 (Low 30/32/12/14/12).
+// The new Ctx::worldDetail layer is per-MegaKind authored trim in
+// the descriptor material, animated moving parts, and a far detail
+// ring, filled with kind-shaped units to its target; the mega
+// authored core is capped inside its share so ornament + detail
+// are guaranteed, never starved. Atmosphere keeps its 12% but a
+// shaped share replaces plain motes. Ordinary scenes only (built
+// after the Incursion return); Incursion golden counts/hash and
+// the shared primitives/materialMat/Builder/bearing/palette are
+// unchanged. Detail sits on the far mega / far ring only, so the
+// lyric plane and HUD stay clean at Ultra and Low alike.
 // Aurelis Lyra 1.9.10 Beta1 "Surrounding World": the 30 ordinary
 // Special Environments are no longer a hero on a floor in front of
 // the player. There is NO inner floor, stepping-stone path, plinth,
@@ -839,7 +852,7 @@ struct SceneReport {
   // Beta22 Luxury World Transform diagnostics (ordinary scenes;
   // zero for Incursion / domain off). skyQuads above doubles as the
   // sky-transform count for ordinary scenes.
-  int worldQuads = 0;   // sky + mega + ground + atmosphere quads
+  int worldQuads = 0;   // sky+mega+detail+ground+atmosphere
   int megaQuads = 0;    // giant mega-structure quads
   int groundQuads = 0;  // ground wash / terrain-ring quads
   float worldU = 0;     // song-progress world envelope 0..1
@@ -848,6 +861,12 @@ struct SceneReport {
   // zero for Incursion / world off). heroQuads is kept as the
   // monument count for existing diagnostics consumers.
   int atmosphereQuads = 0;  // surrounding atmosphere volume quads
+  // 1.9.10 Beta2 model-detail diagnostics (ordinary scenes; zero
+  // for Incursion / world off). worldQuads = sky + mega + detail +
+  // ground + atmosphere; movingQuads is the animated subset of
+  // detailQuads (orbiting/bobbing/running parts), never additive.
+  int detailQuads = 0;      // per-kind trim + moving + far ring
+  int movingQuads = 0;      // animated subset of detailQuads
   int monumentQuads = 0;    // far elevated motif monument (= hero)
   float worldRadius = 0;    // sky-dome radius of the world event
   float monumentDistance = 0;  // monument centre from player feet
@@ -1037,6 +1056,7 @@ struct Ctx {
   bool worldCompact = false;  // cave/underwater compact world scale
   int worldQuads = 0, skyTransformQuads = 0, megaQuads = 0;
   int groundQuads = 0, atmosphereQuads = 0;
+  int detailQuads = 0, movingQuads = 0;  // Beta2 (moving subset)
   float megaAngularDeg = 0;
   float worldDist = 0, worldRadius = 0, worldF = 1;
   float monumentUnit = 1;  // title/intro unscaled unit at monument
@@ -2844,6 +2864,14 @@ struct Ctx {
            a * am);
     };
     const float groundLy = -w.cy / s;  // mega-local floor level
+    // Beta2 core cap: the authored silhouette may use at most 84%
+    // of the mega share, so the ornament fill below (and the
+    // separate detail sublayer after it) is guaranteed budget at
+    // every tier instead of being starved by a heavy core. Repeat
+    // loops are the part that truncates; the silhouette head and
+    // its material read stay.
+    const int megaBudget = b.budget;
+    b.budget = std::min(megaBudget, before + target * 84 / 100);
     switch (d.mega) {
       case MegaKind::GiantMoon: {
         sph(0, 1.5f, 0, 4.6f, C(1), .98f);
@@ -3495,6 +3523,7 @@ struct Ctx {
         break;
       }
     }
+    b.budget = megaBudget;  // core cap lifted for ornament fill
     // Mega detail ornaments along the silhouette ellipse to the
     // sublayer target: descriptor-accent lanterns / crystals /
     // star crosses / orbs, zoned by symmetry (ring/mirror/rows/
@@ -3554,6 +3583,488 @@ struct Ctx {
       }
     }
     megaQuads = int(b.quads.size()) - before;
+  }
+  // Model detail (1.9.10 Beta2): per-MegaKind authored trim in
+  // the descriptor material on the mega silhouette, animated
+  // moving parts (orbiters / runners / bobbing rows, counted in
+  // movingQuads), and a far detail ring at .90 of the mega
+  // distance in every azimuth, then kind-shaped fill units to the
+  // sublayer target. Sub-caps (moving 42%, trim 72%, far ring
+  // 90% of the detail target) guarantee every part is present at
+  // Low as well as Ultra; nothing is placed near the player, so
+  // lyrics/HUD stay clean. Ordinary scenes only: luxuryWorld-
+  // Transform runs after the Incursion return in renderScene.
+  void worldDetail(int index, const WorldFrame& w, int target) {
+    const WorldDescriptor& d = worldDescriptor(index);
+    const int before = int(b.quads.size());
+    detailQuads = 0;
+    movingQuads = 0;
+    if (target <= 0) return;
+    const float s = w.megaS / 10.f;  // authored unit, as mega
+    const float am = w.alphaMul;
+    const int detailSeg = lp::segmentsFor(tier, 6, 8, 10, 12);
+    const int mvN = lp::segmentsFor(tier, 3, 5, 7, 9);
+    const int trimN = lp::segmentsFor(tier, 4, 6, 8, 11);
+    const int farN = lp::segmentsFor(tier, 8, 12, 16, 22);
+    auto M = [&](float lx, float ly, float lz) {
+      return std::array<float, 3>{
+          w.cx + w.tx * lx * s + w.dx * lz * s, w.cy + ly * s,
+          w.cz + w.tz * lx * s + w.dz * lz * s};
+    };
+    enum class Shape { Orb, Box, Cone, Drop, Panel, Ring, Star };
+    auto shapeFor = [](MegaKind k) {
+      switch (k) {
+        case MegaKind::GiantMoon: case MegaKind::MoonPhaseArc:
+        case MegaKind::RingedPlanet: case MegaKind::MirrorBall:
+        case MegaKind::BeatingHeart: case MegaKind::GiantCoral:
+          return Shape::Orb;
+        case MegaKind::MotherSakura: case MegaKind::FlowerRows:
+        case MegaKind::PaperFlock: case MegaKind::MarigoldArch:
+          return Shape::Panel;
+        case MegaKind::CathedralAisle: case MegaKind::Proscenium:
+        case MegaKind::WireframeCity: case MegaKind::SkylineRing:
+        case MegaKind::DomedCity: case MegaKind::CasitaStack:
+        case MegaKind::Forge:
+          return Shape::Box;
+        case MegaKind::BlackHole: case MegaKind::DomeArcs:
+        case MegaKind::ConstellationDome: case MegaKind::Sunburst:
+          return Shape::Star;
+        case MegaKind::WaveWalls: case MegaKind::WaterWall:
+        case MegaKind::RainCurtain:
+          return Shape::Drop;
+        case MegaKind::HighwaySun: case MegaKind::CarouselRing:
+        case MegaKind::DuneSun:
+          return Shape::Ring;
+        case MegaKind::MirrorShards: case MegaKind::RuinedTowers:
+        case MegaKind::IceSpires:
+          return Shape::Cone;
+      }
+      return Shape::Orb;
+    };
+    auto mat = [&](float u) { return materialMat(d.accent, u); };
+    auto unitPos = [&](float x, float y, float z, float sz, Color c,
+                       float a, Shape shape, float yaw, float roll) {
+      switch (shape) {
+        case Shape::Orb:
+          b.sphere(at(x, y, z), {}, sz, 6, 3, c, alpha * a * am,
+                   true);
+          break;
+        case Shape::Box:
+          box(x, y, z, sz * 1.6f, sz * 1.6f, sz * 1.6f, c, a * am,
+              yaw, 0, roll, true);
+          break;
+        case Shape::Cone:
+          coneS(x, y, z, sz, sz * 2.8f, c, a * am, 6, roll, true);
+          break;
+        case Shape::Drop:
+          coneS(x, y, z, sz, sz * 2.8f, c, a * am, 6,
+                roll + lp::kPi, true);
+          break;
+        case Shape::Panel:
+          panel(x, y, z, sz * 2.1f, sz * 2.7f, c, a * am, yaw, true);
+          break;
+        case Shape::Ring:
+          ringFlatS(x, y, z, sz * .72f, sz, c, a * am, detailSeg);
+          break;
+        case Shape::Star:
+          starCross(x, y, z, sz * 1.5f, c, a * am);
+          break;
+      }
+    };
+    auto unit = [&](float lx, float ly, float lz, float sz, Color c,
+                    float a, Shape shape, float yaw = 0,
+                    float roll = 0) {
+      auto [x, y, z] = M(lx, ly, lz);
+      unitPos(x, y, z, sz * s, c, a, shape, d.bearing + yaw, roll);
+    };
+    const float groundLy = -w.cy / s;
+    auto glowAt = [&](float lx, float ly, float lz, float size) {
+      auto [x, y, z] = M(lx, ly, lz);
+      layeredMote(x, y, z, size * s * .55f, C(1), .55f * am);
+    };
+    // Moving-part builders (all time/beat driven; counted apart).
+    // Each unit carries a glow companion so even 1-quad panel
+    // movers read as lit moving parts, not stray quads.
+    auto orbit = [&](Shape shape, float centreY, float radX,
+                     float radY, float speed, float size, Color c) {
+      for (int i = 0; i < mvN; ++i) {
+        const float a = lp::kTau * float(i) / float(mvN) + t * speed;
+        const float lx = std::cos(a) * radX;
+        const float ly = centreY + std::sin(a) * radY +
+            bob(1.6f, .35f, float(i) * 1.7f) * (.6f + .4f * beat);
+        const float lz = -1.f + std::sin(a) * 1.6f;
+        unit(lx, ly, lz, size, i & 1 ? C(1) : c, .92f, shape, a,
+             .25f * std::sin(t * 1.3f + float(i)));
+        glowAt(lx, ly, lz, size);
+      }
+    };
+    auto runner = [&](Shape shape, float y0, float xSpan, float speed,
+                      float size, Color c) {
+      for (int i = 0; i < mvN; ++i) {
+        const float u = std::fmod(float(i) / float(mvN) + t * speed,
+                                  1.f);
+        const float lx = -xSpan + 2.f * xSpan * u;
+        const float ly = y0 + std::sin(u * lp::kPi) * 1.3f;
+        unit(lx, ly, .5f, size, i & 1 ? C(1) : c,
+             .45f + .55f * std::sin(u * lp::kPi), shape, 0,
+             .3f * std::sin(t * 2.f + float(i) * 2.f));
+        glowAt(lx, ly, .5f, size);
+      }
+    };
+    auto bobRow = [&](Shape shape, float y0, float xSpan, float size,
+                      Color c, float speed) {
+      for (int i = 0; i < mvN; ++i) {
+        const float lx = mvN > 1
+            ? -xSpan + 2.f * xSpan * float(i) / float(mvN - 1) : 0.f;
+        const float ly = y0 + bob(speed, .85f, float(i) * 1.7f) *
+            (.6f + .5f * beat + .3f * chorus);
+        unit(lx, ly, .5f, size, i & 1 ? C(1) : c, .92f, shape, 0,
+             .28f * std::sin(t * 1.4f + float(i) * 1.3f));
+        glowAt(lx, ly, .5f, size);
+      }
+    };
+    // Authored-trim builders (static, on the silhouette).
+    auto trimArc = [&](Shape shape, float centreY, float radX,
+                       float radY, float size, Color c,
+                       float arcStart, float arcSpan) {
+      for (int i = 0; i < trimN; ++i) {
+        const float a = arcStart + arcSpan * (trimN > 1
+            ? float(i) / float(trimN - 1) : .5f);
+        unit(std::cos(a) * radX, centreY + std::sin(a) * radY, .8f,
+             size, i % 3 == 0 ? mat(.85f) : c, .9f, shape, a,
+             .15f * std::sin(float(i) * 2.1f));
+      }
+    };
+    auto trimRow = [&](Shape shape, float y0, float xSpan, float size,
+                       Color c, float stepY) {
+      for (int i = 0; i < trimN; ++i) {
+        const float lx = trimN > 1
+            ? -xSpan + 2.f * xSpan * float(i) / float(trimN - 1)
+            : 0.f;
+        unit(lx, y0 + float(i % 3) * stepY, .8f, size,
+             i % 3 == 0 ? mat(.85f) : c, .9f, shape, 0,
+             .12f * std::sin(float(i) * 1.9f));
+      }
+    };
+    auto trimGrid = [&](Shape shape, float y0, float xSpan,
+                        float size, Color c) {
+      for (int i = 0; i < trimN; ++i) {
+        const int col = i % 4, row = i / 4;
+        unit(-xSpan + 2.f * xSpan * float(col) / 3.f,
+             y0 + float(row) * 1.9f, .8f, size,
+             i % 3 == 0 ? mat(.85f) : c, .9f, shape);
+      }
+    };
+    const int savedBudget = b.budget;
+    // -- Moving parts (cap 42% of detail) -------------------------
+    b.budget = std::min(savedBudget,
+                        before + std::max(4, target * 42 / 100));
+    switch (d.mega) {
+      case MegaKind::GiantMoon:  // orbiting moonlets
+        orbit(Shape::Orb, 1.5f, 7.6f, 3.4f, .35f, .42f, mat(.8f));
+        break;
+      case MegaKind::MotherSakura:  // drifting blossom orbs
+        bobRow(Shape::Panel, groundLy + 11.f, 9.f, .4f, C(0), 1.1f);
+        break;
+      case MegaKind::CathedralAisle:  // swinging bell pendants
+        bobRow(Shape::Orb, groundLy + 12.5f, 5.f, .38f, mat(.9f),
+               1.8f);
+        break;
+      case MegaKind::BlackHole:  // infall spark orbit
+        orbit(Shape::Star, 2.f, 8.6f, 2.2f, .8f, .34f, C(1));
+        break;
+      case MegaKind::WaveWalls:  // crest riders
+        bobRow(Shape::Drop, 5.5f, 10.f, .42f, C(1), 2.2f);
+        break;
+      case MegaKind::WaterWall:  // rising bubble beads
+        bobRow(Shape::Orb, 6.f, 10.f, .36f, C(1), 1.5f);
+        break;
+      case MegaKind::MoonPhaseArc:  // phase orbiters
+        orbit(Shape::Orb, 2.f, 9.2f, 4.2f, .3f, .4f, mat(.8f));
+        break;
+      case MegaKind::RingedPlanet:  // shepherd asteroids
+        orbit(Shape::Cone, 2.5f, 9.4f, 2.6f, .45f, .4f, C(3));
+        break;
+      case MegaKind::Proscenium:  // chandelier orbit
+        orbit(Shape::Star, groundLy + 12.5f, 5.2f, 1.6f, .5f, .36f,
+              mat(.9f));
+        break;
+      case MegaKind::WireframeCity:  // sketch-stroke runners
+        runner(Shape::Panel, groundLy + 8.f, 11.f, .07f, .34f, C(1));
+        break;
+      case MegaKind::HighwaySun:  // road light runners
+        runner(Shape::Ring, groundLy + 1.2f, 9.f, .12f, .36f,
+               mat(.9f));
+        break;
+      case MegaKind::MirrorBall:  // facet glint orbit
+        orbit(Shape::Star, 4.5f, 7.8f, 3.8f, .7f, .34f, C(1));
+        break;
+      case MegaKind::CarouselRing:  // canopy pendants
+        orbit(Shape::Orb, 6.5f, 9.f, 1.8f, .55f, .38f, mat(.9f));
+        break;
+      case MegaKind::MirrorShards:  // shard glint orbit
+        orbit(Shape::Cone, 5.f, 8.8f, 3.6f, .4f, .4f, C(1));
+        break;
+      case MegaKind::FlowerRows:  // petal drift row
+        bobRow(Shape::Panel, groundLy + 8.5f, 10.f, .38f, C(0),
+               1.3f);
+        break;
+      case MegaKind::ConstellationDome:  // node pulse orbit
+        orbit(Shape::Star, 5.f, 9.4f, 4.f, .32f, .36f, C(1));
+        break;
+      case MegaKind::RainCurtain:  // drip runners
+        runner(Shape::Drop, groundLy + 10.f, 10.f, .1f, .36f, C(1));
+        break;
+      case MegaKind::RuinedTowers:  // ember drift
+        bobRow(Shape::Star, 8.f, 10.f, .34f, mat(.85f), 1.6f);
+        break;
+      case MegaKind::DomeArcs:  // arc runners
+        orbit(Shape::Star, 3.f, 9.2f, 4.4f, .38f, .36f, C(0));
+        break;
+      case MegaKind::BeatingHeart:  // heartbeat pulse beads
+        orbit(Shape::Orb, 1.4f, 8.2f + .8f * beat, 3.6f, .6f, .42f,
+              C(0));
+        break;
+      case MegaKind::Forge:  // spark orbit
+        orbit(Shape::Star, groundLy + 10.f, 7.f, 2.4f, .75f, .34f,
+              C(1));
+        break;
+      case MegaKind::PaperFlock:  // paper plane orbit
+        orbit(Shape::Panel, 5.5f, 9.4f, 3.2f, .5f, .42f, C(0));
+        break;
+      case MegaKind::SkylineRing:  // beacon sweep
+        runner(Shape::Star, 9.f, 11.f, .06f, .36f, C(1));
+        break;
+      case MegaKind::DuneSun:  // sand runners
+        runner(Shape::Ring, groundLy + 1.6f, 10.f, .09f, .38f,
+               mat(.85f));
+        break;
+      case MegaKind::IceSpires:  // aurora shard sway
+        bobRow(Shape::Cone, 9.f, 10.f, .42f, C(1), 1.f);
+        break;
+      case MegaKind::GiantCoral:  // bubble / fish orbit
+        orbit(Shape::Orb, 5.f, 9.f, 3.f, .55f, .38f, C(1));
+        break;
+      case MegaKind::DomedCity:  // lantern orbit
+        orbit(Shape::Orb, groundLy + 11.f, 9.f, 2.f, .42f, .4f,
+              mat(.9f));
+        break;
+      case MegaKind::MarigoldArch:  // garland sway
+        bobRow(Shape::Orb, groundLy + 8.f, 9.f, .4f, C(0), 1.2f);
+        break;
+      case MegaKind::CasitaStack:  // door sparkle orbit
+        orbit(Shape::Star, groundLy + 8.f, 9.2f, 3.f, .48f, .36f,
+              mat(.9f));
+        break;
+      case MegaKind::Sunburst:  // ray-tip orbit
+        orbit(Shape::Star, 4.5f, 9.6f, 4.6f, .4f, .38f, mat(.92f));
+        break;
+    }
+    movingQuads = int(b.quads.size()) - before;
+    // -- Authored trim (cap 72% cumulative) -----------------------
+    b.budget = std::min(savedBudget,
+                        before + std::max(6, target * 72 / 100));
+    switch (d.mega) {
+      case MegaKind::GiantMoon:  // crater rims + tide studs
+        trimArc(Shape::Ring, 1.5f, 4.2f, 3.6f, .5f, C(0), 0,
+                lp::kTau);
+        trimRow(Shape::Orb, groundLy + 1.f, 9.f, .34f, C(2), .5f);
+        break;
+      case MegaKind::MotherSakura:  // blossom clusters
+        trimArc(Shape::Panel, groundLy + 14.f, 5.6f, 3.4f, .46f,
+                C(0), 0, lp::kPi);
+        trimRow(Shape::Orb, groundLy + 9.f, 8.f, .32f, C(1), .8f);
+        break;
+      case MegaKind::CathedralAisle:  // arch keystones
+        trimArc(Shape::Box, groundLy + 11.f, 4.8f, 2.6f, .44f,
+                mat(.85f), 0, lp::kPi);
+        trimRow(Shape::Star, groundLy + 6.f, 4.6f, .32f, C(1),
+                1.6f);
+        break;
+      case MegaKind::BlackHole:  // accretion teeth
+        trimArc(Shape::Cone, 2.f, 6.4f, 2.f, .42f, C(1), 0,
+                lp::kTau);
+        trimArc(Shape::Star, 2.f, 9.f, 2.8f, .3f, C(2), 0,
+                lp::kTau);
+        break;
+      case MegaKind::WaveWalls:  // foam crests
+        trimRow(Shape::Orb, 7.f, 10.f, .4f, C(1), 1.1f);
+        trimRow(Shape::Drop, 3.5f, 10.f, .36f, C(0), .7f);
+        break;
+      case MegaKind::WaterWall:  // cascade beads
+        trimGrid(Shape::Orb, groundLy + 4.f, 8.f, .34f, C(1));
+        trimRow(Shape::Drop, groundLy + 12.f, 9.f, .38f, C(0), .6f);
+        break;
+      case MegaKind::MoonPhaseArc:  // phase ticks
+        trimArc(Shape::Box, 2.f, 10.6f, 5.6f, .4f, mat(.8f), .15f,
+                lp::kPi - .3f);
+        trimRow(Shape::Star, groundLy + 1.f, 9.f, .3f, C(2), .5f);
+        break;
+      case MegaKind::RingedPlanet:  // ring shepherds
+        trimArc(Shape::Orb, 2.5f, 8.8f, 2.4f, .38f, C(2), 0,
+                lp::kTau);
+        trimArc(Shape::Box, 2.5f, 5.8f, 4.6f, .34f, mat(.8f), 0,
+                lp::kTau);
+        break;
+      case MegaKind::Proscenium:  // proscenium bulbs
+        trimRow(Shape::Orb, groundLy + 15.6f, 9.f, .36f, mat(.92f),
+                .4f);
+        trimGrid(Shape::Box, groundLy + 5.f, 8.6f, .36f, C(0));
+        break;
+      case MegaKind::WireframeCity:  // window grid
+        trimGrid(Shape::Panel, groundLy + 3.5f, 10.f, .38f, C(1));
+        trimRow(Shape::Star, groundLy + 11.f, 10.f, .3f, C(2), .6f);
+        break;
+      case MegaKind::HighwaySun:  // sun stripe studs + road studs
+        trimRow(Shape::Box, 3.f, 5.f, .4f, mat(.9f), 1.4f);
+        trimRow(Shape::Ring, groundLy + .8f, 6.f, .4f, C(1), .3f);
+        break;
+      case MegaKind::MirrorBall:  // facet glints
+        trimArc(Shape::Panel, 4.5f, 4.9f, 4.2f, .42f, C(1), 0,
+                lp::kTau);
+        trimArc(Shape::Star, 4.5f, 7.f, 5.4f, .3f, C(2), 0,
+                lp::kTau);
+        break;
+      case MegaKind::CarouselRing:  // canopy scallops
+        trimArc(Shape::Orb, 8.f, 9.4f, 2.2f, .42f, mat(.9f), 0,
+                lp::kPi);
+        trimRow(Shape::Box, 4.f, 9.f, .36f, C(0), 1.f);
+        break;
+      case MegaKind::MirrorShards:  // shard edge glints
+        trimRow(Shape::Cone, 6.f, 10.f, .44f, C(1), 1.8f);
+        trimArc(Shape::Star, 6.5f, 5.6f, 4.4f, .3f, C(2), 0,
+                lp::kTau);
+        break;
+      case MegaKind::FlowerRows:  // petal crowns
+        trimRow(Shape::Panel, groundLy + 7.f, 10.f, .44f, C(0),
+                1.2f);
+        trimRow(Shape::Orb, groundLy + 4.5f, 10.f, .32f, C(1), .8f);
+        break;
+      case MegaKind::ConstellationDome:  // constellation nodes
+        trimArc(Shape::Star, 5.f, 10.f, 5.f, .36f, C(1), 0,
+                lp::kTau);
+        trimGrid(Shape::Orb, 2.f, 8.f, .3f, C(0));
+        break;
+      case MegaKind::RainCurtain:  // umbrella ribs + drips
+        trimArc(Shape::Box, groundLy + 14.6f, 8.6f, 1.8f, .4f,
+                mat(.8f), 0, lp::kPi);
+        trimRow(Shape::Drop, groundLy + 9.f, 9.f, .36f, C(1), 1.4f);
+        break;
+      case MegaKind::RuinedTowers:  // tower cornices
+        trimRow(Shape::Box, groundLy + 11.f, 11.f, .44f, C(3), 1.6f);
+        trimArc(Shape::Cone, 8.5f, 5.4f, 3.8f, .38f, mat(.9f), 0,
+                lp::kPi);
+        break;
+      case MegaKind::DomeArcs:  // arc nodes
+        trimArc(Shape::Orb, 3.f, 10.2f, 5.4f, .38f, C(1), 0, lp::kPi);
+        trimArc(Shape::Star, 3.f, 7.6f, 4.f, .3f, C(0), 0, lp::kPi);
+        break;
+      case MegaKind::BeatingHeart:  // vein beads
+        trimArc(Shape::Orb, 1.8f, 5.6f, 4.4f, .4f, C(1), 0,
+                lp::kTau);
+        trimRow(Shape::Star, groundLy + 2.f, 9.f, .3f, C(0), .7f);
+        break;
+      case MegaKind::Forge:  // forge rivets + anvil trim
+        trimGrid(Shape::Box, groundLy + 3.f, 6.f, .42f, mat(.85f));
+        trimRow(Shape::Star, groundLy + 8.6f, 8.f, .32f, C(1), .8f);
+        break;
+      case MegaKind::PaperFlock:  // paper folds
+        trimRow(Shape::Panel, 7.f, 10.f, .44f, C(0), 1.5f);
+        trimArc(Shape::Star, 5.5f, 9.8f, 4.2f, .3f, C(1), 0,
+                lp::kTau);
+        break;
+      case MegaKind::SkylineRing:  // skyline beacons
+        trimRow(Shape::Star, 10.5f, 11.f, .36f, C(1), 1.8f);
+        trimGrid(Shape::Panel, groundLy + 4.f, 10.f, .36f, C(0));
+        break;
+      case MegaKind::DuneSun:  // dune crest studs
+        trimRow(Shape::Cone, groundLy + 3.f, 10.f, .42f, C(1), .9f);
+        trimArc(Shape::Ring, 3.4f, 8.6f, 6.4f, .44f, mat(.85f), 0,
+                lp::kTau);
+        break;
+      case MegaKind::IceSpires:  // ice facet shards
+        trimRow(Shape::Cone, groundLy + 10.f, 11.f, .46f, C(1),
+                1.7f);
+        trimGrid(Shape::Panel, groundLy + 5.f, 9.f, .36f, C(0));
+        break;
+      case MegaKind::GiantCoral:  // coral polyps
+        trimArc(Shape::Orb, groundLy + 11.f, 6.2f, 3.6f, .42f,
+                C(1), 0, lp::kPi);
+        trimRow(Shape::Cone, groundLy + 6.f, 10.f, .38f, C(2), 1.f);
+        break;
+      case MegaKind::DomedCity:  // dome finials
+        trimRow(Shape::Cone, groundLy + 13.f, 11.f, .42f, mat(.92f),
+                1.2f);
+        trimGrid(Shape::Panel, groundLy + 4.f, 10.f, .36f, C(1));
+        break;
+      case MegaKind::MarigoldArch:  // marigold garland
+        trimArc(Shape::Orb, groundLy + 7.6f, 11.f, 3.2f, .42f,
+                C(0), 0, lp::kPi);
+        trimRow(Shape::Panel, groundLy + 3.f, 10.f, .36f, C(1), .8f);
+        break;
+      case MegaKind::CasitaStack:  // roof tiles + door trim
+        trimRow(Shape::Box, groundLy + 12.f, 11.f, .42f, C(2), 1.4f);
+        trimGrid(Shape::Panel, groundLy + 3.5f, 10.f, .38f,
+                 mat(.9f));
+        break;
+      case MegaKind::Sunburst:  // ray tips
+        trimArc(Shape::Cone, 4.5f, 10.4f, 6.2f, .44f, mat(.92f), 0,
+                lp::kTau);
+        trimArc(Shape::Star, 4.5f, 7.4f, 5.f, .3f, C(1), 0,
+                lp::kTau);
+        break;
+    }
+    // -- Far detail ring (cap 90% cumulative) ---------------------
+    b.budget = std::min(savedBudget,
+                        before + std::max(8, target * 90 / 100));
+    {
+      const Shape shape = shapeFor(d.mega);
+      const float ringR = w.dist * .90f;
+      for (int i = 0; i < farN; ++i) {
+        const float a = lp::kTau * float(i) / float(farN) +
+                        d.bearing * .5f + d.rotation * t * .05f;
+        const float h1 = hash(uint32_t(9300 + i * 11 + index));
+        const float y = w.megaS * (.20f + .30f * h1) *
+                        (.7f + .3f * worldU);
+        unitPos(std::cos(a) * ringR, y, std::sin(a) * ringR,
+                w.megaS * .045f * (.8f + .5f * h1),
+                i % 3 == 0 ? mat(.85f) : C(i % 3), .62f, shape,
+                -a + lp::kPi / 2, .18f * std::sin(t + float(i)));
+      }
+    }
+    // -- Kind-shaped fill to target -------------------------------
+    b.budget = savedBudget;
+    {
+      const Shape shape = shapeFor(d.mega);
+      int attempts = 0;
+      for (int i = 0; int(b.quads.size()) - before < target &&
+                      attempts < target * 3 + 40;
+           ++i, ++attempts) {
+        const float h1 = hash(uint32_t(9500 + i * 7 + index));
+        const float h2 = hash(uint32_t(9501 + i * 7 + index));
+        const float h3 = hash(uint32_t(9502 + i * 7 + index));
+        const Color col = i % 3 == 0 ? mat(.55f + .35f * h3)
+                                     : C(i % 3);
+        // Every 4th unit is an alpha panel: fill progress is
+        // guaranteed even if glow is turned right down.
+        const Shape sh = i % 4 == 3 ? Shape::Panel : shape;
+        if (i % 3 == 2) {  // far-ring fill, between ring units
+          const float a = float(i) * 2.39996f + d.bearing;
+          const float ringR = w.dist * (.86f + .08f * h2);
+          unitPos(std::cos(a) * ringR,
+                  w.megaS * (.16f + .42f * h3), std::sin(a) * ringR,
+                  w.megaS * .038f * (.7f + .6f * h1), col, .66f, sh,
+                  -a + lp::kPi / 2, .2f * std::sin(t + float(i)));
+        } else {  // silhouette-ellipse fill on the mega
+          const float a = float(i) * 2.39996f + d.rotation * t;
+          unit(std::cos(a) * (6.5f + 4.5f * h2),
+               1.f + std::sin(a) * (4.5f + 3.5f * h3),
+               -2.f + 3.f * h1, .34f * (.7f + .6f * h1), col, .85f,
+               sh, a, .2f * std::sin(t * 1.2f + h1 * 8.f));
+        }
+      }
+    }
+    detailQuads = int(b.quads.size()) - before;
   }
   // Surrounding atmosphere volume (1.9.10): the air itself is part
   // of the world event -- descriptor-kind motes/streaks/flakes in
@@ -3657,6 +4168,22 @@ struct Ctx {
       } else if (flake) {
         box(x, y, z, sz * 2.4f, sz * .5f, sz * 1.8f, col,
             tw * .9f, t * 1.7f + h1 * 9.f, t + h2 * 7.f, 0, true);
+      } else if (i % 7 == 3) {
+        // Beta2 shaped atmosphere: same 12% share, but every 7th
+        // unit is a shaped form (star / orb / shard / panel at
+        // Low) instead of a plain mote, so the air reads as
+        // material, not dust. Same positions/alphas as motes.
+        if (tier == 0)
+          panel(x, y, z, sz * 2.2f, sz * 2.8f, col, tw * .8f,
+                -a + lp::kPi / 2, true);
+        else if (i % 14 == 3)
+          starCross(x, y, z, sz * 2.6f, col, tw * .85f);
+        else if (motion == Motion::Rise)
+          b.sphere(at(x, y, z), {}, sz * 1.5f, 6, 3, col,
+                   alpha * tw * .9f, true);
+        else
+          coneS(x, y, z, sz * 1.3f, sz * 3.6f, col, tw * .85f, 6,
+                .3f * std::sin(t * 1.4f + h1 * 9.f), true);
       } else if (i % 11 == 1) {
         layeredMote(x, y, z, sz * 1.6f, col, tw * .85f);
       } else {
@@ -3665,27 +4192,34 @@ struct Ctx {
     }
     atmosphereQuads = int(b.quads.size()) - before;
   }
-  // World entry (1.9.10): sublayer targets sky 28 / mega 40 /
-  // ground 20 / atmosphere 12 of the world target (Low sky rises
-  // so the dome fits), each hard-capped so no sublayer starves
-  // the others; signatureQuads mirrors worldQuads for diagnostics.
+  // World entry (1.9.10 Beta2): sublayer targets sky 22 / mega
+  // 35 / detail 14 / ground 17 / atmosphere 12 of the SAME world
+  // target (Low 30/32/12/14/12, sky rises so the dome fits),
+  // each hard-capped so no sublayer starves the others and the
+  // detail layer is guaranteed its share; signatureQuads mirrors
+  // worldQuads for diagnostics.
   void luxuryWorldTransform(int index, int worldTarget) {
     signatureKind = index;
     const WorldFrame w = worldFrame(index);
     const int before = int(b.quads.size());
     const int skyTarget = worldTarget *
-        (tier == 0 ? 34 : 28) / 100;
+        (tier == 0 ? 30 : 22) / 100;
     const int megaTarget = worldTarget *
-        (tier == 0 ? 38 : 40) / 100;
+        (tier == 0 ? 32 : 35) / 100;
+    const int detailTarget = worldTarget *
+        (tier == 0 ? 12 : 14) / 100;
     const int groundTarget = worldTarget *
-        (tier == 0 ? 16 : 20) / 100;
+        (tier == 0 ? 14 : 17) / 100;
     const int atmoTarget = std::max(
-        0, worldTarget - skyTarget - megaTarget - groundTarget);
+        0, worldTarget - skyTarget - megaTarget - detailTarget -
+               groundTarget);
     const int savedBudget = b.budget;
     b.budget = before + skyTarget;
     skyTransform(index, w, skyTarget);
     b.budget = int(b.quads.size()) + megaTarget;
     megaStructure(index, w, megaTarget);
+    b.budget = int(b.quads.size()) + detailTarget;
+    worldDetail(index, w, detailTarget);
     b.budget = int(b.quads.size()) + groundTarget;
     groundTransform(index, w, groundTarget);
     b.budget = int(b.quads.size()) + atmoTarget;
@@ -6277,7 +6811,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   c.root = c.domainRoot;
   if (domainOn) {
     // The whole surrounding world, and nothing else: sky/horizon,
-    // mega structure, ground wash, atmosphere volume. No
+    // mega structure, model detail, ground wash, atmosphere. No
     // buildDomain -- no inner floor, stepping stones, plinth,
     // gate, composition clusters or perimeter ring exist in the
     // ordinary path any more (their counters stay exactly 0).
@@ -6357,6 +6891,8 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   report.megaQuads = c.megaQuads;
   report.groundQuads = c.groundQuads;
   report.atmosphereQuads = c.atmosphereQuads;
+  report.detailQuads = c.detailQuads;
+  report.movingQuads = c.movingQuads;
   report.monumentQuads = heroQuads;
   report.worldRadius = domainOn ? c.worldRadius : 0.f;
   report.monumentDistance = monumentDist;

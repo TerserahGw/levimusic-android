@@ -2660,6 +2660,11 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFrequencyWave","Frequency wave strength (%)",14,0,100,false},
     {"lyricThirdStabilization","Third person stabilization (%)",16,0,100,false},
     {"lyricScreenFraming","Third person framing (%)",16,0,100,false},
+    // 1.9.10 Beta2 gameplay beat rows are appended at the end:
+    // preset tokens are positional, so no existing row may shift.
+    {"cineGameplayBeat","Gameplay camera beat",22,0,1,true},
+    {"cineGameplayBeatStrength","Gameplay beat strength (%)",22,0,100,false},
+    {"cineGameplayBeatReduced","Gameplay beat reduced motion",22,0,1,true},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -4174,7 +4179,7 @@ public:
                 }}
             for(const auto& row:quickSettings)if(setting==row.key){
                 if(setting.starts_with("cine")&&!lyra_camera::compatible())return false;
-                if(setting=="cineEnabled"&&value=="true"&&!lyra_camera::available())return false;
+                if((setting=="cineEnabled"||setting=="cineGameplayBeat")&&value=="true"&&!lyra_camera::available())return false;
                 if(row.toggle){if(value!="true"&&value!="false")return false;}
                 else {try{size_t n=0;int v=std::stoi(value,&n);if(n!=value.size()||v<row.low||v>row.high)return false;}catch(...){return false;}}
                 setConfig(setting,value);return true;
@@ -4850,7 +4855,8 @@ private:
           (hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3)||
           (lm_world3d::holoEnabled.load()&&lm_world3d::holoReactive.load())||
           (lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0)||
-          (lyra_camera::get("cineEnabled")&&lyra_camera::get("cineAudioAware"));
+          (lyra_camera::get("cineEnabled")&&lyra_camera::get("cineAudioAware"))||
+          (lyra_camera::get("cineGameplayBeat")&&lyra_camera::get("cineGameplayBeatStrength")>0);
     }
     void processDraw(){
         auto next=std::chrono::steady_clock::now(),pressureAt=next;
@@ -5987,7 +5993,7 @@ private:
         if(k.starts_with("cine")){
             const SettingRow* spec=nullptr;for(const auto& row:quickSettings)if(k==row.key){spec=&row;break;}if(!spec)return;
             int n=0;try{n=spec->toggle?int(v=="true"||v=="1"):std::clamp(std::stoi(std::string(v)),spec->low,spec->high);}catch(...){return;}
-            if(k=="cineEnabled"&&n&&!restoringSettings_&&!lyra_camera::available())return;
+            if((k=="cineEnabled"||k=="cineGameplayBeat")&&n&&!restoringSettings_&&!lyra_camera::available())return;
             lyra_camera::set(k,n);if(!restoringSettings_&&n&&(k=="cineManual"||k=="cineEnabled"))lyra_camera::requestManual();persistSetting(k,spec->toggle?(lyra_camera::get(k)?"true":"false"):std::to_string(lyra_camera::get(k)));return;
         }
         if(!restoringSettings_&&(k=="lyricAnimationStyle"||k=="lyricAnimationSpeed"||k=="lyricMotionStrength"||
@@ -8347,7 +8353,7 @@ private:
             collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||lm_world3d::holoEnabled.load()||lyra_camera::get("cineEnabled")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_)){
+            if(worldLyrics3D_||lm_world3d::holoEnabled.load()||lyra_camera::get("cineEnabled")||lyra_camera::get("cineGameplayBeat")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_)){
                 if(paintedLyricRevision_!=lyricPaintRevision_){paintLyricsCache_=lyrics_;paintedLyricRevision_=lyricPaintRevision_;}
                 timedSnapshot=&paintLyricsCache_;
             }else if(!paintLyricsCache_.empty()){std::vector<Lyric>().swap(paintLyricsCache_);paintedLyricRevision_=0;}
@@ -8498,7 +8504,7 @@ private:
             for(size_t i=0;i<3;++i)card.palette[i]=paletteColor(ambientPalette[i]);
             lyra_camera::updateTrackCard(std::move(card));
         }
-        if(lyra_camera::get("cineEnabled")){
+        if(lyra_camera::get("cineEnabled")||lyra_camera::get("cineGameplayBeat")){
             lyra_camera::setVisualBudget(globalVisualQuality_.load(),lm_world3d::effectivePressure());
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
             cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();cue.hudLyrics=playing&&lyricsOn_&&hudLyrics_;

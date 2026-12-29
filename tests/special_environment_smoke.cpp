@@ -1,4 +1,9 @@
-// Aurelis Lyra 1.9.10 Beta1 "Surrounding World" smoke: ordinary
+// Aurelis Lyra 1.9.10 Beta2 model-detail smoke: detail layer
+// ~14% of world (sky22/mega35/detail14/ground17/atmo12, Low
+// 30/32/12/14/12) with moving parts >0 for all 30 ordinary
+// scenes x tiers x variants, sublayers sum to worldQuads,
+// domain off zeroes detail/moving, moving fingerprint changes
+// with time, Incursion golden exact. Beta1 "Surrounding World":
 // scenes have NO inner floor/stepping/composition (exactly 0), the
 // world (sky/horizon/mega/ground/atmosphere) is >=62% of emitted
 // with chorus mega angular >=48 degrees, the motif is a far
@@ -814,6 +819,7 @@ int main() {
     g = on; g.domain = 0;
     const SceneReport off = renderDomain(8, 2, g);
     assert(off.domainQuads == 0 && off.worldQuads == 0 &&
+           off.detailQuads == 0 && off.movingQuads == 0 &&
            off.worldRadius == 0.f && off.heroQuads > 0 &&
            off.emitted > 0 && off.innerFloorQuads == 0 &&
            off.monumentDistance > 10.f);
@@ -999,18 +1005,23 @@ int main() {
                 const std::array<float, 4>&) {});
       assert(r.skyQuads > 0 && r.megaQuads > 0 && r.groundQuads > 0 &&
              r.atmosphereQuads > 0);
+      assert(r.detailQuads > 0 && r.movingQuads > 0 &&
+             r.movingQuads <= r.detailQuads);
       assert(r.worldQuads == r.skyQuads + r.megaQuads +
-                                 r.groundQuads + r.atmosphereQuads);
+                                 r.detailQuads + r.groundQuads +
+                                 r.atmosphereQuads);
       assert(float(r.worldQuads) / float(r.emitted) >= .62f);
       assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0 &&
              r.compositionQuads == 0);
       assert(r.megaAngularDeg >= 48.f);
       if (tier == 3)
         std::printf("1.9.10 scene %2d world=%d (sky=%d mega=%d "
-                    "ground=%d atmo=%d) monument=%d particle=%d "
+                    "detail=%d moving=%d ground=%d atmo=%d) "
+                    "monument=%d particle=%d "
                     "total=%d/%d ang=%.1f R=%.1f\n",
                     i, r.worldQuads, r.skyQuads, r.megaQuads,
-                    r.groundQuads, r.atmosphereQuads, r.heroQuads,
+                    r.detailQuads, r.movingQuads, r.groundQuads,
+                    r.atmosphereQuads, r.heroQuads,
                     r.particleQuads, r.emitted, r.budget,
                     r.megaAngularDeg, r.worldRadius);
     }
@@ -1438,6 +1449,8 @@ int main() {
     // footing/composition, monument far/elevated, budget kept.
     // Compact variants keep chorus angular size at chamber R.
     float minRatioUltra = 9.f, minRatioLow = 9.f, maxEdge = 0;
+    float minDetailShare = 9.f, maxDetailShare = 0;
+    int minMoving = 1 << 30;
     for (int i = 0; i < 30; ++i)
       for (int tier = 0; tier < 4; ++tier)
         for (Variant variant :
@@ -1450,15 +1463,32 @@ int main() {
           assert(r.worldQuads > 0 && r.signatureQuads == r.worldQuads);
           assert(r.signatureKind == i);
           assert(r.worldQuads ==
-                 r.skyQuads + r.megaQuads + r.groundQuads +
-                     r.atmosphereQuads);
+                 r.skyQuads + r.megaQuads + r.detailQuads +
+                     r.groundQuads + r.atmosphereQuads);
           assert(r.skyQuads > 0 && r.megaQuads > 0 &&
                  r.groundQuads > 0 && r.atmosphereQuads > 0);
-          // Sublayer shares ~28/40/20/12 (Low sky share rises).
+          // Beta2 detail guaranteed: present with moving parts
+          // at every tier/variant, moving a proper subset.
+          assert(r.detailQuads > 0 && r.movingQuads > 0 &&
+                 r.movingQuads <= r.detailQuads);
+          // Sublayer shares sky22/mega35/detail14/ground17/
+          // atmo12 (Low 30/32/12/14/12, remainder to atmo).
           const float skyShare = float(r.skyQuads) / r.worldQuads;
           const float megaShare = float(r.megaQuads) / r.worldQuads;
-          assert(skyShare >= .22f && skyShare <= .40f);
-          assert(megaShare >= .34f && megaShare <= .48f);
+          const float detailShare =
+              float(r.detailQuads) / r.worldQuads;
+          const float groundShare =
+              float(r.groundQuads) / r.worldQuads;
+          const float atmoShare =
+              float(r.atmosphereQuads) / r.worldQuads;
+          assert(skyShare >= .19f && skyShare <= .34f);
+          assert(megaShare >= .29f && megaShare <= .39f);
+          assert(detailShare >= .10f && detailShare <= .16f);
+          assert(groundShare >= .12f && groundShare <= .20f);
+          assert(atmoShare >= .09f && atmoShare <= .16f);
+          minDetailShare = std::min(minDetailShare, detailShare);
+          maxDetailShare = std::max(maxDetailShare, detailShare);
+          minMoving = std::min(minMoving, r.movingQuads);
           const float ratio = float(r.worldQuads) / float(r.emitted);
           assert(ratio >= .62f);
           if (tier == 3) minRatioUltra = std::min(minRatioUltra, ratio);
@@ -1486,6 +1516,7 @@ int main() {
                                      false, -1, false);
       assert(r.worldQuads == 0 && r.domainQuads == 0);
       assert(r.skyQuads == 0 && r.megaQuads == 0 &&
+             r.detailQuads == 0 && r.movingQuads == 0 &&
              r.groundQuads == 0 && r.atmosphereQuads == 0);
       assert(r.innerFloorQuads == 0 && r.steppingStoneQuads == 0 &&
              r.compositionQuads == 0);
@@ -1498,6 +1529,7 @@ int main() {
             i, tier, Variant::Normal, .5f, false,
             lp::sceneQuadBudget(tier) / 2);
         assert(r.emitted <= r.budget && r.worldQuads > 0);
+        assert(r.detailQuads > 0 && r.movingQuads > 0);
         assert(float(r.worldQuads) / float(r.emitted) >= .58f);
       }
     // Timeline: worldU + mega angular intro < verse < chorus,
@@ -1522,6 +1554,8 @@ int main() {
       assert(std::abs(preview.megaAngularDeg -
                       chorus.megaAngularDeg) < .01f);
       assert(outro.worldQuads > 0 && outro.worldU > .4f);
+      assert(intro.detailQuads > 0 && chorus.detailQuads > 0 &&
+             outro.detailQuads > 0 && chorus.movingQuads > 0);
     }
     // Pairwise distinctness fingerprint: alpha-weighted histogram
     // (8 azimuth x 4 elevation x 3 radius) + bbox, min L1 distance
@@ -1588,6 +1622,45 @@ int main() {
       std::printf("beta22 fingerprint tier%d minL1=%.3f\n", tier,
                   minL1);
     }
+    // Beta2 moving fingerprint: for all 30 at Low and Ultra the
+    // detail layer carries moving parts, detail count is stable
+    // across time, and the quantized geometry fingerprint changes
+    // between two times (moving parts actually move).
+    for (int tier : {0, 3}) {
+      for (int i = 0; i < 30; ++i) {
+        uint64_t hashes[2] = {0, 0};
+        int details[2] = {0, 0}, movings[2] = {0, 0};
+        for (int k = 0; k < 2; ++k) {
+          SceneParams p;
+          p.index = i; p.tier = tier;
+          p.time = k ? 5.1f : 3.7f;
+          p.beat = .8f; p.energy = .9f; p.progress = .5f;
+          p.settings = defaultSettings(i);
+          p.eye = {0, kEyeHeight, 0}; p.camera = p.eye;
+          p.hasCamera = true;
+          p.anchor = {0, 0, 0}; p.forward = {0, 0, 1};
+          uint64_t hash = 1469598103934665603ULL;
+          const SceneReport r = renderScene(
+              p, [&](const std::array<Vec, 4>& pts, Color,
+                     const std::array<float, 4>&) {
+                for (const Vec& v : pts) {
+                  hash ^= uint64_t(int64_t(std::llround(v.x * 100)));
+                  hash *= 1099511628211ULL;
+                  hash ^= uint64_t(int64_t(std::llround(v.y * 100)));
+                  hash *= 1099511628211ULL;
+                  hash ^= uint64_t(int64_t(std::llround(v.z * 100)));
+                  hash *= 1099511628211ULL;
+                }
+              });
+          hashes[k] = hash;
+          details[k] = r.detailQuads;
+          movings[k] = r.movingQuads;
+        }
+        assert(details[0] > 0 && movings[0] > 0 && movings[1] > 0);
+        assert(details[0] == details[1]);
+        assert(hashes[0] != hashes[1]);
+      }
+    }
     // Incursion golden: exact counts + FNV-1a quantized geometry
     // hash captured from the pre-Beta22 code (time 10, beat .6,
     // energy .8, duration 240). Any Incursion change breaks this.
@@ -1634,13 +1707,16 @@ int main() {
         assert(r.surroundingsQuads == g.surroundings);
         assert(r.incursionLineQuads == 0);
         assert(r.worldQuads == 0 && r.megaQuads == 0 &&
+               r.detailQuads == 0 && r.movingQuads == 0 &&
                r.groundQuads == 0);
         assert(hash == g.hash);
       }
     }
     std::printf("1.9.10 world ratio min ultra=%.3f low=%.3f "
+                "detailShare=%.3f-%.3f minMoving=%d "
                 "maxEdge=%.1f incursion golden+hash exact\n",
-                minRatioUltra, minRatioLow, maxEdge);
+                minRatioUltra, minRatioLow, minDetailShare,
+                maxDetailShare, minMoving, maxEdge);
   }
 
   std::printf("special_environment_smoke: ALL PASS "

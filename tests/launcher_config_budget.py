@@ -168,8 +168,9 @@ print("Ambient Environment: internal controls and default-on wiring verified")
 
 # Beta1 camera settings remain internal and are gated on a verified native build.
 cine=set(re.findall(r'\{"(cine[^"]+)"\s*,',source))
-assert len(cine)==73 and cine.isdisjoint(keys)  # Beta13: 71->73
+assert len(cine)==76 and cine.isdisjoint(keys)  # Beta13: 71->73; 1.9.10 Beta2 gameplay beat: 73->76
 assert 'cineBeatDelay' in cine
+assert {'cineGameplayBeat','cineGameplayBeatStrength','cineGameplayBeatReduced'}.issubset(cine)
 assert {'cineTrackTransition','cineTrackDuration','cineTrackCover','cineTrackAmbient','cineTrackStyle'}.issubset(cine)
 assert {'cineDirector','cineAdaptiveComposition','cineFx','cineFxScale','cineFxIntensity','cineInstrumentIntensity','cineBeatMotion','cineEnvironmentAware'}.issubset(cine)
 assert 'playing&&cue.vocal&&hudEnabled&&lyricsOn_&&hudLyrics_' in source
@@ -180,12 +181,12 @@ assert 'cameraProfile(im.profile)' in native and 'lyra_26711::profile' in native
 assert 'exactIdentity.load()&&value!=0' in native
 # Both AFK and Cosmetic Studio use the same verified native camera; neither
 # can arm on a non-exact identity, without a ready hook, or outside a world.
-assert 'runtime.load()&&exactIdentity.load()&&ready.load()&&(requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load()' in native
+assert 'runtime.load()&&exactIdentity.load()&&ready.load()&&(requested.load()||beatRequested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load()' in native
 assert 'if(!available())return false;' in native.split('bool studioRequest(bool on){',1)[1].split('void studioCancel()',1)[0]
 assert 'lyra_camera::cameraNeeded()' in renderer
 assert 'studioPreview' not in keys and 'studioOrbit' not in keys
 assert {"cineTypeFlyby","cineTypography","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineDynamicBars","cineInstrumentDirector","cineVisualSync"}.issubset(cine)
-print("Cinematic settings: 73 internal controls, exact profile gate")
+print("Cinematic settings: 76 internal controls, exact profile gate")
 
 assert '"CINEMATIC CAMERA"' in source and 'Cinematic Camera' in ui
 assert '"cineEnabled","Cinematic AFK View",20,' in source
@@ -197,11 +198,11 @@ assert 'configureIdentity(exact26703||exact26711)' in renderer
 # 1.9.3 cinematic controls use the internal router and centralized defaults.
 defaults = Path("src/DefaultSettings.hpp").read_text()
 profile = dict(re.findall(r'\{"(cine[^"]+)","([^"]+)"\}', defaults))
-assert set(profile) == cine and len(profile) == 73
+assert set(profile) == cine and len(profile) == 76
 assert profile["cineEnabled"] == "false" and profile["cineDelay"] == "60" and profile["cineManual"] == "false"
 assert "lm_defaults::seedCamera(savedSettings_)" in source
 cam = Path("src/LyraCinematic.cpp").read_text()
-for key in ("cineMoodStyle","cinePredictBeat","cineOrchestrate","cineSmartType"):
+for key in ("cineMoodStyle","cinePredictBeat","cineOrchestrate","cineSmartType","cineGameplayBeat","cineGameplayBeatStrength","cineGameplayBeatReduced"):
     assert key not in keys and f'{{"{key}",' in source
     assert f'{{"{key}",' in defaults
     assert f'allSettings.set("{key}"' in ui

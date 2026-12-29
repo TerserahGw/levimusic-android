@@ -8,6 +8,10 @@ namespace lm_defaults {
 // default true), so seedCamera() below seeds it "true" when absent,
 // while this reset profile keeps "false" so an explicit camera-page
 // reset still disarms the experimental camera instead of arming it.
+// 1.9.10 Beta2: cineGameplayBeat follows the same pattern -- the
+// gameplay beat defaults ON (soft, strength 25) for untouched and
+// existing installs via seedCamera(), while the reset profile keeps
+// "false" so a camera-page reset disarms it too.
 inline constexpr const char* cameraProfile[][2]={
     {"cineEnabled","false"},
     {"cineDelay","60"},
@@ -64,6 +68,9 @@ inline constexpr const char* cameraProfile[][2]={
     {"cineRhythmRoll","20"},
     {"cineBassImpact","25"},
     {"cineBeatSway","20"},
+    {"cineGameplayBeat","false"},
+    {"cineGameplayBeatStrength","25"},
+    {"cineGameplayBeatReduced","false"},
     {"cineContinuity","true"},
     {"cinePredictAim","true"},
     {"cineManual","false"},
@@ -140,9 +147,12 @@ inline void seedCamera(std::map<std::string,std::string>& settings){
     // must not seed the reset profile's cineEnabled=false first -- that
     // was the Beta8-Beta12 bug shadowing the later "true" seed.
     settings.try_emplace("cineEnabled","true");
+    settings.try_emplace("cineGameplayBeat","true");
     seedSpecialGlobals(settings);
     for(const auto& row:cameraProfile)
-        if(std::string(row[0])!="cineEnabled")settings.try_emplace(row[0],row[1]);
+        if(std::string(row[0])!="cineEnabled"&&
+           std::string(row[0])!="cineGameplayBeat")
+            settings.try_emplace(row[0],row[1]);
 }
 
 // Historical Aurora (3) and original Capsule Highlight (4) share ID 3 now.

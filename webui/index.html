@@ -688,6 +688,9 @@ allSettings.set("cineVisualSync",["cineVisualSync","Cinematic visual synchroniza
   allSettings.set("cineRhythmRoll",["cineRhythmRoll","Rhythmic roll (%)",20,100,0]);
   allSettings.set("cineBassImpact",["cineBassImpact","Bass impact (%)",25,100,0]);
   allSettings.set("cineBeatSway",["cineBeatSway","Beat sway (%)",20,100,0]);
+allSettings.set("cineGameplayBeat",["cineGameplayBeat","Gameplay camera beat",true]);
+allSettings.set("cineGameplayBeatStrength",["cineGameplayBeatStrength","Gameplay beat strength (%)",25,100,0]);
+allSettings.set("cineGameplayBeatReduced",["cineGameplayBeatReduced","Gameplay beat reduced motion",false]);
   allSettings.set("cineContinuity",["cineContinuity","Continuous shot transition",true]);
   allSettings.set("cinePredictAim",["cinePredictAim","Predictive camera tracking",true]);
   allSettings.set("cineManual",["cineManual","Manual cinematic mode",false]);
@@ -1031,7 +1034,7 @@ var categorized=[
 ['Engine & connection','Presets restore Custom settings.',['globalVisualQuality','performanceMode','performanceDiagnostics','performanceReport','uiQualityMode','engineProfile','discoveryMode','engineWarmup','smartPrefetch','asyncPreparation','embeddedMedia3','embeddedBrowser']],
 ['Keybinds','Physical keyboard shortcuts.',keybindCatalog.map(x=>x[0])],
 ["Camera Movement","Path and camera motion.",["cineStyle","cineSpeed","cineRadius","cineHeight","cineRoll","cineDynamics","cineProcedural","cineVariation","cineRollStrength"]],
-["Music Reactivity","Beat and rhythm response.",["cineAudioAware","cinePredictBeat","cineBeatMotion","cineBeatDelay","cineRhythmRoll","cineBassImpact","cineBeatSway"]],
+["Music Reactivity","Beat and rhythm response.",["cineAudioAware","cinePredictBeat","cineBeatMotion","cineBeatDelay","cineRhythmRoll","cineBassImpact","cineBeatSway","cineGameplayBeat","cineGameplayBeatStrength","cineGameplayBeatReduced"]],
 ["Smart Shot Director","40 shots; adaptive music, lyrics, sky and hologram composition.",["cineDuration","cineComposition","cineAware","cineSmartTiming","cineDirector","cineMoodStyle","cineOrchestrate","cineAdaptiveComposition","cineInstrumentDirector","cineVisualSync","cineEnvironmentAware"]],
 ["Cinematic Lyrics","3D typography and effects.",["cineLyrics","cineLyricSize","cineLyricAdaptive","cineLyricTarget","cineLyricLens","cinePlacement","cineWorldChance","cineSpatialSpread","cineSmartType","cineTypography","cineTypeFlyby","cineTypeSpatial","cineTypeMotion","cineTypeProtect","cineFx","cineFxScale","cineFxIntensity","cineInstrumentIntensity"]],
 ["Transitions & Bars","Fades, letterbox and track cards.",["cineTransitionMs","cineFade","cineBars","cineBarSize","cineFadeMs","cineDynamicBars","cineLetterLyrics","cineLetterSize","cineLetterRoman","cineLetterKaraoke","cineLetterOpacity","cineLetterDuration","cineBarBreath","cineHideHud","cineTrackTransition","cineTrackDuration","cineTrackCover","cineTrackAmbient","cineTrackStyle"]],

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10001",
+  "version": "1.9.10002",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10001-Beta-arm64-v8a.levipack": "Beta1 \u2014 ARM64-v8a"
+      "Aurelis-Lyra-1.9.10002-Beta-arm64-v8a.levipack": "Beta2 \u2014 ARM64-v8a"
     }
   },
-  "changelog": "1.9.10001 Beta (Beta1) Vast Worlds: 30 Special Environments rebuilt as vast surrounding worlds (Incursion unchanged), Special Environment now defaults off, toast/seek/search fixes, popup and animation polish, optimisation without quality loss. WebUI budget 580000; versionCode 10910. See docs/1.9.10-BETA1.md."
+  "changelog": "1.9.10002 Beta (Beta2) Living Detail: 30 Special Environments gain a per-song model-detail layer (authored trim, animated moving parts, far detail ring, shaped atmosphere) inside the same world budget, Incursion unchanged; new gameplay camera beat (rotation-only, default on soft, strength/reduced-motion settings, no letterbox or forced third person); popup/player lyric transitions retained, beat-only overlay optimisation with no quality loss. WebUI budget 580000; versionCode 10910. See docs/1.9.10-BETA2.md."
 }

@@ -18,6 +18,17 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta2 "Living Detail" (1.9.10002 Beta):** the 30 ordinary Special
+  Environments gain a per-song model-detail layer inside the same
+  world budget (authored trim in each world's material, animated
+  moving parts, a far detail ring and shaped atmosphere; Incursion
+  unchanged), plus a new gameplay camera beat: a soft rotation-only
+  sway to the music during normal gameplay in every perspective,
+  on by default at low strength with strength and reduced-motion
+  settings, no letterbox, HUD hiding or forced third person, and
+  damped while sprinting, flying, turning fast or tapping.
+  Popup/player lyric transitions retained; optimisation with no
+  quality loss. See [docs/1.9.10-BETA2.md](docs/1.9.10-BETA2.md).
 - **Beta1 "Vast Worlds" (1.9.10001 Beta):** the 30 ordinary Special
   Environments rebuilt as vast, majestic surrounding worlds in the
   Incursion class (sky, horizon, giant structure and atmosphere

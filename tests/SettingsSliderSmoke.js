@@ -51,8 +51,8 @@ for(const k of ['Nebula','Meteor','Constellation','Halo','Stream']){assert.deepS
 const cameraNames=['Cinematic AFK','Camera Movement','Music Reactivity','Smart Shot Director','Cinematic Lyrics','Transitions & Bars','Stabilization'];
 const native=fs.readFileSync('src/LeviMusic.cpp','utf8');
 const cameraRows=Array.from(native.matchAll(/\{"(cine\w+)","[^"]+",(\d+),-?\d+,-?\d+,(?:true|false)\}/g));
-assert.strictEqual(cameraRows.length,73); // Beta13: +cineLetterDuration +cineBarBreath (71->73)
-assert.strictEqual(new Set(cameraRows.map(m=>m[1])).size,73);
+assert.strictEqual(cameraRows.length,76); // Beta13: 71->73; 1.9.10 Beta2 gameplay beat: 73->76
+assert.strictEqual(new Set(cameraRows.map(m=>m[1])).size,76);
 for(const [i,name] of cameraNames.entries()){
   const line=html.split('\n').find(v=>v.startsWith('["'+name+'",'));
   assert(line,name);
@@ -62,6 +62,9 @@ for(const [i,name] of cameraNames.entries()){
 }
 assert.strictEqual(setting('cineEnabled')[2],true); // Beta8: AFK on by default
 assert.strictEqual(setting('cineDelay')[2],60);
+assert.strictEqual(setting('cineGameplayBeat')[2],true); // 1.9.10 Beta2: gameplay beat on by default, soft
+assert.deepStrictEqual(setting('cineGameplayBeatStrength').slice(2),[25,100,0]);
+assert.strictEqual(setting('cineGameplayBeatReduced')[2],false);
 assert.deepStrictEqual(setting('ambientAuroraMode').slice(2),[0,['Realistic','Classic']]);
 assert.deepStrictEqual(setting('ambientRealAuroraIntensity').slice(2),[100,200,0]);
 assert.deepStrictEqual(setting('ambientMeteorMode').slice(2),[0,['Infinite','Classic']]);

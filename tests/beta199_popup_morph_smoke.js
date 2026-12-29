@@ -403,4 +403,4 @@ for (const t of ['var anchor=(lastAnchor&&Date.now()-lastAnchor.t<600)?lastAncho
                  'discoveryTabScroll'])
   check(web.includes(t), 'Beta30 audit fix missing ' + t);
 check(!web.includes('anchor.el.isConnected'), 'nested popup anchor still requires connected trigger');
-console.log('beta199_popup_morph_smoke OK Beta30+1.9.10Beta1 (webui ' + Buffer.byteLength(web, 'utf8') + '/580000, was 576000)');
+console.log('beta199_popup_morph_smoke OK Beta30+1.9.10Beta2 (webui ' + Buffer.byteLength(web, 'utf8') + '/580000, was 576000)');
