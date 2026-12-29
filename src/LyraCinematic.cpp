@@ -183,6 +183,12 @@ std::atomic<bool> exactIdentity{false},ready{false},runtime{false},playingMusic{
 // 1.9.10 Beta2 gameplay beat: arms the verified hooks on its own,
 // without Cinematic AFK, letterbox, forced third person or HUD hiding.
 std::atomic<bool> beatRequested{false};
+// Envelope fallback beat (Beta3): when PCM spectrum is unavailable the
+// shared music signal is cleared, which starved gameplay beat entirely.
+// LeviMusic publishes the envelope pulse here so the three gameplay
+// cameras still move; Cinematic AFK never reads this.
+std::atomic<uint64_t> envelopeBeatSerial{0},envelopeBeatAt{0},envelopeBeatUpdated{0};
+std::atomic<float> envelopeBeatStrength{0.f};
 std::atomic<int> cineGameplayBeatStrength{25},cineGameplayBeatReduced{0};
 std::atomic<uint64_t> lastActivityAt{0}; // attack proxy timestamp
 std::atomic<uint64_t> lastInput{0},acknowledgedInput{0};
@@ -941,17 +947,29 @@ uintptr_t gameplayBeatInput(uintptr_t a,uintptr_t b,bool siteA,
     if(frame.fresh(now)&&frame.energy>.72f&&
        (phase==Phase::Neutral||phase==Phase::Verse||phase==Phase::Dense))
         phase=Phase::Chorus;
+    // Envelope fallback: spectrum unavailable clears the shared signal,
+    // so use the published envelope pulse instead of staying still.
+    const bool frameFresh=frame.fresh(now);
+    const uint64_t envUpdated=envelopeBeatUpdated.load();
+    const bool envFresh=!frameFresh&&envUpdated&&now>=envUpdated&&now-envUpdated<=350;
     lyra_gameplay_beat::Input in;
     in.enabled=beatRequested.load();
     in.playing=true;in.uiBlocked=false;in.terrainRestricted=false;
     in.reduced=cineGameplayBeatReduced.load()!=0;
-    in.sampleFresh=frame.fresh(now);
+    in.sampleFresh=frameFresh||envFresh;
     in.strength=cineGameplayBeatStrength.load();
-    in.bass=frame.bass;in.onset=frame.onset;in.energy=frame.energy;
-    in.futureEnergy=frame.futureEnergy;
+    if(envFresh){
+        const float level=std::clamp(envelopeBeatStrength.load(),0.f,1.f);
+        in.bass=level;in.onset=level;in.energy=level;in.futureEnergy=-1.f;
+    }else{
+        in.bass=frame.bass;in.onset=frame.onset;in.energy=frame.energy;
+        in.futureEnergy=frame.futureEnergy;
+    }
     in.speed=test.gameplaySpeed;in.yawRateDeg=test.gameplayYawRate;
-    in.phase=phase;in.now=now;in.serial=frame.serial;
-    in.beatAt=frame.beatAt;in.sampleStamp=frame.stamp;
+    in.phase=phase;in.now=now;
+    in.serial=envFresh?envelopeBeatSerial.load():frame.serial;
+    in.beatAt=envFresh?envelopeBeatAt.load():frame.beatAt;
+    in.sampleStamp=envFresh?envUpdated:frame.stamp;
     in.activityAt=lastActivityAt.load();
     const auto out=test.gameplayBeat.update(in);
     if(std::abs(out.roll)<1e-6f&&std::abs(out.pitch)<1e-6f){
@@ -1821,6 +1839,7 @@ void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(test.studio||!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
  const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true,test.frameCue,cineEnvironmentAware.load()&&cineDirector.load()&&cineStyle.load()==0?lyra_cosmos_director::readObservation(cosmosObservation.load(),now).mask:0U,test.sceneProgress};}
 void setPlayback(bool playing,bool blocked){const bool was=playingMusic.exchange(playing);uiBlocked=blocked;if(!blocked&&(studioWanted.load()||studioOwned.load()))studioCancel();if(!studioWanted.load()&&studioExit.load()&&!fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))studioCancel();if(was&&!playing){drawnLyricVisibility=0;clearCue();++transportEpoch;}if(blocked){drawnLyricVisibility=0;clearTrack();}}
+void publishEnvelopeBeat(uint64_t serial,uint64_t beatAt,float strength,uint64_t updated){envelopeBeatSerial=serial;envelopeBeatAt=beatAt;envelopeBeatStrength=std::clamp(strength,0.f,1.f);envelopeBeatUpdated=updated;}
 void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex);if(presentationLive(now)&&forceThird.load()&&!uiBlocked.load())trackDeadline=now+1500;}
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
 void finishTrackChange(){std::lock_guard lock(trackMutex);if(!trackStart.load()||trackReady.load())return;const auto now=millis();trackDeadline=now+1000;trackReady=now;++trackRevision;}

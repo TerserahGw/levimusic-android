@@ -50,7 +50,8 @@ surrounding worlds, Incursion unchanged, Special default off,
 toast/seek/search fixes), budget 576000 -> 580000.
 1.9.10 Beta2: Living Detail (per-song model-detail layer inside the
 same world budget, gameplay camera beat, Incursion unchanged),
-budget stays 580000.
+budget stays 580000. 1.9.10 Beta3: Felt Beat (camera beat felt soft,
+Audio settings, Cinematic/Incursion unchanged), budget stays 580000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -74,24 +75,24 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.10 Beta2 ---
+# --- Metadata 1.9.10 Beta3 ---
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "2", "BETA_ITERATION != 2")
+check(read("BETA_ITERATION").strip() == "3", "BETA_ITERATION != 3")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10002", "manifest version != 1.9.10002")
-check(levimod["version"] == "1.9.10002", "levimod version != 1.9.10002")
+check(manifest["version"] == "1.9.10003", "manifest version != 1.9.10003")
+check(levimod["version"] == "1.9.10003", "levimod version != 1.9.10003")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10002-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.10002-Beta-arm64-v8a.levipack")
-check(any("Beta2" in v for v in labels.values()), "levimod label not Beta2")
-check("Living Detail" in levimod["changelog"]
-      and "1.9.10002 Beta" in levimod["changelog"]
-      and "docs/1.9.10-BETA2.md" in levimod["changelog"],
-      "levimod changelog missing Beta2 highlights")
+check("Aurelis-Lyra-1.9.10003-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.10003-Beta-arm64-v8a.levipack")
+check(any("Beta3" in v for v in labels.values()), "levimod label not Beta3")
+check("Felt Beat" in levimod["changelog"]
+      and "1.9.10003 Beta" in levimod["changelog"]
+      and "docs/1.9.10-BETA3.md" in levimod["changelog"],
+      "levimod changelog missing Beta3 highlights")
 check("1.9.10001 Beta" in read("README.md")
       and "Vast Worlds" in read("README.md"),
       "README lost Beta1 Vast Worlds history")

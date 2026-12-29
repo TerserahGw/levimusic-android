@@ -2665,6 +2665,11 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"cineGameplayBeat","Gameplay camera beat",22,0,1,true},
     {"cineGameplayBeatStrength","Gameplay beat strength (%)",22,0,100,false},
     {"cineGameplayBeatReduced","Gameplay beat reduced motion",22,0,1,true},
+    // Beta3: same keys duplicated on Classic AUDIO > PLAYBACK (page 4)
+    // so the beat is findable from Audio; values sync by key.
+    {"cineGameplayBeat","Gameplay camera beat",4,0,1,true},
+    {"cineGameplayBeatStrength","Gameplay beat strength (%)",4,0,100,false},
+    {"cineGameplayBeatReduced","Gameplay beat reduced motion",4,0,1,true},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -3929,6 +3934,8 @@ public:
         out+=",\"studioStatus\":"+std::to_string(lyra_camera::studioStatus());
         for(const auto& row:quickSettings){
             if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::compatible())continue;
+            // Beta3 Audio duplicates share keys with page 22; export once.
+            if(row.page==4&&std::string_view(row.key).starts_with("cineGameplayBeat"))continue;
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
         }
@@ -10543,6 +10550,7 @@ private:
             if(spectrumNeeded()&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();
                 else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());
+                lyra_camera::publishEnvelopeBeat(lm_world3d::beatPulseSerial.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatPulseTime.load())),lm_world3d::beatStrength.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatUpdated.load())));
                 else{lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=2;lyra_music_signal::shared.clear();}
             }else if(!useBridge_.load()){lyra_music_signal::shared.clear();lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=lm_world3d::experimentalBeats.load()?2:0;}
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}

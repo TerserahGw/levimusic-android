@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta2 Living Detail token guards.
+"""1.9.10 Beta3 Felt Beat token guards (Beta2 detail retained).
 
 Pins the model-detail layer (worldDetail, detail/moving diagnostics,
 22/35/14/17/12 reallocation, shaped atmosphere) and the gameplay
@@ -42,7 +42,7 @@ for token in ("void worldDetail(int index, const WorldFrame& w, int target)",
 check("luxuryWorldTransform" in scenes, "luxuryWorldTransform missing")
 
 beat = read("src/GameplayBeat.hpp")
-for token in ("kMaxRollDeg=.15f", "kMaxPitchDeg=.05f",
+for token in ("kMaxRollDeg=.80f", "kMaxPitchDeg=.28f",
               "inline float speedDamp", "inline float yawDamp",
               "inline float activityDamp", "inline float strengthGain",
               "namespace lyra_gameplay_beat"):
@@ -61,7 +61,11 @@ for token in ('#include "GameplayBeat.hpp"',
 native = read("src/LeviMusic.cpp")
 for token in ('{"cineGameplayBeat","Gameplay camera beat",22,0,1,true}',
               '{"cineGameplayBeatStrength","Gameplay beat strength (%)",22,0,100,false}',
-              '{"cineGameplayBeatReduced","Gameplay beat reduced motion",22,0,1,true}'):
+              '{"cineGameplayBeatReduced","Gameplay beat reduced motion",22,0,1,true}',
+              '{"cineGameplayBeat","Gameplay camera beat",4,0,1,true}',
+              '{"cineGameplayBeatStrength","Gameplay beat strength (%)",4,0,100,false}',
+              '{"cineGameplayBeatReduced","Gameplay beat reduced motion",4,0,1,true}',
+              'publishEnvelopeBeat(lm_world3d::beatPulseSerial.load()'):
     check(token in native, f"LeviMusic beat row missing: {token}")
 
 defaults = read("src/DefaultSettings.hpp")
@@ -75,7 +79,9 @@ web = read("webui/index.html")
 for token in ('allSettings.set("cineGameplayBeat",["cineGameplayBeat","Gameplay camera beat",true])',
               'allSettings.set("cineGameplayBeatStrength",["cineGameplayBeatStrength","Gameplay beat strength (%)",25,100,0])',
               'allSettings.set("cineGameplayBeatReduced",["cineGameplayBeatReduced","Gameplay beat reduced motion",false])',
-              '"cineBeatSway","cineGameplayBeat","cineGameplayBeatStrength","cineGameplayBeatReduced"'):
+              '"cineBeatSway","cineGameplayBeat","cineGameplayBeatStrength","cineGameplayBeatReduced"',
+              "['Camera beat','Camera sway to the beat in first and third person. Cinematic AFK is unchanged.',['cineGameplayBeat','cineGameplayBeatStrength','cineGameplayBeatReduced']]",
+              "['Audio',['Playback','Equalizer','Audio effects','Camera beat','Resonance Engine']]"):
     check(token in web, f"WebUI beat token missing: {token}")
 check(len(web.encode("utf-8")) < 580000, "webui over 580000 budget")
 
@@ -84,4 +90,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_detail_camera_smoke OK Beta2 (webui {len(web.encode())}/580000)")
+print(f"beta1910_detail_camera_smoke OK Beta3 (webui {len(web.encode())}/580000)")

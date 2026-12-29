@@ -493,4 +493,4 @@ assert(ctx.spBannerText().includes('Plays automatically'),
 assert(html.includes("if(envValue('specialEnvEnabled')!==true&&!prev){pv.disabled=true;"),
   'preview button disabled when off/missing');
 
-console.log('beta199 Beta9+1.9.10Beta2 special environment UI smoke passed (233 keys)');
+console.log('beta199 Beta9+1.9.10Beta3 special environment UI smoke passed (233 keys)');

@@ -11,14 +11,17 @@
 // only while the AFK director is idle (stage 0), so the existing
 // cinematic beat motion is neither doubled nor altered.
 //
-// Hard caps are in degrees at the output: roll <= 0.15, pitch <= 0.05,
-// at strength 100 in a chorus with a full bass/onset impulse. The
-// default strength 25 uses a square-root gain (0.5), so the default
-// peak is about 0.075 degrees of roll -- felt as a soft sway, not a
-// shake. Reduced motion scales by 0.35 and removes pitch entirely.
+// Hard caps are in degrees at the output: roll <= 0.80, pitch <= 0.28,
+// at strength 100 in a chorus with a full bass/onset impulse. Beta2
+// capped roll at 0.15 degrees and Ana could not feel it on device:
+// phase, drive and damping multiplied the default peak down to a
+// few hundredths of a degree. The default strength 25 uses a
+// square-root gain (0.5), so the default chorus peak is now about
+// 0.3 degrees of roll -- clearly felt as a soft sway, not a shake.
+// Reduced motion scales by 0.35 and removes pitch entirely.
 namespace lyra_gameplay_beat {
-inline constexpr float kMaxRollDeg=.15f;
-inline constexpr float kMaxPitchDeg=.05f;
+inline constexpr float kMaxRollDeg=.80f;
+inline constexpr float kMaxPitchDeg=.28f;
 inline constexpr float kDegToRad=.01745329252f;
 inline float unit(float v){return std::isfinite(v)?std::clamp(v,0.f,1.f):0.f;}
 inline float smooth01(float t){t=std::clamp(t,0.f,1.f);return t*t*(3.f-2.f*t);}
@@ -49,14 +52,16 @@ inline float yawDamp(float degreesPerSecond){
 // Attack proxy: there is no verified attack signal, so a recent
 // explicit touch/key/mouse activity timestamp damps the beat down
 // (attacking, placing, using items all start with such an input)
-// and it recovers smoothly over ~700 ms. activityAt==0 means no
+// and it recovers smoothly over ~500 ms; Beta3 softened the floor
+// to 0.35 so frequent taps no longer erase the sway entirely.
+// activityAt==0 means no
 // activity observed yet and does not damp.
 inline float activityDamp(uint64_t now,uint64_t activityAt){
  if(!activityAt)return 1.f;
- if(now<activityAt)return .15f;
+ if(now<activityAt)return .35f;
  const uint64_t age=now-activityAt;
- if(age>=700)return 1.f;
- return .15f+.85f*smooth01(float(age)/700.f);
+ if(age>=500)return 1.f;
+ return .35f+.65f*smooth01(float(age)/500.f);
 }
 inline float strengthGain(int strength,bool reduced){
  const float s=float(std::clamp(strength,0,100))*.01f;
@@ -68,14 +73,14 @@ inline float strengthGain(int strength,bool reduced){
 enum class Phase {Neutral,Intro,Verse,Dense,Build,Chorus,Bridge,Outro};
 inline float phaseGain(Phase phase){
  switch(phase){
-  case Phase::Intro:return .45f;
-  case Phase::Verse:return .65f;
+  case Phase::Intro:return .55f;
+  case Phase::Verse:return .80f;
   case Phase::Dense:return .80f;
   case Phase::Build:return .85f;
   case Phase::Chorus:return 1.f;
-  case Phase::Bridge:return .40f;
-  case Phase::Outro:return .30f;
-  default:return .55f;
+  case Phase::Bridge:return .55f;
+  case Phase::Outro:return .45f;
+  default:return .70f;
  }
 }
 struct PoseSample {
@@ -129,7 +134,7 @@ struct Output {
 };
 struct State {
  float pulse=0,roll=0,pitch=0;
- float phaseLevel=.55f;
+ float phaseLevel=.70f;
  float sign=1.f;
  uint64_t serial=0,last=0;
  bool initialized=false;
@@ -149,8 +154,12 @@ struct State {
   const float phaseTarget=phaseGain(in.phase);
   phaseLevel+=(phaseTarget-phaseLevel)*
       (dt>0.f?1.f-std::exp(-dt/.8f):0.f);
+  // Terrain restriction (room/cave/covered) only softens the
+  // rotation-only gameplay sway to half in Beta3; it no longer
+  // blocks it entirely indoors. Cinematic AFK keeps its own
+  // terrain restriction unchanged.
   const bool gate=in.enabled&&in.playing&&!in.uiBlocked&&
-      !in.terrainRestricted&&in.strength>0&&in.sampleFresh;
+      in.strength>0&&in.sampleFresh;
   if(gate){
    if(!initialized||in.serial<serial){
     // First sample after arming (or a restarted signal): adopt the
@@ -161,7 +170,7 @@ struct State {
     const uint64_t age=in.beatAt&&in.now>=in.beatAt?
         in.now-in.beatAt:
         (in.sampleStamp&&in.now>=in.sampleStamp?in.now-in.sampleStamp:0);
-    if(age<=250){
+    if(age<=350){
      float impulse=std::clamp(
          (.62f*unit(in.bass)+.38f*unit(in.onset))/.85f,0.f,1.f)*
          (.45f+.55f*unit(in.energy));
@@ -172,7 +181,7 @@ struct State {
                                    -1.f,1.f);
      if(impulse>=.08f){
       pulse=std::max(pulse,impulse*
-          std::exp(-float(age)*.001f/.28f));
+          std::exp(-float(age)*.001f/.35f));
       sign=-sign;++beats;
      }
     }
@@ -180,9 +189,10 @@ struct State {
   }else{
    initialized=false;
   }
-  pulse*=dt>0.f?std::exp(-dt/.28f):1.f;
+  pulse*=dt>0.f?std::exp(-dt/.35f):1.f;
   const float damp=speedDamp(in.speed)*yawDamp(in.yawRateDeg)*
-      activityDamp(in.now,in.activityAt);
+      activityDamp(in.now,in.activityAt)*
+      (in.terrainRestricted?.5f:1.f);
   const float gain=gate?strengthGain(in.strength,in.reduced)*
       phaseLevel*damp:0.f;
   // A small sustained bass term keeps the sway alive between

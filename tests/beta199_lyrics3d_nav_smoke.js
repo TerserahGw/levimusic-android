@@ -135,8 +135,8 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta17');
 // --- Beta19: Motion Line metadata/docs guards (feature token guards
 // for the capsule highlight slide / one-line Line placement are added
 // once the webui work lands; budget guard stays 580000 at the top) ---
-assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '2',
-  'BETA_ITERATION must be 2 for 1.9.10 Beta2');
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '3',
+  'BETA_ITERATION must be 3 for 1.9.10 Beta3');
 {
   const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
   for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',

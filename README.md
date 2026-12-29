@@ -18,6 +18,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta3 "Felt Beat" (1.9.10003 Beta):** gameplay camera beat fixed
+  so it is clearly felt soft in first person and both third-person
+  perspectives (Beta2 caps were imperceptible on device and the
+  envelope-audio fallback starved the beat), settings now also in
+  Settings > Audio > Camera beat (toggle, strength, reduced motion,
+  synced Modern/Classic); Cinematic AFK and Incursion unchanged;
+  optimisation with no quality loss. See
+  [docs/1.9.10-BETA3.md](docs/1.9.10-BETA3.md).
 - **Beta2 "Living Detail" (1.9.10002 Beta):** the 30 ordinary Special
   Environments gain a per-song model-detail layer inside the same
   world budget (authored trim in each world's material, animated
