@@ -192,8 +192,13 @@ struct Activity {
     std::string state;
     std::string largeImage;
     std::string largeText;
-    uint64_t startSec = 0;
-    uint64_t endSec = 0;
+    // Milliseconds since Unix epoch.  The Social SDK's
+    // ActivityTimestamps are milliseconds (the SDK converts small
+    // seconds values for its own callers, but this raw RPC frame
+    // bypasses that conversion, and gateway activities are ms).
+    // Beta8 sent seconds, which read as a 1970 activity.
+    uint64_t startMs = 0;
+    uint64_t endMs = 0;
 };
 
 struct Command {
@@ -264,11 +269,11 @@ public:
         }
         if (in.playing && in.showProgress && in.epochSec > 0) {
             const int64_t elapsed = std::max<int64_t>(0, in.elapsedMs);
-            want.startSec = static_cast<uint64_t>(
-                std::max<int64_t>(0, in.epochSec - elapsed / 1000));
+            want.startMs = static_cast<uint64_t>(
+                std::max<int64_t>(0, in.epochSec * 1000 - elapsed));
             if (in.durationMs > elapsed) {
-                want.endSec = static_cast<uint64_t>(
-                    in.epochSec + (in.durationMs - elapsed) / 1000);
+                want.endMs = static_cast<uint64_t>(
+                    in.epochSec * 1000 + (in.durationMs - elapsed));
             }
         }
 
@@ -322,9 +327,9 @@ private:
             a.largeImage != b.largeImage) return false;
         auto close = [](uint64_t x, uint64_t y) {
             if (x == 0 || y == 0) return x == y;
-            return (x > y ? x - y : y - x) <= 2;  // poll jitter, not a seek
+            return (x > y ? x - y : y - x) <= 2000;  // poll jitter, not a seek
         };
-        return close(a.startSec, b.startSec) && close(a.endSec, b.endSec);
+        return close(a.startMs, b.startMs) && close(a.endMs, b.endMs);
     }
 
     int type_ = 2;
@@ -378,16 +383,16 @@ inline std::string buildSetActivityFrame(const Activity& a, int64_t pid,
     // status_display_type 2 = Details, so the profile line shows the
     // song title (same choice Beta5 made via the SDK when available).
     out += "\",\"status_display_type\":2";
-    if (a.startSec != 0 || a.endSec != 0) {
+    if (a.startMs != 0 || a.endMs != 0) {
         out += ",\"timestamps\":{";
         bool first = true;
-        if (a.startSec != 0) {
-            out += "\"start\":" + std::to_string(a.startSec);
+        if (a.startMs != 0) {
+            out += "\"start\":" + std::to_string(a.startMs);
             first = false;
         }
-        if (a.endSec != 0) {
+        if (a.endMs != 0) {
             if (!first) out += ",";
-            out += "\"end\":" + std::to_string(a.endSec);
+            out += "\"end\":" + std::to_string(a.endMs);
         }
         out += "}";
     }
@@ -416,7 +421,36 @@ struct ParsedFrame {
     FrameKind kind = FrameKind::Other;
     std::string nonce;
     int errorCode = 0;
+    // SET_ACTIVITY reply echo: what Discord says it stored.  Beta9
+    // surfaces this in the status detail because Beta8 reached
+    // "Active (Listening)" while Ana's profile showed nothing at
+    // all; the echo proves whether Discord stored the activity,
+    // and with which type/cover/timestamps.  Sanitized, no tokens
+    // (none exist in these frames).
+    std::string echoName;
+    std::string echoDetails;
+    std::string echoAppId;
+    int echoType = -1;
+    bool echoAssets = false;
+    bool echoTimestamps = false;
+    // READY handshake: which account the service bound to.
+    std::string readyUsername;
+    int readyVersion = -1;
 };
+
+// Compact one-line echo summary for the status detail, e.g.
+// "echo: Aurelis Lyra type 2, cover stored, timestamps stored".
+inline std::string echoSummary(const ParsedFrame& parsed) {
+    if (parsed.echoName.empty() && parsed.echoType < 0) return {};
+    std::string out = "echo: ";
+    out += parsed.echoName.empty() ? "?" : parsed.echoName;
+    if (parsed.echoType >= 0)
+        out += " type " + std::to_string(parsed.echoType);
+    out += parsed.echoAssets ? ", cover stored" : ", no cover";
+    out += parsed.echoTimestamps ? ", timestamps stored"
+                                  : ", no timestamps";
+    return out;
+}
 
 // Defensive substring parse: Discord's exact key order/spacing is not
 // ours to assume, and a malformed frame must never break the bridge.
@@ -442,11 +476,26 @@ inline ParsedFrame parseFrame(const std::string& frame) {
         }
         return {};
     };
+    auto intField = [&](const char* key) -> int {
+        const std::string needle = std::string("\"") + key + "\"";
+        size_t at = frame.find(needle);
+        if (at == std::string::npos) return -1;
+        at = frame.find(':', at + needle.size());
+        if (at == std::string::npos) return -1;
+        return std::atoi(frame.c_str() + at + 1);
+    };
+    auto clean = [](std::string value) {
+        for (char& c : value)
+            if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+        return truncateUtf8(value, 48);
+    };
     out.nonce = stringField("nonce");
     const std::string cmd = stringField("cmd");
     const std::string evt = stringField("evt");
     if (evt == "READY") {
         out.kind = FrameKind::Ready;
+        out.readyUsername = clean(stringField("username"));
+        out.readyVersion = intField("v");
     } else if (evt == "ERROR") {
         out.kind = FrameKind::Error;
         const size_t at = frame.find("\"code\"");
@@ -457,6 +506,13 @@ inline ParsedFrame parseFrame(const std::string& frame) {
         }
     } else if (cmd == "SET_ACTIVITY") {
         out.kind = FrameKind::SetActivityOk;
+        out.echoName = clean(stringField("name"));
+        out.echoDetails = clean(stringField("details"));
+        out.echoAppId = clean(stringField("application_id"));
+        out.echoType = intField("type");
+        out.echoAssets = frame.find("\"assets\"") != std::string::npos;
+        out.echoTimestamps =
+            frame.find("\"timestamps\"") != std::string::npos;
     }
     return out;
 }
@@ -552,6 +608,8 @@ private:
     bool seenTick_ = false;
     bool prevEnabled_ = false;
     int64_t firstTickMs_ = 0;
+    std::string echoSummary_;   // last SET_ACTIVITY reply echo
+    std::string readyUser_;     // READY handshake account name
     bool markerChecked_ = false;
     bool crashDisabled_ = false;
     std::string crashStage_;
@@ -567,6 +625,10 @@ private:
                 ? "Active (Listening)" : "Active (Playing fallback)";
         if (planner_.coverRejected()) detail += " (cover rejected)";
         if (unconfirmed) detail += " (sent, unconfirmed)";
+        // Active means Discord accepted the frame; another activity
+        // may still be displayed first on the profile.  The echo
+        // shows what Discord stored, for screenshot diagnosis.
+        if (!echoSummary_.empty()) detail += " [" + echoSummary_ + "]";
         return detail;
     }
 
@@ -870,6 +932,7 @@ private:
         started_ = false;
         ready_ = false;
         pendingNonce_.clear();
+        echoSummary_.clear();
         planner_.resetSession();
         retryAfterMs_ = in.nowMs + kRetryMs;
         clearMarker(in);
@@ -895,6 +958,7 @@ private:
         started_ = false;
         ready_ = false;
         pendingNonce_.clear();
+        echoSummary_.clear();
         planner_.resetSession();
         clearMarker(in);
     }
@@ -979,6 +1043,11 @@ private:
                 parseFrame(callString(env, "lastFrame"));
             if (parsed.kind == FrameKind::Ready) {
                 ready_ = true;
+                readyUser_ = parsed.readyUsername;
+                __android_log_print(ANDROID_LOG_INFO, "AurelisDiscord",
+                                    "READY user=%s v=%d",
+                                    readyUser_.c_str(),
+                                    parsed.readyVersion);
             } else if (parsed.kind == FrameKind::Error &&
                        !pendingNonce_.empty() &&
                        parsed.nonce == pendingNonce_) {
@@ -992,6 +1061,15 @@ private:
                        parsed.nonce == pendingNonce_) {
                 pendingNonce_.clear();
                 planner_.accepted();
+                echoSummary_ = echoSummary(parsed);
+                __android_log_print(
+                    ANDROID_LOG_INFO, "AurelisDiscord",
+                    "SET_ACTIVITY echo name=%s type=%d details=%s "
+                    "app=%s assets=%d timestamps=%d user=%s",
+                    parsed.echoName.c_str(), parsed.echoType,
+                    parsed.echoDetails.c_str(), parsed.echoAppId.c_str(),
+                    parsed.echoAssets ? 1 : 0,
+                    parsed.echoTimestamps ? 1 : 0, readyUser_.c_str());
                 setStatus(Status::Active, activeDetail(false));
             }
         }

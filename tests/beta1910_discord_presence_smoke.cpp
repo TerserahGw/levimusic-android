@@ -59,8 +59,8 @@ int main() {
         assert(cmd->activity.state == "Artist");
         assert(cmd->activity.largeImage == "https://example.com/cover.jpg");
         assert(cmd->activity.largeText == "Song Title");
-        assert(cmd->activity.startSec == 1700000000ULL - 30);
-        assert(cmd->activity.endSec == 1700000000ULL + 150);
+        assert(cmd->activity.startMs == 1700000000000ULL - 30000);
+        assert(cmd->activity.endMs == 1700000000000ULL + 150000);
         // Dedupe: same state 1s later (poll jitter) sends nothing.
         auto in = base(); in.nowMs += 1000; in.epochSec += 1; in.elapsedMs += 1000;
         assert(!p.update(in));
@@ -73,7 +73,7 @@ int main() {
         // Seek >2s updates timestamps.
         in.elapsedMs = 90000; in.nowMs += 2000;
         cmd = p.update(in);
-        assert(cmd && cmd->activity.endSec == 1700000000ULL + 90);
+        assert(cmd && cmd->activity.endMs == 1700000000000ULL + 90000);
         // Toggle off clears exactly once.
         in.enabled = false; in.nowMs += 100;
         cmd = p.update(in);
@@ -86,7 +86,7 @@ int main() {
         auto in = base(); in.showCover = false; in.showProgress = false;
         auto cmd = p.update(in);
         assert(cmd && cmd->activity.largeImage.empty());
-        assert(cmd->activity.startSec == 0 && cmd->activity.endSec == 0);
+        assert(cmd->activity.startMs == 0 && cmd->activity.endMs == 0);
         for (const char* bad : {"http://example.com/c.jpg",
                                 "https://example.com/a b.jpg",
                                 "https://x", "javascript:alert(1)"}) {
@@ -103,7 +103,7 @@ int main() {
         auto in = base(); in.playing = false; in.nowMs += 2000;
         auto cmd = p.update(in);
         assert(cmd && cmd->activity.state.find("Paused") != std::string::npos);
-        assert(cmd->activity.startSec == 0 && cmd->activity.endSec == 0);
+        assert(cmd->activity.startMs == 0 && cmd->activity.endMs == 0);
         in.nowMs += 30000;
         assert(!p.update(in));  // still paused, deduped
         in.nowMs += 31000;      // >60s paused
@@ -223,7 +223,7 @@ int main() {
         Activity a;
         a.type = 2; a.details = "Song \"Quoted\" \\ Title";
         a.state = "Artist"; a.largeImage = "https://example.com/c.jpg";
-        a.largeText = a.details; a.startSec = 100; a.endSec = 280;
+        a.largeText = a.details; a.startMs = 1700000000000ULL; a.endMs = 1700000180000ULL;
         const std::string frame = buildSetActivityFrame(a, 4242, "aurelis-7");
         assert(frame.find("\"cmd\":\"SET_ACTIVITY\"") != std::string::npos);
         assert(frame.find("\"pid\":4242") != std::string::npos);
@@ -231,7 +231,7 @@ int main() {
         assert(frame.find("\"type\":2") != std::string::npos);
         assert(frame.find("Song \\\"Quoted\\\"") != std::string::npos);
         assert(frame.find("\"status_display_type\":2") != std::string::npos);
-        assert(frame.find("\"timestamps\":{\"start\":100,\"end\":280}")
+        assert(frame.find("\"timestamps\":{\"start\":1700000000000,\"end\":1700000180000}")
                != std::string::npos);
         assert(frame.find("\"large_image\":\"https://example.com/c.jpg\"")
                != std::string::npos);
@@ -258,6 +258,33 @@ int main() {
             "\"nonce\":\"aurelis-9\"}");
         assert(err.kind == FrameKind::Error && err.errorCode == 4000);
         assert(err.nonce == "aurelis-9");
+        // Reply echo: what Discord stored (Beta9 diagnostics).
+        const auto echo = parseFrame(
+            "{\"cmd\":\"SET_ACTIVITY\",\"data\":{\"name\":\"Aurelis Lyra\","
+            "\"type\":2,\"details\":\"Song Title\",\"state\":\"Artist\","
+            "\"application_id\":\"1587795284900188325\","
+            "\"assets\":{\"large_image\":\"mp:external/x\"},"
+            "\"timestamps\":{\"start\":1700000000000}},"
+            "\"evt\":null,\"nonce\":\"aurelis-7\"}");
+        assert(echo.kind == FrameKind::SetActivityOk);
+        assert(echo.echoName == "Aurelis Lyra" && echo.echoType == 2);
+        assert(echo.echoDetails == "Song Title");
+        assert(echo.echoAppId == "1587795284900188325");
+        assert(echo.echoAssets && echo.echoTimestamps);
+        assert(echoSummary(echo) ==
+               "echo: Aurelis Lyra type 2, cover stored, timestamps stored");
+        const auto bareEcho = parseFrame(
+            "{\"cmd\":\"SET_ACTIVITY\",\"data\":{\"name\":\"Aurelis Lyra\","
+            "\"type\":0},\"nonce\":\"aurelis-8\"}");
+        assert(!bareEcho.echoAssets && !bareEcho.echoTimestamps);
+        assert(echoSummary(bareEcho) ==
+               "echo: Aurelis Lyra type 0, no cover, no timestamps");
+        // READY handshake account capture.
+        const auto ready = parseFrame(
+            "{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"user\":"
+            "{\"id\":\"123\",\"username\":\"ana\"}},\"evt\":\"READY\"}");
+        assert(ready.kind == FrameKind::Ready);
+        assert(ready.readyUsername == "ana" && ready.readyVersion == 1);
         assert(parseFrame("not json").kind == FrameKind::Other);
         assert(parseFrame("").kind == FrameKind::Other);
     }
