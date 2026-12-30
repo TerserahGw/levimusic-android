@@ -18,6 +18,20 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta8 "Discord RPC Bridge" (1.9.10008 Beta):** Discord Rich
+  Presence no longer carries the proprietary Discord Social SDK
+  whose second native copy crashed the game when toggled on inside
+  LeviLauncher (Beta7). An Aurelis-written Java bridge now talks to
+  the Discord app's RPC service directly over Binder: no SDK
+  payload, extracted library or shim classes, package about 8.8 MB
+  smaller, and public/CI builds identical to local builds.
+  Settings stay in Settings > Advanced with the same keys and
+  default off, launch deferral and the dedicated Discord thread are
+  kept, and every failure is a catchable stage-named status instead
+  of a crash. Listening falls back to Playing, then drops the
+  cover, if Discord rejects a frame; only title/artist/cover/timing
+  are sent, no account login. See
+  [docs/1.9.10-BETA8.md](docs/1.9.10-BETA8.md).
 - **Beta7 "Discord Launch Safety" (1.9.10007 Beta):** fixes Beta6
   sticking Minecraft launch on a black screen when Discord Rich
   Presence was carried over ON. Discord never auto-loads during

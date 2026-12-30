@@ -44,37 +44,11 @@ set(EMBEDDED_ASM "${OREUI_GENERATED_DIR}/EmbeddedEngine.S")
 file(MAKE_DIRECTORY "${OREUI_GENERATED_DIR}")
 configure_file(embedded_engine/EmbeddedEngine.S.in "${EMBEDDED_ASM}" @ONLY)
 set_source_files_properties("${EMBEDDED_ASM}" PROPERTIES OBJECT_DEPENDS "${EMBEDDED_ARCHIVE}")
-# Beta5 Discord Rich Presence: optional local-only component embedded
-# inside liblevimusic.so.  LeviLauncher Android's .levipack importer
-# requires exactly one .so in the archive, so discord.dex and the SDK
-# library must never be archive entries.  Public/CI builds pass neither
-# option, embed the empty payload and report unavailable.  Never commit
-# the proprietary binaries to the repository.
-set(LEVI_DISCORD_SDK_SO "" CACHE FILEPATH "Optional local Discord arm64 .so")
-set(LEVI_DISCORD_BRIDGE_DEX "" CACHE FILEPATH "Optional local discord.dex")
-set(DISCORD_PAYLOAD "${CMAKE_CURRENT_BINARY_DIR}/discord-payload.bin")
-set(DISCORD_PAYLOAD_ARGS "")
-set(DISCORD_PAYLOAD_DEPENDS scripts/pack_discord_payload.py)
-if(LEVI_DISCORD_SDK_SO OR LEVI_DISCORD_BRIDGE_DEX)
-    if(NOT LEVI_DISCORD_SDK_SO OR NOT LEVI_DISCORD_BRIDGE_DEX)
-        message(FATAL_ERROR "Discord injection needs both LEVI_DISCORD_SDK_SO and LEVI_DISCORD_BRIDGE_DEX")
-    endif()
-    if(NOT EXISTS "${LEVI_DISCORD_SDK_SO}" OR NOT EXISTS "${LEVI_DISCORD_BRIDGE_DEX}")
-        message(FATAL_ERROR "Discord injection file missing")
-    endif()
-    set(DISCORD_PAYLOAD_ARGS "${LEVI_DISCORD_BRIDGE_DEX}" "${LEVI_DISCORD_SDK_SO}")
-    list(APPEND DISCORD_PAYLOAD_DEPENDS "${LEVI_DISCORD_BRIDGE_DEX}" "${LEVI_DISCORD_SDK_SO}")
-endif()
-add_custom_command(
-    OUTPUT "${DISCORD_PAYLOAD}"
-    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pack_discord_payload.py"
-            "${DISCORD_PAYLOAD}" ${DISCORD_PAYLOAD_ARGS}
-    DEPENDS ${DISCORD_PAYLOAD_DEPENDS}
-    VERBATIM)
-set(DISCORD_ASM "${OREUI_GENERATED_DIR}/DiscordPayload.S")
-configure_file(discord_bridge/DiscordPayload.S.in "${DISCORD_ASM}" @ONLY)
-set_source_files_properties("${DISCORD_ASM}" PROPERTIES OBJECT_DEPENDS "${DISCORD_PAYLOAD}")
-add_library(levimusic SHARED src/LeviMusic.cpp src/LyraCinematic.cpp src/CinematicEntryProbe.S "${OREUI_BUNDLE_HEADER}" "${WEBUI_DEX_HEADER}" "${EMBEDDED_ASM}" "${DISCORD_ASM}")
+# Beta8 Discord Rich Presence: Aurelis-written Java bridge compiled
+# into the embedded browser dex above (loaded from memory at runtime).
+# No proprietary Discord SDK, payload or second .so is involved; the
+# archive keeps exactly one .so entry for the LeviLauncher importer.
+add_library(levimusic SHARED src/LeviMusic.cpp src/LyraCinematic.cpp src/CinematicEntryProbe.S "${OREUI_BUNDLE_HEADER}" "${WEBUI_DEX_HEADER}" "${EMBEDDED_ASM}")
 add_dependencies(levimusic oreui_bundle webui_dex)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/DIAGNOSTIC_PROBE")
     target_compile_definitions(levimusic PRIVATE LEVI_DIAGNOSTIC_PROBE=1)

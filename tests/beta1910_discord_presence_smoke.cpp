@@ -1,8 +1,8 @@
-// 1.9.10 Beta5 Discord Presence planner + supporting lyric guards.
-// Host-only: the proprietary SDK is never present here; this pins the
-// pure policy (privacy fields, dedupe/rate-limit/seek, pause-long
-// clear, Listening -> Playing fallback) and the word-timing / Line
-// supporting fixes.
+// 1.9.10 Beta8 Discord RPC Bridge planner/frame + lyric guards.
+// Host-only: pins the pure policy (privacy fields, dedupe/rate-limit/
+// seek, pause-long clear, Listening -> Playing -> cover-drop
+// fallback), the SET_ACTIVITY JSON builder/parser, and the
+// word-timing / Line supporting fixes.
 #include "../src/DiscordPresence.hpp"
 #include "../src/LyricsPlacement.hpp"
 #include "../src/WorldLyrics3D.hpp"
@@ -117,11 +117,17 @@ int main() {
         Planner p;
         auto in = base();
         assert(p.update(in)->activity.type == 2);
-        p.rejected(in.nowMs);
-        assert(p.type() == 0);
+        p.rejected(in.nowMs, true);
+        assert(p.type() == 0 && !p.coverRejected());
         auto cmd = p.update(in);
         assert(cmd && cmd->activity.type == 0);
-        p.rejected(in.nowMs);
+        assert(!cmd->activity.largeImage.empty());
+        p.rejected(in.nowMs, true);  // cover rejected: drop and resend
+        assert(p.coverRejected());
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 0);
+        assert(cmd->activity.largeImage.empty());
+        p.rejected(in.nowMs, false);
         in.nowMs += 5000;
         assert(!p.update(in));
         in.nowMs += 26000;
@@ -212,6 +218,49 @@ int main() {
             assert(o.up == up && o.depth == 0.f);
         }
     }
-    std::puts("beta1910_discord_presence_smoke OK Beta7");
+    // RPC JSON frame shape: SET_ACTIVITY, clear, escaping, parsing.
+    {
+        Activity a;
+        a.type = 2; a.details = "Song \"Quoted\" \\ Title";
+        a.state = "Artist"; a.largeImage = "https://example.com/c.jpg";
+        a.largeText = a.details; a.startSec = 100; a.endSec = 280;
+        const std::string frame = buildSetActivityFrame(a, 4242, "aurelis-7");
+        assert(frame.find("\"cmd\":\"SET_ACTIVITY\"") != std::string::npos);
+        assert(frame.find("\"pid\":4242") != std::string::npos);
+        assert(frame.find("\"name\":\"Aurelis Lyra\"") != std::string::npos);
+        assert(frame.find("\"type\":2") != std::string::npos);
+        assert(frame.find("Song \\\"Quoted\\\"") != std::string::npos);
+        assert(frame.find("\"status_display_type\":2") != std::string::npos);
+        assert(frame.find("\"timestamps\":{\"start\":100,\"end\":280}")
+               != std::string::npos);
+        assert(frame.find("\"large_image\":\"https://example.com/c.jpg\"")
+               != std::string::npos);
+        assert(frame.find("\"nonce\":\"aurelis-7\"") != std::string::npos);
+        // No cover / no timestamps -> fields omitted, not null.
+        Activity bare; bare.type = 0; bare.details = "T"; bare.state = "A";
+        const std::string bareFrame = buildSetActivityFrame(bare, 1, "n1");
+        assert(bareFrame.find("assets") == std::string::npos);
+        assert(bareFrame.find("timestamps") == std::string::npos);
+        assert(bareFrame.find("\"type\":0") != std::string::npos);
+        // Clear frame.
+        const std::string clear = buildClearFrame(4242, "aurelis-8");
+        assert(clear.find("\"activity\":null") != std::string::npos);
+        assert(clear.find("\"nonce\":\"aurelis-8\"") != std::string::npos);
+        // Reply parsing: READY, SET_ACTIVITY ok, ERROR + code, junk.
+        assert(parseFrame("{\"cmd\":\"DISPATCH\",\"evt\":\"READY\","
+                          "\"data\":{}}").kind == FrameKind::Ready);
+        const auto ok = parseFrame(
+            "{ \"cmd\" : \"SET_ACTIVITY\" , \"nonce\" : \"aurelis-7\" }");
+        assert(ok.kind == FrameKind::SetActivityOk && ok.nonce == "aurelis-7");
+        const auto err = parseFrame(
+            "{\"cmd\":\"SET_ACTIVITY\",\"evt\":\"ERROR\","
+            "\"data\":{\"code\":4000,\"message\":\"bad\"},"
+            "\"nonce\":\"aurelis-9\"}");
+        assert(err.kind == FrameKind::Error && err.errorCode == 4000);
+        assert(err.nonce == "aurelis-9");
+        assert(parseFrame("not json").kind == FrameKind::Other);
+        assert(parseFrame("").kind == FrameKind::Other);
+    }
+    std::puts("beta1910_discord_presence_smoke OK Beta8");
     return 0;
 }

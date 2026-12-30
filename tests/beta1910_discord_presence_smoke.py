@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta7 Discord Launch Safety integration guards (Beta5/Beta6 retained).
+"""1.9.10 Beta8 Discord RPC Bridge integration guards.
 
-Pins identity, Discord settings/defaults/status/privacy/lazy-failure
-wiring, separate 3D romanization, Cosmetic per-category scroll,
-word-timing/Line supporting tokens, i18n coverage, optional package
-injection and the no-proprietary-SDK-in-repo contract. Behavioural
-planner coverage: tests/beta1910_discord_presence_smoke.cpp.
+Pins identity, Discord settings/defaults/status/privacy wiring,
+separate 3D romanization, Cosmetic per-category scroll,
+word-timing/Line supporting tokens, i18n coverage, the
+Aurelis-written AIDL bridge contract, and the complete absence of
+the proprietary Discord SDK (payload, extracted .so, shims) that
+crashed Beta7 on toggle. Behavioural planner/frame coverage:
+tests/beta1910_discord_presence_smoke.cpp.
 """
 import base64
 import gzip
@@ -32,24 +34,28 @@ def check(cond, msg):
 # Identity.
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "7", "BETA_ITERATION != 7")
+check(read("BETA_ITERATION").strip() == "8", "BETA_ITERATION != 8")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10007", "manifest != 1.9.10007")
-check(levimod["version"] == "1.9.10007", "levimod != 1.9.10007")
-check("Aurelis-Lyra-1.9.10007-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10008", "manifest != 1.9.10008")
+check(levimod["version"] == "1.9.10008", "levimod != 1.9.10008")
+check("Aurelis-Lyra-1.9.10008-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10007 Beta" in read("metadata/levimc.toml"),
-      "levimc.toml display comment not Beta7")
-doc = read("docs/1.9.10-BETA7.md")
-for token in ("Discord Launch Safety", "1.9.10007 Beta", "592000", "10910",
-              "Aurelis-Lyra-1.9.10007-Beta-arm64-v8a", "black screen",
-              "kLaunchDeferMs", "Dedicated Discord thread",
+check("1.9.10008 Beta" in read("metadata/levimc.toml"),
+      "levimc.toml display comment not Beta8")
+doc = read("docs/1.9.10-BETA8.md")
+for token in ("Discord RPC Bridge", "1.9.10008 Beta", "592000", "10910",
+              "Aurelis-Lyra-1.9.10008-Beta-arm64-v8a",
+              "Proprietary SDK removed completely", "kLaunchDeferMs",
               "discord-load-in-progress.txt", "discord-load-crashed.txt",
-              "toggle off/on to retry", "Device checklist"):
-    check(token in doc, f"docs/1.9.10-BETA7.md missing {token}")
+              "not a public API", "cover rejected",
+              "sent, unconfirmed", "Device checklist"):
+    check(token in doc, f"docs/1.9.10-BETA8.md missing {token}")
+doc7 = read("docs/1.9.10-BETA7.md")
+for token in ("Discord Launch Safety", "1.9.10007 Beta", "black screen"):
+    check(token in doc7, f"docs/1.9.10-BETA7.md history missing {token}")
 doc6 = read("docs/1.9.10-BETA6.md")
 for token in ("Discord Bridge Fix", "1.9.10006 Beta",
               "Settings > Advanced", "InMemoryDexClassLoader"):
@@ -58,8 +64,11 @@ doc5 = read("docs/1.9.10-BETA5.md")
 for token in ("Discord Presence", "1.9.10005 Beta", "licence caveat",
               "Public/CI", "436 -> 440"):
     check(token in doc5, f"docs/1.9.10-BETA5.md history missing {token}")
+check("1.9.10008 Beta" in read("README.md")
+      and "Discord RPC Bridge" in read("README.md"), "README missing Beta8")
 check("1.9.10007 Beta" in read("README.md")
-      and "Discord Launch Safety" in read("README.md"), "README missing Beta7")
+      and "Discord Launch Safety" in read("README.md"),
+      "README lost Beta7 history")
 check("1.9.10006 Beta" in read("README.md")
       and "Discord Bridge Fix" in read("README.md"), "README lost Beta6 history")
 check("1.9.10005 Beta" in read("README.md"), "README lost Beta5 history")
@@ -111,12 +120,14 @@ check(not any(k.startswith("discord") or k == "lyric3dRomanized"
 # Privacy / transport contract in the bridge header.
 for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "kMinUpdateMs = 1500", "validCoverUrl", "truncateUtf8",
-              "Discord component not in this package (public build)",
               "InMemoryDexClassLoader", "NewDirectByteBuffer",
-              "privateCacheDir", "java.io.tmpdir", "/data/user_de/",
-              "loadNative", "lastJavaError", "captureExc",
-              "AurelisDiscord", "loadRetryAfterMs_",
-              "native-dlopen", "bridge-natives", "dex-loader",
+              "lm_webui::dex", "captureExc", "AurelisDiscord",
+              "buildSetActivityFrame", "buildClearFrame", "parseFrame",
+              "FrameKind::Ready", "FrameKind::Error",
+              "status_display_type", "coverRejected",
+              "kReadyWaitMs = 8000", "kReplyWaitMs = 5000",
+              "kBindTimeoutMs = 15000", "sent, unconfirmed",
+              "cover rejected", "nextNonce", "pendingNonce_",
               "kLaunchDeferMs = 45000", "launchStable", "markerDir",
               "Discord waiting for stable launch",
               "Discord disabled after load crash (stage: ",
@@ -124,9 +135,16 @@ for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "checkCrashMarker", "markStage", "clearMarker",
               "threadMain", "AttachCurrentThread", "manualArm_",
               "crashDisabled_", "mailCv_", "ensureThread",
-              "libdiscord_partner_sdk.so", "discord.dex",
-              "UpdateRichPresence", "SetApplicationId"):
+              "Discord unavailable, not logged in, or"):
     check(token in bridge, f"bridge token missing: {token}")
+# Beta8: no proprietary SDK machinery may return to the header.
+for banned in ("libdiscord_partner_sdk", "lm_discord_payload",
+               "parsePayload", "writePrivate", "privateCacheDir",
+               "loadNative", "dlopen", "System.load", "setEngineActivity",
+               "UpdateRichPresence", "SetApplicationId", "discord.dex",
+               "nativeStart", "RegisterNatives"):
+    check(banned not in bridge,
+          f"proprietary SDK machinery returned to bridge: {banned}")
 for banned in ("Connect(", "Authorize", "user token", "self-bot",
                "RECORD_AUDIO", "profile name, private playlist"):
     # Mentions are allowed only inside the privacy-contract comment.
@@ -209,21 +227,19 @@ for code, blob in data.items():
     check(len(parts) == len(en), f"i18n {code} count {len(parts)} != {len(en)}")
     check(all(parts), f"i18n {code} has empty entry")
 
-# Embedded payload packaging: importer requires exactly one .so entry,
-# so Discord must live inside liblevimusic.so, never as archive entries.
+# No Discord payload packaging: importer requires exactly one .so
+# entry, and Beta8 ships no Discord component beside or inside it -
+# the bridge is Aurelis Java in the embedded browser dex.
 cmake = read("CMakeLists.txt")
-for token in ("LEVI_DISCORD_SDK_SO", "LEVI_DISCORD_BRIDGE_DEX",
-              "pack_discord_payload.py", "DiscordPayload.S.in",
-              "Discord injection needs both", "exactly one .so"):
-    check(token in cmake, f"CMake Discord token missing: {token}")
-check("LEVI_DISCORD_PACK_COMMANDS" not in cmake,
-      "Discord files must not be copied into the package directory")
-for token in ("lm_discord_payload_start", "parsePayload", "writePrivate",
-              "integrity check failed", "aurelis-discord-"):
-    check(token in bridge, f"bridge payload token missing: {token}")
-check("modDir / \"discord.dex\"" not in bridge
-      and "modDir / \"libdiscord_partner_sdk.so\"" not in bridge,
-      "bridge must not load Discord files beside the mod")
+for banned in ("LEVI_DISCORD_SDK_SO", "LEVI_DISCORD_BRIDGE_DEX",
+               "pack_discord_payload", "DiscordPayload", "DISCORD_ASM",
+               "discord_bridge"):
+    check(banned not in cmake,
+          f"CMake Discord payload machinery returned: {banned}")
+check(not (root / "discord_bridge").exists(),
+      "discord_bridge/ (payload + shims) must stay deleted")
+check(not (root / "scripts/pack_discord_payload.py").exists(),
+      "pack_discord_payload.py must stay deleted")
 pack_levi = read("scripts/pack_levipack.py")
 check("exactly one .so" in pack_levi and "unexpected package entries" in pack_levi,
       "pack_levipack exact-shape guard missing")
@@ -245,23 +261,22 @@ for banned in ("discord-private", "configDir", "loadAttempted_",
     check(banned not in bridge,
           f"old shared-storage loader shape returned: {banned}")
 check("getConfigDir" not in bridge, "bridge must not use mod config dir")
-# Regression guard: Beta6's launch-blocking shape must stay dead.
-# Beta6 auto-loaded on the music worker during launch with the
-# toggle carried over ON and posted setEngineActivity to the main
-# looper; Ana stuck on a black screen. Beta7 tick() is mailbox-only,
-# load stages run on the dedicated thread after deferral/manual
-# toggle, and a crash marker disables Discord after a load death.
+# Regression guard: Beta6/Beta7 crash shapes must stay dead. Beta6
+# auto-loaded on the music worker during launch (black screen);
+# Beta7 loaded a second proprietary SDK copy on toggle (immediate
+# crash). Beta8 tick() is mailbox-only, bind runs on the dedicated
+# thread after deferral/manual toggle, the marker disables Discord
+# after a bind-stage death, and no native Discord code exists.
 tick_body = bridge[bridge.index("void tick(JNIEnv* env, const Input& in)"):
                    bridge.index("void shutdown(JNIEnv* env)")]
-for banned in ("ensureLoaded", "loadNative", "initialize", "nativeStart",
-               "System.load", "dlopen"):
+for banned in ("ensureBridgeLoaded", "markStage", "sendFrame",
+               "System.load", "dlopen", "bindService"):
     check(banned not in tick_body,
           f"tick() must stay mailbox-only, found {banned}")
 check("std::thread" in bridge and "thread_.detach()" in bridge,
       "dedicated Discord thread / non-joining shutdown missing")
 check("fsync" in bridge, "crash marker must be fsynced before risky stage")
-for stage in ('markStage(in, "dex-load")', 'markStage(in, "native-load")',
-              'markStage(in, "init")', 'markStage(in, "native-start")'):
+for stage in ('markStage(in, "dex-load")', 'markStage(in, "bind")'):
     check(stage in bridge, f"crash marker stage missing: {stage}")
 # Nothing Discord under Audio in either UI; Advanced carries it.
 audio_section = web[web.index("['Audio'"):web.index("['Lyrics HUD'")]
@@ -271,25 +286,32 @@ check('{"discordPresence","Discord Rich Presence",4,' not in native,
 check("background:linear-gradient(180deg,rgba(16,25,28,.88),rgba(16,25,28,.84))"
       in web, "settings sticky head must not let rows show through")
 
-# Bridge sources: Aurelis-owned, inert voice/auth/foreground stubs.
-bridge_java = read("discord_bridge/src/com/reaaurelis/levimusic/discord/DiscordBridge.java")
-check("setEngineActivity" in bridge_java, "DiscordBridge setEngineActivity missing")
-for token in ("loadNative", "System.load(path)", "lastError", "describe"):
+# Bridge source: Aurelis-owned AIDL stubs, com.reaaurelis only.
+bridge_java = read("standalone_browser/src/com/reaaurelis/levimusic/"
+                   "discord/DiscordBridge.java")
+for token in ("com.discord.socialsdk.rpc.IDiscordRpcService",
+              "com.discord.socialsdk.rpc.IDiscordRpcConnection",
+              "com.discord.socialsdk.rpc.IDiscordRpcCallback",
+              "writeInterfaceToken(DESCRIPTOR_SERVICE)",
+              "writeLong(appId)", "writeString(RPC_VERSION)",
+              "writeStrongBinder(callback)", "readStrongBinder()",
+              "transact(1, data, reply, 0)", "transact(2, data, reply, 0)",
+              "enforceInterface(DESCRIPTOR_CALLBACK)",
+              "INTERFACE_TRANSACTION", "BIND_AUTO_CREATE",
+              "getApplicationContext()", "resolveService",
+              "HandlerThread", "unbindService", "lastError", "describe"):
     check(token in bridge_java, f"DiscordBridge missing {token}")
-for banned in ("getMainLooper", "new Handler", "Looper"):
+for banned in ("getMainLooper", "System.load", "loadLibrary",
+               "setEngineActivity", "RECORD_AUDIO", "native void", "native int",
+               "com.discord.socialsdk.Discord", "org.webrtc"):
     check(banned not in bridge_java,
-          f"DiscordBridge must not post to main thread: {banned}")
-check("authorize" not in bridge_java.lower(), "DiscordBridge must not authorize")
-for path in ("discord_bridge/src/com/discord/socialsdk/AuthenticationActivity.java",
-             "discord_bridge/src/com/discord/socialsdk/ForegroundService.java",
-             "discord_bridge/src/com/discord/socialsdk/DiscordAudioManager.java",
-             "discord_bridge/src/com/discord/socialsdk/DiscordAudioManagerLegacy.java",
-             "discord_bridge/src/com/discord/org/webrtc/ContextUtils.java",
-             "discord_bridge/src/com/discord/org/webrtc/ApplicationContextProvider.java",
-             "discord_bridge/src/com/discord/org/webrtc/WebRtcClassLoader.java"):
-    body = read(path)
-    check("Aurelis" in body, f"{path} must be marked Aurelis-written")
-    check("RECORD_AUDIO" not in body, f"{path} must not request mic")
+          f"DiscordBridge must not contain {banned}")
+check("authorize" not in bridge_java.lower(),
+      "DiscordBridge must not authorize")
+# No com.discord.* shim sources anywhere in the tree.
+shims = [str(p.relative_to(root)) for p in root.rglob("*.java")
+         if "com/discord" in str(p) and "build" not in p.parts]
+check(not shims, f"com.discord shim sources returned: {shims}")
 
 # No proprietary SDK binary tracked in git.
 tracked = subprocess.run(["git", "ls-files"], cwd=root,
@@ -313,4 +335,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_discord_presence_smoke OK Beta7 (webui {len(web.encode())}/592000, i18n {len(en)})")
+print(f"beta1910_discord_presence_smoke OK Beta8 (webui {len(web.encode())}/592000, i18n {len(en)})")
