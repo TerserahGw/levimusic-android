@@ -1,8 +1,13 @@
 # Generic 1.9.10 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.10 or dispatch manually.
-# Current iteration: Beta8 (BETA_ITERATION=8, display 1.9.10008 Beta,
-# filename Aurelis-Lyra-1.9.10008-Beta-arm64-v8a.*, versionCode 10910):
-# Discord RPC Bridge. Beta7 launch was safe but toggling Discord ON
+# Current iteration: Beta9 (BETA_ITERATION=9, display 1.9.10009 Beta,
+# filename Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.*, versionCode 10910):
+# Discord Marker Fix. Beta8 did not crash but presence never appeared
+# on a device that had crashed in Beta7: the crash-marker check
+# ignored the marker version, so Beta7's leftover native-stage marker
+# kept Discord disabled. Beta9 honours only same-version markers at
+# current stages (bind/bridge-load); stale markers are deleted.
+# Beta8 Discord RPC Bridge: Beta7 launch was safe but toggling ON
 # crashed the game: a second proprietary Discord Social SDK native
 # copy cannot load inside LeviLauncher, which runs its own. Beta8
 # removes the SDK completely (no payload, extracted .so, shims or
@@ -21,7 +26,7 @@
 # Beta7 webui is 588155 bytes, unchanged from Beta6),
 # matching tests/SettingsSliderSmoke.js (raise together).
 # Guards include the beta199_* regression set plus
-# tests/beta1910_vast_worlds_smoke.py (Beta8 identity, history retained),
+# tests/beta1910_vast_worlds_smoke.py (Beta9 identity, history retained),
 # tests/beta1910_seamless_worlds_smoke.py
 # (beat absence, Special polish, bug fixes, extract-and-run JS),
 # tests/beta1910_detail_camera_smoke.py (model-detail retained +
@@ -581,7 +586,7 @@ jobs:
                   assert b"Lcom/discord/" not in dex
           print("package shape ok: six entries, exactly one .so, no Discord SDK payload, bridge present")
           PYEOF
-          echo "CI packages are the full Beta8 build: Aurelis RPC bridge, no proprietary Discord component"
+          echo "CI packages are the full Beta9 build: Aurelis RPC bridge, no proprietary Discord component"
           echo "mcmod=$mcmod" >> "$GITHUB_OUTPUT"
           echo "file=$release_file" >> "$GITHUB_OUTPUT"
 
