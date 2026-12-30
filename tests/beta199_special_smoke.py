@@ -80,25 +80,25 @@ def check(cond, msg):
         fail.append(msg)
 
 
-# --- Metadata 1.9.10 Beta5 ---
+# --- Metadata 1.9.10 Beta6 ---
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "5", "BETA_ITERATION != 5")
+check(read("BETA_ITERATION").strip() == "6", "BETA_ITERATION != 6")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10005", "manifest version != 1.9.10005")
-check(levimod["version"] == "1.9.10005", "levimod version != 1.9.10005")
+check(manifest["version"] == "1.9.10006", "manifest version != 1.9.10006")
+check(levimod["version"] == "1.9.10006", "levimod version != 1.9.10006")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack")
-check(any("Beta5" in v for v in labels.values()), "levimod label not Beta5")
-check("Discord Presence" in levimod["changelog"]
-      and "1.9.10005 Beta" in levimod["changelog"]
-      and "docs/1.9.10-BETA5.md" in levimod["changelog"]
+check("Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack")
+check(any("Beta6" in v for v in labels.values()), "levimod label not Beta6")
+check("Discord Bridge Fix" in levimod["changelog"]
+      and "1.9.10006 Beta" in levimod["changelog"]
+      and "docs/1.9.10-BETA6.md" in levimod["changelog"]
       and "default off" in levimod["changelog"],
-      "levimod changelog missing Beta5 highlights")
+      "levimod changelog missing Beta6 highlights")
 check("1.9.10001 Beta" in read("README.md")
       and "Vast Worlds" in read("README.md"),
       "README lost Beta1 Vast Worlds history")

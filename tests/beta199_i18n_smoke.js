@@ -43,7 +43,7 @@ for (const key of ['Home', 'Search', 'Library', 'Settings', 'Lyrics', 'Up next',
 for (const t of ['I18N_CODES', 'i18nDetect', 'i18nResolve', 'i18nLoad', 'i18nWatch',
                  'i18nSync', "allSettings.set(\"uiLanguage\"",
                  "['Language','Follows your device language when set to Auto.',['uiLanguage']]",
-                 "['Advanced',['Language','Account','Engine & connection','Keybinds']]",
+                 "['Advanced',['Language','Account','Discord Rich Presence','Engine & connection','Keybinds']]",
                  'track-row|tile|track-meta|art-caption|lyric-line|lyrics-scroll|sp-card',
                  'navigator.languages']) {
   assert(html.includes(t), 'webui missing ' + t);

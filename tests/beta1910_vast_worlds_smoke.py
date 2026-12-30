@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta5 Discord Presence guards (Beta1/Beta2/Beta4 retained).
+"""1.9.10 Beta6 Discord Bridge Fix guards (Beta1/Beta2/Beta4/Beta5 retained).
 
-Pins Beta5 identity (1.9.10005 Beta), Beta1/Beta2/Beta4 history retained
+Pins Beta6 identity (1.9.10006 Beta), Beta1/Beta2/Beta4 history retained
 (Beta3 beat superseded/removed), Special Environment default
 off in native + WebUI, Incursion golden tokens, and the
 toast/seek/search audit fixes so they cannot silently regress.
@@ -29,18 +29,18 @@ def check(cond, msg):
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "5", "BETA_ITERATION != 5")
-check("1.9.10" + "5".zfill(3) == "1.9.10005", "format example broken")
+check(read("BETA_ITERATION").strip() == "6", "BETA_ITERATION != 6")
+check("1.9.10" + "6".zfill(3) == "1.9.10006", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10005", "manifest != 1.9.10005")
-check(levimod["version"] == "1.9.10005", "levimod != 1.9.10005")
+check(manifest["version"] == "1.9.10006", "manifest != 1.9.10006")
+check(levimod["version"] == "1.9.10006", "levimod != 1.9.10006")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Beta5 levipack")
-check(any("Beta5" in v for v in labels.values()), "label not Beta5")
-for token in ("Discord Presence", "1.9.10005 Beta", "592000", "10910",
-              "docs/1.9.10-BETA5.md", "default off",
+check("Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Beta6 levipack")
+check(any("Beta6" in v for v in labels.values()), "label not Beta6")
+for token in ("Discord Bridge Fix", "1.9.10006 Beta", "592000", "10910",
+              "docs/1.9.10-BETA6.md", "default off",
               "Incursion and Cinematic unchanged"):
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
@@ -57,8 +57,10 @@ for token in ("Vast Worlds", "1.9.10001 Beta", "580000", "10910",
               "Aurelis-Lyra-1.9.10001-Beta-arm64-v8a"):
     check(token in doc, f"docs/1.9.10-BETA1.md missing {token}")
 readme = read("README.md")
+check("1.9.10006 Beta" in readme and "Discord Bridge Fix" in readme,
+      "README missing Beta6 Discord Bridge Fix")
 check("1.9.10005 Beta" in readme and "Discord Presence" in readme,
-      "README missing Beta5 Discord Presence")
+      "README lost Beta5 Discord Presence history")
 check("1.9.10004 Beta" in readme and "Seamless Worlds" in readme,
       "README lost Beta4 Seamless Worlds history")
 check("1.9.10003 Beta" in readme and "removed entirely" in readme,
@@ -92,4 +94,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_vast_worlds_smoke OK Beta5 (webui {len(web.encode())}/592000)")
+print(f"beta1910_vast_worlds_smoke OK Beta6 (webui {len(web.encode())}/592000)")

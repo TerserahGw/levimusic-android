@@ -1,6 +1,6 @@
 #pragma once
 
-// Discord Rich Presence (1.9.10 Beta5).
+// Discord Rich Presence (1.9.10 Beta5, loader fixed in Beta6).
 //
 // Public source contains only Aurelis' own bridge/policy code.  The
 // proprietary Discord Social SDK is never committed: a public/CI build
@@ -9,9 +9,16 @@
 // arm64 SDK library inside liblevimusic.so itself, because the
 // LeviLauncher Android .levipack importer requires exactly one .so in
 // the archive (Beta5's first packages, with a second .so entry, could
-// not be imported).  The payload is extracted to private storage only
-// after the user turns the setting on, and every failure is contained
-// here.
+// not be imported).  Beta5 then extracted the dex + SDK library into
+// the mod config directory and loaded them from there; Ana's device
+// reported "Discord bridge failed to load" because that directory is
+// shared/user-visible storage, not app-private, and Android refuses
+// to load dynamic code from it.  Beta6 loads the dex from memory
+// (InMemoryDexClassLoader over the resident payload, the same pattern
+// as the Modern UI dex) and extracts only the SDK library into
+// validated app-private cache (the EmbeddedEngine pattern).  Code is
+// never loaded from shared storage, extraction happens only after the
+// user turns the setting on, and every failure is contained here.
 //
 // Privacy contract: only song title, artist, optional cover URL and
 // optional start/end timestamps are sent.  Profile name, playlist,
@@ -36,6 +43,8 @@
 #include <filesystem>
 #include <fstream>
 #include <jni.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace lm_discord {
@@ -414,13 +423,15 @@ public:
     // Called from the music worker thread.  Never throws, never blocks
     // playback: all SDK work is best-effort and failures only change
     // the reported status.
-    void tick(JNIEnv* env, const Input& in,
-              const std::filesystem::path& modDir,
-              const std::filesystem::path& configDir) {
+    void tick(JNIEnv* env, const Input& in) {
         if (!env) return;
         activeInstance_ = this;
         lastNowMs_ = in.nowMs;
         if (!in.enabled) {
+            // Toggling off/on is an explicit retry request: a failed
+            // load must not stick for the process lifetime.
+            loadRetryAfterMs_ = 0;
+            startRetryAfterMs_ = 0;
             if (started_) {
                 if (auto cmd = planner_.update(in); cmd && cmd->clear)
                     callClear(env);
@@ -431,8 +442,26 @@ public:
             }
             return;
         }
-        (void)modDir;
-        if (!ensureLoaded(env, configDir)) return;
+        if (!ensureLoaded(env, in.nowMs)) return;
+        if (!nativeLoaded_) {
+            if (in.nowMs < startRetryAfterMs_) return;
+            // System.load (not bare dlopen) so the SDK's JNI_OnLoad
+            // runs with the Discord dex classloader.
+            const std::string soPath =
+                (privateDir_ / "libdiscord_partner_sdk.so").string();
+            jstring path = env->NewStringUTF(soPath.c_str());
+            const int rc = callInt(env, "loadNative",
+                                   "(Ljava/lang/String;)I", path);
+            if (path) env->DeleteLocalRef(path);
+            if (rc != 0) {
+                status_ = Status::Error;
+                setDetail(("Discord bridge failed to load (native-load: " +
+                           lastJavaError(env) + ")").c_str());
+                startRetryAfterMs_ = in.nowMs + kRetryMs;
+                return;
+            }
+            nativeLoaded_ = true;
+        }
         // Pump SDK callbacks (result/status) through the Java bridge so
         // JNI class resolution uses the Discord dex classloader.
         callVoid(env, "nativePump", "()V");
@@ -441,7 +470,11 @@ public:
             if (init == 0) { status_ = Status::Connecting; setDetail("Connecting to Discord"); return; }
             if (init < 0) {
                 status_ = Status::Unavailable;
-                setDetail("Discord app unavailable or not logged in");
+                const std::string why = lastJavaError(env);
+                setDetail(why.empty()
+                              ? "Discord app unavailable or not logged in"
+                              : ("Discord app unavailable or not logged in (init: " +
+                                 why + ")").c_str());
                 return;
             }
             if (in.nowMs < startRetryAfterMs_) {
@@ -454,8 +487,11 @@ public:
                                    static_cast<jlong>(kApplicationId), dir);
             if (dir) env->DeleteLocalRef(dir);
             if (rc != 0) {
-                status_ = Status::Unavailable;
-                setDetail("Discord component unavailable in this package");
+                status_ = Status::Error;
+                setDetail(rc == -2
+                              ? ("Discord bridge failed to load (native-dlopen: " +
+                                 startErrorCategory_ + ")").c_str()
+                              : "Discord bridge failed to load (native-symbols)");
                 startRetryAfterMs_ = in.nowMs + kRetryMs;
                 return;
             }
@@ -494,8 +530,12 @@ private:
     mutable std::mutex mu_;
     std::string detail_ = "Off";
     jclass bridgeClass_ = nullptr;  // global ref, kept for process life
-    bool loadAttempted_ = false;
+    jobject loaderRef_ = nullptr;   // global ref: dex loader stays alive
     bool loadOk_ = false;
+    bool nativeLoaded_ = false;
+    int64_t loadRetryAfterMs_ = 0;
+    std::optional<detail::Payload> payloadCache_;
+    std::string startErrorCategory_ = "dlopen error";
     bool started_ = false;
     void* handle_ = nullptr;
     detail::Api api_;
@@ -510,84 +550,274 @@ private:
         detail_ = text;
     }
 
-    static bool clearExc(JNIEnv* env, const char* step) {
+    static std::string javaToStd(JNIEnv* env, jstring value) {
+        if (!value) return {};
+        const char* chars = env->GetStringUTFChars(value, nullptr);
+        if (!chars) { env->ExceptionClear(); return {}; }
+        std::string out(chars);
+        env->ReleaseStringUTFChars(value, chars);
+        return out;
+    }
+
+    // Status details are screenshot-visible: keep the step and the
+    // exception type, never a filesystem path or token.
+    static std::string sanitizeDetail(std::string value) {
+        std::string out;
+        size_t i = 0;
+        while (i < value.size() && out.size() < 90) {
+            size_t j = value.find(' ', i);
+            if (j == std::string::npos) j = value.size();
+            const std::string word = value.substr(i, j - i);
+            out += (word.find('/') != std::string::npos) ? "<path>" : word;
+            if (j < value.size()) out += ' ';
+            i = j + 1;
+        }
+        for (char& c : out) if (static_cast<unsigned char>(c) < 0x20) c = ' ';
+        return out;
+    }
+
+    // Like the old clearExc, but the exception class + message are
+    // logged (tag AurelisDiscord) and the simple class name is handed
+    // back for the status line instead of being thrown away.
+    static bool captureExc(JNIEnv* env, const char* step,
+                           std::string* simpleName = nullptr) {
         if (!env->ExceptionCheck()) return false;
+        jthrowable thrown = env->ExceptionOccurred();
         env->ExceptionClear();
+        std::string name = "exception", message, cause;
+        if (thrown) {
+            if (env->PushLocalFrame(16) >= 0) {
+                auto cls = env->GetObjectClass(thrown);
+                auto classCls = env->FindClass("java/lang/Class");
+                auto throwableCls = env->FindClass("java/lang/Throwable");
+                if (cls && classCls) {
+                    auto getName = env->GetMethodID(
+                        classCls, "getName", "()Ljava/lang/String;");
+                    if (getName)
+                        name = javaToStd(env, static_cast<jstring>(
+                            env->CallObjectMethod(cls, getName)));
+                }
+                if (throwableCls) {
+                    auto getMessage = env->GetMethodID(
+                        throwableCls, "getMessage", "()Ljava/lang/String;");
+                    auto getCause = env->GetMethodID(
+                        throwableCls, "getCause", "()Ljava/lang/Throwable;");
+                    if (getMessage)
+                        message = javaToStd(env, static_cast<jstring>(
+                            env->CallObjectMethod(thrown, getMessage)));
+                    if (getCause) {
+                        auto causeObj = env->CallObjectMethod(thrown, getCause);
+                        if (causeObj) {
+                            auto causeCls = env->GetObjectClass(causeObj);
+                            auto getName = classCls ? env->GetMethodID(
+                                classCls, "getName", "()Ljava/lang/String;")
+                                                    : nullptr;
+                            if (causeCls && getName)
+                                cause = javaToStd(env, static_cast<jstring>(
+                                    env->CallObjectMethod(causeCls, getName)));
+                        }
+                    }
+                }
+                env->ExceptionClear();
+                env->PopLocalFrame(nullptr);
+            }
+            env->DeleteLocalRef(thrown);
+        }
         __android_log_print(ANDROID_LOG_WARN, "AurelisDiscord",
-                            "JNI failure: %s", step);
+                            "%s failed: %s: %s%s%s", step, name.c_str(),
+                            message.c_str(), cause.empty() ? "" : " caused by ",
+                            cause.c_str());
+        if (simpleName) {
+            const size_t dot = name.rfind('.');
+            *simpleName = dot == std::string::npos ? name : name.substr(dot + 1);
+        }
         return true;
     }
 
-    bool ensureLoaded(JNIEnv* env, const std::filesystem::path& configDir) {
+    static bool clearExc(JNIEnv* env, const char* step) {
+        return captureExc(env, step);
+    }
+
+    std::string lastJavaError(JNIEnv* env) {
+        if (!bridgeClass_) return "unknown";
+        auto fn = env->GetStaticMethodID(bridgeClass_, "lastError",
+                                         "()Ljava/lang/String;");
+        if (!fn || captureExc(env, "lastError method")) return "unknown";
+        auto value = static_cast<jstring>(
+            env->CallStaticObjectMethod(bridgeClass_, fn));
+        if (captureExc(env, "lastError") || !value) return "unknown";
+        std::string out = sanitizeDetail(javaToStd(env, value));
+        env->DeleteLocalRef(value);
+        return out.empty() ? "unknown" : out;
+    }
+
+    void failLoad(const char* step, const std::string& why) {
+        status_ = Status::Error;
+        setDetail(("Discord bridge failed to load (" + std::string(step) +
+                   (why.empty() ? "" : ": " + sanitizeDetail(why)) + ")")
+                      .c_str());
+        loadRetryAfterMs_ = lastNowMs_ + kRetryMs;
+    }
+
+    // Same validated app-private cache as EmbeddedEngine::privateCache:
+    // java.io.tmpdir under /data/..., owned by this uid, not
+    // world-writable.  The mod config directory is shared storage and
+    // must never hold loadable code.
+    static std::filesystem::path privateCacheDir(JNIEnv* env) {
+        auto sys = env->FindClass("java/lang/System");
+        if (!sys || captureExc(env, "private-storage System")) return {};
+        auto get = env->GetStaticMethodID(
+            sys, "getProperty", "(Ljava/lang/String;)Ljava/lang/String;");
+        if (!get || captureExc(env, "private-storage getProperty")) return {};
+        auto key = env->NewStringUTF("java.io.tmpdir");
+        auto dir = static_cast<jstring>(
+            env->CallStaticObjectMethod(sys, get, key));
+        if (key) env->DeleteLocalRef(key);
+        env->DeleteLocalRef(sys);
+        if (!dir || captureExc(env, "private-storage tmpdir")) return {};
+        const std::string out = javaToStd(env, dir);
+        env->DeleteLocalRef(dir);
+        if (out.rfind("/data/user/", 0) != 0 &&
+            out.rfind("/data/data/", 0) != 0 &&
+            out.rfind("/data/user_de/", 0) != 0) return {};
+        struct stat st {};
+        if (stat(out.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) ||
+            st.st_uid != getuid() || (st.st_mode & 0002)) return {};
+        return out;
+    }
+
+    bool ensureLoaded(JNIEnv* env, int64_t nowMs) {
         if (loadOk_) return true;
-        if (loadAttempted_) {
-            status_ = Status::Unavailable;
-            return false;
-        }
-        loadAttempted_ = true;
-        const auto payload = detail::parsePayload();
+        if (nowMs < loadRetryAfterMs_) return false;  // detail already set
+        if (!payloadCache_) payloadCache_ = detail::parsePayload();
+        const auto& payload = *payloadCache_;
         if (!payload.present) {
             status_ = Status::Unavailable;
             setDetail("Discord component not in this package (public build)");
+            loadRetryAfterMs_ = nowMs + kRetryMs;
             return false;
         }
         if (!payload.valid) {
             status_ = Status::Error;
             setDetail("Discord component integrity check failed");
+            loadRetryAfterMs_ = nowMs + kRetryMs;
             return false;
         }
-        // Extract only now (toggle on) into private, non-writable files:
-        // Android 14+ dynamic-code-loading rejects writable dex, and a
-        // writable .so would fail W^X.  Hash-named dir avoids stale files.
+        // Only the SDK library touches disk, and only inside validated
+        // app-private cache: Android refuses dlopen/System.load of
+        // code on shared storage (W^X/SELinux), which is exactly where
+        // Beta5 put it (mod config dir).  The dex never touches disk.
+        const auto cache = privateCacheDir(env);
+        if (cache.empty()) {
+            __android_log_print(ANDROID_LOG_WARN, "AurelisDiscord",
+                                "no validated app-private cache available");
+            failLoad("private-storage", "unavailable");
+            return false;
+        }
         static constexpr char kHex[] = "0123456789abcdef";
         std::string tag;
         for (int i = 0; i < 6; ++i) {
             tag += kHex[payload.soHash[i] >> 4];
             tag += kHex[payload.soHash[i] & 15];
         }
-        privateDir_ = configDir / "discord-private" / tag;
-        const auto dex = privateDir_ / "discord.dex";
-        const auto so = privateDir_ / "libdiscord_partner_sdk.so";
+        privateDir_ = cache / ("aurelis-discord-" + tag);
         std::error_code ec;
-        if (!detail::writePrivate(dex, payload.dex, payload.dexSize,
-                                  payload.dexHash,
-                                  std::filesystem::perms::owner_read) ||
-            !detail::writePrivate(so, payload.so, payload.soSize,
+        std::filesystem::create_directories(privateDir_, ec);
+        std::filesystem::permissions(privateDir_,
+                                     std::filesystem::perms::owner_all,
+                                     std::filesystem::perm_options::replace, ec);
+        struct stat dirStat {};
+        if (ec || stat(privateDir_.c_str(), &dirStat) != 0 ||
+            !S_ISDIR(dirStat.st_mode) || dirStat.st_uid != getuid() ||
+            (dirStat.st_mode & 0077) != 0) {
+            failLoad("private-storage", "directory rejected");
+            return false;
+        }
+        const auto so = privateDir_ / "libdiscord_partner_sdk.so";
+        if (!detail::writePrivate(so, payload.so, payload.soSize,
                                   payload.soHash,
                                   std::filesystem::perms::owner_read |
                                       std::filesystem::perms::owner_exec)) {
-            status_ = Status::Error;
-            setDetail("Discord component could not be prepared");
+            failLoad("native-extract", "write failed");
             return false;
         }
-        if (env->PushLocalFrame(32) < 0) { clearExc(env, "frame"); return false; }
+        struct stat soStat {};
+        if (stat(so.c_str(), &soStat) != 0 || !S_ISREG(soStat.st_mode) ||
+            soStat.st_uid != getuid() || (soStat.st_mode & 0222) != 0 ||
+            !(soStat.st_mode & 0100)) {
+            failLoad("native-extract", "mode rejected");
+            return false;
+        }
+        if (env->PushLocalFrame(32) < 0) { captureExc(env, "frame"); return false; }
         bool ok = false;
+        const char* step = "classloader";
+        std::string why;
         do {
             auto cl = env->FindClass("java/lang/ClassLoader");
-            if (!cl || clearExc(env, "ClassLoader")) break;
+            if (!cl || captureExc(env, step, &why)) break;
             auto getParent = env->GetStaticMethodID(
                 cl, "getSystemClassLoader", "()Ljava/lang/ClassLoader;");
             auto load = env->GetMethodID(
                 cl, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
-            if (!getParent || !load || clearExc(env, "ClassLoader methods")) break;
+            if (!getParent || !load || captureExc(env, step, &why)) break;
+            step = "parent-loader";
             auto parent = env->CallStaticObjectMethod(cl, getParent);
-            if (!parent || clearExc(env, "parent loader")) break;
-            auto dexCls = env->FindClass("dalvik/system/DexClassLoader");
-            if (!dexCls || clearExc(env, "DexClassLoader")) break;
-            auto ctor = env->GetMethodID(
-                dexCls, "<init>",
-                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;)V");
-            if (!ctor || clearExc(env, "DexClassLoader ctor")) break;
-            auto dexPath = env->NewStringUTF(dex.string().c_str());
-            auto optPath = env->NewStringUTF(privateDir_.string().c_str());
-            auto libPath = env->NewStringUTF(privateDir_.string().c_str());
-            auto loader = env->NewObject(dexCls, ctor, dexPath, optPath,
-                                         libPath, parent);
-            if (!loader || clearExc(env, "discord dex load")) break;
+            if (!parent || captureExc(env, step, &why)) break;
+            // Dex from memory over the resident payload (Modern UI
+            // pattern); librarySearchPath points at the private dir
+            // so the SDK init class can loadLibrary the extracted .so.
+            step = "dex-loader";
+            jobject loader = nullptr;
+            auto memCls = env->FindClass("dalvik/system/InMemoryDexClassLoader");
+            auto memCtor = memCls ? env->GetMethodID(
+                memCls, "<init>",
+                "([Ljava/nio/ByteBuffer;Ljava/lang/String;Ljava/lang/ClassLoader;)V")
+                                  : nullptr;
+            if (memCtor) {
+                captureExc(env, "dex-loader class");
+                auto buffer = env->NewDirectByteBuffer(
+                    const_cast<uint8_t*>(payload.dex),
+                    static_cast<jlong>(payload.dexSize));
+                auto bufferCls = env->FindClass("java/nio/ByteBuffer");
+                auto buffers = (buffer && bufferCls)
+                    ? env->NewObjectArray(1, bufferCls, buffer) : nullptr;
+                auto libPath = env->NewStringUTF(privateDir_.string().c_str());
+                if (buffers && libPath)
+                    loader = env->NewObject(memCls, memCtor, buffers,
+                                            libPath, parent);
+                if (!loader) { captureExc(env, step, &why); break; }
+            } else {
+                // Pre-API-27 fallback: read-only dex file, still only
+                // inside the validated private dir (EmbeddedEngine
+                // pattern), never shared storage.
+                captureExc(env, "dex-loader unavailable, using file fallback");
+                step = "dex-loader-fallback";
+                const auto dex = privateDir_ / "discord.dex";
+                if (!detail::writePrivate(dex, payload.dex, payload.dexSize,
+                                          payload.dexHash,
+                                          std::filesystem::perms::owner_read)) {
+                    why = "dex extract failed";
+                    break;
+                }
+                auto dexCls = env->FindClass("dalvik/system/DexClassLoader");
+                auto ctor = dexCls ? env->GetMethodID(
+                    dexCls, "<init>",
+                    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;)V")
+                                   : nullptr;
+                if (!ctor) { captureExc(env, step, &why); break; }
+                auto dexPath = env->NewStringUTF(dex.string().c_str());
+                auto optPath = env->NewStringUTF(privateDir_.string().c_str());
+                auto libPath = env->NewStringUTF(privateDir_.string().c_str());
+                loader = env->NewObject(dexCls, ctor, dexPath, optPath,
+                                        libPath, parent);
+                if (!loader) { captureExc(env, step, &why); break; }
+            }
+            step = "bridge-class";
             auto name = env->NewStringUTF(
                 "com.reaaurelis.levimusic.discord.DiscordBridge");
             auto cls = static_cast<jclass>(env->CallObjectMethod(loader, load, name));
-            if (!cls || clearExc(env, "DiscordBridge class")) break;
+            if (!cls || captureExc(env, step, &why)) break;
+            step = "bridge-natives";
             JNINativeMethod methods[] = {
                 {const_cast<char*>("nativeStart"),
                  const_cast<char*>("(JLjava/lang/String;)I"),
@@ -603,17 +833,24 @@ private:
                  reinterpret_cast<void*>(&Bridge::jniStop)},
             };
             if (env->RegisterNatives(cls, methods, 5) != JNI_OK ||
-                clearExc(env, "DiscordBridge natives")) break;
+                captureExc(env, step, &why)) break;
+            step = "bridge-ref";
             bridgeClass_ = static_cast<jclass>(env->NewGlobalRef(cls));
-            ok = bridgeClass_ != nullptr;
+            loaderRef_ = env->NewGlobalRef(loader);
+            ok = bridgeClass_ != nullptr && loaderRef_ != nullptr;
+            if (!ok) {
+                captureExc(env, step, &why);
+                env->UnregisterNatives(cls);
+                if (bridgeClass_) env->DeleteGlobalRef(bridgeClass_);
+                if (loaderRef_) env->DeleteGlobalRef(loaderRef_);
+                bridgeClass_ = nullptr;
+                loaderRef_ = nullptr;
+            }
         } while (false);
-        clearExc(env, "discord setup");
+        captureExc(env, "discord setup");
         env->PopLocalFrame(nullptr);
         loadOk_ = ok;
-        if (!ok) {
-            status_ = Status::Error;
-            setDetail("Discord bridge failed to load");
-        }
+        if (!ok) failLoad(step, why);
         return ok;
     }
 
@@ -691,11 +928,25 @@ private:
         const std::string path = std::string(dir ? dir : "") +
                                  "/libdiscord_partner_sdk.so";
         if (dir) env->ReleaseStringUTFChars(modDir, dir);
-        self->handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!self->handle_)
+            self->handle_ = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!self->handle_) {
+            const char* error = dlerror();
+            const std::string text = error ? error : "";
             __android_log_print(ANDROID_LOG_WARN, "AurelisDiscord",
-                                "dlopen failed: %s", dlerror());
-            return -1;
+                                "dlopen failed: %s", text.c_str());
+            self->startErrorCategory_ =
+                text.find("Permission denied") != std::string::npos
+                    ? "permission denied"
+                : text.find("not found") != std::string::npos ||
+                          text.find("No such file") != std::string::npos
+                    ? "library not found"
+                : text.find("cannot locate symbol") != std::string::npos
+                    ? "missing symbol"
+                : text.find("wrong ELF") != std::string::npos
+                    ? "wrong architecture"
+                    : "dlopen error";
+            return -2;
         }
         auto sym = [&](const char* n) { return dlsym(self->handle_, n); };
         auto& api = self->api_;
@@ -726,7 +977,7 @@ private:
         api.timestampsSetEnd = reinterpret_cast<decltype(api.timestampsSetEnd)>(sym("Discord_ActivityTimestamps_SetEnd"));
         api.resultSuccessful = reinterpret_cast<decltype(api.resultSuccessful)>(sym("Discord_ClientResult_Successful"));
         api.resultErrorCode = reinterpret_cast<decltype(api.resultErrorCode)>(sym("Discord_ClientResult_ErrorCode"));
-        if (!api.complete()) return -1;
+        if (!api.complete()) return -3;
         api.clientInit(&self->client_);
         api.setApplicationId(&self->client_, static_cast<uint64_t>(appId));
         api.setStatusCb(&self->client_, &Bridge::onStatus, nullptr, self);

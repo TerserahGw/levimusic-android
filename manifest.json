@@ -2,7 +2,7 @@
   "type": "preload-native",
   "name": "Aurelis Lyra",
   "author": "Liliyana Rea de Aurelis",
-  "version": "1.9.10005",
+  "version": "1.9.10006",
   "entry": "liblevimusic.so",
   "minecraft_versions": [
     "1.26.52",

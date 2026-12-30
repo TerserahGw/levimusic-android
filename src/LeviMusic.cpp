@@ -2662,9 +2662,9 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricThirdStabilization","Third person stabilization (%)",16,0,100,false},
     {"lyricScreenFraming","Third person framing (%)",16,0,100,false},
     // Beta5 appended at the end: preset tokens are positional.
-    {"discordPresence","Discord Rich Presence",4,0,1,true},
-    {"discordCover","Discord cover artwork",4,0,1,true},
-    {"discordProgress","Discord progress / end time",4,0,1,true},
+    {"discordPresence","Discord Rich Presence",27,0,1,true},
+    {"discordCover","Discord cover artwork",27,0,1,true},
+    {"discordProgress","Discord progress / end time",27,0,1,true},
     {"lyric3dRomanized","3D Lyrics romanized line",8,0,1,true},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
@@ -2677,8 +2677,8 @@ inline Rect settingsSidebar(const UI& l){
 }
 inline constexpr const char* settingsTopNames[]={"AUDIO","LYRICS HUD","LYRICS 3D","FLIGHT & MOTION","ENVIRONMENT VISUAL","GENERAL / HUD","CINEMATIC CAMERA","ADVANCED"};
 inline constexpr int settingsTopCount=8,settingsSubCount=9,settingsSidebarCount=settingsTopCount+settingsSubCount;
-inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1,-1,-1},{8,12,1,9,13,10,14,11,-1},{16,-1,-1,-1,-1,-1,-1,-1,-1},{17,18,19,-1,-1,-1,-1,-1,-1},{3,-1,-1,-1,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26,-1,-1},{6,5,-1,-1,-1,-1,-1,-1,-1}};
-inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","3D SIZE & SCALE","RETIRED","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY","CINEMATIC AFK","CAMERA MOVEMENT","MUSIC REACTIVITY","SMART SHOT DIRECTOR","CINEMATIC LYRICS","TRANSITIONS / BARS","STABILIZATION"};
+inline constexpr int settingsSubPages[settingsTopCount][settingsSubCount]={{4,7,-1,-1,-1,-1,-1,-1,-1},{15,0,-1,-1,-1,-1,-1,-1,-1},{8,12,1,9,13,10,14,11,-1},{16,-1,-1,-1,-1,-1,-1,-1,-1},{17,18,19,-1,-1,-1,-1,-1,-1},{3,-1,-1,-1,-1,-1,-1,-1,-1},{20,21,22,23,24,25,26,-1,-1},{6,5,27,-1,-1,-1,-1,-1,-1}};
+inline constexpr const char* settingsPageNames[]={"LYRIC SOURCE","3D SIZE & SCALE","RETIRED","MUSIC HUD / UI","PLAYBACK","KEYBINDS","ENGINE","EQUALIZER","3D GENERAL","ANIMATION","VISUAL EFFECTS","PRESETS","PLACEMENT","3D EXPERIENCE","AUDIO REACTIVE","LYRIC HUD","FLIGHT & MOTION","AMBIENT ENVIRONMENT","AMBIENT COLORS","CELESTIAL SKY","CINEMATIC AFK","CAMERA MOVEMENT","MUSIC REACTIVITY","SMART SHOT DIRECTOR","CINEMATIC LYRICS","TRANSITIONS / BARS","STABILIZATION","DISCORD"};
 inline constexpr bool cameraSettingsPage(int page){return page>=20&&page<=26;}
 inline int settingsGroupFor(int page){for(int g=0;g<settingsTopCount;++g)for(int p:settingsSubPages[g])if(p==page)return g;return 0;}
 inline int settingsTopVisible(){return settingsTopCount-(lyra_camera::compatible()?0:1);}
@@ -5705,7 +5705,7 @@ private:
     static bool canResetSettingsPage(int page){
         if(cameraSettingsPage(page))return lyra_camera::compatible();
         static const auto supported=[](){
-            std::array<bool,20> pages{};
+            std::array<bool,sizeof(settingsPageNames)/sizeof(settingsPageNames[0])> pages{};
             for(const auto& row:quickSettings)
                 if(row.page>=0&&row.page<int(pages.size())&&!lm_defaults::ordinaryResetValue(row.key).empty())pages[size_t(row.page)]=true;
             return pages;
@@ -10650,7 +10650,7 @@ private:
                     std::chrono::steady_clock::now().time_since_epoch()).count();
                 din.epochSec=std::chrono::duration_cast<std::chrono::seconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
-                discord_.tick(env,din,self_.getModDir(),self_.getConfigDir());
+                discord_.tick(env,din);
             }
             if(spectrumNeeded()&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();

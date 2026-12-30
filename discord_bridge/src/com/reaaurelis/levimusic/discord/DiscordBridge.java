@@ -17,6 +17,38 @@ public final class DiscordBridge {
     private static volatile int state = 0; // 0 pending, 1 ready, -1 failed
     private static volatile boolean posted = false;
     private static volatile long lastAttemptMs = 0;
+    private static volatile boolean nativeLoaded = false;
+    private static volatile String lastError = "";
+
+    private static String describe(Throwable t) {
+        String message = t.getMessage();
+        String out = t.getClass().getSimpleName()
+                + (message == null || message.isEmpty() ? "" : ": " + message);
+        return out.length() > 120 ? out.substring(0, 120) : out;
+    }
+
+    /** Last load/init failure, for the Settings status line. */
+    public static String lastError() {
+        return lastError;
+    }
+
+    /**
+     * Loads the extracted SDK library through Java so its JNI_OnLoad
+     * runs with this dex classloader (a bare native dlopen would not).
+     * The path is always inside validated app-private cache, chosen by
+     * native code; returns 0 on success, -1 on failure.
+     */
+    public static int loadNative(String path) {
+        if (nativeLoaded) return 0;
+        try {
+            System.load(path);
+            nativeLoaded = true;
+            return 0;
+        } catch (Throwable t) {
+            lastError = describe(t);
+            return -1;
+        }
+    }
 
     private DiscordBridge() {}
 
@@ -46,6 +78,7 @@ public final class DiscordBridge {
                 set.invoke(null, activity);
                 state = 1;
             } catch (Throwable t) {
+                lastError = describe(t);
                 state = -1;
             }
         });

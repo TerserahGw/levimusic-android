@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10005",
+  "version": "1.9.10006",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack": "Beta5 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack": "Beta6 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.10005 Beta (Beta5) Discord Presence: optional Discord Rich Presence in Settings > Audio (default off, cover and progress/end-time toggles, clear status, Classic rows synced; unauthenticated RPC through the installed Discord app, no account login, only title/artist/cover/timing sent, Listening with Playing fallback, lazy load and failure-isolated; local beta package injects the Discord component, public/CI builds ship without it and report unavailable); 3D Lyrics romanization separated from HUD romanization with its own default-off option in Settings, Music Player and Classic; Cosmetic Studio per-category preview scroll, word-timing cap 32 removed, spatial Line straight-line guard, exact-output optimisation. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA5.md."
+  "changelog": "1.9.10006 Beta (Beta6) Discord Bridge Fix: Discord Rich Presence settings moved from Settings > Audio to Settings > Advanced (Modern subcategory and Classic ADVANCED > DISCORD page, same keys so toggle state carries over, status/cover/progress move with it, search still finds it). Bridge load fixed: Beta5 extracted the Discord dex + SDK library into the mod config directory (shared storage) and Android refused to load dynamic code from there ('Discord bridge failed to load' on device); Beta6 loads the dex from memory (InMemoryDexClassLoader over the resident payload, Modern UI pattern) and extracts only the SDK library into validated app-private cache (EmbeddedEngine pattern), loaded via System.load so JNI_OnLoad runs with the Discord classloader. Failures now name the exact step and exception in the status line, log to logcat tag AurelisDiscord, and retry on toggle off/on or after 30s instead of sticking for the process lifetime. Settings sticky header no longer lets rows show through the search capsule. Discord stays default off, no OAuth, only title/artist/cover/timing sent, Listening with Playing fallback; local beta package injects the Discord component, public/CI builds ship without it and report unavailable. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA6.md."
 }

@@ -85,9 +85,11 @@ check(len(re.findall(r'\{"cine\w+",', native)) == 73,
 web = read("webui/index.html")
 check(len(re.findall(r'allSettings\.set\("cine', web)) == 73,
       "WebUI cine rows != 73")
-check("['Audio',['Playback','Equalizer','Audio effects',"
-      "'Discord Rich Presence','Resonance Engine']]" in web,
-      "Audio section must carry Discord group, no Camera beat group")
+check("['Audio',['Playback','Equalizer','Audio effects','Resonance Engine']]" in web,
+      "Audio section must not carry Discord or Camera beat group")
+check("['Advanced',['Language','Account','Discord Rich Presence',"
+      "'Engine & connection','Keybinds']]" in web,
+      "Advanced section must carry Discord group")
 check(len(web.encode("utf-8")) < 592000, "webui over 592000 budget")
 
 if fail:
@@ -95,5 +97,5 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_detail_camera_smoke OK Beta5 "
+print(f"beta1910_detail_camera_smoke OK Beta6 "
       f"(webui {len(web.encode())}/592000)")

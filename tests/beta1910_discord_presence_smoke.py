@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta5 Discord Presence integration guards.
+"""1.9.10 Beta6 Discord Bridge Fix integration guards (Beta5 retained).
 
 Pins identity, Discord settings/defaults/status/privacy/lazy-failure
 wiring, separate 3D romanization, Cosmetic per-category scroll,
@@ -32,25 +32,30 @@ def check(cond, msg):
 # Identity.
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "5", "BETA_ITERATION != 5")
+check(read("BETA_ITERATION").strip() == "6", "BETA_ITERATION != 6")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10005", "manifest != 1.9.10005")
-check(levimod["version"] == "1.9.10005", "levimod != 1.9.10005")
-check("Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10006", "manifest != 1.9.10006")
+check(levimod["version"] == "1.9.10006", "levimod != 1.9.10006")
+check("Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10005 Beta" in read("metadata/levimc.toml"),
-      "levimc.toml display comment not Beta5")
-doc = read("docs/1.9.10-BETA5.md")
-for token in ("Discord Presence", "1.9.10005 Beta", "592000", "10910",
-              "Aurelis-Lyra-1.9.10005-Beta-arm64-v8a", "default OFF",
-              "no OAuth", "Listening", "Playing", "licence caveat",
-              "Public/CI", "Device checklist", "436 -> 440"):
-    check(token in doc, f"docs/1.9.10-BETA5.md missing {token}")
-check("1.9.10005 Beta" in read("README.md")
-      and "Discord Presence" in read("README.md"), "README missing Beta5")
+check("1.9.10006 Beta" in read("metadata/levimc.toml"),
+      "levimc.toml display comment not Beta6")
+doc = read("docs/1.9.10-BETA6.md")
+for token in ("Discord Bridge Fix", "1.9.10006 Beta", "592000", "10910",
+              "Aurelis-Lyra-1.9.10006-Beta-arm64-v8a", "default OFF",
+              "Settings > Advanced", "InMemoryDexClassLoader",
+              "app-private", "shared storage", "Device checklist"):
+    check(token in doc, f"docs/1.9.10-BETA6.md missing {token}")
+doc5 = read("docs/1.9.10-BETA5.md")
+for token in ("Discord Presence", "1.9.10005 Beta", "licence caveat",
+              "Public/CI", "436 -> 440"):
+    check(token in doc5, f"docs/1.9.10-BETA5.md history missing {token}")
+check("1.9.10006 Beta" in read("README.md")
+      and "Discord Bridge Fix" in read("README.md"), "README missing Beta6")
+check("1.9.10005 Beta" in read("README.md"), "README lost Beta5 history")
 
 native = read("src/LeviMusic.cpp")
 web = read("webui/index.html")
@@ -58,15 +63,18 @@ bridge = read("src/DiscordPresence.hpp")
 check(len(web.encode("utf-8")) < 592000, "webui over 592000 budget")
 
 # Discord settings surfaces + defaults (Modern, Classic, reset, seed).
-for token in ('{"discordPresence","Discord Rich Presence",4,0,1,true}',
-              '{"discordCover","Discord cover artwork",4,0,1,true}',
-              '{"discordProgress","Discord progress / end time",4,0,1,true}',
+for token in ('{"discordPresence","Discord Rich Presence",27,0,1,true}',
+              '{"discordCover","Discord cover artwork",27,0,1,true}',
+              '{"discordProgress","Discord progress / end time",27,0,1,true}',
+              '{6,5,27,-1,-1,-1,-1,-1,-1}',
+              '"STABILIZATION","DISCORD"}',
+              'sizeof(settingsPageNames)/sizeof(settingsPageNames[0])',
               'savedSettings_.try_emplace("discordPresence","false")',
               'savedSettings_.try_emplace("discordCover","true")',
               'savedSettings_.try_emplace("discordProgress","true")',
               'std::atomic<bool> discordPresence_{false}',
               'discordStatus', 'discordDetail',
-              'discord_.tick(env,din,self_.getModDir(),self_.getConfigDir())',
+              'discord_.tick(env,din)',
               'discord_.shutdown(discordScope.env)',
               'extensionKey=="discordPresence"', 'discord_.detail()'):
     check(token in native, f"native Discord token missing: {token}")
@@ -74,7 +82,8 @@ for token in ('allSettings.set("discordPresence",["discordPresence","Discord Ric
               'allSettings.set("discordCover",["discordCover","Discord cover artwork",true])',
               'allSettings.set("discordProgress",["discordProgress","Discord progress / end time",true])',
               "['Discord Rich Presence','Show the current song on your Discord profile.",
-              "['Audio',['Playback','Equalizer','Audio effects','Discord Rich Presence','Resonance Engine']]",
+              "['Audio',['Playback','Equalizer','Audio effects','Resonance Engine']]",
+              "['Advanced',['Language','Account','Discord Rich Presence','Engine & connection','Keybinds']]",
               "groups[settingsTab][0]==='Discord Rich Presence'",
               "state.discordDetail",
               "Uses the Discord app on this device. No account login."):
@@ -95,7 +104,12 @@ check(not any(k.startswith("discord") or k == "lyric3dRomanized"
 for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "kMinUpdateMs = 1500", "validCoverUrl", "truncateUtf8",
               "Discord component not in this package (public build)",
-              "DexClassLoader", "libdiscord_partner_sdk.so", "discord.dex",
+              "InMemoryDexClassLoader", "NewDirectByteBuffer",
+              "privateCacheDir", "java.io.tmpdir", "/data/user_de/",
+              "loadNative", "lastJavaError", "captureExc",
+              "AurelisDiscord", "loadRetryAfterMs_",
+              "native-dlopen", "bridge-natives", "dex-loader",
+              "libdiscord_partner_sdk.so", "discord.dex",
               "UpdateRichPresence", "SetApplicationId"):
     check(token in bridge, f"bridge token missing: {token}")
 for banned in ("Connect(", "Authorize", "user token", "self-bot",
@@ -190,7 +204,7 @@ for token in ("LEVI_DISCORD_SDK_SO", "LEVI_DISCORD_BRIDGE_DEX",
 check("LEVI_DISCORD_PACK_COMMANDS" not in cmake,
       "Discord files must not be copied into the package directory")
 for token in ("lm_discord_payload_start", "parsePayload", "writePrivate",
-              "integrity check failed", "discord-private"):
+              "integrity check failed", "aurelis-discord-"):
     check(token in bridge, f"bridge payload token missing: {token}")
 check("modDir / \"discord.dex\"" not in bridge
       and "modDir / \"libdiscord_partner_sdk.so\"" not in bridge,
@@ -207,9 +221,28 @@ check(manifest.get("overwrite_files") == ["browser.dex", "THIRD_PARTY_LICENSES.m
                                           "LICENSE", "icon.jpg"],
       "manifest overwrite_files must cover non-entry payload files")
 
+# Regression guard: Beta5's shared-storage loader shape must stay dead.
+# Dex/.so loaded from the mod config dir failed on Ana's device
+# ("Discord bridge failed to load"); code loads only from memory or
+# validated app-private cache now.
+for banned in ("discord-private", "configDir", "loadAttempted_",
+               "ensureLoaded(env, configDir)"):
+    check(banned not in bridge,
+          f"old shared-storage loader shape returned: {banned}")
+check("getConfigDir" not in bridge, "bridge must not use mod config dir")
+# Nothing Discord under Audio in either UI; Advanced carries it.
+audio_section = web[web.index("['Audio'"):web.index("['Lyrics HUD'")]
+check("Discord" not in audio_section, "Discord still under Modern Audio")
+check('{"discordPresence","Discord Rich Presence",4,' not in native,
+      "Discord still on Classic PLAYBACK page")
+check("background:linear-gradient(180deg,rgba(16,25,28,.88),rgba(16,25,28,.84))"
+      in web, "settings sticky head must not let rows show through")
+
 # Bridge sources: Aurelis-owned, inert voice/auth/foreground stubs.
 bridge_java = read("discord_bridge/src/com/reaaurelis/levimusic/discord/DiscordBridge.java")
 check("setEngineActivity" in bridge_java, "DiscordBridge setEngineActivity missing")
+for token in ("loadNative", "System.load(path)", "lastError", "describe"):
+    check(token in bridge_java, f"DiscordBridge missing {token}")
 check("authorize" not in bridge_java.lower(), "DiscordBridge must not authorize")
 for path in ("discord_bridge/src/com/discord/socialsdk/AuthenticationActivity.java",
              "discord_bridge/src/com/discord/socialsdk/ForegroundService.java",
@@ -244,4 +277,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_discord_presence_smoke OK Beta5 (webui {len(web.encode())}/592000, i18n {len(en)})")
+print(f"beta1910_discord_presence_smoke OK Beta6 (webui {len(web.encode())}/592000, i18n {len(en)})")

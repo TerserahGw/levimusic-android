@@ -212,6 +212,6 @@ int main() {
             assert(o.up == up && o.depth == 0.f);
         }
     }
-    std::puts("beta1910_discord_presence_smoke OK Beta5");
+    std::puts("beta1910_discord_presence_smoke OK Beta6");
     return 0;
 }

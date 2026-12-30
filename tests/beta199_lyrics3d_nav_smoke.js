@@ -115,7 +115,7 @@ for (const token of [
   '.lyrics3d-pane .nav-text,.settings-layout .nav-text{font-size:8px;line-height:1.1;text-align:center;white-space:nowrap}',
   '.capsule-action{background:rgba(16,25,28,.72)',
   '@media(max-height:400px) and (orientation:landscape){.lyrics3d-pane .nav-button{min-height:34px',
-  'background:linear-gradient(180deg,rgba(16,25,28,.42),rgba(16,25,28,.18) 78%,transparent)',
+  'background:linear-gradient(180deg,rgba(16,25,28,.88),rgba(16,25,28,.84))',
   '.settings-search{margin:0;background:rgba(255,255,255,.07)',
   '.settings-search input{background:transparent!important;min-height:44px',
   'var stableSettings=function()',
@@ -135,8 +135,8 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta17');
 // --- Beta19: Motion Line metadata/docs guards (feature token guards
 // for the capsule highlight slide / one-line Line placement are added
 // once the webui work lands; budget guard stays 592000 at the top) ---
-assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '5',
-  'BETA_ITERATION must be 5 for 1.9.10 Beta5');
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '6',
+  'BETA_ITERATION must be 6 for 1.9.10 Beta6');
 {
   const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
   for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',

@@ -31,17 +31,23 @@ def check(cond, msg):
 
 
 # Identity.
-check(read("BETA_ITERATION").strip() == "5", "BETA_ITERATION != 5")
+check(read("BETA_ITERATION").strip() == "6", "BETA_ITERATION != 6")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10005", "manifest != 1.9.10005")
-check(levimod["version"] == "1.9.10005", "levimod != 1.9.10005")
-check("Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10006", "manifest != 1.9.10006")
+check(levimod["version"] == "1.9.10006", "levimod != 1.9.10006")
+check("Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10005 Beta" in read("metadata/levimc.toml"),
+check("1.9.10006 Beta" in read("metadata/levimc.toml"),
       "levimc.toml display comment not updated")
+doc6 = read("docs/1.9.10-BETA6.md")
+for token in ("Discord Bridge Fix", "1.9.10006 Beta", "592000", "10910",
+              "Aurelis-Lyra-1.9.10006-Beta-arm64-v8a",
+              "Settings > Advanced", "InMemoryDexClassLoader",
+              "Device checklist"):
+    check(token in doc6, f"docs/1.9.10-BETA6.md missing {token}")
 doc5 = read("docs/1.9.10-BETA5.md")
 for token in ("Discord Presence", "1.9.10005 Beta", "592000", "10910",
               "Aurelis-Lyra-1.9.10005-Beta-arm64-v8a",
@@ -182,5 +188,5 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_seamless_worlds_smoke OK Beta5 "
+print(f"beta1910_seamless_worlds_smoke OK Beta6 "
       f"(webui {len(web.encode())}/592000)")

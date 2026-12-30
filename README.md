@@ -18,6 +18,17 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta6 "Discord Bridge Fix" (1.9.10006 Beta):** Discord Rich
+  Presence settings moved to Settings > Advanced (same keys,
+  Classic ADVANCED > DISCORD page). The bridge load failure Ana
+  hit in Beta5 is fixed at the root: the Discord dex now loads
+  from memory and the SDK library extracts only into validated
+  app-private cache, never shared storage, which Android refuses
+  for dynamic code. Failures name the exact step in the status
+  line and retry on toggle off/on. Discord stays default off
+  with no account login; public/CI builds still ship without
+  the component and report unavailable. See
+  [docs/1.9.10-BETA6.md](docs/1.9.10-BETA6.md).
 - **Beta5 "Discord Presence" (1.9.10005 Beta):** optional Discord
   Rich Presence in Settings > Audio (default off; cover and
   progress/end-time toggles, clear status, Classic rows synced).
