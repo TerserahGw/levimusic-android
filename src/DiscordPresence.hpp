@@ -4,10 +4,14 @@
 //
 // Public source contains only Aurelis' own bridge/policy code.  The
 // proprietary Discord Social SDK is never committed: a public/CI build
-// has no discord.dex / libdiscord_partner_sdk.so beside the mod, so the
-// bridge reports "unavailable" and music is untouched.  A local beta
-// package may inject those two files; loading is lazy (only after the
-// user turns the setting on) and every failure is contained here.
+// embeds an empty Discord payload, so the bridge reports "unavailable"
+// and music is untouched.  A local beta build embeds discord.dex + the
+// arm64 SDK library inside liblevimusic.so itself, because the
+// LeviLauncher Android .levipack importer requires exactly one .so in
+// the archive (Beta5's first packages, with a second .so entry, could
+// not be imported).  The payload is extracted to private storage only
+// after the user turns the setting on, and every failure is contained
+// here.
 //
 // Privacy contract: only song title, artist, optional cover URL and
 // optional start/end timestamps are sent.  Profile name, playlist,
@@ -16,18 +20,21 @@
 // unauthenticated Android RPC talks to the installed Discord app.
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 #if defined(__ANDROID__)
 #include <android/log.h>
 #include <dlfcn.h>
 #include <cstdarg>
 #include <filesystem>
+#include <fstream>
 #include <jni.h>
 #endif
 
@@ -213,6 +220,144 @@ using FreeFn = void (*)(void*);
 using StatusCb = void (*)(int status, int error, int32_t detail, void* user);
 using ResultCb = void (*)(Opaque* result, void* user);
 
+
+extern "C" {
+extern const unsigned char lm_discord_payload_start[];
+extern const unsigned char lm_discord_payload_end[];
+}
+
+inline std::array<uint8_t, 32> sha256(const uint8_t* data, size_t size) {
+    static constexpr uint32_t k[64] = {
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
+    uint32_t h[8] = {0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+                     0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
+    auto rotr = [](uint32_t x, int n) { return (x >> n) | (x << (32 - n)); };
+    std::vector<uint8_t> msg(data, data + size);
+    const uint64_t bits = static_cast<uint64_t>(size) * 8;
+    msg.push_back(0x80);
+    while (msg.size() % 64 != 56) msg.push_back(0);
+    for (int i = 7; i >= 0; --i) msg.push_back(static_cast<uint8_t>(bits >> (i * 8)));
+    for (size_t off = 0; off < msg.size(); off += 64) {
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i)
+            w[i] = (uint32_t(msg[off + i * 4]) << 24) | (uint32_t(msg[off + i * 4 + 1]) << 16) |
+                   (uint32_t(msg[off + i * 4 + 2]) << 8) | uint32_t(msg[off + i * 4 + 3]);
+        for (int i = 16; i < 64; ++i) {
+            const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a=h[0],b=h[1],c=h[2],d=h[3],e=h[4],f=h[5],g=h[6],hh=h[7];
+        for (int i = 0; i < 64; ++i) {
+            const uint32_t s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            const uint32_t ch = (e & f) ^ (~e & g);
+            const uint32_t t1 = hh + s1 + ch + k[i] + w[i];
+            const uint32_t s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            const uint32_t t2 = s0 + maj;
+            hh=g; g=f; f=e; e=d+t1; d=c; c=b; b=a; a=t1+t2;
+        }
+        h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=hh;
+    }
+    std::array<uint8_t, 32> out{};
+    for (int i = 0; i < 8; ++i)
+        for (int j = 0; j < 4; ++j) out[i * 4 + j] = static_cast<uint8_t>(h[i] >> (24 - j * 8));
+    return out;
+}
+
+struct Payload {
+    bool present = false;
+    bool valid = false;
+    const uint8_t* dex = nullptr;
+    size_t dexSize = 0;
+    const uint8_t* so = nullptr;
+    size_t soSize = 0;
+    std::array<uint8_t, 32> dexHash{};
+    std::array<uint8_t, 32> soHash{};
+};
+
+// scripts/pack_discord_payload.py format; empty payload = public build.
+inline Payload parsePayload() {
+    Payload out;
+    const auto* begin = lm_discord_payload_start;
+    const size_t total = static_cast<size_t>(lm_discord_payload_end - begin);
+    constexpr size_t kHeader = 8 + 8 + 8 + 32 + 32;
+    if (total < kHeader || std::memcmp(begin, "LMDISC1\0", 8) != 0) return out;
+    auto u64le = [&](size_t at) {
+        uint64_t v = 0;
+        for (int i = 7; i >= 0; --i) v = (v << 8) | begin[at + i];
+        return v;
+    };
+    const uint64_t dexSize = u64le(8), soSize = u64le(16);
+    if (dexSize == 0 && soSize == 0) { out.valid = true; return out; }
+    out.present = true;
+    if (dexSize == 0 || soSize == 0 || dexSize > total || soSize > total ||
+        kHeader + dexSize + soSize != total) return out;
+    out.dex = begin + kHeader;
+    out.dexSize = static_cast<size_t>(dexSize);
+    out.so = out.dex + out.dexSize;
+    out.soSize = static_cast<size_t>(soSize);
+    std::memcpy(out.dexHash.data(), begin + 24, 32);
+    std::memcpy(out.soHash.data(), begin + 56, 32);
+    out.valid = sha256(out.dex, out.dexSize) == out.dexHash &&
+                sha256(out.so, out.soSize) == out.soHash;
+    return out;
+}
+
+inline bool writePrivate(const std::filesystem::path& path, const uint8_t* data,
+                         size_t size, const std::array<uint8_t, 32>& hash,
+                         std::filesystem::perms perms) {
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(path, ec) &&
+        std::filesystem::file_size(path, ec) == size && !ec) {
+        std::ifstream in(path, std::ios::binary);
+        std::vector<uint8_t> existing(size);
+        if (in && in.read(reinterpret_cast<char*>(existing.data()),
+                          static_cast<std::streamsize>(size)) &&
+            sha256(existing.data(), size) == hash) {
+            std::filesystem::permissions(path, perms,
+                                         std::filesystem::perm_options::replace, ec);
+            return !ec;
+        }
+    }
+    std::filesystem::create_directories(path.parent_path(), ec);
+    if (ec) return false;
+    auto tmp = path;
+    tmp += ".tmp";
+    std::filesystem::permissions(tmp, std::filesystem::perms::owner_write,
+                                 std::filesystem::perm_options::add, ec);
+    ec.clear();
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out.write(reinterpret_cast<const char*>(data),
+                  static_cast<std::streamsize>(size));
+        out.flush();
+        if (!out) return false;
+    }
+    std::filesystem::permissions(tmp, perms,
+                                 std::filesystem::perm_options::replace, ec);
+    if (ec) return false;
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::permissions(path, std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::add, ec);
+        ec.clear();
+        std::filesystem::remove(path, ec);
+        ec.clear();
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) return false;
+    }
+    return true;
+}
+
 struct Api {
     void (*runCallbacks)() = nullptr;
     void (*clientInit)(Opaque*) = nullptr;
@@ -286,7 +431,8 @@ public:
             }
             return;
         }
-        if (!ensureLoaded(env, modDir, configDir)) return;
+        (void)modDir;
+        if (!ensureLoaded(env, configDir)) return;
         // Pump SDK callbacks (result/status) through the Java bridge so
         // JNI class resolution uses the Discord dex classloader.
         callVoid(env, "nativePump", "()V");
@@ -302,7 +448,7 @@ public:
                 status_ = Status::Unavailable;
                 return;
             }
-            jstring dir = env->NewStringUTF(modDir.string().c_str());
+            jstring dir = env->NewStringUTF(privateDir_.string().c_str());
             const int rc = callInt(env, "nativeStart",
                                    "(JLjava/lang/String;)I",
                                    static_cast<jlong>(kApplicationId), dir);
@@ -357,6 +503,7 @@ private:
     bool clientReady_ = false;
     int64_t lastNowMs_ = 0;
     int64_t startRetryAfterMs_ = 0;
+    std::filesystem::path privateDir_;
 
     void setDetail(const char* text) {
         std::lock_guard lock(mu_);
@@ -371,21 +518,46 @@ private:
         return true;
     }
 
-    bool ensureLoaded(JNIEnv* env, const std::filesystem::path& modDir,
-                      const std::filesystem::path& configDir) {
+    bool ensureLoaded(JNIEnv* env, const std::filesystem::path& configDir) {
         if (loadOk_) return true;
         if (loadAttempted_) {
             status_ = Status::Unavailable;
             return false;
         }
         loadAttempted_ = true;
-        const auto dex = modDir / "discord.dex";
-        const auto so = modDir / "libdiscord_partner_sdk.so";
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(dex, ec) ||
-            !std::filesystem::is_regular_file(so, ec)) {
+        const auto payload = detail::parsePayload();
+        if (!payload.present) {
             status_ = Status::Unavailable;
             setDetail("Discord component not in this package (public build)");
+            return false;
+        }
+        if (!payload.valid) {
+            status_ = Status::Error;
+            setDetail("Discord component integrity check failed");
+            return false;
+        }
+        // Extract only now (toggle on) into private, non-writable files:
+        // Android 14+ dynamic-code-loading rejects writable dex, and a
+        // writable .so would fail W^X.  Hash-named dir avoids stale files.
+        static constexpr char kHex[] = "0123456789abcdef";
+        std::string tag;
+        for (int i = 0; i < 6; ++i) {
+            tag += kHex[payload.soHash[i] >> 4];
+            tag += kHex[payload.soHash[i] & 15];
+        }
+        privateDir_ = configDir / "discord-private" / tag;
+        const auto dex = privateDir_ / "discord.dex";
+        const auto so = privateDir_ / "libdiscord_partner_sdk.so";
+        std::error_code ec;
+        if (!detail::writePrivate(dex, payload.dex, payload.dexSize,
+                                  payload.dexHash,
+                                  std::filesystem::perms::owner_read) ||
+            !detail::writePrivate(so, payload.so, payload.soSize,
+                                  payload.soHash,
+                                  std::filesystem::perms::owner_read |
+                                      std::filesystem::perms::owner_exec)) {
+            status_ = Status::Error;
+            setDetail("Discord component could not be prepared");
             return false;
         }
         if (env->PushLocalFrame(32) < 0) { clearExc(env, "frame"); return false; }
@@ -406,24 +578,9 @@ private:
                 dexCls, "<init>",
                 "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/ClassLoader;)V");
             if (!ctor || clearExc(env, "DexClassLoader ctor")) break;
-            const auto optDir = configDir / "discord-dex";
-            std::filesystem::create_directories(optDir, ec);
-            // Android 14+ dynamic-code-loading: load a read-only
-            // private copy of the dex when possible.
-            auto loadDex = dex;
-            const auto privateDex = optDir / "discord.dex";
-            std::filesystem::copy_file(
-                dex, privateDex,
-                std::filesystem::copy_options::overwrite_existing, ec);
-            if (!ec) {
-                std::filesystem::permissions(
-                    privateDex, std::filesystem::perms::owner_read,
-                    std::filesystem::perm_options::replace, ec);
-                if (!ec) loadDex = privateDex;
-            }
-            auto dexPath = env->NewStringUTF(loadDex.string().c_str());
-            auto optPath = env->NewStringUTF(optDir.string().c_str());
-            auto libPath = env->NewStringUTF(modDir.string().c_str());
+            auto dexPath = env->NewStringUTF(dex.string().c_str());
+            auto optPath = env->NewStringUTF(privateDir_.string().c_str());
+            auto libPath = env->NewStringUTF(privateDir_.string().c_str());
             auto loader = env->NewObject(dexCls, ctor, dexPath, optPath,
                                          libPath, parent);
             if (!loader || clearExc(env, "discord dex load")) break;

@@ -32,7 +32,15 @@ def verify(levi, mcmod):
         assert len(a.namelist()) == len(set(a.namelist()))
         assert len(b.namelist()) == len(set(b.namelist()))
         assert set(a.namelist()) == set(b.namelist())
-        assert {"manifest.json", "liblevimusic.so", "icon.jpg", "LICENSE"} <= set(a.namelist())
+        # Importer-accepted shape exactly (Beta4): six entries, one .so.
+        # Beta5's first packages added libdiscord_partner_sdk.so +
+        # discord.dex (eight entries, two .so) and LeviLauncher Android
+        # refused to import them: its .levipack validation requires
+        # exactly one .so.  Discord travels embedded in liblevimusic.so.
+        expected = {"manifest.json", "liblevimusic.so", "THIRD_PARTY_LICENSES.md",
+                    "LICENSE", "browser.dex", "icon.jpg"}
+        assert set(a.namelist()) == expected, a.namelist()
+        assert sum(n.endswith(".so") for n in a.namelist()) == 1
         assert a.getinfo("liblevimusic.so").file_size > 0
         old, new = (json.loads(z.read("manifest.json")) for z in (a, b))
         assert old["name"] == "Aurelis Lyra" and new["name"] == "Aurelis-Lyra"
@@ -58,8 +66,9 @@ elif len(sys.argv) == 1:
                 z.writestr(name, name.encode())
         subprocess.run([sys.executable, str(ROOT / "scripts/pack_mcmod.py"), str(levi), str(mcmod), str(icon)], check=True)
         verify(levi, mcmod)
-        # Beta5 optional local Discord injection: pair travels to mcmod.
-        levi2, mcmod2 = root / "discord.levipack", root / "discord.mcmod"
+        # Regression: Beta5's rejected eight-entry shape (second .so +
+        # discord.dex) must fail both packers, never ship again.
+        levi2 = root / "rejected.levipack"
         with zipfile.ZipFile(levi2, "w") as z:
             z.write(ROOT / "manifest.json", "manifest.json")
             z.write(icon, "icon.jpg")
@@ -67,19 +76,18 @@ elif len(sys.argv) == 1:
                          "THIRD_PARTY_LICENSES.md",
                          "libdiscord_partner_sdk.so", "discord.dex"):
                 z.writestr(name, name.encode())
-        subprocess.run([sys.executable, str(ROOT / "scripts/pack_mcmod.py"), str(levi2), str(mcmod2), str(icon)], check=True)
-        verify(levi2, mcmod2)
-        # Unpaired Discord file must be rejected, never half-shipped.
-        levi3 = root / "unpaired.levipack"
-        with zipfile.ZipFile(levi3, "w") as z:
-            z.write(ROOT / "manifest.json", "manifest.json")
-            z.write(icon, "icon.jpg")
-            for name in ("liblevimusic.so", "browser.dex", "LICENSE",
-                         "THIRD_PARTY_LICENSES.md", "discord.dex"):
-                z.writestr(name, name.encode())
         bad = subprocess.run([sys.executable, str(ROOT / "scripts/pack_mcmod.py"),
-                              str(levi3), str(root / "bad.mcmod"), str(icon)])
-        assert bad.returncode != 0, "unpaired discord.dex must be rejected"
+                              str(levi2), str(root / "bad.mcmod"), str(icon)])
+        assert bad.returncode != 0, "eight-entry Beta5 shape must be rejected by pack_mcmod"
+        packdir = root / "packdir"
+        packdir.mkdir()
+        for name in ("manifest.json", "liblevimusic.so", "browser.dex", "LICENSE",
+                     "THIRD_PARTY_LICENSES.md", "icon.jpg",
+                     "libdiscord_partner_sdk.so", "discord.dex"):
+            (packdir / name).write_bytes(name.encode())
+        bad = subprocess.run([sys.executable, str(ROOT / "scripts/pack_levipack.py"),
+                              str(packdir), str(root / "bad.levipack")])
+        assert bad.returncode != 0, "eight-entry Beta5 shape must be rejected by pack_levipack"
 else:
     raise SystemExit("usage: levimc_package_smoke.py [LEVIPACK MCMOD]")
 print("LeviMC metadata and dual archive payload verified")

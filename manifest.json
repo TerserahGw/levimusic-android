@@ -13,5 +13,11 @@
     "1.26.71.1"
   ],
   "icon": "icon.jpg",
-  "description": "An immersive music and visual experience for Minecraft Bedrock: an integrated music player, synchronized 3D lyrics, music-reactive skies, and cinematic camera effects."
+  "description": "An immersive music and visual experience for Minecraft Bedrock: an integrated music player, synchronized 3D lyrics, music-reactive skies, and cinematic camera effects.",
+  "overwrite_files": [
+    "browser.dex",
+    "THIRD_PARTY_LICENSES.md",
+    "LICENSE",
+    "icon.jpg"
+  ]
 }

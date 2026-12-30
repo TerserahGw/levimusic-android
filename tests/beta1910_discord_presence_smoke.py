@@ -180,16 +180,32 @@ for code, blob in data.items():
     check(len(parts) == len(en), f"i18n {code} count {len(parts)} != {len(en)}")
     check(all(parts), f"i18n {code} has empty entry")
 
-# Optional package injection: CMake + pack scripts, both-or-neither.
+# Embedded payload packaging: importer requires exactly one .so entry,
+# so Discord must live inside liblevimusic.so, never as archive entries.
 cmake = read("CMakeLists.txt")
 for token in ("LEVI_DISCORD_SDK_SO", "LEVI_DISCORD_BRIDGE_DEX",
-              "libdiscord_partner_sdk.so", "discord.dex",
-              "Discord injection needs both"):
+              "pack_discord_payload.py", "DiscordPayload.S.in",
+              "Discord injection needs both", "exactly one .so"):
     check(token in cmake, f"CMake Discord token missing: {token}")
-check("both files or neither" in read("scripts/pack_levipack.py"),
-      "pack_levipack both-or-neither missing")
-check("DISCORD" in read("scripts/pack_mcmod.py"),
-      "pack_mcmod Discord payload missing")
+check("LEVI_DISCORD_PACK_COMMANDS" not in cmake,
+      "Discord files must not be copied into the package directory")
+for token in ("lm_discord_payload_start", "parsePayload", "writePrivate",
+              "integrity check failed", "discord-private"):
+    check(token in bridge, f"bridge payload token missing: {token}")
+check("modDir / \"discord.dex\"" not in bridge
+      and "modDir / \"libdiscord_partner_sdk.so\"" not in bridge,
+      "bridge must not load Discord files beside the mod")
+pack_levi = read("scripts/pack_levipack.py")
+check("exactly one .so" in pack_levi and "unexpected package entries" in pack_levi,
+      "pack_levipack exact-shape guard missing")
+pack_mc = read("scripts/pack_mcmod.py")
+check("exactly one .so" in pack_mc and "DISCORD" not in pack_mc,
+      "pack_mcmod exact-shape guard missing")
+check("eight-entry" in read("tests/levimc_package_smoke.py"),
+      "levimc smoke rejected-shape regression missing")
+check(manifest.get("overwrite_files") == ["browser.dex", "THIRD_PARTY_LICENSES.md",
+                                          "LICENSE", "icon.jpg"],
+      "manifest overwrite_files must cover non-entry payload files")
 
 # Bridge sources: Aurelis-owned, inert voice/auth/foreground stubs.
 bridge_java = read("discord_bridge/src/com/reaaurelis/levimusic/discord/DiscordBridge.java")

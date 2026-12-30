@@ -8,9 +8,10 @@ import java.lang.reflect.Method;
 import java.util.Map;
 
 /**
- * Aurelis' own presence-only bridge. Compiled locally into discord.dex
- * together with the selected Discord RPC classes; public/CI builds do
- * not contain discord.dex at all. No OAuth, no account login, no voice.
+ * Aurelis' own presence-only bridge. Compiled locally into discord.dex together with the selected
+ * Discord RPC classes and embedded inside liblevimusic.so (the
+ * .levipack importer allows exactly one .so entry); public/CI builds
+ * embed an empty payload instead. No OAuth, no account login, no voice.
  */
 public final class DiscordBridge {
     private static volatile int state = 0; // 0 pending, 1 ready, -1 failed
@@ -85,7 +86,7 @@ public final class DiscordBridge {
 
     // Implemented in liblevimusic.so; calling through this class keeps
     // JNI class resolution on the Discord dex classloader.
-    public static native int nativeStart(long applicationId, String modDir);
+    public static native int nativeStart(long applicationId, String libraryDir);
     public static native int nativeUpdate(int type, String details, String state,
                                           String cover, String largeText,
                                           long startSec, long endSec);
