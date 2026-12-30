@@ -18,6 +18,14 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta9 "Discord Marker Fix" (1.9.10009 Beta):** Beta8 showed no
+  Discord presence on a device that had crashed in Beta7, because
+  the crash-marker check ignored the marker version and Beta7's
+  leftover native-stage marker kept Discord disabled. The marker is
+  now honoured only when written by this exact version at a current
+  stage; stale markers are deleted and Discord proceeds normally.
+  Toggle OFF always reads Off. See
+  [docs/1.9.10-BETA9.md](docs/1.9.10-BETA9.md).
 - **Beta8 "Discord RPC Bridge" (1.9.10008 Beta):** Discord Rich
   Presence no longer carries the proprietary Discord Social SDK
   whose second native copy crashed the game when toggled on inside

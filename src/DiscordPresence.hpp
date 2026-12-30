@@ -1,6 +1,7 @@
 #pragma once
 
-// Discord Rich Presence (1.9.10 Beta8 "Discord RPC Bridge").
+// Discord Rich Presence (1.9.10 Beta9 "Discord Marker Fix"; bridge
+// introduced in Beta8 "Discord RPC Bridge").
 //
 // Beta5-Beta7 carried the proprietary Discord Social SDK native library
 // inside the mod and loaded it after the toggle was turned on.  That
@@ -37,7 +38,14 @@
 // marker records the stage before bind so a process death there
 // disables Discord on the next launch until toggled off/on.  The
 // marker is a plain file in the mod config directory; no code is
-// loaded from there.
+// loaded from there.  Beta9: the marker is honoured ONLY when it was
+// written by this exact version at a current stage (bind /
+// bridge-load).  Beta8 ignored the version field, so Beta7's leftover
+// native-stage marker kept Discord disabled in Beta8 with the same
+// status text even though the SDK was gone.  A marker from any other
+// version, or with a legacy SDK-era stage, is stale: it is deleted
+// and Discord proceeds normally, so an update that fixes a crash can
+// never be blocked by the previous version's marker.
 //
 // Privacy contract: only song title, artist, optional cover URL and
 // optional start/end timestamps are sent.  Profile name, private
@@ -83,6 +91,62 @@ inline constexpr int64_t kReadyWaitMs = 8000;
 inline constexpr int64_t kReplyWaitMs = 5000;
 // Binding that never completes is abandoned and retried with backoff.
 inline constexpr int64_t kBindTimeoutMs = 15000;
+// Version stamped into crash markers.  Only a marker carrying THIS
+// exact version at a current stage disables Discord; anything else
+// (older/newer version, missing version, legacy SDK-era stage) is
+// stale and cleared.  Bump together with BETA_ITERATION/manifest.
+inline constexpr const char* kMarkerVersion = "1.9.10009";
+
+struct Marker {
+    std::string stage;
+    std::string version;
+};
+
+// Parse a marker file body ("stage=...\nversion=...\n").  Unknown
+// lines are ignored; CR is trimmed so a CRLF file still matches.
+inline Marker parseMarker(const std::string& body) {
+    Marker marker;
+    size_t pos = 0;
+    while (pos < body.size()) {
+        size_t end = body.find('\n', pos);
+        if (end == std::string::npos) end = body.size();
+        std::string line = body.substr(pos, end - pos);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("stage=", 0) == 0) marker.stage = line.substr(6);
+        else if (line.rfind("version=", 0) == 0)
+            marker.version = line.substr(8);
+        pos = end + 1;
+    }
+    return marker;
+}
+
+enum class MarkerDecision : int { None = 0, Stale = 1, Disable = 2 };
+
+// Decide what a leftover marker means for this launch.  The crashed
+// file wins over in-progress (it is the promoted record).  Disable
+// only for a same-version marker at a current stage; a legacy stage
+// (dex-load/native-load/init/native-start from the SDK era) or any
+// other version is stale even if the stage looks current, because
+// the update itself may be the fix.
+inline MarkerDecision markerDecision(const Marker& crashed,
+                                     const Marker& progress,
+                                     std::string* stageOut = nullptr) {
+    const Marker& marker = !crashed.stage.empty() ? crashed : progress;
+    if (marker.stage.empty()) return MarkerDecision::None;
+    if (stageOut) *stageOut = marker.stage;
+    const bool currentStage =
+        marker.stage == "bind" || marker.stage == "bridge-load";
+    if (marker.version == kMarkerVersion && currentStage)
+        return MarkerDecision::Disable;
+    return MarkerDecision::Stale;
+}
+
+// Status shown while a same-version marker disables Discord.  It
+// only ever describes a crash in this version, never a legacy one.
+inline std::string disabledDetail(const std::string& stage) {
+    return "Discord disabled after a crash in this version (stage: " +
+           stage + ") - toggle off/on to retry";
+}
 
 enum class Status : int {
     Off = 0,
@@ -524,15 +588,12 @@ private:
         ::fsync(fd);
         ::close(fd);
     }
-    static std::string readMarkerStage(const std::string& dir,
-                                       const char* name) {
+    static Marker readMarker(const std::string& dir, const char* name) {
         if (dir.empty()) return {};
         std::ifstream in(markerPath(dir, name));
-        std::string line;
-        while (std::getline(in, line)) {
-            if (line.starts_with("stage=")) return line.substr(6);
-        }
-        return {};
+        std::string body, line;
+        while (std::getline(in, line)) { body += line; body += '\n'; }
+        return parseMarker(body);
     }
     static void clearCrashFiles(const std::string& dir) {
         if (dir.empty()) return;
@@ -543,7 +604,8 @@ private:
     }
     void markStage(const Input& in, const char* stage) {
         writeMarker(in.markerDir, "discord-load-in-progress.txt",
-                    std::string("stage=") + stage + "\nversion=1.9.10008\n");
+                    std::string("stage=") + stage + "\nversion=" +
+                    kMarkerVersion + "\n");
         setStatus(Status::Connecting,
                   std::string("Connecting to Discord (") + stage + ")");
     }
@@ -553,20 +615,36 @@ private:
         std::filesystem::remove(
             markerPath(in.markerDir, "discord-load-in-progress.txt"), ec);
     }
-    // Once per launch: a leftover in-progress marker means the process
-    // died during that stage last time; keep Discord off this launch
-    // until the user toggles it off/on.
+    // Once per launch: a leftover marker means the process died
+    // during that stage last time.  Only a same-version marker at a
+    // current stage keeps Discord off this launch (until the user
+    // toggles off/on); a stale marker - older version or legacy
+    // SDK-era stage, e.g. Beta7's native crash surviving into
+    // Beta8/Beta9 - is deleted and Discord proceeds normally.
     void checkCrashMarker(const Input& in) {
         if (markerChecked_) return;
         markerChecked_ = true;
-        const std::string crashed =
-            readMarkerStage(in.markerDir, "discord-load-crashed.txt");
-        const std::string progress =
-            readMarkerStage(in.markerDir, "discord-load-in-progress.txt");
-        const std::string stage = !crashed.empty() ? crashed : progress;
-        if (stage.empty()) return;
+        if (!in.markerDir.empty()) {
+            // Beta5 extracted the proprietary SDK into this folder
+            // under the config dir; nothing reads it since Beta8.
+            // Remove our own legacy extraction once, best effort.
+            std::error_code ec;
+            std::filesystem::remove_all(
+                markerPath(in.markerDir, "discord-private"), ec);
+        }
+        std::string stage;
+        const MarkerDecision decision = markerDecision(
+            readMarker(in.markerDir, "discord-load-crashed.txt"),
+            readMarker(in.markerDir, "discord-load-in-progress.txt"),
+            &stage);
+        if (decision == MarkerDecision::None) return;
+        if (decision == MarkerDecision::Stale) {
+            clearCrashFiles(in.markerDir);
+            return;
+        }
         writeMarker(in.markerDir, "discord-load-crashed.txt",
-                    "stage=" + stage + "\nversion=1.9.10008\n");
+                    "stage=" + stage + "\nversion=" + kMarkerVersion +
+                    "\n");
         clearMarker(in);
         crashDisabled_ = true;
         crashStage_ = stage;
@@ -703,12 +781,12 @@ private:
     bool ensureBridgeLoaded(JNIEnv* env, const Input& in) {
         if (loadOk_) return true;
         if (in.nowMs < loadRetryAfterMs_) return false;
-        markStage(in, "dex-load");
+        markStage(in, "bridge-load");
         auto fail = [&](const std::string& why) {
             loadRetryAfterMs_ = in.nowMs + kRetryMs;
             clearMarker(in);
             setStatus(Status::Unavailable,
-                      "Discord unavailable (dex-load: " + why + ")");
+                      "Discord unavailable (bridge-load: " + why + ")");
             return false;
         };
         jclass loaderClass =
@@ -826,13 +904,13 @@ private:
         if (!in.enabled) {
             if (started_) stopPresence(env, in, true);
             retryAfterMs_ = 0;
-            if (!crashDisabled_) setStatus(Status::Off, "Off");
+            // Toggle OFF always reads Off, even while a marker
+            // disable is still armed internally for the next ON.
+            setStatus(Status::Off, "Off");
             return;
         }
         if (crashDisabled_) {
-            setStatus(Status::Error,
-                      "Discord disabled after load crash (stage: " +
-                      crashStage_ + ") - toggle off/on to retry");
+            setStatus(Status::Error, disabledDetail(crashStage_));
             return;
         }
         if (!started_) {

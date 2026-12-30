@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta8 Discord RPC Bridge integration guards.
+"""1.9.10 Beta9 Discord Marker Fix integration guards.
 
 Pins identity, Discord settings/defaults/status/privacy wiring,
 separate 3D romanization, Cosmetic per-category scroll,
@@ -34,17 +34,23 @@ def check(cond, msg):
 # Identity.
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "8", "BETA_ITERATION != 8")
+check(read("BETA_ITERATION").strip() == "9", "BETA_ITERATION != 9")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10008", "manifest != 1.9.10008")
-check(levimod["version"] == "1.9.10008", "levimod != 1.9.10008")
-check("Aurelis-Lyra-1.9.10008-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10009", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10009", "levimod != 1.9.10009")
+check("Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10008 Beta" in read("metadata/levimc.toml"),
-      "levimc.toml display comment not Beta8")
+check("1.9.10009 Beta" in read("metadata/levimc.toml"),
+      "levimc.toml display comment not Beta9")
+doc9 = read("docs/1.9.10-BETA9.md")
+for token in ("Discord Marker Fix", "1.9.10009 Beta", "592000", "10910",
+              "Aurelis-Lyra-1.9.10009-Beta-arm64-v8a",
+              "kMarkerVersion", "same-version-only", "bridge-load",
+              "discord-private", "Device checklist"):
+    check(token in doc9, f"docs/1.9.10-BETA9.md missing {token}")
 doc = read("docs/1.9.10-BETA8.md")
 for token in ("Discord RPC Bridge", "1.9.10008 Beta", "592000", "10910",
               "Aurelis-Lyra-1.9.10008-Beta-arm64-v8a",
@@ -64,6 +70,8 @@ doc5 = read("docs/1.9.10-BETA5.md")
 for token in ("Discord Presence", "1.9.10005 Beta", "licence caveat",
               "Public/CI", "436 -> 440"):
     check(token in doc5, f"docs/1.9.10-BETA5.md history missing {token}")
+check("1.9.10009 Beta" in read("README.md")
+      and "Discord Marker Fix" in read("README.md"), "README missing Beta9")
 check("1.9.10008 Beta" in read("README.md")
       and "Discord RPC Bridge" in read("README.md"), "README missing Beta8")
 check("1.9.10007 Beta" in read("README.md")
@@ -130,7 +138,10 @@ for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "cover rejected", "nextNonce", "pendingNonce_",
               "kLaunchDeferMs = 45000", "launchStable", "markerDir",
               "Discord waiting for stable launch",
-              "Discord disabled after load crash (stage: ",
+              "Discord disabled after a crash in this version (stage: ",
+              "kMarkerVersion = \"1.9.10009\"", "parseMarker",
+              "markerDecision", "MarkerDecision::Stale",
+              "MarkerDecision::Disable", "disabledDetail",
               "discord-load-in-progress.txt", "discord-load-crashed.txt",
               "checkCrashMarker", "markStage", "clearMarker",
               "threadMain", "AttachCurrentThread", "manualArm_",
@@ -256,7 +267,10 @@ check(manifest.get("overwrite_files") == ["browser.dex", "THIRD_PARTY_LICENSES.m
 # Dex/.so loaded from the mod config dir failed on Ana's device
 # ("Discord bridge failed to load"); code loads only from memory or
 # validated app-private cache now.
-for banned in ("discord-private", "configDir", "loadAttempted_",
+check(bridge.count("discord-private") == 1
+      and "remove_all(\n                markerPath(in.markerDir, \"discord-private\"), ec)" in bridge,
+      "legacy discord-private cleanup must be the only mention")
+for banned in ("configDir", "loadAttempted_",
                "ensureLoaded(env, configDir)"):
     check(banned not in bridge,
           f"old shared-storage loader shape returned: {banned}")
@@ -276,7 +290,7 @@ for banned in ("ensureBridgeLoaded", "markStage", "sendFrame",
 check("std::thread" in bridge and "thread_.detach()" in bridge,
       "dedicated Discord thread / non-joining shutdown missing")
 check("fsync" in bridge, "crash marker must be fsynced before risky stage")
-for stage in ('markStage(in, "dex-load")', 'markStage(in, "bind")'):
+for stage in ('markStage(in, "bridge-load")', 'markStage(in, "bind")'):
     check(stage in bridge, f"crash marker stage missing: {stage}")
 # Nothing Discord under Audio in either UI; Advanced carries it.
 audio_section = web[web.index("['Audio'"):web.index("['Lyrics HUD'")]
@@ -335,4 +349,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_discord_presence_smoke OK Beta8 (webui {len(web.encode())}/592000, i18n {len(en)})")
+print(f"beta1910_discord_presence_smoke OK Beta9 (webui {len(web.encode())}/592000, i18n {len(en)})")

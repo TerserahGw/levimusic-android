@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10008",
+  "version": "1.9.10009",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10008-Beta-arm64-v8a.levipack": "Beta8 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack": "Beta9 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.10008 Beta (Beta8) Discord RPC Bridge: replaces the proprietary Discord Social SDK component of Beta5-Beta7 - whose second native copy crashed the game when Discord Rich Presence was turned on inside LeviLauncher - with an Aurelis-written Java bridge that talks to the Discord app RPC service directly over Binder. No SDK payload, extracted library or shim classes remain, the package shrinks by about 8.8 MB, and public/CI builds are now identical to local builds. Settings stay in Settings > Advanced with the same keys/default off, launch deferral and the dedicated Discord thread are kept, every failure is a catchable stage-named status (bind/connect/frame/close), Listening falls back to Playing and then drops the cover if Discord rejects a frame; only title/artist/cover/timing are sent, no account login. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA8.md."
+  "changelog": "1.9.10009 Beta (Beta9) Discord Marker Fix: Beta8 never showed Discord presence on a device that had crashed in Beta7, because the crash-marker check ignored the marker version and Beta7's leftover native-stage marker kept Discord disabled with the same status text. The marker is now honoured only when written by this exact version at a current stage (bind/bridge-load); older-version or legacy SDK-era markers are deleted and Discord proceeds normally, so an update that fixes a crash is never blocked by the previous version's marker. Toggle OFF always reads Off, the disabled status only claims a crash in this version, and Beta5's extracted discord-private folder is cleaned up. The Beta8 Aurelis-written RPC bridge is otherwise unchanged: no proprietary SDK, Settings > Advanced, same keys/default off, launch deferral, Listening/Playing/no-cover fallbacks, only title/artist/cover/timing sent. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA9.md."
 }

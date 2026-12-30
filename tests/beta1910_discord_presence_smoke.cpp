@@ -1,4 +1,4 @@
-// 1.9.10 Beta8 Discord RPC Bridge planner/frame + lyric guards.
+// 1.9.10 Beta9 Discord Marker Fix planner/frame + lyric guards.
 // Host-only: pins the pure policy (privacy fields, dedupe/rate-limit/
 // seek, pause-long clear, Listening -> Playing -> cover-drop
 // fallback), the SET_ACTIVITY JSON builder/parser, and the
@@ -261,6 +261,71 @@ int main() {
         assert(parseFrame("not json").kind == FrameKind::Other);
         assert(parseFrame("").kind == FrameKind::Other);
     }
-    std::puts("beta1910_discord_presence_smoke OK Beta8");
+    // Beta9 marker policy: only a same-version marker at a current
+    // stage disables Discord.  Beta7's leftover native-stage marker
+    // (the exact Ana case) must be stale, never a disable.
+    {
+        std::string stage;
+        // Ana: Beta7 crash marker surviving into Beta8/Beta9.
+        assert(markerDecision(
+                   parseMarker("stage=native-load\nversion=1.9.10007\n"),
+                   parseMarker(""), &stage) == MarkerDecision::Stale);
+        assert(stage == "native-load");
+        for (const char* legacy : {"dex-load", "native-load", "init",
+                                   "native-start"}) {
+            // Legacy stage is stale at ANY version, even current.
+            assert(markerDecision(
+                       parseMarker(std::string("stage=") + legacy +
+                                   "\nversion=" + kMarkerVersion + "\n"),
+                       parseMarker("")) == MarkerDecision::Stale);
+            assert(markerDecision(
+                       parseMarker(""),
+                       parseMarker(std::string("stage=") + legacy +
+                                   "\nversion=1.9.10007\n")) ==
+                   MarkerDecision::Stale);
+        }
+        // Older version at a current stage: stale (update may fix it).
+        assert(markerDecision(
+                   parseMarker("stage=bind\nversion=1.9.10008\n"),
+                   parseMarker("")) == MarkerDecision::Stale);
+        // Newer version (downgrade) and missing version: stale.
+        assert(markerDecision(
+                   parseMarker("stage=bind\nversion=1.9.10010\n"),
+                   parseMarker("")) == MarkerDecision::Stale);
+        assert(markerDecision(parseMarker("stage=bind\n"),
+                              parseMarker("")) == MarkerDecision::Stale);
+        // Same version + current stage disables, both files.
+        assert(markerDecision(
+                   parseMarker(std::string("stage=bind\nversion=") +
+                               kMarkerVersion + "\n"),
+                   parseMarker(""), &stage) == MarkerDecision::Disable);
+        assert(stage == "bind");
+        assert(markerDecision(
+                   parseMarker(""),
+                   parseMarker(std::string("stage=bridge-load\nversion=") +
+                               kMarkerVersion + "\n")) ==
+               MarkerDecision::Disable);
+        // Crashed file wins over in-progress.
+        assert(markerDecision(
+                   parseMarker("stage=native-start\nversion=1.9.10007\n"),
+                   parseMarker(std::string("stage=bind\nversion=") +
+                               kMarkerVersion + "\n")) ==
+               MarkerDecision::Stale);
+        // No marker / junk: nothing to do.
+        assert(markerDecision(parseMarker(""), parseMarker("")) ==
+               MarkerDecision::None);
+        assert(markerDecision(parseMarker("junk\nversion=x\n"),
+                              parseMarker("")) == MarkerDecision::None);
+        // CRLF and field order still parse.
+        const Marker crlf = parseMarker(
+            std::string("version=") + kMarkerVersion + "\r\nstage=bind\r\n");
+        assert(crlf.stage == "bind" && crlf.version == kMarkerVersion);
+        // Disabled text claims only a crash in this version.
+        assert(disabledDetail("bind").find("in this version") !=
+               std::string::npos);
+        assert(disabledDetail("bind").find("load crash") ==
+               std::string::npos);
+    }
+    std::puts("beta1910_discord_presence_smoke OK Beta9");
     return 0;
 }
