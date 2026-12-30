@@ -1,35 +1,39 @@
 # Generic 1.9.10 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.10 or dispatch manually.
-# Current iteration: Beta5 (BETA_ITERATION=5, display 1.9.10005 Beta,
-# filename Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.*, versionCode 10910):
-# Discord Presence (opt-in default off, unauthenticated RPC through the
-# installed Discord app, no account login, Listening with Playing
-# fallback, lazy/failure-isolated; separate default-off 3D Lyrics
-# romanization; Cosmetic per-category scroll; word-timing cap 32
-# removed; spatial Line guard; exact-output optimisation).
+# Current iteration: Beta6 (BETA_ITERATION=6, display 1.9.10006 Beta,
+# filename Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.*, versionCode 10910):
+# Discord Bridge Fix (settings moved Settings > Audio -> Settings >
+# Advanced in Modern + Classic; dex loads from memory via
+# InMemoryDexClassLoader and the SDK library extracts only into
+# validated app-private cache, never shared storage, which Android
+# refuses for dynamic code and caused Beta5's on-device "Discord
+# bridge failed to load"; status names the failing step, retry on
+# toggle off/on or after 30s; sticky Settings header no longer lets
+# rows show through the search capsule).
 # Proprietary Discord SDK is never committed and never in CI artifacts:
 # CI passes no injection options, so CI packages embed an empty Discord
-# payload and report unavailable. Local Beta5 device-test packages embed
+# payload and report unavailable. Local Beta6 device-test packages embed
 # discord.dex + arm64 SDK .so inside liblevimusic.so (importer requires
-# exactly one .so archive entry; extra entries broke Beta5 import). Licence/private
-# CI source unresolved for stable/public distribution; no release.
+# exactly one .so archive entry). Licence/private CI source unresolved
+# for stable/public distribution; no release.
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.10 Beta1 = 1.9.10001 Beta).
 # metadata/levimc.toml stays at target stable VERSION 1.9.10 during
 # beta (LeviMC stable sync remains 1.9.9 until merge).
 # Concurrency group lyra1910-beta-<ref> is unique to 1.9.10. WebUI
 # budget guard below is 592000 (raised 584000 -> 592000 in Beta5;
-# Beta5 webui is 588171 bytes),
+# Beta6 webui is 588155 bytes),
 # matching tests/SettingsSliderSmoke.js (raise together).
 # Guards include the beta199_* regression set plus
-# tests/beta1910_vast_worlds_smoke.py (Beta5 identity, Beta1/Beta2/Beta4
-# history retained), tests/beta1910_seamless_worlds_smoke.py
+# tests/beta1910_vast_worlds_smoke.py (Beta6 identity, history retained),
+# tests/beta1910_seamless_worlds_smoke.py
 # (beat absence, Special polish, bug fixes, extract-and-run JS),
 # tests/beta1910_detail_camera_smoke.py (model-detail retained +
-# gameplay beat absence/purge),
+# gameplay beat absence/purge + Discord under Advanced),
 # tests/beta1910_discord_presence_smoke.py/.cpp (Discord planner,
-# privacy/defaults, romanization separation, Cosmetic scroll,
-# word-timing/Line, i18n, no SDK in repo) and
+# privacy/defaults, Advanced placement, in-memory/private-cache
+# loader + shared-storage regression guard, romanization separation,
+# Cosmetic scroll, word-timing/Line, i18n, no SDK in repo) and
 # tests/special_environment_smoke.cpp (azimuth/phase/cycle/compact,
 # Incursion golden).
 name: Aurelis Lyra 1.9.10 Beta dual package
