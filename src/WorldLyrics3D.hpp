@@ -4152,6 +4152,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                         scene.displayWords,scene.cueClock,latest,uint8_t(i));
             }
             scene.previous=std::move(scene.panels);
+            // Beta5: toggling 3D romanization off mid-cue removes the
+            // reading panel immediately instead of exit-fading it.
+            if(currentReading.empty())
+                std::erase_if(scene.previous,[](const Panel& panel){return panel.reading;});
             scene.thirdGuardianFit[1]=scene.thirdGuardianFit[0];
             scene.thirdGuardianFit[0]={};
         }

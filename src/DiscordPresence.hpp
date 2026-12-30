@@ -121,6 +121,8 @@ public:
         Activity want;
         want.type = type_;
         want.details = truncateUtf8(in.title, 128);
+        // Discord requires 2-128 characters for details/state.
+        if (want.details.size() < 2) want.details += ' ';
         std::string state = in.artist.empty() ? "Aurelis Lyra" : in.artist;
         if (!in.playing) {
             if (pausedSinceMs_ == 0) pausedSinceMs_ = in.nowMs;
@@ -137,6 +139,7 @@ public:
             pausedSinceMs_ = 0;
         }
         want.state = truncateUtf8(state, 128);
+        if (want.state.size() < 2) want.state += ' ';
         if (in.showCover && validCoverUrl(in.coverUrl)) {
             want.largeImage = in.coverUrl;
             want.largeText = want.details;
@@ -227,6 +230,7 @@ struct Api {
     void (*activitySetAssets)(Opaque*, Opaque*) = nullptr;
     void (*activitySetTimestamps)(Opaque*, Opaque*) = nullptr;
     void (*activitySetPlatforms)(Opaque*, int) = nullptr;
+    void (*activitySetStatusDisplay)(Opaque*, int) = nullptr;  // optional
     void (*assetsInit)(Opaque*) = nullptr;
     void (*assetsDrop)(Opaque*) = nullptr;
     void (*assetsSetLargeImage)(Opaque*, DString*) = nullptr;
@@ -404,7 +408,20 @@ private:
             if (!ctor || clearExc(env, "DexClassLoader ctor")) break;
             const auto optDir = configDir / "discord-dex";
             std::filesystem::create_directories(optDir, ec);
-            auto dexPath = env->NewStringUTF(dex.string().c_str());
+            // Android 14+ dynamic-code-loading: load a read-only
+            // private copy of the dex when possible.
+            auto loadDex = dex;
+            const auto privateDex = optDir / "discord.dex";
+            std::filesystem::copy_file(
+                dex, privateDex,
+                std::filesystem::copy_options::overwrite_existing, ec);
+            if (!ec) {
+                std::filesystem::permissions(
+                    privateDex, std::filesystem::perms::owner_read,
+                    std::filesystem::perm_options::replace, ec);
+                if (!ec) loadDex = privateDex;
+            }
+            auto dexPath = env->NewStringUTF(loadDex.string().c_str());
             auto optPath = env->NewStringUTF(optDir.string().c_str());
             auto libPath = env->NewStringUTF(modDir.string().c_str());
             auto loader = env->NewObject(dexCls, ctor, dexPath, optPath,
@@ -541,6 +558,7 @@ private:
         api.activitySetAssets = reinterpret_cast<decltype(api.activitySetAssets)>(sym("Discord_Activity_SetAssets"));
         api.activitySetTimestamps = reinterpret_cast<decltype(api.activitySetTimestamps)>(sym("Discord_Activity_SetTimestamps"));
         api.activitySetPlatforms = reinterpret_cast<decltype(api.activitySetPlatforms)>(sym("Discord_Activity_SetSupportedPlatforms"));
+        api.activitySetStatusDisplay = reinterpret_cast<decltype(api.activitySetStatusDisplay)>(sym("Discord_Activity_SetStatusDisplayType"));
         api.assetsInit = reinterpret_cast<decltype(api.assetsInit)>(sym("Discord_ActivityAssets_Init"));
         api.assetsDrop = reinterpret_cast<decltype(api.assetsDrop)>(sym("Discord_ActivityAssets_Drop"));
         api.assetsSetLargeImage = reinterpret_cast<decltype(api.assetsSetLargeImage)>(sym("Discord_ActivityAssets_SetLargeImage"));
@@ -605,6 +623,8 @@ private:
         api.activitySetName(&activity, name);
         api.activitySetType(&activity, a.type);
         api.activitySetPlatforms(&activity, 16);  // Android
+        if (api.activitySetStatusDisplay)
+            api.activitySetStatusDisplay(&activity, 2);  // show Details (title)
         auto d = detail::dstr(a.details);
         api.activitySetDetails(&activity, &d);
         auto s = detail::dstr(a.state);

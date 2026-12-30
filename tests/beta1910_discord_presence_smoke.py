@@ -199,7 +199,9 @@ for path in ("discord_bridge/src/com/discord/socialsdk/AuthenticationActivity.ja
              "discord_bridge/src/com/discord/socialsdk/ForegroundService.java",
              "discord_bridge/src/com/discord/socialsdk/DiscordAudioManager.java",
              "discord_bridge/src/com/discord/socialsdk/DiscordAudioManagerLegacy.java",
-             "discord_bridge/src/com/discord/org/webrtc/ContextUtils.java"):
+             "discord_bridge/src/com/discord/org/webrtc/ContextUtils.java",
+             "discord_bridge/src/com/discord/org/webrtc/ApplicationContextProvider.java",
+             "discord_bridge/src/com/discord/org/webrtc/WebRtcClassLoader.java"):
     body = read(path)
     check("Aurelis" in body, f"{path} must be marked Aurelis-written")
     check("RECORD_AUDIO" not in body, f"{path} must not request mic")
@@ -216,6 +218,10 @@ check(not bad, f"proprietary SDK files tracked: {bad}")
 check('savedSettings_.try_emplace("specialEnvEnabled","true")' not in native,
       "Special Environment must stay default off")
 check("cineGameplayBeat" not in web, "gameplay camera beat must stay removed")
+check('key!="lyric3dRomanized"' in native,
+      "3D romanization must stay out of positional lyric presets")
+check("std::erase_if(scene.previous" in world,
+      "toggle-off must drop previous reading panels immediately")
 
 if fail:
     print("beta1910_discord_presence_smoke FAIL:")

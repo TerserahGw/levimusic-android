@@ -5938,7 +5938,7 @@ private:
             // A fixed ordered whitelist: no engine, token, HUD or playback settings.
             auto eligible=[](const SettingRow& row){const std::string_view key=row.key;
                 return (row.page==1||row.page==2||row.page==8||row.page==9||row.page==10||row.page==12||row.page==13||row.page==14||row.page==16)
-                    &&key!="lyricPlacementStyle"&&!key.starts_with("lyricScale")&&!key.starts_with("lyricDistance")&&key!="lyricFlightVerticalDamping"&&key!="lyricFlightTurnDamping"&&key!="lyricFlightDepthDamping"&&key!="lyricElytraBoost"&&key!="worldLyrics3D"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2")&&!key.starts_with("lyricV3")&&!key.starts_with("lyricV4")&&!key.starts_with("lyricV5");};
+                    &&key!="lyricPlacementStyle"&&!key.starts_with("lyricScale")&&!key.starts_with("lyricDistance")&&key!="lyricFlightVerticalDamping"&&key!="lyricFlightTurnDamping"&&key!="lyricFlightDepthDamping"&&key!="lyricElytraBoost"&&key!="worldLyrics3D"&&key!="lyric3dRomanized"&&key!="lyricPreview"&&key!="lyricsPreset"&&!key.starts_with("lyricV2")&&!key.starts_with("lyricV3")&&!key.starts_with("lyricV4")&&!key.starts_with("lyricV5");};
             if(k=="lyricPresetDelete"){persistSetting(slot,"");persistSetting(slot+"_v2","");persistSetting(slot+"_scale","");persistSetting(slot+"_distance","");paint();return;}
             if(k=="lyricPresetSave"){
                 std::string values="2";for(const auto& row:quickSettings)if(eligible(row))values+=","+std::to_string(quickValue(row));
