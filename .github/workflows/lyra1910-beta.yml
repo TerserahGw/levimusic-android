@@ -8,9 +8,10 @@
 # romanization; Cosmetic per-category scroll; word-timing cap 32
 # removed; spatial Line guard; exact-output optimisation).
 # Proprietary Discord SDK is never committed and never in CI artifacts:
-# CI passes no injection options, so CI packages ship without
-# discord.dex/libdiscord_partner_sdk.so and report unavailable. Local
-# Beta5 device-test packages inject exactly that pair. Licence/private
+# CI passes no injection options, so CI packages embed an empty Discord
+# payload and report unavailable. Local Beta5 device-test packages embed
+# discord.dex + arm64 SDK .so inside liblevimusic.so (importer requires
+# exactly one .so archive entry; extra entries broke Beta5 import). Licence/private
 # CI source unresolved for stable/public distribution; no release.
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.10 Beta1 = 1.9.10001 Beta).
@@ -549,6 +550,16 @@ jobs:
           python3 tests/levimc_package_smoke.py "$release_file" "$mcmod"
           ! unzip -l "$release_file" | grep -E 'discord\.dex|libdiscord_partner_sdk\.so'
           ! unzip -l "$mcmod" | grep -E 'discord\.dex|libdiscord_partner_sdk\.so'
+          python3 - <<'PYEOF'
+          import zipfile
+          for pkg in ["build/Aurelis-Lyra-${VERSION}-arm64-v8a.levipack",
+                      "build/Aurelis-Lyra-${VERSION}-arm64-v8a.mcmod"]:
+              with zipfile.ZipFile(pkg) as z:
+                  names = z.namelist()
+                  assert len(names) == 6, (pkg, names)
+                  assert sum(n.endswith(".so") for n in names) == 1, (pkg, names)
+          print("package shape ok: six entries, exactly one .so")
+          PYEOF
           echo "CI packages contain no proprietary Discord component (by design)"
           echo "mcmod=$mcmod" >> "$GITHUB_OUTPUT"
           echo "file=$release_file" >> "$GITHUB_OUTPUT"
