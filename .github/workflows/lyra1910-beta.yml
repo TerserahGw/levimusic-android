@@ -1,24 +1,28 @@
 # Generic 1.9.10 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.10 or dispatch manually.
-# Current iteration: Beta3 (BETA_ITERATION=3, display 1.9.10003 Beta,
-# filename Aurelis-Lyra-1.9.10003-Beta-arm64-v8a.*, versionCode 10910):
-# Felt Beat (camera beat clearly felt soft in first/third person,
-# envelope fallback, Audio settings; Cinematic/Incursion unchanged;
-# Beta2 Living Detail retained).
+# Current iteration: Beta4 (BETA_ITERATION=4, display 1.9.10004 Beta,
+# filename Aurelis-Lyra-1.9.10004-Beta-arm64-v8a.*, versionCode 10910):
+# Seamless Worlds (gameplay camera beat removed entirely incl. Audio
+# settings, Cinematic AFK beat unchanged; 30 ordinary Special
+# Environments polished seamless, Incursion golden unchanged,
+# Special default off; Library/Search/Queue/karaoke/popup fixes;
+# Beta1 Vast Worlds + Beta2 Living Detail retained).
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.10 Beta1 = 1.9.10001 Beta).
 # metadata/levimc.toml stays at target stable VERSION 1.9.10 during
 # beta (LeviMC stable sync remains 1.9.9 until merge).
 # Concurrency group lyra1910-beta-<ref> is unique to 1.9.10. WebUI
-# budget guard below is 580000 (raised 576000 -> 580000 in Beta1;
-# Beta3 webui is 578336 bytes),
+# budget guard below is 584000 (raised 580000 -> 584000 in Beta4;
+# Beta4 webui is 581571 bytes),
 # matching tests/SettingsSliderSmoke.js (raise together).
 # Guards include the beta199_* regression set plus
-# tests/beta1910_vast_worlds_smoke.py (Beta3 identity, Beta1/Beta2
-# history retained), tests/beta1910_felt_beat_smoke.py (felt caps,
-# envelope fallback, Audio settings),
-# tests/beta1910_detail_camera_smoke.py (model-detail + gameplay
-# beat tokens) and tests/gameplay_beat_smoke.cpp (beat behaviour).
+# tests/beta1910_vast_worlds_smoke.py (Beta4 identity, Beta1/Beta2
+# history retained), tests/beta1910_seamless_worlds_smoke.py
+# (beat absence, Special polish, bug fixes, extract-and-run JS),
+# tests/beta1910_detail_camera_smoke.py (model-detail retained +
+# gameplay beat absence/purge) and
+# tests/special_environment_smoke.cpp (azimuth/phase/cycle/compact,
+# Incursion golden).
 name: Aurelis Lyra 1.9.10 Beta dual package
 on:
   push:
@@ -88,8 +92,7 @@ jobs:
           python3 tests/beta199_special_smoke.py
           python3 tests/beta1910_vast_worlds_smoke.py
           python3 tests/beta1910_detail_camera_smoke.py
-          python3 tests/beta1910_felt_beat_smoke.py
-          g++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/gameplay_beat_smoke.cpp -o /tmp/lyra-gameplay-beat && /tmp/lyra-gameplay-beat
+          python3 tests/beta1910_seamless_worlds_smoke.py
           node tests/beta199_special_ui_smoke.js
           node tests/beta199_lyrics3d_nav_smoke.js
           node tests/beta199_i18n_smoke.js
@@ -402,7 +405,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 580000, f"Modern UI size {html_bytes} exceeds 580000-byte budget"
+          assert html_bytes < 584000, f"Modern UI size {html_bytes} exceeds 584000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
