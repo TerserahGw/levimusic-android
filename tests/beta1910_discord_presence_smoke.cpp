@@ -59,7 +59,7 @@ int main() {
         assert(cmd->activity.details == "Song Title");
         assert(cmd->activity.state == "Artist");
         assert(cmd->activity.largeImage == "https://example.com/cover.jpg");
-        assert(cmd->activity.largeText == "Song Title");
+        assert(cmd->activity.largeText == "Aurelis Lyra");
         assert(cmd->activity.startMs == 1700000000000ULL - 30000);
         assert(cmd->activity.endMs == 1700000000000ULL + 150000);
         // Dedupe: same state 1s later (poll jitter) sends nothing.

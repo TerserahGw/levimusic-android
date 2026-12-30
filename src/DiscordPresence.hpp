@@ -279,7 +279,10 @@ public:
         if (want.state.size() < 2) want.state += ' ';
         if (in.showCover && !coverRejected_ && validCoverUrl(in.coverUrl)) {
             want.largeImage = in.coverUrl;
-            want.largeText = want.details;
+            // Ana's device screenshot: large_text renders as the
+            // card's third line, duplicating the title.  Show the
+            // app name there instead.
+            want.largeText = "Aurelis Lyra";
         }
         if (in.playing && in.showProgress && in.epochSec > 0) {
             const int64_t elapsed = std::max<int64_t>(0, in.elapsedMs);
