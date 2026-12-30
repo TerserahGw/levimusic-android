@@ -551,9 +551,10 @@ jobs:
           ! unzip -l "$release_file" | grep -E 'discord\.dex|libdiscord_partner_sdk\.so'
           ! unzip -l "$mcmod" | grep -E 'discord\.dex|libdiscord_partner_sdk\.so'
           python3 - <<'PYEOF'
-          import zipfile
-          for pkg in ["build/Aurelis-Lyra-${VERSION}-arm64-v8a.levipack",
-                      "build/Aurelis-Lyra-${VERSION}-arm64-v8a.mcmod"]:
+          import os, zipfile
+          version = os.environ["VERSION"]
+          for pkg in [f"build/Aurelis-Lyra-{version}-arm64-v8a.levipack",
+                      f"build/Aurelis-Lyra-{version}-arm64-v8a.mcmod"]:
               with zipfile.ZipFile(pkg) as z:
                   names = z.namelist()
                   assert len(names) == 6, (pkg, names)
