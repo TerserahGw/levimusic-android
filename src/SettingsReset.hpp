@@ -445,6 +445,7 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"discordPresence","false"},
     {"discordCover","true"},
     {"discordProgress","true"},
+    {"discordActivityType","1"},
     {"lyric3dRomanized","false"}
 };
 // 1.9.10 Beta1: Special Environment defaults OFF. One-time

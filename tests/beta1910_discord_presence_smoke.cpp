@@ -25,6 +25,7 @@ lm_discord::Input base() {
     in.durationMs = 180000;
     in.nowMs = 100000;
     in.epochSec = 1700000000;
+    in.activityType = 2;  // Listening chosen; Playing-default below
     return in;
 }
 std::string join(const std::vector<std::string>& parts, const char* sep) {
@@ -134,6 +135,30 @@ int main() {
         cmd = p.update(in);
         assert(cmd && cmd->activity.type == 0);
         p.accepted();
+    }
+    // Beta9: Playing is the default choice; rejection falls back to
+    // Listening, then drops the cover.  Changing the choice resets
+    // the fallback chain.
+    {
+        Planner p;
+        auto in = base(); in.activityType = 0;
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 0);
+        assert(p.chosenType() == 0 && !p.typeFallback());
+        p.rejected(in.nowMs, true);
+        assert(p.type() == 2 && p.typeFallback() && !p.coverRejected());
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 2);
+        p.rejected(in.nowMs, true);
+        assert(p.coverRejected());
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 2);
+        assert(cmd->activity.largeImage.empty());
+        // Switch choice to Listening: chain resets, cover returns.
+        in.activityType = 2; in.nowMs += 2000;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 2 && !p.typeFallback());
+        assert(!cmd->activity.largeImage.empty());
     }
     // UTF-8-safe truncation at 128 bytes.
     {

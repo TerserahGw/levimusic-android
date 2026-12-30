@@ -25,8 +25,9 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
   now honoured only when written by this exact version at a current
   stage; stale markers are deleted and Discord proceeds normally.
   Toggle OFF always reads Off. Activity timestamps are now
-  milliseconds (Beta8 sent seconds), and the reply echo is shown in
-  the status detail. See
+  milliseconds (Beta8 sent seconds), the reply echo is shown in
+  the status detail, and Discord activity type (Listening default,
+  Playing optional) is selectable in Advanced. See
   [docs/1.9.10-BETA9.md](docs/1.9.10-BETA9.md).
 - **Beta8 "Discord RPC Bridge" (1.9.10008 Beta):** Discord Rich
   Presence no longer carries the proprietary Discord Social SDK

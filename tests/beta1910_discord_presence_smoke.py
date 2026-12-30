@@ -90,6 +90,9 @@ check(len(web.encode("utf-8")) < 592000, "webui over 592000 budget")
 for token in ('{"discordPresence","Discord Rich Presence",27,0,1,true}',
               '{"discordCover","Discord cover artwork",27,0,1,true}',
               '{"discordProgress","Discord progress / end time",27,0,1,true}',
+              '{"discordActivityType","Discord activity type: Playing / Listening",27,0,1,false}',
+              'savedSettings_.try_emplace("discordActivityType","1")',
+              'din.activityType=discordActivityType_.load()==1?2:0',
               '{6,5,27,-1,-1,-1,-1,-1,-1}',
               '"STABILIZATION","DISCORD"}',
               'sizeof(settingsPageNames)/sizeof(settingsPageNames[0])',
@@ -106,6 +109,8 @@ for token in ('{"discordPresence","Discord Rich Presence",27,0,1,true}',
 for token in ('allSettings.set("discordPresence",["discordPresence","Discord Rich Presence",false])',
               'allSettings.set("discordCover",["discordCover","Discord cover artwork",true])',
               'allSettings.set("discordProgress",["discordProgress","Discord progress / end time",true])',
+              'allSettings.set("discordActivityType",["discordActivityType","Discord activity type",1,["Playing","Listening"]])',
+              "['discordPresence','discordCover','discordProgress','discordActivityType']",
               "['Discord Rich Presence','Show the current song on your Discord profile.",
               "['Audio',['Playback','Equalizer','Audio effects','Resonance Engine']]",
               "['Advanced',['Language','Account','Discord Rich Presence','Engine & connection','Keybinds']]",
@@ -117,6 +122,7 @@ reset = read("src/SettingsReset.hpp")
 for token in ('{"discordPresence","false"}', '{"discordCover","true"}',
               '{"discordProgress","true"}', '{"lyric3dRomanized","false"}'):
     check(token in reset, f"reset token missing: {token}")
+check('{"discordActivityType","1"}' in reset, "reset discordActivityType missing")
 # Discord keys are internal: never launcher-registered configs.
 start = native.index("bool ok=pl::modmenu::ModuleBuilder")
 block = native[start:native.index("}).registerModule();", start)]

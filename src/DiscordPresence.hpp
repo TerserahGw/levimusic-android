@@ -170,6 +170,11 @@ struct Input {
     bool enabled = false;
     bool showCover = true;
     bool showProgress = true;
+    // Chosen activity type: 0 Playing (default; Discord renders it
+    // for every application) or 2 Listening (optional; Beta8 device
+    // test reached Active (Listening) with no profile card at all,
+    // and the SDK header itself calls only Playing really relevant).
+    int activityType = 0;
     bool playing = false;
     std::string title;
     std::string artist;
@@ -241,8 +246,17 @@ public:
         }
         if (in.nowMs < retryAfterMs_) return std::nullopt;
 
+        const int chosen = in.activityType == 2 ? 2 : 0;
+        if (chosen != chosenType_) {
+            // User changed the choice: fresh fallback chain.
+            chosenType_ = chosen;
+            typeFallback_ = false;
+            coverRejected_ = false;
+            last_.reset();
+            lastSentMs_ = 0;
+        }
         Activity want;
-        want.type = type_;
+        want.type = type();
         want.details = truncateUtf8(in.title, 128);
         // Discord requires 2-128 characters for details/state.
         if (want.details.size() < 2) want.details += ' ';
@@ -286,13 +300,12 @@ public:
         Command c; c.activity = want; return c;
     }
 
-    // Discord answered the SET_ACTIVITY with an ERROR frame.
-    // Listening (type 2) is not guaranteed, so fall back to Playing
-    // once and resend; next drop the cover and resend; only then back
-    // off instead of spamming RPC.
+    // Discord answered the SET_ACTIVITY with an ERROR frame.  Fall
+    // back to the other activity type once and resend; next drop the
+    // cover and resend; only then back off instead of spamming RPC.
     void rejected(int64_t nowMs, bool coverWasSent) {
-        if (type_ == 2) {
-            type_ = 0;
+        if (!typeFallback_) {
+            typeFallback_ = true;
             last_.reset();
             lastSentMs_ = 0;
             return;
@@ -317,7 +330,13 @@ public:
         lastSentMs_ = 0;
         pausedSinceMs_ = 0;
     }
-    int type() const { return type_; }
+    // Effective type actually sent (chosen, or the other type after
+    // a rejection fallback).
+    int type() const {
+        return typeFallback_ ? (chosenType_ == 2 ? 0 : 2) : chosenType_;
+    }
+    int chosenType() const { return chosenType_; }
+    bool typeFallback() const { return typeFallback_; }
     bool active() const { return active_; }
     bool coverRejected() const { return coverRejected_; }
 
@@ -332,7 +351,8 @@ private:
         return close(a.startMs, b.startMs) && close(a.endMs, b.endMs);
     }
 
-    int type_ = 2;
+    int chosenType_ = -1;
+    bool typeFallback_ = false;
     bool coverRejected_ = false;
     bool active_ = false;
     int64_t pausedSinceMs_ = 0;
@@ -622,7 +642,9 @@ private:
 
     std::string activeDetail(bool unconfirmed) {
         std::string detail = planner_.type() == 2
-                ? "Active (Listening)" : "Active (Playing fallback)";
+                ? "Active (Listening" : "Active (Playing";
+        if (planner_.typeFallback()) detail += " fallback";
+        detail += ")";
         if (planner_.coverRejected()) detail += " (cover rejected)";
         if (unconfirmed) detail += " (sent, unconfirmed)";
         // Active means Discord accepted the frame; another activity

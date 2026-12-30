@@ -2666,6 +2666,8 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"discordCover","Discord cover artwork",27,0,1,true},
     {"discordProgress","Discord progress / end time",27,0,1,true},
     {"lyric3dRomanized","3D Lyrics romanized line",8,0,1,true},
+    // Beta9 appended at the end: preset tokens are positional.
+    {"discordActivityType","Discord activity type: Playing / Listening",27,0,1,false},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -3645,6 +3647,7 @@ class LeviMusic {
     // Beta5: Discord default OFF; 3D romanization is its own opt-in,
     // independent of HUD romanization, also default OFF.
     std::atomic<bool> discordPresence_{false},discordCover_{true},discordProgress_{true};
+    std::atomic<int> discordActivityType_{1}; // Beta9: 0 Playing, 1 Listening (default, device-proven visible)
     std::atomic<bool> lyric3dRomanized_{false};
     lm_discord::Bridge discord_;
     std::atomic<int> worldFont_{0},worldTextScript_{0};
@@ -4556,6 +4559,7 @@ public:
             savedSettings_.try_emplace("discordPresence","false");
             savedSettings_.try_emplace("discordCover","true");
             savedSettings_.try_emplace("discordProgress","true");
+            savedSettings_.try_emplace("discordActivityType","1");
             savedSettings_.try_emplace("lyric3dRomanized","false");
             savedSettings_.try_emplace("cineDelay","60");
             auto dir=profileDir(profiles_.activeId());
@@ -6085,6 +6089,9 @@ private:
             discordCover_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="discordProgress") {
             discordProgress_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="discordActivityType") {
+            try{discordActivityType_=std::clamp(std::stoi(std::string(v)),0,1);}catch(...){}
+            cv_.notify_all();
         } else if(k=="worldLyrics3D") {
             worldLyrics3D_=v=="true"||v=="1";
             lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
@@ -7199,7 +7206,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront","lyricSpacing","ambientAuroraMode","ambientEnvironment","specialEnvEnabled","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","lyric3dRomanized","discordPresence","discordCover","discordProgress","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront","lyricSpacing","ambientAuroraMode","ambientEnvironment","specialEnvEnabled","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","lyric3dRomanized","discordPresence","discordCover","discordProgress","discordActivityType","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -7276,6 +7283,7 @@ private:
         if(k=="discordPresence")return discordPresence_;
         if(k=="discordCover")return discordCover_;
         if(k=="discordProgress")return discordProgress_;
+        if(k=="discordActivityType")return discordActivityType_;
         if(k=="animation")return animation_;
         if(k=="hudLyrics")return hudLyrics_;
         if(k=="hudLyricFree")return hudLyricFree_;
@@ -10636,6 +10644,7 @@ private:
                 din.enabled=discordPresence_.load();
                 din.showCover=discordCover_.load();
                 din.showProgress=discordProgress_.load();
+                din.activityType=discordActivityType_.load()==1?2:0;
                 {std::lock_guard lock(mu_);
                  din.title=title_;din.artist=artist_;din.coverUrl=coverUrl_;
                  din.playing=playing_;din.durationMs=total_;
