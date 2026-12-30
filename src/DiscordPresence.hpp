@@ -1,6 +1,8 @@
 #pragma once
 
-// Discord Rich Presence (1.9.10 Beta5, loader fixed in Beta6).
+// Discord Rich Presence (1.9.10 Beta5, loader fixed in Beta6,
+// launch-safety rework in Beta7 after Beta6 stuck Ana's launch on a
+// black screen with the toggle carried over ON).
 //
 // Public source contains only Aurelis' own bridge/policy code.  The
 // proprietary Discord Social SDK is never committed: a public/CI build
@@ -19,6 +21,19 @@
 // validated app-private cache (the EmbeddedEngine pattern).  Code is
 // never loaded from shared storage, extraction happens only after the
 // user turns the setting on, and every failure is contained here.
+// Beta7 launch safety: with the toggle carried over ON, Beta6 ran the
+// whole load (dex, System.load/JNI_OnLoad of a second copy of the SDK
+// library whose SONAME matches LeviLauncher's own, a main-thread
+// setEngineActivity post, client init) on the music worker during
+// Minecraft launch and Ana stuck on a black screen.  Beta7 never
+// auto-loads during launch: a carried-over ON waits for a stable
+// launch signal plus a delay (an explicit in-session toggle may start
+// sooner), every risky stage runs on a dedicated Discord thread so a
+// hang cannot stall the music worker, render or main thread, and a
+// persistent marker records the stage before each risky step so a
+// crash/hang disables Discord on the next launch until the user
+// toggles it off/on.  The marker is a plain file in the mod config
+// directory; no code is ever loaded from there.
 //
 // Privacy contract: only song title, artist, optional cover URL and
 // optional start/end timestamps are sent.  Profile name, playlist,
@@ -29,9 +44,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <condition_variable>
 #include <mutex>
+#include <thread>
 #include <optional>
 #include <string>
 #include <vector>
@@ -43,6 +61,7 @@
 #include <filesystem>
 #include <fstream>
 #include <jni.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -54,6 +73,8 @@ inline constexpr uint64_t kApplicationId = 1587795284900188325ULL;
 inline constexpr int64_t kPauseClearMs = 60000;
 inline constexpr int64_t kMinUpdateMs = 1500;
 inline constexpr int64_t kRetryMs = 30000;
+// Carried-over ON must not load Discord during Minecraft launch.
+inline constexpr int64_t kLaunchDeferMs = 45000;
 
 enum class Status : int {
     Off = 0,
@@ -85,6 +106,12 @@ struct Input {
     int64_t durationMs = 0;
     int64_t nowMs = 0;      // monotonic, for rate-limit/pause timing
     int64_t epochSec = 0;   // wall clock, for Discord timestamps
+    // True once the launch is demonstrably stable (world entered or
+    // mod menu opened).  Auto-load waits for this plus kLaunchDeferMs.
+    bool launchStable = false;
+    // Mod config directory, used ONLY for the plain-text crash marker
+    // files.  No code is loaded from here (Beta5's failure).
+    std::string markerDir;
 };
 
 struct Activity {
@@ -420,106 +447,62 @@ public:
         return detail_;
     }
 
-    // Called from the music worker thread.  Never throws, never blocks
-    // playback: all SDK work is best-effort and failures only change
-    // the reported status.
+    // Called from the music worker thread.  Beta7: this NEVER loads
+    // anything and never blocks.  It only records the latest input in
+    // a mailbox; a dedicated Discord thread does every risky stage
+    // (extract, dex load, System.load/JNI_OnLoad, SDK init, pump,
+    // update, clear), so a hang or crash there cannot stall the
+    // music worker, render thread or main thread, and launch is
+    // never gated on Discord.
     void tick(JNIEnv* env, const Input& in) {
         if (!env) return;
         activeInstance_ = this;
-        lastNowMs_ = in.nowMs;
-        if (!in.enabled) {
-            // Toggling off/on is an explicit retry request: a failed
-            // load must not stick for the process lifetime.
-            loadRetryAfterMs_ = 0;
-            startRetryAfterMs_ = 0;
-            if (started_) {
-                if (auto cmd = planner_.update(in); cmd && cmd->clear)
-                    callClear(env);
-                status_ = Status::Off;
-                setDetail("Off");
-            } else {
-                status_ = Status::Off;
+        if (!vm_) env->GetJavaVM(&vm_);
+        {
+            std::lock_guard lock(mailMu_);
+            if (firstTickMs_ == 0) firstTickMs_ = in.nowMs;
+            const bool transition = seenTick_ && in.enabled != prevEnabled_;
+            // First tick already at a stable launch means the user
+            // toggled it on in-session (a carried-over ON ticks
+            // during launch, before any stable signal).
+            if (!seenTick_ && in.enabled && in.launchStable)
+                manualArm_ = true;
+            if (transition && in.enabled) {
+                // Explicit in-session toggle: may start without the
+                // launch deferral, and is the manual retry that
+                // clears a crash-disable.
+                manualArm_ = true;
+                if (crashDisabled_) {
+                    crashDisabled_ = false;
+                    clearCrashFiles(in.markerDir);
+                }
             }
-            return;
+            if (!in.enabled) manualArm_ = false;
+            prevEnabled_ = in.enabled;
+            seenTick_ = true;
+            latest_ = in;
+            hasLatest_ = true;
+            lastNowMs_ = in.nowMs;
         }
-        if (!ensureLoaded(env, in.nowMs)) return;
-        if (!nativeLoaded_) {
-            if (in.nowMs < startRetryAfterMs_) return;
-            // System.load (not bare dlopen) so the SDK's JNI_OnLoad
-            // runs with the Discord dex classloader.
-            const std::string soPath =
-                (privateDir_ / "libdiscord_partner_sdk.so").string();
-            jstring path = env->NewStringUTF(soPath.c_str());
-            const int rc = callInt(env, "loadNative",
-                                   "(Ljava/lang/String;)I", path);
-            if (path) env->DeleteLocalRef(path);
-            if (rc != 0) {
-                status_ = Status::Error;
-                setDetail(("Discord bridge failed to load (native-load: " +
-                           lastJavaError(env) + ")").c_str());
-                startRetryAfterMs_ = in.nowMs + kRetryMs;
-                return;
-            }
-            nativeLoaded_ = true;
-        }
-        // Pump SDK callbacks (result/status) through the Java bridge so
-        // JNI class resolution uses the Discord dex classloader.
-        callVoid(env, "nativePump", "()V");
-        if (!started_) {
-            const int init = callInt(env, "initialize", "()I");
-            if (init == 0) { status_ = Status::Connecting; setDetail("Connecting to Discord"); return; }
-            if (init < 0) {
-                status_ = Status::Unavailable;
-                const std::string why = lastJavaError(env);
-                setDetail(why.empty()
-                              ? "Discord app unavailable or not logged in"
-                              : ("Discord app unavailable or not logged in (init: " +
-                                 why + ")").c_str());
-                return;
-            }
-            if (in.nowMs < startRetryAfterMs_) {
-                status_ = Status::Unavailable;
-                return;
-            }
-            jstring dir = env->NewStringUTF(privateDir_.string().c_str());
-            const int rc = callInt(env, "nativeStart",
-                                   "(JLjava/lang/String;)I",
-                                   static_cast<jlong>(kApplicationId), dir);
-            if (dir) env->DeleteLocalRef(dir);
-            if (rc != 0) {
-                status_ = Status::Error;
-                setDetail(rc == -2
-                              ? ("Discord bridge failed to load (native-dlopen: " +
-                                 startErrorCategory_ + ")").c_str()
-                              : "Discord bridge failed to load (native-symbols)");
-                startRetryAfterMs_ = in.nowMs + kRetryMs;
-                return;
-            }
-            started_ = true;
-            status_ = Status::Connecting;
-            setDetail("Connecting to Discord");
-        }
-        auto cmd = planner_.update(in);
-        if (!cmd) {
-            if (planner_.active() && status_.load() == Status::Connecting)
-                status_ = Status::Active;
-            return;
-        }
-        if (cmd->clear) {
-            callClear(env);
-            if (status_.load() == Status::Active) setDetail("Connected; nothing playing");
-            return;
-        }
-        sendActivity(env, cmd->activity);
+        ensureThread();
+        mailCv_.notify_all();
     }
 
+    // Never joins a possibly-hung Discord thread: signal and detach.
+    // The Bridge lives in the mod singleton for the process lifetime,
+    // so a detached thread cannot outlive its object in practice; if
+    // it is hung inside the SDK, the process is exiting anyway and
+    // the crash marker protects the next launch.
     void shutdown(JNIEnv* env) {
+        (void)env;
         activeInstance_ = this;
-        if (env && started_) {
-            callClear(env);
-            callVoid(env, "nativeStop", "()V");
+        {
+            std::lock_guard lock(mailMu_);
+            stopping_ = true;
+            hasLatest_ = true;  // wake the thread to clear presence
         }
-        started_ = false;
+        mailCv_.notify_all();
+        if (thread_.joinable()) thread_.detach();
         status_ = Status::Off;
     }
 
@@ -544,10 +527,290 @@ private:
     int64_t lastNowMs_ = 0;
     int64_t startRetryAfterMs_ = 0;
     std::filesystem::path privateDir_;
+    // Beta7 launch safety: mailbox + dedicated thread + crash marker.
+    JavaVM* vm_ = nullptr;
+    std::thread thread_;
+    std::mutex mailMu_;
+    std::condition_variable mailCv_;
+    Input latest_;
+    bool hasLatest_ = false;
+    bool stopping_ = false;
+    bool seenTick_ = false;
+    bool prevEnabled_ = false;
+    bool manualArm_ = false;       // explicit in-session toggle seen
+    int64_t firstTickMs_ = 0;
+    bool markerChecked_ = false;
+    bool crashDisabled_ = false;
+    std::string crashStage_;
+    std::mutex plannerMu_;         // planner vs SDK result callback
 
     void setDetail(const char* text) {
         std::lock_guard lock(mu_);
         detail_ = text;
+    }
+
+    void ensureThread() {
+        if (thread_.joinable() || !vm_) return;
+        try {
+            thread_ = std::thread([this] { threadMain(); });
+        } catch (...) {
+            status_ = Status::Error;
+            setDetail("Discord bridge failed to load (thread: unavailable)");
+        }
+    }
+
+    // --- Crash marker (plain files in the mod config directory) ---
+    // Written before each risky native stage, cleared after a
+    // graceful success/failure.  If it survives to the next launch,
+    // the previous process died or was killed inside that stage:
+    // Discord then stays off until the user toggles it off/on.
+    static std::filesystem::path markerPath(const std::string& dir,
+                                            const char* name) {
+        return dir.empty() ? std::filesystem::path{}
+                           : std::filesystem::path(dir) / name;
+    }
+    static bool writeMarkerFile(const std::filesystem::path& path,
+                                const std::string& stage) {
+        if (path.empty()) return false;
+        std::error_code ec;
+        std::filesystem::create_directories(path.parent_path(), ec);
+        const std::string body = "stage=" + stage + "\nversion=1.9.10007\n";
+        const int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd < 0) return false;
+        const ssize_t written = ::write(fd, body.data(), body.size());
+        ::fsync(fd);
+        ::close(fd);
+        return written == static_cast<ssize_t>(body.size());
+    }
+    static std::string readMarkerStage(const std::filesystem::path& path) {
+        std::ifstream in(path);
+        std::string line;
+        while (std::getline(in, line))
+            if (line.rfind("stage=", 0) == 0) return line.substr(6);
+        return "unknown";
+    }
+    static void clearCrashFiles(const std::string& dir) {
+        std::error_code ec;
+        std::filesystem::remove(
+            markerPath(dir, "discord-load-in-progress.txt"), ec);
+        ec.clear();
+        std::filesystem::remove(
+            markerPath(dir, "discord-load-crashed.txt"), ec);
+    }
+    void markStage(const Input& in, const char* stage) {
+        writeMarkerFile(markerPath(in.markerDir,
+                                   "discord-load-in-progress.txt"), stage);
+        status_ = Status::Connecting;
+        setDetail((std::string("Discord loading (") + stage + ")").c_str());
+        __android_log_print(ANDROID_LOG_INFO, "AurelisDiscord",
+                            "load stage: %s", stage);
+    }
+    void clearMarker(const Input& in) {
+        std::error_code ec;
+        std::filesystem::remove(
+            markerPath(in.markerDir, "discord-load-in-progress.txt"), ec);
+    }
+    // Once per launch, before any load attempt.
+    void checkCrashMarker(const Input& in) {
+        if (markerChecked_ || in.markerDir.empty()) return;
+        markerChecked_ = true;
+        const auto crashed =
+            markerPath(in.markerDir, "discord-load-crashed.txt");
+        const auto progress =
+            markerPath(in.markerDir, "discord-load-in-progress.txt");
+        std::error_code ec;
+        if (std::filesystem::exists(crashed, ec)) {
+            crashStage_ = readMarkerStage(crashed);
+            crashDisabled_ = true;
+        } else if (std::filesystem::exists(progress, ec)) {
+            crashStage_ = readMarkerStage(progress);
+            crashDisabled_ = true;
+            // Convert to the persistent crashed marker so a later
+            // launch does not auto-retry into the same crash.
+            writeMarkerFile(crashed, crashStage_);
+            std::filesystem::remove(progress, ec);
+        }
+        if (crashDisabled_) {
+            status_ = Status::Error;
+            setDetail(("Discord disabled after load crash (stage: " +
+                       crashStage_ + ") - toggle off/on to retry").c_str());
+            __android_log_print(ANDROID_LOG_WARN, "AurelisDiscord",
+                                "previous load died at stage %s; disabled "
+                                "until manual toggle", crashStage_.c_str());
+        }
+    }
+
+    void threadMain() {
+        JNIEnv* env = nullptr;
+        if (!vm_ || vm_->AttachCurrentThread(&env, nullptr) != JNI_OK || !env)
+            return;
+        activeInstance_ = this;
+        for (;;) {
+            Input in;
+            bool stopping = false;
+            {
+                std::unique_lock lock(mailMu_);
+                // While started, wake periodically to pump SDK
+                // callbacks; otherwise sleep until new input.
+                mailCv_.wait_for(lock, std::chrono::milliseconds(250),
+                                 [this] { return hasLatest_ || stopping_; });
+                stopping = stopping_;
+                if (!hasLatest_ && !stopping) {
+                    in = latest_;
+                    in.nowMs = std::chrono::duration_cast<
+                        std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now()
+                            .time_since_epoch()).count();
+                } else {
+                    in = latest_;
+                    hasLatest_ = false;
+                }
+            }
+            if (stopping) {
+                if (started_) {
+                    callClear(env);
+                    callVoid(env, "nativeStop", "()V");
+                    started_ = false;
+                }
+                break;
+            }
+            process(env, in);
+        }
+        vm_->DetachCurrentThread();
+    }
+
+    // All Discord work, on the dedicated thread only.  No lock is
+    // held across System.load/dlopen/SDK calls: mailMu_ is released
+    // before this runs, mu_ only guards the detail string copy, and
+    // plannerMu_ only guards planner state transitions.
+    void process(JNIEnv* env, const Input& in) {
+        lastNowMs_ = in.nowMs;
+        checkCrashMarker(in);
+        if (!in.enabled) {
+            // Toggling off/on is an explicit retry request: a failed
+            // load must not stick for the process lifetime.
+            loadRetryAfterMs_ = 0;
+            startRetryAfterMs_ = 0;
+            if (started_) {
+                std::optional<Command> cmd;
+                { std::lock_guard lock(plannerMu_); cmd = planner_.update(in); }
+                if (cmd && cmd->clear) callClear(env);
+                status_ = Status::Off;
+                setDetail("Off");
+            } else if (!crashDisabled_) {
+                status_ = Status::Off;
+            }
+            return;
+        }
+        if (crashDisabled_) {
+            status_ = Status::Error;
+            setDetail(("Discord disabled after load crash (stage: " +
+                       crashStage_ + ") - toggle off/on to retry").c_str());
+            return;
+        }
+        // Launch deferral for a carried-over ON: never auto-load
+        // during Minecraft launch (Beta6 black screen).  An explicit
+        // in-session toggle (manualArm_) may start immediately,
+        // still on this thread and still marker-protected.
+        bool manual = false;
+        int64_t firstTick = 0;
+        { std::lock_guard lock(mailMu_); manual = manualArm_; firstTick = firstTickMs_; }
+        if (!started_ && !loadOk_ && !manual &&
+            (!in.launchStable || in.nowMs - firstTick < kLaunchDeferMs)) {
+            status_ = Status::Connecting;
+            setDetail("Discord waiting for stable launch");
+            return;
+        }
+        if (!loadOk_) markStage(in, "dex-load");
+        if (!ensureLoaded(env, in.nowMs)) { clearMarker(in); return; }
+        if (!nativeLoaded_) {
+            if (in.nowMs < startRetryAfterMs_) { clearMarker(in); return; }
+            markStage(in, "native-load");
+            // System.load (not bare dlopen) so the SDK's JNI_OnLoad
+            // runs with the Discord dex classloader.
+            const std::string soPath =
+                (privateDir_ / "libdiscord_partner_sdk.so").string();
+            jstring path = env->NewStringUTF(soPath.c_str());
+            const int rc = callInt(env, "loadNative",
+                                   "(Ljava/lang/String;)I", path);
+            if (path) env->DeleteLocalRef(path);
+            if (rc != 0) {
+                status_ = Status::Error;
+                setDetail(("Discord bridge failed to load (native-load: " +
+                           lastJavaError(env) + ")").c_str());
+                startRetryAfterMs_ = in.nowMs + kRetryMs;
+                clearMarker(in);
+                return;
+            }
+            nativeLoaded_ = true;
+        }
+        // Pump SDK callbacks (result/status) through the Java bridge so
+        // JNI class resolution uses the Discord dex classloader.
+        callVoid(env, "nativePump", "()V");
+        if (!started_) {
+            markStage(in, "init");
+            const int init = callInt(env, "initialize", "()I");
+            if (init == 0) {
+                status_ = Status::Connecting;
+                setDetail("Connecting to Discord");
+                clearMarker(in);
+                return;
+            }
+            if (init < 0) {
+                status_ = Status::Unavailable;
+                const std::string why = lastJavaError(env);
+                setDetail(why.empty()
+                              ? "Discord app unavailable or not logged in"
+                              : ("Discord app unavailable or not logged in (init: " +
+                                 why + ")").c_str());
+                clearMarker(in);
+                return;
+            }
+            if (in.nowMs < startRetryAfterMs_) {
+                status_ = Status::Unavailable;
+                clearMarker(in);
+                return;
+            }
+            markStage(in, "native-start");
+            jstring dir = env->NewStringUTF(privateDir_.string().c_str());
+            const int rc = callInt(env, "nativeStart",
+                                   "(JLjava/lang/String;)I",
+                                   static_cast<jlong>(kApplicationId), dir);
+            if (dir) env->DeleteLocalRef(dir);
+            if (rc != 0) {
+                status_ = Status::Error;
+                setDetail(rc == -2
+                              ? ("Discord bridge failed to load (native-dlopen: " +
+                                 startErrorCategory_ + ")").c_str()
+                              : "Discord bridge failed to load (native-symbols)");
+                startRetryAfterMs_ = in.nowMs + kRetryMs;
+                clearMarker(in);
+                return;
+            }
+            started_ = true;
+            clearMarker(in);  // load+start survived: launch is safe
+            status_ = Status::Connecting;
+            setDetail("Connecting to Discord");
+        }
+        std::optional<Command> cmd;
+        bool plannerActive = false;
+        {
+            std::lock_guard lock(plannerMu_);
+            cmd = planner_.update(in);
+            plannerActive = planner_.active();
+        }
+        if (!cmd) {
+            if (plannerActive && status_.load() == Status::Connecting)
+                status_ = Status::Active;
+            return;
+        }
+        if (cmd->clear) {
+            callClear(env);
+            if (status_.load() == Status::Active)
+                setDetail("Connected; nothing playing");
+            return;
+        }
+        sendActivity(env, cmd->activity);
     }
 
     static std::string javaToStd(JNIEnv* env, jstring value) {
@@ -910,6 +1173,7 @@ private:
         if (rc != 0) {
             status_ = Status::Error;
             setDetail("Discord update failed");
+            std::lock_guard lock(plannerMu_);
             planner_.rejected(lastNowMs_);
         } else if (status_.load() != Status::Active) {
             status_ = Status::Connecting;
@@ -1092,9 +1356,14 @@ private:
         const bool ok = self->api_.resultSuccessful &&
                         self->api_.resultSuccessful(result);
         if (ok) {
-            self->planner_.accepted();
+            int type;
+            {
+                std::lock_guard lock(self->plannerMu_);
+                self->planner_.accepted();
+                type = self->planner_.type();
+            }
             self->status_ = Status::Active;
-            self->setDetail(self->planner_.type() == 2
+            self->setDetail(type == 2
                                 ? "Active (Listening)"
                                 : "Active (Playing fallback)");
         } else {
@@ -1104,6 +1373,7 @@ private:
                                 "presence update rejected, code=%d", code);
             self->status_ = Status::Unavailable;
             self->setDetail("Discord unavailable, not logged in, or activity sharing off");
+            std::lock_guard lock(self->plannerMu_);
             self->planner_.rejected(self->lastNowMs_);
         }
     }

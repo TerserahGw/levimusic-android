@@ -18,6 +18,18 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta7 "Discord Launch Safety" (1.9.10007 Beta):** fixes Beta6
+  sticking Minecraft launch on a black screen when Discord Rich
+  Presence was carried over ON. Discord never auto-loads during
+  launch: a carried-over ON waits for a stable launch (world
+  entered or mod menu opened) plus 45 seconds, an explicit
+  in-session toggle may start sooner, and every risky load stage
+  runs on a dedicated Discord thread so a hang cannot stall the
+  game. A persistent marker records the load stage; if a load
+  ever crashes the process, the next launch keeps Discord off
+  with the stage named in the status until toggled off/on.
+  Settings stay in Settings > Advanced, default off, no account
+  login. See [docs/1.9.10-BETA7.md](docs/1.9.10-BETA7.md).
 - **Beta6 "Discord Bridge Fix" (1.9.10006 Beta):** Discord Rich
   Presence settings moved to Settings > Advanced (same keys,
   Classic ADVANCED > DISCORD page). The bridge load failure Ana

@@ -10650,6 +10650,12 @@ private:
                     std::chrono::steady_clock::now().time_since_epoch()).count();
                 din.epochSec=std::chrono::duration_cast<std::chrono::seconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
+                // Beta7 launch safety: Discord auto-load waits for a
+                // stable launch (world entered or mod menu opened)
+                // plus a delay inside the bridge; the config dir is
+                // passed only for the plain-text crash marker files.
+                din.launchStable=sawWorld||inWorld||webVisible_.load();
+                din.markerDir=self_.getConfigDir().string();
                 discord_.tick(env,din);
             }
             if(spectrumNeeded()&&player.dsp()){

@@ -1,8 +1,6 @@
 package com.reaaurelis.levimusic.discord;
 
 import android.app.Activity;
-import android.os.Handler;
-import android.os.Looper;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -52,7 +50,15 @@ public final class DiscordBridge {
 
     private DiscordBridge() {}
 
-    /** Returns 1 ready, 0 pending, -1 unavailable. Safe to poll. */
+    /**
+     * Returns 1 ready, 0 pending, -1 unavailable. Beta7: runs
+     * synchronously on the dedicated Discord thread, never posted to
+     * the main looper — Beta6 posted setEngineActivity to the main
+     * thread during Minecraft launch (toggle carried over ON) and
+     * Ana stuck on a black screen. getApplicationContext and the
+     * SDK nativeSetContext do not need the UI thread, and a hang
+     * here now stalls only the Discord thread.
+     */
     public static int initialize() {
         if (state == 1) return 1;
         if (posted) {
@@ -69,19 +75,17 @@ public final class DiscordBridge {
         if (activity == null) return 0; // pending: poll again next tick
         posted = true;
         lastAttemptMs = System.currentTimeMillis();
-        new Handler(Looper.getMainLooper()).post(() -> {
-            try {
-                Class<?> init = Class.forName(
-                        "com.discord.socialsdk.DiscordSocialSdkInit", true,
-                        DiscordBridge.class.getClassLoader());
-                Method set = init.getMethod("setEngineActivity", Activity.class);
-                set.invoke(null, activity);
-                state = 1;
-            } catch (Throwable t) {
-                lastError = describe(t);
-                state = -1;
-            }
-        });
+        try {
+            Class<?> init = Class.forName(
+                    "com.discord.socialsdk.DiscordSocialSdkInit", true,
+                    DiscordBridge.class.getClassLoader());
+            Method set = init.getMethod("setEngineActivity", Activity.class);
+            set.invoke(null, activity);
+            state = 1;
+        } catch (Throwable t) {
+            lastError = describe(t);
+            state = -1;
+        }
         return state;
     }
 

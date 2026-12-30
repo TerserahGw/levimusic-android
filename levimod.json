@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10006",
+  "version": "1.9.10007",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack": "Beta6 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.10007-Beta-arm64-v8a.levipack": "Beta7 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.10006 Beta (Beta6) Discord Bridge Fix: Discord Rich Presence settings moved from Settings > Audio to Settings > Advanced (Modern subcategory and Classic ADVANCED > DISCORD page, same keys so toggle state carries over, status/cover/progress move with it, search still finds it). Bridge load fixed: Beta5 extracted the Discord dex + SDK library into the mod config directory (shared storage) and Android refused to load dynamic code from there ('Discord bridge failed to load' on device); Beta6 loads the dex from memory (InMemoryDexClassLoader over the resident payload, Modern UI pattern) and extracts only the SDK library into validated app-private cache (EmbeddedEngine pattern), loaded via System.load so JNI_OnLoad runs with the Discord classloader. Failures now name the exact step and exception in the status line, log to logcat tag AurelisDiscord, and retry on toggle off/on or after 30s instead of sticking for the process lifetime. Settings sticky header no longer lets rows show through the search capsule. Discord stays default off, no OAuth, only title/artist/cover/timing sent, Listening with Playing fallback; local beta package injects the Discord component, public/CI builds ship without it and report unavailable. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA6.md."
+  "changelog": "1.9.10007 Beta (Beta7) Discord Launch Safety: fixes Beta6 sticking Minecraft launch on a black screen when Discord Rich Presence was carried over ON. Discord never auto-loads during launch now: a carried-over ON waits for a stable launch (world entered or mod menu opened) plus 45 seconds, while an explicit in-session toggle may start sooner. Every risky stage (dex load, System.load/JNI_OnLoad, SDK init, presence update) runs on a dedicated Discord thread, so a hang cannot stall the music worker, render or main thread; setEngineActivity no longer posts to the main looper. A persistent marker records the load stage before each risky step; if a load ever crashes or hangs the process, the next launch keeps Discord off with a status naming the stage until the user toggles it off/on. Settings stay in Settings > Advanced with the same keys/default off, no OAuth, only title/artist/cover/timing sent, Listening with Playing fallback; local beta package injects the Discord component, public/CI builds ship without it and report unavailable. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA7.md."
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta6 Discord Bridge Fix integration guards (Beta5 retained).
+"""1.9.10 Beta7 Discord Launch Safety integration guards (Beta5/Beta6 retained).
 
 Pins identity, Discord settings/defaults/status/privacy/lazy-failure
 wiring, separate 3D romanization, Cosmetic per-category scroll,
@@ -32,29 +32,36 @@ def check(cond, msg):
 # Identity.
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "6", "BETA_ITERATION != 6")
+check(read("BETA_ITERATION").strip() == "7", "BETA_ITERATION != 7")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10006", "manifest != 1.9.10006")
-check(levimod["version"] == "1.9.10006", "levimod != 1.9.10006")
-check("Aurelis-Lyra-1.9.10006-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10007", "manifest != 1.9.10007")
+check(levimod["version"] == "1.9.10007", "levimod != 1.9.10007")
+check("Aurelis-Lyra-1.9.10007-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10006 Beta" in read("metadata/levimc.toml"),
-      "levimc.toml display comment not Beta6")
-doc = read("docs/1.9.10-BETA6.md")
-for token in ("Discord Bridge Fix", "1.9.10006 Beta", "592000", "10910",
-              "Aurelis-Lyra-1.9.10006-Beta-arm64-v8a", "default OFF",
-              "Settings > Advanced", "InMemoryDexClassLoader",
-              "app-private", "shared storage", "Device checklist"):
-    check(token in doc, f"docs/1.9.10-BETA6.md missing {token}")
+check("1.9.10007 Beta" in read("metadata/levimc.toml"),
+      "levimc.toml display comment not Beta7")
+doc = read("docs/1.9.10-BETA7.md")
+for token in ("Discord Launch Safety", "1.9.10007 Beta", "592000", "10910",
+              "Aurelis-Lyra-1.9.10007-Beta-arm64-v8a", "black screen",
+              "kLaunchDeferMs", "Dedicated Discord thread",
+              "discord-load-in-progress.txt", "discord-load-crashed.txt",
+              "toggle off/on to retry", "Device checklist"):
+    check(token in doc, f"docs/1.9.10-BETA7.md missing {token}")
+doc6 = read("docs/1.9.10-BETA6.md")
+for token in ("Discord Bridge Fix", "1.9.10006 Beta",
+              "Settings > Advanced", "InMemoryDexClassLoader"):
+    check(token in doc6, f"docs/1.9.10-BETA6.md history missing {token}")
 doc5 = read("docs/1.9.10-BETA5.md")
 for token in ("Discord Presence", "1.9.10005 Beta", "licence caveat",
               "Public/CI", "436 -> 440"):
     check(token in doc5, f"docs/1.9.10-BETA5.md history missing {token}")
+check("1.9.10007 Beta" in read("README.md")
+      and "Discord Launch Safety" in read("README.md"), "README missing Beta7")
 check("1.9.10006 Beta" in read("README.md")
-      and "Discord Bridge Fix" in read("README.md"), "README missing Beta6")
+      and "Discord Bridge Fix" in read("README.md"), "README lost Beta6 history")
 check("1.9.10005 Beta" in read("README.md"), "README lost Beta5 history")
 
 native = read("src/LeviMusic.cpp")
@@ -74,7 +81,8 @@ for token in ('{"discordPresence","Discord Rich Presence",27,0,1,true}',
               'savedSettings_.try_emplace("discordProgress","true")',
               'std::atomic<bool> discordPresence_{false}',
               'discordStatus', 'discordDetail',
-              'discord_.tick(env,din)',
+              'discord_.tick(env,din)', 'din.launchStable=sawWorld||inWorld||webVisible_.load()',
+              'din.markerDir=self_.getConfigDir().string()',
               'discord_.shutdown(discordScope.env)',
               'extensionKey=="discordPresence"', 'discord_.detail()'):
     check(token in native, f"native Discord token missing: {token}")
@@ -109,6 +117,13 @@ for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "loadNative", "lastJavaError", "captureExc",
               "AurelisDiscord", "loadRetryAfterMs_",
               "native-dlopen", "bridge-natives", "dex-loader",
+              "kLaunchDeferMs = 45000", "launchStable", "markerDir",
+              "Discord waiting for stable launch",
+              "Discord disabled after load crash (stage: ",
+              "discord-load-in-progress.txt", "discord-load-crashed.txt",
+              "checkCrashMarker", "markStage", "clearMarker",
+              "threadMain", "AttachCurrentThread", "manualArm_",
+              "crashDisabled_", "mailCv_", "ensureThread",
               "libdiscord_partner_sdk.so", "discord.dex",
               "UpdateRichPresence", "SetApplicationId"):
     check(token in bridge, f"bridge token missing: {token}")
@@ -230,6 +245,24 @@ for banned in ("discord-private", "configDir", "loadAttempted_",
     check(banned not in bridge,
           f"old shared-storage loader shape returned: {banned}")
 check("getConfigDir" not in bridge, "bridge must not use mod config dir")
+# Regression guard: Beta6's launch-blocking shape must stay dead.
+# Beta6 auto-loaded on the music worker during launch with the
+# toggle carried over ON and posted setEngineActivity to the main
+# looper; Ana stuck on a black screen. Beta7 tick() is mailbox-only,
+# load stages run on the dedicated thread after deferral/manual
+# toggle, and a crash marker disables Discord after a load death.
+tick_body = bridge[bridge.index("void tick(JNIEnv* env, const Input& in)"):
+                   bridge.index("void shutdown(JNIEnv* env)")]
+for banned in ("ensureLoaded", "loadNative", "initialize", "nativeStart",
+               "System.load", "dlopen"):
+    check(banned not in tick_body,
+          f"tick() must stay mailbox-only, found {banned}")
+check("std::thread" in bridge and "thread_.detach()" in bridge,
+      "dedicated Discord thread / non-joining shutdown missing")
+check("fsync" in bridge, "crash marker must be fsynced before risky stage")
+for stage in ('markStage(in, "dex-load")', 'markStage(in, "native-load")',
+              'markStage(in, "init")', 'markStage(in, "native-start")'):
+    check(stage in bridge, f"crash marker stage missing: {stage}")
 # Nothing Discord under Audio in either UI; Advanced carries it.
 audio_section = web[web.index("['Audio'"):web.index("['Lyrics HUD'")]
 check("Discord" not in audio_section, "Discord still under Modern Audio")
@@ -243,6 +276,9 @@ bridge_java = read("discord_bridge/src/com/reaaurelis/levimusic/discord/DiscordB
 check("setEngineActivity" in bridge_java, "DiscordBridge setEngineActivity missing")
 for token in ("loadNative", "System.load(path)", "lastError", "describe"):
     check(token in bridge_java, f"DiscordBridge missing {token}")
+for banned in ("getMainLooper", "new Handler", "Looper"):
+    check(banned not in bridge_java,
+          f"DiscordBridge must not post to main thread: {banned}")
 check("authorize" not in bridge_java.lower(), "DiscordBridge must not authorize")
 for path in ("discord_bridge/src/com/discord/socialsdk/AuthenticationActivity.java",
              "discord_bridge/src/com/discord/socialsdk/ForegroundService.java",
@@ -277,4 +313,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_discord_presence_smoke OK Beta6 (webui {len(web.encode())}/592000, i18n {len(en)})")
+print(f"beta1910_discord_presence_smoke OK Beta7 (webui {len(web.encode())}/592000, i18n {len(en)})")
