@@ -1,22 +1,17 @@
 # Generic 1.9.10 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.10 or dispatch manually.
-# Current iteration: Beta7 (BETA_ITERATION=7, display 1.9.10007 Beta,
-# filename Aurelis-Lyra-1.9.10007-Beta-arm64-v8a.*, versionCode 10910):
-# Discord Launch Safety (Beta6 stuck Minecraft launch on a black
-# screen with the Discord toggle carried over ON; Beta7 never
-# auto-loads during launch -- carried-over ON waits for a stable
-# launch signal plus 45s, explicit in-session toggle may start
-# sooner -- every risky load stage runs on a dedicated Discord
-# thread, setEngineActivity no longer posts to the main looper, and
-# a persistent crash marker names the load stage and disables
-# Discord after a load death until manual toggle off/on. Settings
-# stay in Settings > Advanced from Beta6).
-# Proprietary Discord SDK is never committed and never in CI artifacts:
-# CI passes no injection options, so CI packages embed an empty Discord
-# payload and report unavailable. Local Beta7 device-test packages embed
-# discord.dex + arm64 SDK .so inside liblevimusic.so (importer requires
-# exactly one .so archive entry). Licence/private CI source unresolved
-# for stable/public distribution; no release.
+# Current iteration: Beta8 (BETA_ITERATION=8, display 1.9.10008 Beta,
+# filename Aurelis-Lyra-1.9.10008-Beta-arm64-v8a.*, versionCode 10910):
+# Discord RPC Bridge. Beta7 launch was safe but toggling Discord ON
+# crashed the game: a second proprietary Discord Social SDK native
+# copy cannot load inside LeviLauncher, which runs its own. Beta8
+# removes the SDK completely (no payload, extracted .so, shims or
+# private component; package ~8.8 MB smaller, CI build == local
+# build) and talks to the Discord app RPC service directly over
+# Binder with an Aurelis-written Java bridge in the embedded dex.
+# Launch deferral, dedicated Discord thread, crash marker and
+# Settings > Advanced placement are kept; every failure is a
+# catchable stage-named status. No release.
 # Beta version format: zero-padded 3-digit iteration appended to the
 # patch component (1.9.10 Beta1 = 1.9.10001 Beta).
 # metadata/levimc.toml stays at target stable VERSION 1.9.10 during
@@ -26,16 +21,16 @@
 # Beta7 webui is 588155 bytes, unchanged from Beta6),
 # matching tests/SettingsSliderSmoke.js (raise together).
 # Guards include the beta199_* regression set plus
-# tests/beta1910_vast_worlds_smoke.py (Beta7 identity, history retained),
+# tests/beta1910_vast_worlds_smoke.py (Beta8 identity, history retained),
 # tests/beta1910_seamless_worlds_smoke.py
 # (beat absence, Special polish, bug fixes, extract-and-run JS),
 # tests/beta1910_detail_camera_smoke.py (model-detail retained +
 # gameplay beat absence/purge + Discord under Advanced),
-# tests/beta1910_discord_presence_smoke.py/.cpp (Discord planner,
-# privacy/defaults, Advanced placement, in-memory/private-cache
-# loader, launch deferral + dedicated thread + crash marker guards,
-# romanization separation, Cosmetic scroll, word-timing/Line, i18n,
-# no SDK in repo) and
+# tests/beta1910_discord_presence_smoke.py/.cpp (Discord planner +
+# RPC frame builder/parser, privacy/defaults, Advanced placement,
+# AIDL bridge contract, launch deferral + dedicated thread + crash
+# marker guards, romanization separation, Cosmetic scroll,
+# word-timing/Line, i18n, no SDK anywhere) and
 # tests/special_environment_smoke.cpp (azimuth/phase/cycle/compact,
 # Incursion golden).
 name: Aurelis Lyra 1.9.10 Beta dual package
@@ -441,12 +436,23 @@ jobs:
             -d build/browser-classes \
             standalone_browser/src/com/reaaurelis/levimusic/standalone/NativeBrowser.java \
             standalone_browser/src/com/reaaurelis/levimusic/standalone/MusicPanel.java \
+            standalone_browser/src/com/reaaurelis/levimusic/discord/DiscordBridge.java \
             build/webui-generated/MusicPanelHtml.java
           "$ANDROID_HOME/build-tools/35.0.0/d8" --min-api 28 \
             --lib "$ANDROID_HOME/platforms/android-35/android.jar" \
             --output build/browser-dex \
             $(find build/browser-classes -name '*.class' -type f)
           test -s build/browser-dex/classes.dex
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          dex = Path("build/browser-dex/classes.dex").read_bytes()
+          assert b"Lcom/reaaurelis/levimusic/discord/DiscordBridge;" in dex
+          assert b"com.discord.socialsdk.rpc.IDiscordRpcService" in dex
+          for banned in [b"Lcom/discord/", b"Lorg/webrtc/", b"RECORD_AUDIO",
+                         b"krisp", b"Krisp", b"libdiscord_partner_sdk"]:
+              assert banned not in dex, banned
+          print("discord bridge dex ok; no com/discord classes or SDK strings")
+          PYEOF
       - name: Verify bounded offline energy preview buckets
         run: |
           mkdir -p /tmp/lyra-offline-preview
@@ -565,9 +571,17 @@ jobs:
                   names = z.namelist()
                   assert len(names) == 6, (pkg, names)
                   assert sum(n.endswith(".so") for n in names) == 1, (pkg, names)
-          print("package shape ok: six entries, exactly one .so")
+                  native = z.read("liblevimusic.so")
+                  for banned in [b"libdiscord_partner_sdk", b"LMDISC1",
+                                 b"Lcom/discord/", b"RECORD_AUDIO",
+                                 b"discord_partner_sdk"]:
+                      assert banned not in native, (pkg, banned)
+                  dex = z.read("browser.dex")
+                  assert b"Lcom/reaaurelis/levimusic/discord/DiscordBridge;" in dex
+                  assert b"Lcom/discord/" not in dex
+          print("package shape ok: six entries, exactly one .so, no Discord SDK payload, bridge present")
           PYEOF
-          echo "CI packages contain no proprietary Discord component (by design)"
+          echo "CI packages are the full Beta8 build: Aurelis RPC bridge, no proprietary Discord component"
           echo "mcmod=$mcmod" >> "$GITHUB_OUTPUT"
           echo "file=$release_file" >> "$GITHUB_OUTPUT"
 
