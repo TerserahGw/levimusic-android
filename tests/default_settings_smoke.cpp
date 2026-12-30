@@ -52,29 +52,32 @@ int main(){
  std::map<std::string,std::string> envExisting{{"ambientAuroraEnabled","false"},{"ambientNebula","false"}};lm_defaults::seedFresh(envExisting);assert(envExisting.size()==2&&envExisting.at("ambientAuroraEnabled")=="false"&&envExisting.at("ambientNebula")=="false");
  std::map<std::string,std::string> camera{{"cineSpeed","123"},{"cineEnabled","true"},{"hudLyricSize","99"}};
  lm_defaults::seedCamera(camera);
- assert(camera.size()==93&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
+ assert(camera.size()==90&&camera.at("cineSpeed")=="123"&&camera.at("cineEnabled")=="true"&&camera.at("hudLyricSize")=="99");
  std::map<std::string,std::string> defaults;lm_defaults::seedCamera(defaults);
  // Beta13: untouched/fresh gets Cinematic AFK ON (Beta8 intent); the
  // reset profile row stays "false" so a camera-page reset disarms.
- assert(defaults.size()==92&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
+ assert(defaults.size()==89&&defaults.at("cineEnabled")=="true"&&defaults.at("cineDelay")=="60"&&defaults.at("cineManual")=="false"&&defaults.at("cineLyricSize")=="298");
  assert(std::string(lm_defaults::cameraProfile[0][0])=="cineEnabled"&&std::string(lm_defaults::cameraProfile[0][1])=="false");
- // 1.9.10 Beta2 gameplay beat: default ON soft (strength 25, reduced
- // off) via seed; reset profile row stays "false" like cineEnabled,
- // and an explicit saved off is respected.
- assert(defaults.at("cineGameplayBeat")=="true"&&defaults.at("cineGameplayBeatStrength")=="25"&&defaults.at("cineGameplayBeatReduced")=="false");
- std::map<std::string,std::string> beatOff{{"cineGameplayBeat","false"},{"cineGameplayBeatStrength","60"}};
- lm_defaults::seedCamera(beatOff);
- assert(beatOff.at("cineGameplayBeat")=="false"&&beatOff.at("cineGameplayBeatStrength")=="60"&&beatOff.at("cineGameplayBeatReduced")=="false");
+ // 1.9.10 Beta4: gameplay camera beat removed entirely. Seeding
+ // never creates its keys; purge removes a Beta2/3 install's keys
+ // (and only those), idempotently.
+ assert(!defaults.count("cineGameplayBeat")&&!defaults.count("cineGameplayBeatStrength")&&!defaults.count("cineGameplayBeatReduced"));
+ std::map<std::string,std::string> beatOld{{"cineGameplayBeat","true"},{"cineGameplayBeatStrength","60"},{"cineGameplayBeatReduced","true"},{"cineEnabled","false"}};
+ assert(lm_defaults::purgeGameplayBeat(beatOld)==3);
+ assert(beatOld.size()==1&&beatOld.at("cineEnabled")=="false");
+ assert(lm_defaults::purgeGameplayBeat(beatOld)==0);
+ assert(lm_defaults::isGameplayBeatKey("cineGameplayBeat")&&lm_defaults::isGameplayBeatKey("cineGameplayBeatStrength")&&lm_defaults::isGameplayBeatKey("cineGameplayBeatReduced")&&!lm_defaults::isGameplayBeatKey("cineBeatSway"));
+ lm_defaults::seedCamera(beatOld);
+ assert(!beatOld.count("cineGameplayBeat")&&beatOld.at("cineEnabled")=="false");
  // Existing user who never touched cinematic settings: key absent from
  // persisted settings, so the load default turns it on.
  std::map<std::string,std::string> untouched{{"hudTheme","1"},{"volume","80"}};
  lm_defaults::seedCamera(untouched);
  assert(untouched.at("cineEnabled")=="true"&&untouched.at("hudTheme")=="1");
- assert(untouched.at("cineGameplayBeat")=="true");
  // Explicit saved off is respected, never overwritten by seeding.
  std::map<std::string,std::string> explicitOff{{"cineEnabled","false"}};
  lm_defaults::seedCamera(explicitOff);
- assert(explicitOff.at("cineEnabled")=="false"&&explicitOff.size()==92);
+ assert(explicitOff.at("cineEnabled")=="false"&&explicitOff.size()==89);
  // Explicit saved on likewise preserved (also covered by camera above).
  // 1.9.9 Beta2/Beta3 globals: seeded fresh + existing installs, stored wins.
  assert(fresh.at("specialDomain")=="1"&&fresh.at("specialDomainRadius")=="100"&&fresh.at("specialHeroDistance")=="100"&&fresh.at("specialPerimeterWave")=="1"&&fresh.at("specialFootsteps")=="1");

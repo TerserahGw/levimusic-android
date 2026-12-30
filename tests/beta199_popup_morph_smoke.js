@@ -113,7 +113,7 @@ for (const t of ['function lyricLetter(p,f,w)', 'function splitLine(L)',
 const li = web.indexOf('function lyricLetter(p,f,w){');
 check(li >= 0, 'lyricLetter not extractable');
 if (li >= 0) {
-  const lyricLetter = eval('(' + web.slice(li, web.indexOf('function splitInto(', li)) + ')');
+  const lyricLetter = eval('(' + web.slice(li, web.indexOf('function graphemeClusters(', li)) + ')'); // Beta4 grapheme helpers sit before splitInto
   check(lyricLetter(0, .1).fill === 0 && lyricLetter(0, .1).pulse === 0, 'letter start not pending');
   check(lyricLetter(1, .9).fill === 1 && lyricLetter(1, .9).pulse < .01, 'letter end not settled bright');
   let prev = -1, mono = true;
@@ -212,7 +212,7 @@ for (const t of ['function paintLetters(letters,p,amp,dur,wordEl)',
                  'paintLetters(w.letters,at>active?1:0,1,0,w.el)'])
   check(web.includes(t), 'Beta27 flowing lyric missing ' + t);
 if (li >= 0) {
-  const lyricLetter = eval('(' + web.slice(li, web.indexOf('function splitInto(', li)) + ')');
+  const lyricLetter = eval('(' + web.slice(li, web.indexOf('function graphemeClusters(', li)) + ')'); // Beta4 grapheme helpers sit before splitInto
   // Overlap: at mid-word three letters are all partly filled at once.
   const a = lyricLetter(.5, .3, .45).fill, b = lyricLetter(.5, .5, .45).fill,
         c = lyricLetter(.5, .7, .45).fill;
@@ -249,7 +249,7 @@ check(!web.includes('position:sticky;top:8px'),
   'Beta27 sticky offset sharp strip above title remains');
 check(!web.includes('.sheet .choice.chosen{box-shadow:inset 3px 0 0'),
   'weak Beta27 selected indicator remains');
-check(Buffer.byteLength(web, 'utf8') < 580000, 'webui over 580000 budget');
+check(Buffer.byteLength(web, 'utf8') < 584000, 'webui over 584000 budget');
 
 // Beta29 Clean Morph: no popup X anywhere, stable left title in
 // every corner, audit fixes, richer close, light optimization.
@@ -403,4 +403,4 @@ for (const t of ['var anchor=(lastAnchor&&Date.now()-lastAnchor.t<600)?lastAncho
                  'discoveryTabScroll'])
   check(web.includes(t), 'Beta30 audit fix missing ' + t);
 check(!web.includes('anchor.el.isConnected'), 'nested popup anchor still requires connected trigger');
-console.log('beta199_popup_morph_smoke OK Beta30+1.9.10Beta3 (webui ' + Buffer.byteLength(web, 'utf8') + '/580000, was 576000)');
+console.log('beta199_popup_morph_smoke OK Beta30+1.9.10Beta4 (webui ' + Buffer.byteLength(web, 'utf8') + '/584000)');

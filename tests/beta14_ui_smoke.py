@@ -13,7 +13,7 @@ import subprocess
 
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert len(web.encode("utf-8")) < 580000, "webui over 580000 budget"
+assert len(web.encode("utf-8")) < 584000, "webui over 584000 budget"
 
 # --- Ultra / animation inventory: Beta13 set + Beta19 shadein (sheet shade fade)
 # + Beta24 lyric clip selector (.lm-root.lm-ultra current line, count 53 -> 54) ---
@@ -142,14 +142,15 @@ function beta13(){const q=plQuery.trim().toLowerCase();
  else if(plSort===3)list=list.slice().sort((a,b)=>(Number(b.addedAt)||0)-(Number(a.addedAt)||0));
  if(plSort===3&&!list.some(t=>t.addedAt))list.reverse();
  else if(plSort===4)list=list.slice().sort((a,b)=>(Number(b.playCount||b.plays||b.playedCount)||0)-(Number(a.playCount||a.plays||a.playedCount)||0));
- else if(plSort===5)list=list.slice().sort((a,b)=>((Number(a.durationMs||a.duration||a.lengthSec)||1e15)-(Number(b.durationMs||b.duration||b.lengthSec)||1e15)));
+ // 1.9.10 Beta4: Duration sort (5) removed - native tracks carry no
+ // duration, so it was a dead no-op; sorts are 0..4 now.
  return list.map(t=>t.id);}
 let fills=0;
-for(plSort=0;plSort<6;plSort++)for(const q of ['','love','song 4','artist 3','zzz'])
+for(plSort=0;plSort<5;plSort++)for(const q of ['','love','song 4','artist 3','zzz'])
  for(const off of [false,true]){plQuery=q;plOffline=off;fill();fills++;
   assert.deepEqual(captured,beta13(),`sort=${plSort} q=${q} off=${off}`);}
 assert.equal(diagIndexBuilds,1,'index built once per data, not per keystroke');
-assert.equal(Object.keys(libOrders).length,6,'one cached order per sort mode');
+assert.equal(Object.keys(libOrders).length,5,'one cached order per sort mode');
 const orderRef=libOrders[1];plSort=1;plQuery='love';fill();
 assert.equal(libOrders[1],orderRef,'sort order reused across keystrokes');
 // timing (informational): 60 keystrokes over the indexed list

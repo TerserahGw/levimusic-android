@@ -1,4 +1,7 @@
-// Aurelis Lyra 1.9.10 Beta2 model-detail smoke: detail layer
+// Aurelis Lyra 1.9.10 Beta4 seamless-worlds smoke: bright-zone
+// polarBearing azimuth, smoothed phase + continuous chorus01
+// (ordinary only), cycleFade01 wrap floor, compact near fade,
+// Incursion golden exact. Beta2 model-detail smoke: detail layer
 // ~14% of world (sky22/mega35/detail14/ground17/atmo12, Low
 // 30/32/12/14/12) with moving parts >0 for all 30 ordinary
 // scenes x tiers x variants, sublayers sum to worldQuads,
@@ -1717,6 +1720,73 @@ int main() {
                 "maxEdge=%.1f incursion golden+hash exact\n",
                 minRatioUltra, minRatioLow, minDetailShare,
                 maxDetailShare, minMoving, maxEdge);
+  }
+
+
+  {  // Beta4 seamless: azimuth / phase / cycle / compact helpers.
+    // Bright-zone azimuth: positions are (cos a, sin a) in XZ, so
+    // the mega direction (dx,dz) peaks at a = atan2(dz,dx).
+    for (float bearing : {-2.4f, -0.7f, 0.f, 0.35f, 1.2f, 2.9f}) {
+      const float dx = std::sin(bearing), dz = std::cos(bearing);
+      const float a = polarBearing(dx, dz);
+      assert(std::abs(std::cos(a) - dx) < 1e-5f);
+      assert(std::abs(std::sin(a) - dz) < 1e-5f);
+      // Zone factor cos(am - polarBearing) peaks exactly at the mega.
+      assert(std::cos(a - polarBearing(dx, dz)) > 0.99999f);
+    }
+    // Phase smoothing: init at target, tau ~0.9s approach, no step.
+    assert(phaseSmoothStep(0.88f, 1.16f, 0.f) == 0.88f);
+    float smooth = 0.88f;
+    for (int i = 0; i < 9; ++i)  // 0.9s in 0.1s steps
+      smooth = phaseSmoothStep(smooth, 1.16f, 0.1f);
+    assert(smooth > 1.05f && smooth < 1.16f);
+    for (int i = 0; i < 60; ++i)
+      smooth = phaseSmoothStep(smooth, 1.16f, 0.1f);
+    assert(std::abs(smooth - 1.16f) < 0.001f);
+    // chorus01: 0 at Verse, 1 at Chorus, monotonic between.
+    assert(chorus01ForPhaseSmooth(0.65f) == 0.f);
+    assert(chorus01ForPhaseSmooth(0.88f) == 0.f);
+    assert(chorus01ForPhaseSmooth(1.16f) == 1.f);
+    float prevChorus = 0.f;
+    for (float v = 0.88f; v <= 1.16f; v += 0.02f) {
+      const float c01 = chorus01ForPhaseSmooth(v);
+      assert(c01 >= prevChorus && c01 <= 1.f);
+      prevChorus = c01;
+    }
+    // Cycle wrap fade: floor at wrap, peak mid-cycle, continuous.
+    assert(std::abs(cycleFade01(0.f) - 0.15f) < 1e-6f);
+    assert(std::abs(cycleFade01(1.f) - 0.15f) < 1e-6f);
+    assert(std::abs(cycleFade01(0.5f) - 1.f) < 1e-6f);
+    assert(std::abs(cycleFade01(0.999f) - cycleFade01(0.001f)) < 0.01f);
+    // Compact near fade: normal exactly 1, compact floor -> full.
+    assert(compactNearFade01(0.f, false) == 1.f);
+    assert(compactNearFade01(100.f, false) == 1.f);
+    assert(std::abs(compactNearFade01(0.f, true) - 0.15f) < 1e-6f);
+    assert(std::abs(compactNearFade01(2.2f, true) - 0.15f) < 1e-6f);
+    assert(std::abs(compactNearFade01(4.f, true) - 1.f) < 1e-6f);
+    assert(compactNearFade01(3.1f, true) > 0.15f &&
+           compactNearFade01(3.1f, true) < 1.f);
+    // Anchor: ordinary phaseSmooth inits at target (chorus input
+    // starts at chorus scale, no intro ramp), then eases on change;
+    // Incursion output chorus01 stays 0 (never read there).
+    AnchorState a;
+    auto in = anchorInput(8, {0, 0, 0}, {0, 0, 1}, 0);
+    auto out = a.update(in);  // progress .5 energy .9 = Chorus
+    assert(std::abs(out.phaseSmooth - 1.16f) < 1e-6f);
+    assert(out.chorus01 == 1.f);
+    in.progress = 0.2f; in.energy = 0.2f;  // Verse target 0.88
+    out = a.update(in);
+    assert(out.phaseSmooth < 1.16f && out.phaseSmooth > 1.05f);
+    assert(out.chorus01 > 0.f && out.chorus01 < 1.f);
+    const float frozen = out.phaseSmooth;
+    in.playing = false;  // pause freezes phase smoothing
+    out = a.update(in);
+    assert(out.phaseSmooth == frozen);
+    AnchorState inc;
+    auto incIn = anchorInput(30, {0, 0, 0}, {0, 0, 1}, 0);
+    const auto incOut = inc.update(incIn);
+    assert(incOut.chorus01 == 0.f);
+    std::printf("beta4 seamless azimuth/phase/cycle/compact OK\n");
   }
 
   std::printf("special_environment_smoke: ALL PASS "

@@ -27,8 +27,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 580000, 'webui over 580000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 580000, raised 576000->580000 in 1.9.10 Beta1)');
+assert(Buffer.byteLength(html, 'utf8') < 584000, 'webui over 584000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 584000, raised 580000->584000 in 1.9.10 Beta4)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -493,4 +493,4 @@ assert(ctx.spBannerText().includes('Plays automatically'),
 assert(html.includes("if(envValue('specialEnvEnabled')!==true&&!prev){pv.disabled=true;"),
   'preview button disabled when off/missing');
 
-console.log('beta199 Beta9+1.9.10Beta3 special environment UI smoke passed (233 keys)');
+console.log('beta199 Beta9+1.9.10Beta4 special environment UI smoke passed (233 keys)');

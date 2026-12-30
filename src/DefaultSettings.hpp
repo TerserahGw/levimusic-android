@@ -1,6 +1,8 @@
 #pragma once
+#include <cstddef>
 #include <map>
 #include <string>
+#include <string_view>
 namespace lm_defaults {
 // One authoritative profile for explicitly reset cinematic settings.
 // Beta13: cineEnabled is the one deliberate exception at load time --
@@ -8,10 +10,6 @@ namespace lm_defaults {
 // default true), so seedCamera() below seeds it "true" when absent,
 // while this reset profile keeps "false" so an explicit camera-page
 // reset still disarms the experimental camera instead of arming it.
-// 1.9.10 Beta2: cineGameplayBeat follows the same pattern -- the
-// gameplay beat defaults ON (soft, strength 25) for untouched and
-// existing installs via seedCamera(), while the reset profile keeps
-// "false" so a camera-page reset disarms it too.
 inline constexpr const char* cameraProfile[][2]={
     {"cineEnabled","false"},
     {"cineDelay","60"},
@@ -68,9 +66,6 @@ inline constexpr const char* cameraProfile[][2]={
     {"cineRhythmRoll","20"},
     {"cineBassImpact","25"},
     {"cineBeatSway","20"},
-    {"cineGameplayBeat","false"},
-    {"cineGameplayBeatStrength","25"},
-    {"cineGameplayBeatReduced","false"},
     {"cineContinuity","true"},
     {"cinePredictAim","true"},
     {"cineManual","false"},
@@ -147,12 +142,30 @@ inline void seedCamera(std::map<std::string,std::string>& settings){
     // must not seed the reset profile's cineEnabled=false first -- that
     // was the Beta8-Beta12 bug shadowing the later "true" seed.
     settings.try_emplace("cineEnabled","true");
-    settings.try_emplace("cineGameplayBeat","true");
     seedSpecialGlobals(settings);
     for(const auto& row:cameraProfile)
-        if(std::string(row[0])!="cineEnabled"&&
-           std::string(row[0])!="cineGameplayBeat")
+        if(std::string(row[0])!="cineEnabled")
             settings.try_emplace(row[0],row[1]);
+}
+
+// 1.9.10 Beta4: the gameplay camera beat (Beta2/Beta3) is removed
+// entirely -- no gameplay camera motion in first/third person; the
+// Cinematic AFK beat is unchanged. These three retired keys are
+// purged on load and skipped by backup export/import so a Beta2/3
+// install or backup can never resurrect them. This list is the only
+// place the key strings remain in src/ + webui/.
+inline bool isGameplayBeatKey(std::string_view key){
+    return key=="cineGameplayBeat"||
+           key=="cineGameplayBeatStrength"||
+           key=="cineGameplayBeatReduced";
+}
+inline std::size_t purgeGameplayBeat(
+    std::map<std::string,std::string>& settings){
+    std::size_t removed=0;
+    for(const char* key:{"cineGameplayBeat","cineGameplayBeatStrength",
+                         "cineGameplayBeatReduced"})
+        removed+=settings.erase(key);
+    return removed;
 }
 
 // Historical Aurora (3) and original Capsule Highlight (4) share ID 3 now.

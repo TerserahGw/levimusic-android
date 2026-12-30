@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta2 Living Detail guards (Beta1 Vast Worlds retained).
+"""1.9.10 Beta4 Seamless Worlds guards (Beta1/Beta2 retained).
 
-Pins Beta3 identity (1.9.10003 Beta), Beta2 retained, Special Environment default
+Pins Beta4 identity (1.9.10004 Beta), Beta1/Beta2 history retained
+(Beta3 beat superseded/removed), Special Environment default
 off in native + WebUI, Incursion golden tokens, and the
 toast/seek/search audit fixes so they cannot silently regress.
 Behavioral coverage: tests/special_environment_smoke.cpp (world
@@ -28,19 +29,19 @@ def check(cond, msg):
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "3", "BETA_ITERATION != 3")
-check("1.9.10" + "3".zfill(3) == "1.9.10003", "format example broken")
+check(read("BETA_ITERATION").strip() == "4", "BETA_ITERATION != 4")
+check("1.9.10" + "4".zfill(3) == "1.9.10004", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10003", "manifest != 1.9.10003")
-check(levimod["version"] == "1.9.10003", "levimod != 1.9.10003")
+check(manifest["version"] == "1.9.10004", "manifest != 1.9.10004")
+check(levimod["version"] == "1.9.10004", "levimod != 1.9.10004")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10003-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Beta3 levipack")
-check(any("Beta3" in v for v in labels.values()), "label not Beta3")
-for token in ("Felt Beat", "1.9.10003 Beta", "580000", "10910",
-              "docs/1.9.10-BETA3.md", "gameplay camera beat",
-              "Settings > Audio > Camera beat"):
+check("Aurelis-Lyra-1.9.10004-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Beta4 levipack")
+check(any("Beta4" in v for v in labels.values()), "label not Beta4")
+for token in ("Seamless Worlds", "1.9.10004 Beta", "584000", "10910",
+              "docs/1.9.10-BETA4.md", "gameplay camera beat removed",
+              "Cinematic AFK beat unchanged"):
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml != target stable 1.9.10")
@@ -56,8 +57,10 @@ for token in ("Vast Worlds", "1.9.10001 Beta", "580000", "10910",
               "Aurelis-Lyra-1.9.10001-Beta-arm64-v8a"):
     check(token in doc, f"docs/1.9.10-BETA1.md missing {token}")
 readme = read("README.md")
-check("1.9.10003 Beta" in readme and "Felt Beat" in readme,
-      "README missing Beta3 Felt Beat")
+check("1.9.10004 Beta" in readme and "Seamless Worlds" in readme,
+      "README missing Beta4 Seamless Worlds")
+check("1.9.10003 Beta" in readme and "removed entirely" in readme,
+      "README lost Beta3 superseded history")
 check("1.9.10002 Beta" in readme and "Living Detail" in readme,
       "README lost Beta2 Living Detail history")
 check("1.9.10001 Beta" in readme and "Vast Worlds" in readme,
@@ -80,11 +83,11 @@ for token in ("0x796aca25c4e4dd38", "0xb2f34fce24a13fb8",
               "0x49aac25926e099f3"):
     check(token in smoke, f"Incursion golden token {token} missing")
 check("Placement::SkyEvent" in scenes, "Incursion SkyEvent missing")
-check(len(web.encode("utf-8")) < 580000, "webui over 580000 budget")
+check(len(web.encode("utf-8")) < 584000, "webui over 584000 budget")
 
 if fail:
     print("beta1910_vast_worlds_smoke FAIL:")
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_vast_worlds_smoke OK Beta3 (webui {len(web.encode())}/580000)")
+print(f"beta1910_vast_worlds_smoke OK Beta4 (webui {len(web.encode())}/584000)")

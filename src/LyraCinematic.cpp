@@ -8,7 +8,6 @@
 #include "CinematicDirector2.hpp"
 #include "AdaptiveCinematic.hpp"
 #include "CinematicProcedural.hpp"
-#include "GameplayBeat.hpp"
 #include "CosmosDirector.hpp"
 #include "LyraCinematic.hpp"
 #include "CinematicTypography.hpp"
@@ -180,17 +179,6 @@ std::atomic<uint64_t> studioExit{0},studioRequestAt{0},studioProofAt{0};
 std::atomic<int> studioState{0},studioTurn{0},studioZoom{0}; // state: 0 inactive, 1 acquiring, 2 live, 3 blocked, 4 fatal
 std::atomic<float> studioRatio{1.78f};
 std::atomic<bool> exactIdentity{false},ready{false},runtime{false},playingMusic{false},uiBlocked{false},requested{false};
-// 1.9.10 Beta2 gameplay beat: arms the verified hooks on its own,
-// without Cinematic AFK, letterbox, forced third person or HUD hiding.
-std::atomic<bool> beatRequested{false};
-// Envelope fallback beat (Beta3): when PCM spectrum is unavailable the
-// shared music signal is cleared, which starved gameplay beat entirely.
-// LeviMusic publishes the envelope pulse here so the three gameplay
-// cameras still move; Cinematic AFK never reads this.
-std::atomic<uint64_t> envelopeBeatSerial{0},envelopeBeatAt{0},envelopeBeatUpdated{0};
-std::atomic<float> envelopeBeatStrength{0.f};
-std::atomic<int> cineGameplayBeatStrength{25},cineGameplayBeatReduced{0};
-std::atomic<uint64_t> lastActivityAt{0}; // attack proxy timestamp
 std::atomic<uint64_t> lastInput{0},acknowledgedInput{0};
 std::atomic<int> cineDelay{60};
 std::atomic<int> cineStyle{0},cineMoodStyle{0},cinePredictBeat{1},cineOrchestrate{1},cineSmartType{1};
@@ -379,10 +367,6 @@ struct InputTest {
     lyra_cine::Motion motion{};
     lyra_cine::ProceduralPath generated{};
     lyra_cine::RhythmMotion rhythm{};
-    lyra_gameplay_beat::State gameplayBeat{};
-    lyra_gameplay_beat::PoseSample gameplayPose{};
-    float gameplaySpeed=14.f,gameplayYawRate=180.f;
-    unsigned beatFrames=0;
     lyra_cine::TargetLead lead{};
     lyra_cine::RecoveryGate recovery{};
     Vec lastSafeCamera{};
@@ -608,11 +592,10 @@ void advanceTest(const Sample& s,uint64_t now){
         if(test.stage==1||test.stage==3)++test.pauses;
         idleDiagnostic("native world/owner/frame guard",now);
         if(test.stage!=0||test.idleValid)leaveCinematic("world/owner/frame guard",now,false);
-        test.warmup.reset();test.validFrames=0;test.beatFrames=0;test.gameplayBeat.reset();test.owner=0;test.lastRender=0;test.rawValid=false;
+        test.warmup.reset();test.validFrames=0;test.owner=0;test.lastRender=0;test.rawValid=false;
         renderHeartbeat=0;letterboxAmount=0;return;
     }
     renderHeartbeat=now;test.owner=s.rp;test.lastRender=now;test.lastPos=s.pos;
-    if(test.stage==0&&!test.studio&&test.beatFrames<120)++test.beatFrames;
     if(!test.terrainChecked||now-test.terrainChecked>=200){
         test.terrainChecked=now;
         const auto terrain=lm_immersive::snapshot(test.player.actor,test.player.world);
@@ -666,25 +649,6 @@ void advanceTest(const Sample& s,uint64_t now){
         if(!wanted&&test.orbitBlend<=.0001f){leaveCinematic("studio transition finished",now,false);return;}
         if(wanted)test.studioOrbit.nudge(studioTurn.exchange(0));
         test.orbitAngle=test.studioOrbit.update(now,studioSpin.load()&&wanted,studioZoom.load());
-        return;
-    }
-    if(!requested.load()){
-        // Gameplay-beat-only arming (or AFK just switched off while
-        // the beat keeps the verified hooks armed): never enter the
-        // AFK state machine, letterbox, forced third person or HUD
-        // hiding from here. A live AFK shot exits through the normal
-        // fade; stage 0 is plain gameplay, where chooseInput may add
-        // the bounded beat rotation only.
-        if(test.stage==1||test.stage==3){leaveCinematic("cinematic disabled; gameplay beat only",now);return;}
-        if(test.stage==4){
-            const auto age=now-test.phaseSince;
-            fadeAlpha=int(255.f*(1.f-smooth01(float(age)/float(ExitMs))));
-            letterboxAmount=int(float(test.exitBars)*(1.f-smooth01(float(age)/float(ExitMs))));
-            if(age>=ExitMs){test.stage=0;fadeAlpha=0;letterboxAmount=0;test.idleValid=false;}
-            return;
-        }
-        test.stage=0;fadeAlpha=0;letterboxAmount=0;forceThird=false;
-        test.idleValid=false;test.idleEvidence.reset();
         return;
     }
     // Positive enclosure evidence: restore native camera rather than risk a shot through solid blocks.
@@ -863,125 +827,6 @@ void afterNativeTransform(uintptr_t output){
     test.matrixEpoch=trace.setup;test.matrixShift=delta;++test.matrixApplied;
 }
 
-// 1.9.10 Beta2 gameplay camera beat. Rotation-only: the native input
-// position components are copied untouched, post stays false so no
-// matrix translation is written, and the identical quaternion is
-// substituted at both audited call sites of one setup epoch (site B
-// without a matching site A stays native). Applies only in plain
-// gameplay (AFK stage 0, no studio, no forced third person) in every
-// native perspective 0..2 (first / third back / third front); while
-// a cinematic shot runs, the existing AFK beat motion is unchanged
-// and this layer adds nothing.
-uintptr_t gameplayBeatInput(uintptr_t a,uintptr_t b,bool siteA,
-                            const Input& input,bool valid,uint64_t now){
-    if(test.stage!=0||test.studio||forceThird.load()||
-       !playingMusic.load()||uiBlocked.load()||test.terrainRestricted||
-       !valid||test.beatFrames<30||!inputCodeVerified||!leafVerified||
-       test.owner!=trace.setupOwner||
-       trace.setupCaller!=gameBase+cameraNative->setupReturn){
-        test.pairOk=false;
-        if(siteA)test.gameplayBeat.reset();
-        return b;
-    }
-    if(!siteA){
-        if(test.pairOk&&test.pairSetup==trace.setup&&
-           std::memcmp(input.data(),test.pairOriginal.data(),
-                       7*sizeof(float))==0){
-            test.pairOk=false;
-            return reinterpret_cast<uintptr_t>(test.scratchA.data());
-        }
-        return b;
-    }
-    // Decay path after the toggle/strength is switched off; once the
-    // envelope reaches zero the native input is passed through again.
-    if(!beatRequested.load()&&test.gameplayBeat.roll==0.f&&
-       test.gameplayBeat.pitch==0.f)return b;
-    const int mode=nativePerspective.load();
-    if(mode<0||mode>2||!perspectiveOwner.load()||
-       !fresh(perspectiveAt.load(),now,2000)||
-       !fresh(playerHeartbeat.load(),now,750)||
-       !fresh(test.player.stamp,now,750)||
-       !test.player.actor||!test.player.world||
-       now<test.lastRender||now-test.lastRender>250||
-       now<trace.setupAt||now-trace.setupAt>150||
-       dist({input[4],input[5],input[6]},test.lastPos)>=12.f){
-        test.pairOk=false;test.gameplayBeat.reset();return b;
-    }
-    // Same call-shape guard as the AFK pair; nothing is written to a.
-    static thread_local lyra_probe::ReadableMaps maps;
-    if(!(a%16==0&&b%4==0&&maps.ensure(now)&&
-         maps.contains(a,64,false,true))){
-        test.pairOk=false;return b;
-    }
-    const lyra_gameplay_beat::PoseSample pose{
-        test.player.pos.x,test.player.pos.y,test.player.pos.z,
-        test.player.yaw,test.player.stamp,
-        test.player.actor,test.player.world};
-    if(!test.gameplayPose.stamp||pose.stamp!=test.gameplayPose.stamp){
-        const auto r=lyra_gameplay_beat::rates(test.gameplayPose,pose);
-        // Invalid rates (teleport, world change, first sample) damp
-        // fully for this tick instead of guessing a speed.
-        test.gameplaySpeed=r.valid?r.speed:14.f;
-        test.gameplayYawRate=r.valid?r.yawRateDeg:180.f;
-        test.gameplayPose=pose;
-    }
-    lyra_music_signal::Sample frame{};
-    const auto cue=currentCue(now,&frame);
-    if(!frame.fresh(now))lyra_music_signal::shared.tryRead(frame);
-    using Phase=lyra_gameplay_beat::Phase;
-    Phase phase=Phase::Neutral;
-    switch(lyra_cine_smart::phase(cue)){
-        case lyra_cine_smart::Phase::Intro:phase=Phase::Intro;break;
-        case lyra_cine_smart::Phase::Vocal:phase=Phase::Verse;break;
-        case lyra_cine_smart::Phase::Dense:phase=Phase::Dense;break;
-        case lyra_cine_smart::Phase::Build:phase=Phase::Build;break;
-        case lyra_cine_smart::Phase::Climax:phase=Phase::Chorus;break;
-        case lyra_cine_smart::Phase::Quiet:
-        case lyra_cine_smart::Phase::Instrumental:
-            phase=Phase::Bridge;break;
-        case lyra_cine_smart::Phase::Outro:phase=Phase::Outro;break;
-        default:break;
-    }
-    // Chorus energy straight from the signal, so the section lift
-    // also works when the cue carries no audio (audio-aware off).
-    if(frame.fresh(now)&&frame.energy>.72f&&
-       (phase==Phase::Neutral||phase==Phase::Verse||phase==Phase::Dense))
-        phase=Phase::Chorus;
-    // Envelope fallback: spectrum unavailable clears the shared signal,
-    // so use the published envelope pulse instead of staying still.
-    const bool frameFresh=frame.fresh(now);
-    const uint64_t envUpdated=envelopeBeatUpdated.load();
-    const bool envFresh=!frameFresh&&envUpdated&&now>=envUpdated&&now-envUpdated<=350;
-    lyra_gameplay_beat::Input in;
-    in.enabled=beatRequested.load();
-    in.playing=true;in.uiBlocked=false;in.terrainRestricted=false;
-    in.reduced=cineGameplayBeatReduced.load()!=0;
-    in.sampleFresh=frameFresh||envFresh;
-    in.strength=cineGameplayBeatStrength.load();
-    if(envFresh){
-        const float level=std::clamp(envelopeBeatStrength.load(),0.f,1.f);
-        in.bass=level;in.onset=level;in.energy=level;in.futureEnergy=-1.f;
-    }else{
-        in.bass=frame.bass;in.onset=frame.onset;in.energy=frame.energy;
-        in.futureEnergy=frame.futureEnergy;
-    }
-    in.speed=test.gameplaySpeed;in.yawRateDeg=test.gameplayYawRate;
-    in.phase=phase;in.now=now;
-    in.serial=envFresh?envelopeBeatSerial.load():frame.serial;
-    in.beatAt=envFresh?envelopeBeatAt.load():frame.beatAt;
-    in.sampleStamp=envFresh?envUpdated:frame.stamp;
-    in.activityAt=lastActivityAt.load();
-    const auto out=test.gameplayBeat.update(in);
-    if(std::abs(out.roll)<1e-6f&&std::abs(out.pitch)<1e-6f){
-        test.pairOk=false;return b;
-    }
-    test.scratchA=rotated(input,0.f,out.pitch,out.roll);
-    if(!validQuat(test.scratchA)){
-        test.pairOk=false;test.gameplayBeat.reset();return b;
-    }
-    test.pairSetup=trace.setup;test.pairOriginal=input;test.pairOk=true;
-    return reinterpret_cast<uintptr_t>(test.scratchA.data());
-}
 uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     resetThreadSession();
     const bool siteA=caller==gameBase+cameraNative->setup+0x140;
@@ -1001,7 +846,7 @@ uintptr_t chooseInput(uintptr_t a,uintptr_t b,uintptr_t caller,bool& post){
     if(count==1||count%2400==0)log("setup input site=%c calls=%llu valid=%d q=%.5f,%.5f,%.5f,%.5f xyz=%.3f,%.3f,%.3f",siteA?'A':'B',(unsigned long long)count,int(valid),input[0],input[1],input[2],input[3],input[4],input[5],input[6]);
     if(siteA&&valid&&trace.setupCaller==gameBase+cameraNative->setupReturn){test.rawPos={input[4],input[5],input[6]};test.rawForward=forward(input);test.rawUp=up(input);test.rawValid=true;}
     if(siteB&&valid&&positionCodeVerified){positionInput={input[4],input[5],input[6]};positionInputSetup=trace.setup;}
-    if(!eligible)return gameplayBeatInput(a,b,siteA,input,valid,millis());
+    if(!eligible)return b;
     const auto now=millis();
     if(now<test.lastRender||now-test.lastRender>250||now<trace.setupAt||now-trace.setupAt>150){test.pairOk=false;return b;}
     if(test.validFrames<30||!translationStage()){test.pairOk=false;return b;}
@@ -1272,7 +1117,7 @@ void render(void* owner){
             positionInput.x,positionInput.y,positionInput.z,dist(positionInput,before.pos),int(ok),secondary.x,secondary.y,secondary.z,ok?dist(secondary,before.pos):-1.f);
     }
     if(testing)advanceTest(before,now);
-    if(take&&testing&&(requested.load()||studioWanted.load()||test.studio)){
+    if(take&&testing){
         log("custom camera round=%d stage=%d original_mode=%d native_mode=%d force=%d forced_calls=%llu hand_skipped=%llu player=%.3f,%.3f,%.3f focus=%.3f,%.3f,%.3f desired=%.3f,%.3f,%.3f blend=%.3f",
             test.round+1,test.stage,test.originalMode,nativePerspective.load(),int(forceAllowed()),(unsigned long long)forcedCalls.load(),(unsigned long long)handSkipped.load(),
             test.player.pos.x,test.player.pos.y,test.player.pos.z,test.orbitAnchor.x,test.orbitAnchor.y,test.orbitAnchor.z,test.orbitDesired.x,test.orbitDesired.y,test.orbitDesired.z,test.orbitBlend);
@@ -1306,12 +1151,12 @@ bool installProbe(const Image& im,uintptr_t rva,std::string_view sig,void* detou
 
 std::mutex lifecycleMutex;
 std::thread fadeWorker;bool fadeRegistered=false;
-void syncArmed(){const bool on=runtime.load()&&exactIdentity.load()&&ready.load()&&(requested.load()||beatRequested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load();if(armed.exchange(on)!=on){acknowledgedInput=lastInput.load();drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
+void syncArmed(){const bool on=runtime.load()&&exactIdentity.load()&&ready.load()&&(requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))&&active.load();if(armed.exchange(on)!=on){acknowledgedInput=lastInput.load();drawnLyricVisibility=0;clearTrack();forceThird=false;fadeAlpha=0;letterboxAmount=0;playerHeartbeat=0;renderHeartbeat=0;lastForcedAt=0;testFinished=false;++sessionGeneration;}}
 }
 namespace lyra_camera {
 void configureLog(std::string path){std::lock_guard lock(logMutex);reportPath=std::move(path);}
 void configureOwner(std::string id){std::lock_guard lock(lifecycleMutex);ownerModId=std::move(id);}
-void configureIdentity(bool exact){exactIdentity=exact;if(!exact){studioCancel();beatRequested=false;if(requested.exchange(false))clearCue();syncArmed();}}
+void configureIdentity(bool exact){exactIdentity=exact;if(!exact){studioCancel();if(requested.exchange(false))clearCue();syncArmed();}}
 bool compatible(){return exactIdentity.load();}
 const char* status(){
  if(!available())return cameraStatus.load();
@@ -1323,7 +1168,7 @@ const char* status(){
 }
 void letterboxDiagnostics(int& currentPctX100,int& targetPctX100){currentPctX100=diagBarCurrentPct.load();targetPctX100=diagBarTargetPct.load();}
 bool available(){return exactIdentity.load()&&ready.load()&&active.load();}
-bool cameraNeeded(){return requested.load()||beatRequested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160);}
+bool cameraNeeded(){return requested.load()||studioWanted.load()||fresh(studioExit.load(),millis(),lyra_studio::exitMs+160);}
 bool studioRequest(bool on){
  if(on){
   if(!available())return false;
@@ -1350,10 +1195,7 @@ int studioStatus(){
 }
 void requestManual(){if(available()&&requested.load()&&cineManual.load())manualRequest=millis();}
 bool set(std::string_view key,int value){
- if(key=="cineEnabled"){const bool on=exactIdentity.load()&&value!=0;const bool was=requested.exchange(on);if(!on){manualRequest=0;if(was&&!beatRequested.load())clearCue();}syncArmed();return true;}
- if(key=="cineGameplayBeat"){const bool on=exactIdentity.load()&&value!=0;const bool was=beatRequested.exchange(on);if(!on&&was&&!requested.load())clearCue();syncArmed();return true;}
- if(key=="cineGameplayBeatStrength"){cineGameplayBeatStrength=std::clamp(value,0,100);return true;}
- if(key=="cineGameplayBeatReduced"){cineGameplayBeatReduced=std::clamp(value,0,1);return true;}
+ if(key=="cineEnabled"){const bool on=exactIdentity.load()&&value!=0;const bool was=requested.exchange(on);if(!on){manualRequest=0;if(was)clearCue();}syncArmed();return true;}
  if(key=="cineDelay"){cineDelay=std::clamp(value,10,180);return true;}
  if(key=="cineStyle"){cineStyle=std::clamp(value,0,4);return true;}
  if(key=="cineMoodStyle"){cineMoodStyle=std::clamp(value,0,5);return true;}
@@ -1429,9 +1271,6 @@ bool set(std::string_view key,int value){
  return false;
 }
 int get(std::string_view key){if(key=="cineEnabled")return exactIdentity.load()&&requested.load();
- if(key=="cineGameplayBeat")return exactIdentity.load()&&beatRequested.load();
- if(key=="cineGameplayBeatStrength")return cineGameplayBeatStrength.load();
- if(key=="cineGameplayBeatReduced")return cineGameplayBeatReduced.load();
  if(key=="cineDelay")return cineDelay.load();
  if(key=="cineStyle")return cineStyle.load();
  if(key=="cineMoodStyle")return cineMoodStyle.load();
@@ -1532,7 +1371,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                         const auto size=pl::modmenu::getHudSurfaceSize();
                         overlayReady=size.width>0&&size.height>0&&std::isfinite(size.width)&&std::isfinite(size.height);
                         const auto now=millis();
-                        const bool live=armed.load()&&(requested.load()||studioWanted.load()||studioOwned.load()||letterboxAmount.load()>0||fadeAlpha.load()>0)&&!uiBlocked.load()&&!testFinished.load()&&fresh(renderHeartbeat.load(),now,PresentationGraceMs)&&overlayReady.load();
+                        const bool live=armed.load()&&!uiBlocked.load()&&!testFinished.load()&&fresh(renderHeartbeat.load(),now,PresentationGraceMs)&&overlayReady.load();
                         const int alpha=live&&cineFade.load()?std::clamp(fadeAlpha.load(),0,255):0;
                         const float barDt=barAt&&now>=barAt?float(std::min<uint64_t>(now-barAt,100)):0.f;barAt=now;
                         const auto barCue=live?currentCue(now):lyra_cine_smart::Cue{};
@@ -1772,7 +1611,7 @@ void runtimeStart(){std::lock_guard lock(lifecycleMutex);runtime=true;if(!exactI
                             previousRevision=revision;previousFresh=cueFresh;previousSettings=settings;letterboxVisible=lyrics;letterboxInk=hasInk;
                             previousPulse=pulseBucket;previousUltra=ultra;previousTitle=titleVisible;previousDurationBucket=durationBucket;
                         }
-                        std::this_thread::sleep_for(std::chrono::milliseconds(live?25:(armed.load()&&(requested.load()||studioWanted.load()||studioOwned.load())?50:200)));
+                        std::this_thread::sleep_for(std::chrono::milliseconds(armed.load()?(live?25:50):200));
                     }
                     overlayReady=false;letterboxVisible=false;letterboxInk=false;pl::modmenu::submitDrawCommands(FadeModule,{});
                 });
@@ -1839,7 +1678,6 @@ void beforeRender(void* renderer){render(renderer);}
 View view(){const auto now=millis();if(test.studio||!active.load()||!armed.load()||!test.expectedAt||!fresh(test.expectedAt,now,250)||test.matrixEpoch!=trace.setup||test.expectedSetup!=trace.setup||test.stage!=3)return {};
  const auto p=test.orbitDesired,f=test.expectedForward,u=test.expectedUp;return {p.x,p.y,p.z,f.x,f.y,f.z,u.x,u.y,u.z,test.scene,true,test.frameCue,cineEnvironmentAware.load()&&cineDirector.load()&&cineStyle.load()==0?lyra_cosmos_director::readObservation(cosmosObservation.load(),now).mask:0U,test.sceneProgress};}
 void setPlayback(bool playing,bool blocked){const bool was=playingMusic.exchange(playing);uiBlocked=blocked;if(!blocked&&(studioWanted.load()||studioOwned.load()))studioCancel();if(!studioWanted.load()&&studioExit.load()&&!fresh(studioExit.load(),millis(),lyra_studio::exitMs+160))studioCancel();if(was&&!playing){drawnLyricVisibility=0;clearCue();++transportEpoch;}if(blocked){drawnLyricVisibility=0;clearTrack();}}
-void publishEnvelopeBeat(uint64_t serial,uint64_t beatAt,float strength,uint64_t updated){envelopeBeatSerial=serial;envelopeBeatAt=beatAt;envelopeBeatStrength=std::clamp(strength,0.f,1.f);envelopeBeatUpdated=updated;}
 void expectTrackChange(){const auto now=millis();std::lock_guard lock(trackMutex);if(presentationLive(now)&&forceThird.load()&&!uiBlocked.load())trackDeadline=now+1500;}
 void beginTrackChange(TrackCard card){const auto now=millis();std::lock_guard lock(trackMutex);if(!presentationLive(now)||!forceThird.load()||uiBlocked.load())return;trackCard=std::move(card);trackReady=0;trackDeadline=now+12000;trackStart=now;++trackRevision;}
 void finishTrackChange(){std::lock_guard lock(trackMutex);if(!trackStart.load()||trackReady.load())return;const auto now=millis();trackDeadline=now+1000;trackReady=now;++trackRevision;}
@@ -1853,13 +1691,13 @@ void publishSpecialFocus(const SpecialFocus& focus){
  std::lock_guard lock(specialFocusMutex);
  specialFocus=focus;specialFocusAt=millis();
 }
-void publishLyricVisibility(float opacity){if(armed.load()&&requested.load()&&playingMusic.load()&&!uiBlocked.load())drawnLyricVisibility=lyra_cine_adaptive::visibilityStamp(opacity,millis());}
+void publishLyricVisibility(float opacity){if(armed.load()&&playingMusic.load()&&!uiBlocked.load())drawnLyricVisibility=lyra_cine_adaptive::visibilityStamp(opacity,millis());}
 void setVisualBudget(int quality,int pressure){cameraQuality=std::clamp(quality,0,4);cameraPressure=std::clamp(pressure,0,2);}
-void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);if((!requested.load()&&!beatRequested.load())||!playingMusic.load())return;songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
+void setCue(const lyra_cine_smart::Cue& cue,LetterCue text){std::lock_guard lock(cueMutex);if(!requested.load()||!playingMusic.load())return;songCue=cue;cueAt=millis();if(!(letterCue==text)){letterCue=std::move(text);letterRevision.fetch_add(1);}letterStamp=cueAt;}
 bool letterboxLyrics(){return cineBars.load()&&cineLetterLyrics.load()&&presentationLive(millis());}
-void activity(){if(armed.load()){lastActivityAt=millis();lastInput.fetch_add(1,std::memory_order_acq_rel);if(trackStart.load()||trackDeadline.load())clearTrack();}}
+void activity(){if(armed.load()){lastInput.fetch_add(1,std::memory_order_acq_rel);if(trackStart.load()||trackDeadline.load())clearTrack();}}
 bool hideHud(){return (cineHideHud.load()||cineBars.load()||trackTransitionVisible())&&presentationLive(millis());}
-void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;beatRequested=false;lastActivityAt=0;studioWanted=false;studioOwned=false;studioExit=0;studioProofAt=0;studioState=0;playingMusic=false;clearCue();clearTrack();{std::lock_guard lock(specialFocusMutex);specialFocus={};specialFocusAt=0;}forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
+void shutdown(){std::lock_guard lock(lifecycleMutex);runtime=false;active=false;armed=false;studioWanted=false;studioOwned=false;studioExit=0;studioProofAt=0;studioState=0;playingMusic=false;clearCue();clearTrack();{std::lock_guard lock(specialFocusMutex);specialFocus={};specialFocusAt=0;}forceThird=false;fadeAlpha=0;letterboxAmount=0;overlayReady=false;++sessionGeneration;if(fadeWorker.joinable())fadeWorker.join();if(fadeRegistered){pl::modmenu::unregisterModule(FadeModule);fadeRegistered=false;}{std::lock_guard logs(logMutex);if(report){fclose(report);report=nullptr;}}}
 bool unload(){shutdown();std::lock_guard lock(lifecycleMutex);bool ok=true;
  if(handTarget){if(pl::memory::unhook(handTarget,reinterpret_cast<void*>(&firstPersonHand)))handTarget=nullptr;else ok=false;}
  if(perspectiveTarget){if(pl::memory::unhook(perspectiveTarget,reinterpret_cast<void*>(&perspective)))perspectiveTarget=nullptr;else ok=false;}

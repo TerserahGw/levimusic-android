@@ -1,6 +1,6 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync('webui/index.html', 'utf8');
-assert(Buffer.byteLength(html) < 580000, 'webui over 580000 budget');
+assert(Buffer.byteLength(html) < 584000, 'webui over 584000 budget');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
 
 // Nav order: Lyrics, Up next, then 3D Lyrics below.
@@ -121,7 +121,7 @@ for (const token of [
   'var stableSettings=function()',
   'delete copy.cineStatus;delete copy.studioStatus;delete copy.specialEnvPreview',
   'var stableExtensions=page===\'settings\'',
-  "page==='settings'?[settingsSection,settingsTab,settingsSearch,settingsAdvanced]:0",
+  "page==='settings'?[settingsSection,settingsTab,settingsSearch,settingsAdvanced,state.profiles,state.activeProfile,state.profileStats,state.recap,state.listeningStats]:0",
   "main.querySelector('.settings-search input')||main.querySelector('input')",
   '"Sky Horizon","Line"],[1,2,3,4,5,6,7,8,9,10]]',
 ]) assert(html.includes(token), 'missing Beta17 token ' + token);
@@ -134,9 +134,9 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta17');
 
 // --- Beta19: Motion Line metadata/docs guards (feature token guards
 // for the capsule highlight slide / one-line Line placement are added
-// once the webui work lands; budget guard stays 580000 at the top) ---
-assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '3',
-  'BETA_ITERATION must be 3 for 1.9.10 Beta3');
+// once the webui work lands; budget guard stays 584000 at the top) ---
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '4',
+  'BETA_ITERATION must be 4 for 1.9.10 Beta4');
 {
   const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
   for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',

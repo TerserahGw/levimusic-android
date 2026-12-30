@@ -1,4 +1,19 @@
 #pragma once
+// Aurelis Lyra 1.9.10 Beta4 seamless worlds: ordinary scenes only.
+// Bright-zone azimuth fixed to polarBearing=atan2(dz,dx) (positions
+// are (cos a, sin a) in XZ, so the mega direction's polar angle is
+// atan2(dz,dx), not atan2(dx,dz)) in sky/ground/atmosphere, cached
+// once in WorldFrame. Phase is smoothed (tau 0.9s, init at target)
+// and chorus01 replaces the discrete Chorus terms in worldFrame /
+// worldAtmosphere / companions / domainParticles, so chorus entry
+// swells instead of stepping. Particle wrap uses cycleFade01 with
+// a 0.15 floor; compact cave/water adds a near fade
+// clamp((r-2.2)/1.8) with the same floor (normal unchanged).
+// Exact optimisation only: cached polarBearing/trig/materialMat,
+// hoisted classifiers, dead Incursion branch in domainParticles
+// removed, heroOffset computed only for Incursion. Incursion
+// golden counts/hash, budgets, shares, descriptors and settings
+// are unchanged; Incursion never reads phaseSmooth/chorus01.
 // Aurelis Lyra 1.9.10 Beta2 model detail: within the SAME world
 // budget the ordinary sublayers reallocate to sky 22 / mega 35 /
 // detail 14 / ground 17 / atmosphere 12 (Low 30/32/12/14/12).
@@ -336,6 +351,36 @@ inline float phase2Scale(Phase2 p) {
   }
   return 1.f;
 }
+// Beta4 seamless helpers (ordinary scenes only; Incursion never
+// reads phaseSmooth/chorus01 and its golden output is unchanged).
+inline float polarBearing(float dx, float dz) {
+  return std::atan2(dz, dx);
+}
+inline float phaseSmoothStep(float current, float target, float dt) {
+  const float k = dt <= 0.f ? 0.f
+      : 1.f - std::exp(-std::clamp(dt, 0.f, 0.2f) / 0.9f);
+  return current + (target - current) * k;
+}
+// Continuous chorus amount from the smoothed phase scale: 0 at or
+// below Verse (0.88), 1 at Chorus (1.16), smoothstep between.
+inline float chorus01ForPhaseSmooth(float phaseSmooth) {
+  const float u = std::clamp((phaseSmooth - 0.88f) / 0.28f, 0.f, 1.f);
+  return u * u * (3.f - 2.f * u);
+}
+// Particle cycle wrap fade with a floor: a wrapping particle never
+// pops from full alpha to zero (or the reverse) in one frame.
+inline float cycleFade01(float cycle) {
+  const float c = cycle - std::floor(cycle);
+  return 0.15f + 0.85f * std::sin(c * 3.14159265f);
+}
+// Compact cave/water near fade: particles close to the player fade
+// toward the same floor instead of filling the chamber face-on.
+// Normal variant is exactly 1 (unchanged).
+inline float compactNearFade01(float r, bool compact) {
+  if (!compact) return 1.f;
+  return 0.15f + 0.85f *
+      std::clamp((r - 2.2f) / 1.8f, 0.f, 1.f);
+}
 inline const char* phase2Name(Phase2 p) {
   switch (p) {
     case Phase2::Intro: return "intro";
@@ -528,6 +573,8 @@ struct AnchorState {
   std::array<Ripple, 6> ripples{};
   int rippleCount = 0;
   Phase2 phase = Phase2::Intro;
+  float phaseSmooth = 0.65f;  // Beta4 ordinary-only, init at target
+  bool phaseSmoothInit = false;
 
   // World/scene reset keeps the calibration: the view.position
   // convention does not change across worlds or songs.
@@ -563,6 +610,8 @@ struct AnchorState {
     float eyeOffset = kEyeHeight;  // Beta5 calibrated offset (diag)
     bool eyeCalibrated = false;
     Phase2 phase = Phase2::Intro;
+    float phaseSmooth = 0.65f;  // ordinary only; Incursion ignores
+    float chorus01 = 0.f;       // ordinary only; Incursion ignores
     std::array<Ripple, 6> ripples{};
     int rippleCount = 0;
   };
@@ -605,6 +654,12 @@ struct AnchorState {
       introAge = 0;
       chorusPulse = 0;
       phase = Phase2::Intro;
+      phaseSmoothInit = false;
+      if (!isIncursion(in.index)) {
+        phaseSmooth = phase2Scale(phase2For(
+            in.progress, in.energy, in.playing || in.preview));
+        phaseSmoothInit = true;
+      }
       if (!transition) {  // scene start: domain locks on the player
         origin = feet;
         center = feet;
@@ -715,6 +770,12 @@ struct AnchorState {
         g.chorusMoment && introAge > 1.f)
       chorusPulse = 1.f;
     phase = next;
+    if (!isIncursion(in.index)) {
+      const float target = phase2Scale(next);
+      phaseSmooth = phaseSmoothInit
+          ? phaseSmoothStep(phaseSmooth, target, dt) : target;
+      phaseSmoothInit = true;
+    }
     chorusPulse *= std::exp(-dt / 1.35f);
     if (!g.chorusMoment) chorusPulse = 0;
     return output(in, g);
@@ -726,6 +787,9 @@ struct AnchorState {
     o.fwd = fwd;
     o.domainCenter = center;
     o.phase = phase;
+    o.phaseSmooth = phaseSmooth;
+    o.chorus01 = isIncursion(in.index)
+        ? 0.f : chorus01ForPhaseSmooth(phaseSmooth);
     o.chorus = chorusPulse;
     o.dip = 0.55f + 0.45f * (1.f - reanchor);
     o.playerDistance = lp::length(pos - lastFeet);
@@ -1024,6 +1088,7 @@ struct Ctx {
   GlobalSettings global{};
   float bass = 0, mid = 0, treble = 0, prePulse = 0;
   float chorus = 0, intro = 1, introAge = 99.f;
+  float chorus01 = 0;  // Beta4 continuous chorus (ordinary only)
   int reserve = 0;  // quads held back from particles for luxury detail
   Phase2 phase2 = Phase2::Verse;
   // Beta3 domain state. `root` is switched per budget phase: heroRoot
@@ -1060,6 +1125,13 @@ struct Ctx {
   float megaAngularDeg = 0;
   float worldDist = 0, worldRadius = 0, worldF = 1;
   float monumentUnit = 1;  // title/intro unscaled unit at monument
+  // Beta4 exact materialMat cache: last (u,t,prePulse,beat) per
+  // material kind; a hit returns the identical Color.
+  struct MatCacheEntry {
+    float u = -1.f, t = -1.f, pre = -1.f, beat = -1.f;
+    Color c{};
+  };
+  mutable std::array<MatCacheEntry, 8> matCache{};
   const AnchorState::Ripple* ripples = nullptr;
   int rippleCount = 0;
 
@@ -1204,14 +1276,14 @@ struct Ctx {
           z = std::sin(ang) * radius * std::sqrt(h2);
           y = height * (1.f - cycle);
           x += std::sin(t * 1.3f + h1 * 9.f) * 0.35f;
-          a *= std::sin(cycle * lp::kPi);
+          a *= cycleFade01(cycle);
           break;
         case ParticleMode::Rise:
           x = std::cos(ang) * radius * std::sqrt(h2);
           z = std::sin(ang) * radius * std::sqrt(h2);
           y = height * cycle;
           x += std::sin(t * 1.1f + h1 * 7.f) * 0.3f;
-          a *= std::sin(cycle * lp::kPi);
+          a *= cycleFade01(cycle);
           break;
         case ParticleMode::Orbit: {
           const float oa = ang + t * (0.25f + 0.35f * h2) * speedMul;
@@ -1231,14 +1303,16 @@ struct Ctx {
           z = (h2 - .5f) * radius;
           y = height * (1.f - std::fmod(cycle * 3.f, 1.f));
           line(x, y, z, x + 0.12f, y + size * 6.f, z, size * 0.35f,
-               C(colorA), 0.5f * a);
+               C(colorA),
+               0.5f * a * cycleFade01(std::fmod(cycle * 3.f, 1.f)));
           continue;
         case ParticleMode::Ember:
           x = std::cos(ang) * radius * std::sqrt(h2);
           z = std::sin(ang) * radius * std::sqrt(h2);
           y = height * cycle;
           x += std::sin(t * 2.4f + h1 * 11.f) * 0.45f * cycle;
-          a *= (1.f - cycle) * (0.6f + 0.4f * beat);
+          a *= cycleFade01(cycle) * (1.f - 0.55f * cycle) *
+               (0.6f + 0.4f * beat);
           break;
       }
       mote(x, y, z, size * (0.7f + 0.6f * h2) * (1.f + 0.35f * beat + 0.25f * treble),
@@ -1329,8 +1403,10 @@ struct Ctx {
     const int base = lp::segmentsFor(tier, 5, 8, 12, 18);
     int want = int(float(base) * festivity() * compact);
     want = std::min(want, b.remaining() / 3);
-    const float chorusLift = chorus * .8f +
-        (phase2 == Phase2::Chorus ? .35f : 0.f);
+    const float chorusLift = chorus * .8f + chorus01 * .35f;
+    const bool grounded = heroGrounded(companionIndex);
+    const float floorY = grounded
+        ? sceneInfo(companionIndex).baseY + .85f : 0.f;
     for (int i = 0; i < want; ++i) {
       const float shell = float(i % 3);
       const float a = lp::kTau * float(i) / float(std::max(1, want)) +
@@ -1346,8 +1422,7 @@ struct Ctx {
                 lag * (.14f + .30f * prePulse) + chorusLift +
                 secondary * .25f;
       // Beta5: companions never dip through the domain floor.
-      if (heroGrounded(companionIndex))
-        y = std::max(y, sceneInfo(companionIndex).baseY + .85f);
+      if (grounded) y = std::max(y, floorY);
       const Color mat = materialMat(i, .45f + .4f * hash(uint32_t(i * 7 + 2)));
       switch (i % 8) {
         case 0: lantern(x, y, z, .30f, C(i % 2 ? 1 : 0)); break;
@@ -1572,23 +1647,34 @@ struct Ctx {
   // Beta4 layered materials: gradient position breathes with the beat
   // phase so trim shimmers through deep->base->highlight, not flat.
   Color materialMat(int kind, float u) const {
+    MatCacheEntry& cache = matCache[size_t(kind & 7)];
+    if (cache.u == u && cache.t == t && cache.pre == prePulse &&
+        cache.beat == beat)
+      return cache.c;
     const float shimmer = .12f * std::sin(t * 1.7f + u * 9.f) +
                           .18f * prePulse + .10f * beat;
-    u = std::clamp(u + shimmer, 0.f, 1.f);
+    const float uu = std::clamp(u + shimmer, 0.f, 1.f);
+    Color out;
     switch (kind & 7) {
-      case 0: return goldMat(u);
-      case 1: return silverMat(u);
-      case 2: return crystalMat(u);
-      case 3: return glassMat(u);
-      case 4: return lp::blendColor(
-                  lp::gradientColor(lp::roseGoldMaterial(), u), C(0), .15f);
-      case 5: return lp::blendColor(
-                  lp::gradientColor(lp::pearlMaterial(), u), C(1), .15f);
-      case 6: return lp::blendColor(
-                  lp::gradientColor(lp::emeraldMaterial(), u), C(2), .20f);
-      default: return lp::blendColor(
-                  lp::gradientColor(lp::obsidianMaterial(), u), C(3), .25f);
+      case 0: out = goldMat(uu); break;
+      case 1: out = silverMat(uu); break;
+      case 2: out = crystalMat(uu); break;
+      case 3: out = glassMat(uu); break;
+      case 4: out = lp::blendColor(
+                  lp::gradientColor(lp::roseGoldMaterial(), uu),
+                  C(0), .15f); break;
+      case 5: out = lp::blendColor(
+                  lp::gradientColor(lp::pearlMaterial(), uu),
+                  C(1), .15f); break;
+      case 6: out = lp::blendColor(
+                  lp::gradientColor(lp::emeraldMaterial(), uu),
+                  C(2), .20f); break;
+      default: out = lp::blendColor(
+                  lp::gradientColor(lp::obsidianMaterial(), uu),
+                  C(3), .25f); break;
     }
+    cache = {u, t, prePulse, beat, out};
+    return out;
   }
   // Layered glow mote: bright core + soft halo (2 quads).
   void layeredMote(float x, float y, float z, float size, Color c, float a) {
@@ -2403,6 +2489,7 @@ struct Ctx {
     float dx = 0, dz = 1;        // mega bearing direction
     float tx = 1, tz = 0;        // tangent
     float outroU = 0, alphaMul = 1, swell = 1, pulse = 1;
+    float polarBearing = 0;  // atan2(dz,dx), cached once
   };
   WorldFrame worldFrame(int index) {
     const WorldDescriptor& d = worldDescriptor(index);
@@ -2419,8 +2506,7 @@ struct Ctx {
     w.outroU = ou * ou * (3.f - 2.f * ou);
     // Chorus swell is a world event now, not a hero pulse: the
     // whole mega/sky/atmosphere breathes up on the chorus moment.
-    w.swell = 1.f + .10f * chorus +
-              (phase2 == Phase2::Chorus ? .07f : 0.f) + .04f * beat;
+    w.swell = 1.f + .10f * chorus + chorus01 * .07f + .04f * beat;
     w.pulse = std::min(1.15f, .55f + .45f * beat + .45f * chorus);
     float bearing = d.bearing;
     // 1.9.10: farther and much larger than Beta22 (54 / 18.2):
@@ -2449,6 +2535,7 @@ struct Ctx {
     w.megaS = megaS;
     w.dx = std::sin(bearing);
     w.dz = std::cos(bearing);
+    w.polarBearing = polarBearing(w.dx, w.dz);
     w.tx = w.dz;
     w.tz = -w.dx;
     w.cx = w.dx * dist;
@@ -2474,6 +2561,13 @@ struct Ctx {
     const int skyBudget = b.budget;  // sublayer cap from caller
     const float skyA = (.23f + .08f * worldU + .04f * chorus) *
         w.alphaMul;  // tidy: sky never fights lyrics/HUD
+    // Exact trig cache: segment azimuths repeat across both zones.
+    float cosA[45], sinA[45];
+    for (int i = 0; i <= az; ++i) {
+      const float a = lp::kTau * float(i) / float(az);
+      cosA[i] = std::cos(a);
+      sinA[i] = std::sin(a);
+    }
     for (int zone = 0; zone < 2; ++zone) {
       const float e0 = zone ? .40f : .03f;
       const float e1 = zone ? .88f : .40f;
@@ -2486,15 +2580,15 @@ struct Ctx {
         const float am = (a0 + a1) * .5f;
         // Zoned alpha/colour: brightest toward the mega bearing.
         const float zoneF = .72f + .45f * std::max(
-            0.f, std::cos(am - std::atan2(w.dx, w.dz)));
+            0.f, std::cos(am - w.polarBearing));
         const Color col = lp::blendColor(
             C(3), C(zone ? 2 : 0), .38f + .30f * zoneF);
         const float aBot = skyA * zoneF * (zone ? .82f : 1.f);
         const float aTop = skyA * zoneF * (zone ? .45f : .78f);
-        b.quadAlpha(P(std::cos(a0) * r0, y0, std::sin(a0) * r0),
-                    P(std::cos(a1) * r0, y0, std::sin(a1) * r0),
-                    P(std::cos(a1) * r1, y1, std::sin(a1) * r1),
-                    P(std::cos(a0) * r1, y1, std::sin(a0) * r1), col,
+        b.quadAlpha(P(cosA[i] * r0, y0, sinA[i] * r0),
+                    P(cosA[i + 1] * r0, y0, sinA[i + 1] * r0),
+                    P(cosA[i + 1] * r1, y1, sinA[i + 1] * r1),
+                    P(cosA[i] * r1, y1, sinA[i] * r1), col,
                     {glow * aBot, glow * aBot, glow * aTop,
                      glow * aTop},
                     true, true);
@@ -2662,6 +2756,12 @@ struct Ctx {
     const float washY = .03f + .12f * worldU * w.f +
         (d.outro == OutroKind::Rise ? w.outroU * .8f * w.f : 0.f);
     const int ringsN = 3;
+    float cosA[45], sinA[45];  // exact trig cache across rings
+    for (int i = 0; i <= az; ++i) {
+      const float a = lp::kTau * float(i) / float(az);
+      cosA[i] = std::cos(a);
+      sinA[i] = std::sin(a);
+    }
     for (int ring = 0; ring < ringsN; ++ring) {
       const float r0 = groundR * (.20f + .27f * float(ring));
       const float r1 = groundR * (.20f + .27f * float(ring + 1));
@@ -2676,7 +2776,7 @@ struct Ctx {
           pat = .35f + .65f * std::abs(std::sin(am * 6.f + t * .2f));
         else if (d.profile == ProfileKind::River)
           pat = .30f + .70f * std::exp(
-              -std::pow(std::sin(am - std::atan2(w.dx, w.dz)), 2.f) * 3.f);
+              -std::pow(std::sin(am - w.polarBearing), 2.f) * 3.f);
         else if (d.profile == ProfileKind::Lava)
           pat = .40f + .60f * std::abs(std::sin(am * 5.f - t * .8f));
         const Color col = lp::blendColor(
@@ -2689,10 +2789,10 @@ struct Ctx {
             .26f, (.12f + .14f * worldU) * pat) * w.alphaMul *
             (global.floorReflection ? 1.f : .68f);
         b.quadAlpha(
-            P(std::cos(a0) * r0, washY, std::sin(a0) * r0),
-            P(std::cos(a1) * r0, washY, std::sin(a1) * r0),
-            P(std::cos(a1) * r1, washY + .05f * w.f, std::sin(a1) * r1),
-            P(std::cos(a0) * r1, washY + .05f * w.f, std::sin(a0) * r1),
+            P(cosA[i] * r0, washY, sinA[i] * r0),
+            P(cosA[i + 1] * r0, washY, sinA[i + 1] * r0),
+            P(cosA[i + 1] * r1, washY + .05f * w.f, sinA[i + 1] * r1),
+            P(cosA[i] * r1, washY + .05f * w.f, sinA[i] * r1),
             col, {glow * aW, glow * aW, glow * aW * .7f,
                   glow * aW * .7f},
             true, true);
@@ -3678,9 +3778,10 @@ struct Ctx {
       unitPos(x, y, z, sz * s, c, a, shape, d.bearing + yaw, roll);
     };
     const float groundLy = -w.cy / s;
-    auto glowAt = [&](float lx, float ly, float lz, float size) {
+    auto glowAt = [&](float lx, float ly, float lz, float size,
+                      float fade = 1.f) {
       auto [x, y, z] = M(lx, ly, lz);
-      layeredMote(x, y, z, size * s * .55f, C(1), .55f * am);
+      layeredMote(x, y, z, size * s * .55f, C(1), .55f * am * fade);
     };
     // Moving-part builders (all time/beat driven; counted apart).
     // Each unit carries a glow companion so even 1-quad panel
@@ -3705,10 +3806,11 @@ struct Ctx {
                                   1.f);
         const float lx = -xSpan + 2.f * xSpan * u;
         const float ly = y0 + std::sin(u * lp::kPi) * 1.3f;
+        const float fade = cycleFade01(u);
         unit(lx, ly, .5f, size, i & 1 ? C(1) : c,
-             .45f + .55f * std::sin(u * lp::kPi), shape, 0,
+             .45f + .55f * fade, shape, 0,
              .3f * std::sin(t * 2.f + float(i) * 2.f));
-        glowAt(lx, ly, .5f, size);
+        glowAt(lx, ly, .5f, size, fade);
       }
     };
     auto bobRow = [&](Shape shape, float y0, float xSpan, float size,
@@ -4103,9 +4205,8 @@ struct Ctx {
         d.atmosphere == AtmosphereKind::MarigoldPetals ||
         d.atmosphere == AtmosphereKind::Confetti ||
         d.atmosphere == AtmosphereKind::PaperBits;
-    const float bearingA = std::atan2(w.dx, w.dz);
-    const float lift = (chorus * 2.2f +
-        (phase2 == Phase2::Chorus ? 1.2f : 0.f)) * w.f;
+    const float bearingA = w.polarBearing;
+    const float lift = (chorus * 2.2f + chorus01 * 1.2f) * w.f;
     int attempts = 0;
     for (int i = 0; int(b.quads.size()) - before < target &&
                     attempts < target * 4 + 40;
@@ -4146,9 +4247,16 @@ struct Ctx {
       const float x = std::cos(a) * r, z = std::sin(a) * r;
       const float zone = .62f + .38f * std::max(
           0.f, std::cos(a - bearingA));
+      const float wrapFade =
+          motion == Motion::Fall || motion == Motion::Rise
+              ? cycleFade01(cycle)
+              : motion == Motion::Streak
+                    ? cycleFade01(std::fmod(cycle * 3.f, 1.f))
+                    : 1.f;
       const float tw = std::min(.95f, (.28f + .62f * std::abs(
           std::sin(t * 2.1f + h1 * 23.f))) * w.alphaMul * zone *
-          (.75f + .45f * chorus));
+          (.75f + .45f * chorus) * wrapFade *
+          compactNearFade01(r, worldCompact));
       const Color col = (i % 5 == 4)
           ? materialMat(d.accent, .85f) : C(i % 3);
       const float sz = w.megaS * (.016f + .020f * h3) *
@@ -4236,6 +4344,7 @@ struct Ctx {
     int want = int(float(base) * float(set.particleDensity) / 100.f *
                    (.55f + .45f * phase) * compact);
     want = std::min(want, b.remaining());
+    const MotifGroup group = motifGroup(index);  // hoisted classifier
     const float Rp = worldRadius * .72f;
     const float height = std::min(30.f, worldRadius * .42f);
     const float pScale = std::clamp(worldRadius / 21.f, 1.f, 3.4f);
@@ -4247,27 +4356,26 @@ struct Ctx {
       const float a = float(i) * 2.39996f + h1 * .4f + t * .05f;
       const float r = Rp * (.22f + .78f * std::sqrt(h2));  // face-clear
       float y = .3f + height * cycle;
-      float alpha = .55f * std::sin(cycle * lp::kPi);
-      switch (motifGroup(index)) {
+      float alpha = .55f * cycleFade01(cycle) *
+                    compactNearFade01(r, worldCompact);
+      switch (group) {
         case MotifGroup::Piano: y = .3f + height * (1.f - cycle); break;
         case MotifGroup::Sky:
           y = .3f + height * h3;
-          alpha = .35f + .6f * std::abs(std::sin(t * 2.2f + h1 * 20.f));
+          alpha = (.35f + .6f * std::abs(std::sin(t * 2.2f + h1 * 20.f))) *
+                  compactNearFade01(r, worldCompact);
           break;
         default: break;
       }
-      const float lift = chorus * .7f +
-          (phase2 == Phase2::Chorus ? .3f : 0.f);
+      const float lift = chorus * .7f + chorus01 * .3f;
+      const float px = std::cos(a) * r, pz = std::sin(a) * r;
       if (i % 7 == 0)
-        layeredMote(std::cos(a) * r, y + lift, std::sin(a) * r,
+        layeredMote(px, y + lift, pz,
                     .09f * pScale * (1.f + .3f * beat), materialMat(i, .7f), alpha);
       else
-        // Incursion particles keep their universe zone tint (left
-        // violet/cyan, right magenta) instead of alternating.
-        mote(std::cos(a) * r, y + lift, std::sin(a) * r,
+        mote(px, y + lift, pz,
              .07f * pScale * (.7f + .6f * h2) * (1.f + .3f * beat + .2f * treble),
-             isIncursion(index) ? C(std::cos(a) < 0.f ? 1 : 2)
-                                : C(i & 1 ? 1 : 0),
+             C(i & 1 ? 1 : 0),
              alpha);
     }
   }
@@ -6373,6 +6481,14 @@ inline void buildFx(Ctx& c, int index) {
           break;
       }
       const float x = std::cos(a) * r, z = std::sin(a) * r;
+      const float wrapFade =
+          motion == Motion::Fall || motion == Motion::Rise
+              ? cycleFade01(cycle)
+              : motion == Motion::Streak
+                    ? cycleFade01(std::fmod(cycle * 3.f, 1.f))
+                    : 1.f;
+      const float fadeMul = wrapFade *
+          (inDomain ? compactNearFade01(r, c.worldCompact) : 1.f);
       const int sector = int(std::floor(
           std::fmod(a - d.bearing + lp::kTau, lp::kTau) /
           (lp::kPi * .5f)));
@@ -6382,25 +6498,25 @@ inline void buildFx(Ctx& c, int index) {
         const float len = (.8f + h3 * .9f) * fxS;
         if (d.atmosphere == AtmosphereKind::Infall)
           c.line(x, y, z, x * .72f, y + len * .4f, z * .72f, .045f * fxS,
-                 col, tw * .8f);
+                 col, tw * fadeMul * .8f);
         else if (d.atmosphere == AtmosphereKind::NeonStreaks)
           c.line(x, y, z, x - std::sin(a) * len, y,
-                 z + std::cos(a) * len, .05f * fxS, col, tw * .85f);
+                 z + std::cos(a) * len, .05f * fxS, col, tw * fadeMul * .85f);
         else
           c.line(x, y, z, x + .14f * fxS, y + len, z, .04f * fxS,
-                 col, tw * .7f);
+                 col, tw * fadeMul * .7f);
       } else if (flake) {
         c.box(x, y, z, (.16f + .12f * h3) * fxS, .035f * fxS,
               (.12f + .1f * h2) * fxS, col,
-              tw * .9f, c.t * 1.7f + h1 * 9.f, c.t + h2 * 7.f, 0,
+              tw * fadeMul * .9f, c.t * 1.7f + h1 * 9.f, c.t + h2 * 7.f, 0,
               true);
       } else if (i % 11 == 1) {
-        c.layeredMote(x, y, z, .11f * fxS, col, tw * .85f);
+        c.layeredMote(x, y, z, .11f * fxS, col, tw * fadeMul * .85f);
       } else {
         const float sz = d.atmosphere == AtmosphereKind::FogMotes
             ? .20f + .16f * h3 : .06f + .08f * h3;
         c.mote(x, y, z, sz * fxS * (1.f + .3f * c.beat), col,
-               tw * .8f);
+               tw * fadeMul * .8f);
       }
     }
     c.root = c.heroRoot;
@@ -6541,7 +6657,13 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     c.introAge = p.anchorState->introAge;
     c.chorus = anchorOut.chorus;
     c.phase2 = anchorOut.phase;
-    c.phase = std::clamp(phase2Scale(anchorOut.phase), .4f, 1.4f);
+    // Beta4: ordinary scenes use the smoothed phase (chorus swells
+    // over ~0.9s instead of stepping); Incursion keeps the exact
+    // discrete scale and never reads phaseSmooth/chorus01.
+    c.phase = incursion
+        ? std::clamp(phase2Scale(anchorOut.phase), .4f, 1.4f)
+        : std::clamp(anchorOut.phaseSmooth, .4f, 1.4f);
+    c.chorus01 = incursion ? 0.f : anchorOut.chorus01;
   } else {
     c.phase2 = phase2For(p.progress, c.energy, p.playing || p.preview);
     // Stateless: honour the caller's phaseScale, but let a chorus
@@ -6552,6 +6674,8 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
         ? phase2Scale(c.phase2)
         : std::clamp(std::max(p.phaseScale, phase2Scale(c.phase2)),
                      .4f, 1.4f);
+    // Stateless ordinary: init-at-target, chorus01 from that phase.
+    c.chorus01 = incursion ? 0.f : chorus01ForPhaseSmooth(c.phase);
     c.intro = 1.f;
     c.introAge = 99.f;
   }
@@ -6581,8 +6705,6 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
                      : lp::normalized(Vec{p.forward.x, 0, p.forward.z},
                                       {0, 0, 1});
   const Vec right = lp::normalized(lp::cross(fwd, up), {1, 0, 0});
-  const Vec heroLocal = heroOffset(index, p.variant, p.lyricDistance,
-                                   set.distance, global.heroDistance);
   // Beta5: stateless callers calibrate instantly from this frame's
   // camera (anchored callers use the stored/smoothed offset).
   const float eyeOffset = anchored
@@ -6607,7 +6729,9 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     c.domainOn = true;
     c.domainR = kIncursionSkyRadius *
                 (compact ? kIncursionCompactScale : 1.f);
-    c.heroLocal = heroLocal;  // nominal collision offset (diag only)
+    c.heroLocal = heroOffset(index, p.variant, p.lyricDistance,
+                             set.distance,
+                             global.heroDistance);  // diag only
     c.domainRoot.pos = domainCenter;
     c.domainRoot.right = right;
     c.domainRoot.up = up;
@@ -6691,7 +6815,6 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
                     : std::min(domainR, kDomainRadiusCap);
   c.domainOn = domainOn;
   c.domainR = domainOn ? domainR : 0.f;
-  c.heroLocal = heroLocal;
   // Beta22 world envelope (ordinary scenes only; Incursion returned
   // above). Preview = chorus-full world at progress .5.
   c.progress01 = p.preview ? .5f : std::clamp(p.progress, 0.f, 1.f);

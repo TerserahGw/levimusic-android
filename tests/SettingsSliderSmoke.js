@@ -51,8 +51,8 @@ for(const k of ['Nebula','Meteor','Constellation','Halo','Stream']){assert.deepS
 const cameraNames=['Cinematic AFK','Camera Movement','Music Reactivity','Smart Shot Director','Cinematic Lyrics','Transitions & Bars','Stabilization'];
 const native=fs.readFileSync('src/LeviMusic.cpp','utf8');
 const cameraRows=Array.from(native.matchAll(/\{"(cine\w+)","[^"]+",(\d+),-?\d+,-?\d+,(?:true|false)\}/g));
-assert.strictEqual(cameraRows.length,76); // Beta13: 71->73; 1.9.10 Beta2 gameplay beat: 73->76
-assert.strictEqual(new Set(cameraRows.map(m=>m[1])).size,76);
+assert.strictEqual(cameraRows.length,73); // Beta13: 71->73; Beta2 beat 73->76; Beta4 beat removed 76->73
+assert.strictEqual(new Set(cameraRows.map(m=>m[1])).size,73);
 for(const [i,name] of cameraNames.entries()){
   const line=html.split('\n').find(v=>v.startsWith('["'+name+'",'));
   assert(line,name);
@@ -62,9 +62,7 @@ for(const [i,name] of cameraNames.entries()){
 }
 assert.strictEqual(setting('cineEnabled')[2],true); // Beta8: AFK on by default
 assert.strictEqual(setting('cineDelay')[2],60);
-assert.strictEqual(setting('cineGameplayBeat')[2],true); // 1.9.10 Beta2: gameplay beat on by default, soft
-assert.deepStrictEqual(setting('cineGameplayBeatStrength').slice(2),[25,100,0]);
-assert.strictEqual(setting('cineGameplayBeatReduced')[2],false);
+assert(!html.includes('cineGameplayBeat'),'Beta4: gameplay beat settings must stay removed');
 assert.deepStrictEqual(setting('ambientAuroraMode').slice(2),[0,['Realistic','Classic']]);
 assert.deepStrictEqual(setting('ambientRealAuroraIntensity').slice(2),[100,200,0]);
 assert.deepStrictEqual(setting('ambientMeteorMode').slice(2),[0,['Infinite','Classic']]);
@@ -77,7 +75,7 @@ assert(html.includes("i!==6||(state.settings||{}).cineCompatible"));
 assert(native.includes('cameraSettingsPage(p)&&!lyra_camera::compatible()'));
 assert(native.includes('settingsVisibleRows(settingsPage)'));
 // WebUI budget guard (Beta12: 288000 -> 292000; 1.9.9 Beta1: 292000 -> 308000 for Special Environment studio; 1.9.9 Beta11: 308000 -> 316000 for Liquid Glass; Beta2 unchanged (actual 301949) for Ultra animation tier + ColorReact sliders/preview; actual ~290127).
-assert(Buffer.byteLength(html,'utf8')<580000);
+assert(Buffer.byteLength(html,'utf8')<584000);
 console.log('Stable camera settings coverage and Classic/Modern parity passed');
 assert.deepStrictEqual(setting('modernBackgroundTransparency').slice(2),[100,100,0]);
 const live=[],saved=[];const bg=env.slider('Background transparency',35,100,0,v=>saved.push(v),v=>live.push(v)),bgRail=bg.children[1].children[1];

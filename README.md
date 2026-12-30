@@ -18,13 +18,29 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta4 "Seamless Worlds" (1.9.10004 Beta):** gameplay camera
+  beat removed entirely from first/third-person gameplay, including
+  its Settings > Audio rows (retired keys purged on load and
+  skipped by backup export/import; Cinematic AFK beat unchanged
+  exactly). The 30 ordinary Special Environments are polished
+  seamless: bright zone now faces the mega structure, chorus
+  swells smoothly instead of stepping, particles fade at wrap,
+  compact cave/water particles fade near the player, exact
+  optimisation with no quality loss; Incursion golden unchanged
+  and Special Environment still defaults off. Library
+  Recently-added/Most-played/Offline data, stale render
+  signatures, Search back, Queue scroll restore, Music Player
+  karaoke grapheme clusters and joining scripts, and popup
+  resize/orientation reposition fixed. See
+  [docs/1.9.10-BETA4.md](docs/1.9.10-BETA4.md).
 - **Beta3 "Felt Beat" (1.9.10003 Beta):** gameplay camera beat fixed
   so it is clearly felt soft in first person and both third-person
   perspectives (Beta2 caps were imperceptible on device and the
   envelope-audio fallback starved the beat), settings now also in
   Settings > Audio > Camera beat (toggle, strength, reduced motion,
   synced Modern/Classic); Cinematic AFK and Incursion unchanged;
-  optimisation with no quality loss. See
+  optimisation with no quality loss. **Superseded by Beta4: the
+  gameplay camera beat is removed entirely.** See
   [docs/1.9.10-BETA3.md](docs/1.9.10-BETA3.md).
 - **Beta2 "Living Detail" (1.9.10002 Beta):** the 30 ordinary Special
   Environments gain a per-song model-detail layer inside the same
@@ -34,7 +50,8 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
   sway to the music during normal gameplay in every perspective,
   on by default at low strength with strength and reduced-motion
   settings, no letterbox, HUD hiding or forced third person, and
-  damped while sprinting, flying, turning fast or tapping.
+  damped while sprinting, flying, turning fast or tapping
+  (**removed in Beta4**).
   Popup/player lyric transitions retained; optimisation with no
   quality loss. See [docs/1.9.10-BETA2.md](docs/1.9.10-BETA2.md).
 - **Beta1 "Vast Worlds" (1.9.10001 Beta):** the 30 ordinary Special

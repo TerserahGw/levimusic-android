@@ -2660,16 +2660,6 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFrequencyWave","Frequency wave strength (%)",14,0,100,false},
     {"lyricThirdStabilization","Third person stabilization (%)",16,0,100,false},
     {"lyricScreenFraming","Third person framing (%)",16,0,100,false},
-    // 1.9.10 Beta2 gameplay beat rows are appended at the end:
-    // preset tokens are positional, so no existing row may shift.
-    {"cineGameplayBeat","Gameplay camera beat",22,0,1,true},
-    {"cineGameplayBeatStrength","Gameplay beat strength (%)",22,0,100,false},
-    {"cineGameplayBeatReduced","Gameplay beat reduced motion",22,0,1,true},
-    // Beta3: same keys duplicated on Classic AUDIO > PLAYBACK (page 4)
-    // so the beat is findable from Audio; values sync by key.
-    {"cineGameplayBeat","Gameplay camera beat",4,0,1,true},
-    {"cineGameplayBeatStrength","Gameplay beat strength (%)",4,0,100,false},
-    {"cineGameplayBeatReduced","Gameplay beat reduced motion",4,0,1,true},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -2919,6 +2909,44 @@ class LeviMusic {
     std::atomic<int64_t> sleepDeadlineMs_{0};
     std::atomic<int64_t> sleepFadeStartMs_{0};
     std::map<std::string,int> localPlayCounts_;
+    // Beta4 Library enrich: cached offline-id set for playlistTracks
+    // (one directory scan per TTL, never a per-track stat storm).
+    mutable std::mutex offlineIdsMu_;
+    std::set<std::string> offlineIdsCache_;
+    std::string offlineIdsDir_;
+    std::chrono::steady_clock::time_point offlineIdsAt_{};
+    std::set<std::string> offlineIdsSnapshot(){
+        const auto dir=profileMusicDir();
+        const auto now=std::chrono::steady_clock::now();
+        std::lock_guard lock(offlineIdsMu_);
+        if(dir.string()==offlineIdsDir_&&
+           now-offlineIdsAt_<std::chrono::seconds(5))
+            return offlineIdsCache_;
+        std::set<std::string> ids;
+        try{
+            std::error_code ec;
+            for(const auto& entry:
+                std::filesystem::directory_iterator(dir,ec)){
+                if(ids.size()>=10000)break;
+                std::error_code fec;
+                if(!entry.is_regular_file(fec)||entry.is_symlink(fec)||
+                   !allowedAudio(entry.path())||
+                   entry.file_size(fec)==0||fec)continue;
+                const auto name=entry.path().filename().string();
+                if(name.empty()||name.size()>200)continue;
+                ids.insert("offline:"+name);
+                const auto stem=entry.path().stem().string();
+                if(stem.size()==11&&std::all_of(stem.begin(),stem.end(),
+                    [](unsigned char c){
+                        return std::isalnum(c)||c=='_'||c=='-';}))
+                    ids.insert(stem);
+            }
+        }catch(...){}
+        offlineIdsCache_=ids;
+        offlineIdsDir_=dir.string();
+        offlineIdsAt_=now;
+        return ids;
+    }
     std::map<long long,long long> listeningDays_;
     long long listeningTotal_=0;
     std::string listeningStats_;
@@ -3748,6 +3776,8 @@ public:
         std::string title,artist,art,playlist,language,info,stats,session,lyricDiag;
         lyra_keys::Bindings webKeys{};
         std::vector<Track> search,queue,songs;
+        std::map<std::string,int> playCounts;
+        std::set<std::string> offlineIds;
         std::vector<std::string> names;
         std::vector<Lyric> cues;
         int pos,dur,vol,repeat,keyNavigation=-1;bool playing,shuffle,hud,lyricsOn,playlistLoaded;
@@ -3761,7 +3791,7 @@ public:
 #endif
             search=searchCache_;queue=queueTracks_;names=playlistNames_;
             playlistLoaded=libraryMode_==2;
-            if(playlistLoaded)songs=results_;
+            if(playlistLoaded){songs=results_;playCounts=localPlayCounts_;}
             pos=elapsed_;dur=total_;vol=volume_;repeat=repeatMode_;
             playing=playing_;shuffle=shuffle_;hud=hud_;lyricsOn=lyricsOn_;
             if(lyricsOn){
@@ -3780,12 +3810,26 @@ public:
         std::string offlineStatus,offlineActiveId,offlineQueuedIds,offlineQueueJson,catalogSource,catalogTitle,catalogSubtitle,catalogArt,catalogError,catalogQuery,hintQuery,hintJson;{std::lock_guard lock(mu_);offlineStatus=offlineStatus_;offlineActiveId=offlineActiveId_;offlineQueuedIds=offlineQueuedIds_;offlineQueueJson=offlineQueueJson_;catalogSource=catalogSource_;catalogTitle=catalogTitle_;catalogSubtitle=catalogSubtitle_;catalogArt=catalogArt_;catalogError=catalogError_;catalogQuery=catalogQuery_;hintQuery=hintQuery_;hintJson=hintJson_;}
         auto boolean=[](bool v){return v?"true":"false";};
         auto diagFloat=[](float v){char buf[32];std::snprintf(buf,sizeof(buf),"%.1f",double(std::isfinite(v)?v:0.f));return std::string(buf);};
-        auto list=[](const std::vector<Track>& tracks){
+        if(playlistLoaded&&!songs.empty())
+            offlineIds=offlineIdsSnapshot();
+        // Beta4: playlistTracks carry addedAt/playCount/offline so
+        // Library Recently-added / Most-played / Offline-only sort
+        // and filter work on real data (search/queue stay lean).
+        auto list=[&](const std::vector<Track>& tracks,bool enrich=false){
             std::string out="[";
             for(size_t i=0;i<std::min<size_t>(tracks.size(),5000);++i){
                 const auto& t=tracks[i];if(i)out+=',';
                 out+="{\"id\":"+jsonQuoted(t.id)+",\"title\":"+jsonQuoted(t.title)+
-                    ",\"artist\":"+jsonQuoted(t.artist)+",\"art\":"+jsonQuoted(t.art)+",\"album\":"+jsonQuoted(t.album)+",\"kind\":"+jsonQuoted(t.kind)+",\"artistId\":"+jsonQuoted(t.artistId)+",\"albumId\":"+jsonQuoted(t.albumId)+"}";
+                    ",\"artist\":"+jsonQuoted(t.artist)+",\"art\":"+jsonQuoted(t.art)+",\"album\":"+jsonQuoted(t.album)+",\"kind\":"+jsonQuoted(t.kind)+",\"artistId\":"+jsonQuoted(t.artistId)+",\"albumId\":"+jsonQuoted(t.albumId);
+                if(enrich){
+                    const auto pc=playCounts.find(t.id);
+                    out+=",\"addedAt\":"+std::to_string(t.addedAt)+
+                        ",\"playCount\":"+std::to_string(
+                            pc==playCounts.end()?0:pc->second)+
+                        ",\"offline\":"+
+                        std::string(offlineIds.count(t.id)?"true":"false");
+                }
+                out+="}";
             }
             return out+"]";
         };
@@ -3795,7 +3839,7 @@ public:
             ",\"elapsed\":"+std::to_string(pos)+",\"duration\":"+std::to_string(dur)+
             ",\"volume\":"+std::to_string(vol)+",\"repeat\":"+std::to_string(repeat)+
             ",\"shuffle\":"+boolean(shuffle)+",\"tracks\":"+list(search)+",\"queue\":"+list(queue)+
-            ",\"playlistTracks\":"+list(songs)+",\"activePlaylist\":"+jsonQuoted(playlist);
+            ",\"playlistTracks\":"+list(songs,true)+",\"activePlaylist\":"+jsonQuoted(playlist);
         auto palette=lm_oreui::paletteFor(art);
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
@@ -3934,8 +3978,6 @@ public:
         out+=",\"studioStatus\":"+std::to_string(lyra_camera::studioStatus());
         for(const auto& row:quickSettings){
             if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::compatible())continue;
-            // Beta3 Audio duplicates share keys with page 22; export once.
-            if(row.page==4&&std::string_view(row.key).starts_with("cineGameplayBeat"))continue;
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
             out+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
         }
@@ -4186,7 +4228,7 @@ public:
                 }}
             for(const auto& row:quickSettings)if(setting==row.key){
                 if(setting.starts_with("cine")&&!lyra_camera::compatible())return false;
-                if((setting=="cineEnabled"||setting=="cineGameplayBeat")&&value=="true"&&!lyra_camera::available())return false;
+                if(setting=="cineEnabled"&&value=="true"&&!lyra_camera::available())return false;
                 if(row.toggle){if(value!="true"&&value!="false")return false;}
                 else {try{size_t n=0;int v=std::stoi(value,&n);if(n!=value.size()||v<row.low||v>row.high)return false;}catch(...){return false;}}
                 setConfig(setting,value);return true;
@@ -4452,6 +4494,9 @@ public:
             savedSettings_.try_emplace("ambientRealAuroraAltitude","150");
             savedSettings_.try_emplace("ambientRealAuroraHeight","70");
             savedSettings_.try_emplace("ambientRealAuroraDensity","75");
+            // Beta4: gameplay camera beat removed; purge its retired
+            // keys before seeding/restoring so they never re-apply.
+            lm_defaults::purgeGameplayBeat(savedSettings_);
             lm_defaults::seedCamera(savedSettings_);
             uint64_t ramMiB=0;{std::ifstream memory("/proc/meminfo");std::string key;uint64_t value=0;std::string unit;
                 if(memory>>key>>value>>unit&&key=="MemTotal:"&&unit=="kB")ramMiB=value/1024;
@@ -4862,8 +4907,7 @@ private:
           (hudCapsuleMusic_.load()>0&&hudLyrics_.load()&&hudFullKaraoke_.load()&&hudKaraokeStyle_.load()>=3)||
           (lm_world3d::holoEnabled.load()&&lm_world3d::holoReactive.load())||
           (lm_world3d::ambientEnvironment.load()&&lm_world3d::ambientReactivity.load()&&lm_world3d::ambientMusicMode.load()!=0)||
-          (lyra_camera::get("cineEnabled")&&lyra_camera::get("cineAudioAware"))||
-          (lyra_camera::get("cineGameplayBeat")&&lyra_camera::get("cineGameplayBeatStrength")>0);
+          (lyra_camera::get("cineEnabled")&&lyra_camera::get("cineAudioAware"));
     }
     void processDraw(){
         auto next=std::chrono::steady_clock::now(),pressureAt=next;
@@ -5150,7 +5194,7 @@ private:
             std::string out=allProfiles?"{\"format\":\"levimusic-backup-2\",\"version\":2,\"settings\":["
                                         :"{\"format\":\"levimusic-backup-1\",\"version\":1,\"settings\":[";
             {std::lock_guard lock(settingsFileMu_);bool first=true;
-             for(const auto& [k,v]:savedSettings_){if(k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback")continue;if(!first)out+=',';first=false;
+             for(const auto& [k,v]:savedSettings_){if(k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback"||lm_defaults::isGameplayBeatKey(k))continue;if(!first)out+=',';first=false;
                 out+="{\"k\":"+jsonQuoted(k)+",\"v\":"+jsonQuoted(v)+"}";}}
             out+="]";
             // 1.9.9: explicit Special Environment backup (also in settings[]).
@@ -5342,7 +5386,7 @@ private:
                             if(clearException(env,"backup v2 setting")||!item)break;
                             std::string k=optString(env,item,"k"),v=optString(env,item,"v");
                             env->DeleteLocalRef(item);
-                            if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback")continue;
+                            if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback"||lm_defaults::isGameplayBeatKey(k))continue;
                             if(k.find_first_of("\r\n=")!=std::string::npos)continue;
                             setConfig(k,v);
                         }
@@ -5403,7 +5447,7 @@ private:
                         if(clearException(env,"backup setting")||!item)break;
                         std::string k=optString(env,item,"k"),v=optString(env,item,"v");
                         env->DeleteLocalRef(item);
-                        if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback")continue;
+                        if(k.empty()||k.size()>40||v.size()>350||k=="bridgeKey"||k=="apiKey"||k=="chruServer"||k=="aurelisFallback"||lm_defaults::isGameplayBeatKey(k))continue;
                         if(k.find_first_of("\r\n=")!=std::string::npos)continue;
                         setConfig(k,v);
                     }
@@ -6000,7 +6044,7 @@ private:
         if(k.starts_with("cine")){
             const SettingRow* spec=nullptr;for(const auto& row:quickSettings)if(k==row.key){spec=&row;break;}if(!spec)return;
             int n=0;try{n=spec->toggle?int(v=="true"||v=="1"):std::clamp(std::stoi(std::string(v)),spec->low,spec->high);}catch(...){return;}
-            if((k=="cineEnabled"||k=="cineGameplayBeat")&&n&&!restoringSettings_&&!lyra_camera::available())return;
+            if(k=="cineEnabled"&&n&&!restoringSettings_&&!lyra_camera::available())return;
             lyra_camera::set(k,n);if(!restoringSettings_&&n&&(k=="cineManual"||k=="cineEnabled"))lyra_camera::requestManual();persistSetting(k,spec->toggle?(lyra_camera::get(k)?"true":"false"):std::to_string(lyra_camera::get(k)));return;
         }
         if(!restoringSettings_&&(k=="lyricAnimationStyle"||k=="lyricAnimationSpeed"||k=="lyricMotionStrength"||
@@ -8360,7 +8404,7 @@ private:
             collectionMenu=classicCollectionMenu_;extensionEditing=classicExtensionEdit_;discoveryHeading=catalogTitle_;discoveryError=catalogError_;browseOpen=catalogQuery_.starts_with("@browse:");if(hintQuery_==query_)discoveryHint=hintFirst_;
             activePlaylist=activePlaylist_;libraryMode=libraryMode_;rightTab=std::clamp(rightTab_,0,3);classicBulk=classicBulk_&&classicBulkScope_==bulkScopeLocked()&&(rightTab==0||(rightTab==3&&libraryMode==2));if(classicBulk)classicSelected=classicBulkIds_;
             settingsPage=settingsPage_;settingsScroll=settingsScroll_;settingsOpen=settingsOpen_;
-            if(worldLyrics3D_||lm_world3d::holoEnabled.load()||lyra_camera::get("cineEnabled")||lyra_camera::get("cineGameplayBeat")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_)){
+            if(worldLyrics3D_||lm_world3d::holoEnabled.load()||lyra_camera::get("cineEnabled")||lm_world3d::ambientEnvironment.load()||(lyricsOn_&&hudLyrics_)||(open_&&!modernMenu_&&!webVisible_)){
                 if(paintedLyricRevision_!=lyricPaintRevision_){paintLyricsCache_=lyrics_;paintedLyricRevision_=lyricPaintRevision_;}
                 timedSnapshot=&paintLyricsCache_;
             }else if(!paintLyricsCache_.empty()){std::vector<Lyric>().swap(paintLyricsCache_);paintedLyricRevision_=0;}
@@ -8511,7 +8555,7 @@ private:
             for(size_t i=0;i<3;++i)card.palette[i]=paletteColor(ambientPalette[i]);
             lyra_camera::updateTrackCard(std::move(card));
         }
-        if(lyra_camera::get("cineEnabled")||lyra_camera::get("cineGameplayBeat")){
+        if(lyra_camera::get("cineEnabled")){
             lyra_camera::setVisualBudget(globalVisualQuality_.load(),lm_world3d::effectivePressure());
             lyra_cine_smart::Cue cue;lyra_camera::LetterCue letter;
             cue.elapsed=elapsed;cue.trackDuration=total;cue.timed=!timedLyrics.empty();cue.hudLyrics=playing&&lyricsOn_&&hudLyrics_;
@@ -10549,8 +10593,7 @@ private:
             if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
             if(spectrumNeeded()&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();
-                else if(player.isPlaying(env)){lm_world3d::publishAudioEnvelope(player.intensity());
-                lyra_camera::publishEnvelopeBeat(lm_world3d::beatPulseSerial.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatPulseTime.load())),lm_world3d::beatStrength.load(),uint64_t(std::max<int64_t>(0,lm_world3d::beatUpdated.load())));}
+                else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());
                 else{lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=2;lyra_music_signal::shared.clear();}
             }else if(!useBridge_.load()){lyra_music_signal::shared.clear();lm_world3d::audioSpectrumReady=false;lm_world3d::beatState=lm_world3d::experimentalBeats.load()?2:0;}
             if(!recoveryChecked){recoveryChecked=true;loadRecovery();}

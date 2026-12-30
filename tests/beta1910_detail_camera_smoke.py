@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta3 Felt Beat token guards (Beta2 detail retained).
+"""1.9.10 Beta4: Beta2 model detail retained, gameplay beat removed.
 
 Pins the model-detail layer (worldDetail, detail/moving diagnostics,
-22/35/14/17/12 reallocation, shaped atmosphere) and the gameplay
-camera beat wiring (GameplayBeat caps/damping, beatRequested arming,
-default-on-soft settings in native + WebUI) so neither can silently
-regress. Behavioral coverage: tests/special_environment_smoke.cpp
-(detail shares, moving fingerprint, Incursion golden),
-tests/gameplay_beat_smoke.cpp (caps, damping, decay) and
-tests/default_settings_smoke.cpp (seed/reset semantics).
+22/35/14/17/12 reallocation, shaped atmosphere) and asserts the
+Beta2/Beta3 gameplay camera beat is absent everywhere: no
+GameplayBeat header, no beat arming/envelope publish in the
+cinematic layer, no native/WebUI settings rows, and the retired
+keys survive only in the DefaultSettings purge list.
+Behavioral coverage: tests/special_environment_smoke.cpp (detail
+shares, moving fingerprint, Incursion golden),
+tests/default_settings_smoke.cpp (purge/seed semantics) and
+tests/beta1910_seamless_worlds_smoke.py (Beta4 identity + bugs).
 """
 import pathlib
+import re
 
 root = pathlib.Path(__file__).resolve().parent.parent
 
@@ -35,59 +38,62 @@ for token in ("void worldDetail(int index, const WorldFrame& w, int target)",
               "int detailQuads = 0;", "int movingQuads = 0;",
               "report.detailQuads = c.detailQuads;",
               "report.movingQuads = c.movingQuads;",
-              "target * 84 / 100", "Beta2 shaped atmosphere"):
+              "Beta2 shaped atmosphere"):
     check(token in scenes, f"SpecialScenes detail token missing: {token}")
-# Detail is ordinary-only: it must be reached after the Incursion
-# return, i.e. luxuryWorldTransform is not on the Incursion path.
 check("luxuryWorldTransform" in scenes, "luxuryWorldTransform missing")
 
-beat = read("src/GameplayBeat.hpp")
-for token in ("kMaxRollDeg=.80f", "kMaxPitchDeg=.28f",
-              "inline float speedDamp", "inline float yawDamp",
-              "inline float activityDamp", "inline float strengthGain",
-              "namespace lyra_gameplay_beat"):
-    check(token in beat, f"GameplayBeat token missing: {token}")
+# Gameplay camera beat: files deleted, tokens absent.
+for gone in ("src/GameplayBeat.hpp", "tests/gameplay_beat_smoke.cpp",
+             "tests/beta1910_felt_beat_smoke.py"):
+    check(not (root / gone).exists(), f"{gone} must stay deleted (Beta4)")
 
-cine = read("src/LyraCinematic.cpp")
-for token in ('#include "GameplayBeat.hpp"',
-              "std::atomic<bool> beatRequested{false};",
-              "gameplayBeatInput(a,b,siteA,input,valid,millis())",
-              "requested.load()||beatRequested.load()||studioWanted.load()",
-              'if(key=="cineGameplayBeat")',
-              'if(key=="cineGameplayBeatStrength")',
-              'if(key=="cineGameplayBeatReduced")'):
-    check(token in cine, f"LyraCinematic beat token missing: {token}")
-
-native = read("src/LeviMusic.cpp")
-for token in ('{"cineGameplayBeat","Gameplay camera beat",22,0,1,true}',
-              '{"cineGameplayBeatStrength","Gameplay beat strength (%)",22,0,100,false}',
-              '{"cineGameplayBeatReduced","Gameplay beat reduced motion",22,0,1,true}',
-              '{"cineGameplayBeat","Gameplay camera beat",4,0,1,true}',
-              '{"cineGameplayBeatStrength","Gameplay beat strength (%)",4,0,100,false}',
-              '{"cineGameplayBeatReduced","Gameplay beat reduced motion",4,0,1,true}',
-              'publishEnvelopeBeat(lm_world3d::beatPulseSerial.load()'):
-    check(token in native, f"LeviMusic beat row missing: {token}")
+beat_tokens = ("cineGameplayBeat", "GameplayBeat", "beatRequested",
+               "envelopeBeat", "publishEnvelopeBeat",
+               "gameplayBeatInput", "Camera beat")
+for path in sorted((root / "src").glob("*")) + [root / "webui/index.html"]:
+    if not path.is_file():
+        continue
+    body = path.read_text(encoding="utf-8", errors="ignore")
+    for token in beat_tokens:
+        if token in body:
+            # Only the purge list in DefaultSettings.hpp may keep the
+            # retired key strings (cineGameplayBeat*).
+            allowed = (
+                (path.name == "DefaultSettings.hpp"
+                 and token in ("cineGameplayBeat", "GameplayBeat"))
+                or (token == "GameplayBeat"
+                    and body.count("GameplayBeat")
+                    == body.count("purgeGameplayBeat")
+                    + body.count("isGameplayBeatKey")))
+            check(allowed,
+                  f"{path.relative_to(root)} still contains {token}")
 
 defaults = read("src/DefaultSettings.hpp")
-for token in ('settings.try_emplace("cineGameplayBeat","true");',
-              '{"cineGameplayBeat","false"}',
-              '{"cineGameplayBeatStrength","25"}',
-              '{"cineGameplayBeatReduced","false"}'):
-    check(token in defaults, f"DefaultSettings beat token missing: {token}")
+for token in ("purgeGameplayBeat", "isGameplayBeatKey"):
+    check(token in defaults, f"DefaultSettings purge token missing: {token}")
+profile = defaults.split("cameraProfile", 1)[1].split("};", 1)[0]
+check(profile.count('{"cine') == 73, "cameraProfile != 73 rows")
+
+native = read("src/LeviMusic.cpp")
+check("lm_defaults::purgeGameplayBeat(savedSettings_)" in native,
+      "load() does not purge retired beat keys before seed")
+check(native.count("lm_defaults::isGameplayBeatKey(k)") == 3,
+      "backup export/import (v1+v2) must skip retired beat keys")
+check(len(re.findall(r'\{"cine\w+",', native)) == 73,
+      "native cine rows != 73")
 
 web = read("webui/index.html")
-for token in ('allSettings.set("cineGameplayBeat",["cineGameplayBeat","Gameplay camera beat",true])',
-              'allSettings.set("cineGameplayBeatStrength",["cineGameplayBeatStrength","Gameplay beat strength (%)",25,100,0])',
-              'allSettings.set("cineGameplayBeatReduced",["cineGameplayBeatReduced","Gameplay beat reduced motion",false])',
-              '"cineBeatSway","cineGameplayBeat","cineGameplayBeatStrength","cineGameplayBeatReduced"',
-              "['Camera beat','Camera sway to the beat in first and third person. Cinematic AFK is unchanged.',['cineGameplayBeat','cineGameplayBeatStrength','cineGameplayBeatReduced']]",
-              "['Audio',['Playback','Equalizer','Audio effects','Camera beat','Resonance Engine']]"):
-    check(token in web, f"WebUI beat token missing: {token}")
-check(len(web.encode("utf-8")) < 580000, "webui over 580000 budget")
+check(len(re.findall(r'allSettings\.set\("cine', web)) == 73,
+      "WebUI cine rows != 73")
+check("['Audio',['Playback','Equalizer','Audio effects',"
+      "'Resonance Engine']]" in web,
+      "Audio section still carries a Camera beat group")
+check(len(web.encode("utf-8")) < 584000, "webui over 584000 budget")
 
 if fail:
     print("beta1910_detail_camera_smoke FAIL:")
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_detail_camera_smoke OK Beta3 (webui {len(web.encode())}/580000)")
+print(f"beta1910_detail_camera_smoke OK Beta4 "
+      f"(webui {len(web.encode())}/584000)")

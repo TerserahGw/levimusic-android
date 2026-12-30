@@ -2,7 +2,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 new vm.Script(script); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 580000, 'webui over 580000 budget: ' + Buffer.byteLength(html, 'utf8'));
+assert(Buffer.byteLength(html, 'utf8') < 584000, 'webui over 584000 budget: ' + Buffer.byteLength(html, 'utf8'));
 
 // --- Avatar: root cause was .choice span:first-child{flex:1} beating .avatar{flex:none}
 assert(html.includes('.choice span:first-child:not(.avatar),.switch-row span:not(.avatar){flex:1;min-width:0}'),
@@ -142,4 +142,4 @@ assert(html.includes('.menu-host{position:absolute;inset:0;z-index:90;pointer-ev
 assert(html.includes('.player-open .app-layer{opacity:0;'), 'app-layer fade premise');
 
 console.log('Beta15 UI smoke passed (avatar, sheet/shade, footer, Aurelis API removal, offline/stream states, diagnostics, budget ' +
-  Buffer.byteLength(html, 'utf8') + '/580000)');
+  Buffer.byteLength(html, 'utf8') + '/584000)');

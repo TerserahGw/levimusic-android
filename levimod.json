@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10003",
+  "version": "1.9.10004",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10003-Beta-arm64-v8a.levipack": "Beta3 \u2014 ARM64-v8a"
+      "Aurelis-Lyra-1.9.10004-Beta-arm64-v8a.levipack": "Beta4 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.10003 Beta (Beta3) Felt Beat: gameplay camera beat fixed so it is clearly felt soft in first person and both third-person perspectives (Beta2 caps were imperceptible on device; envelope-audio fallback now feeds the beat when PCM spectrum is unavailable), settings moved to Settings > Audio > Camera beat with toggle, strength and reduced motion synced in Modern and Classic; Cinematic AFK and Incursion unchanged; optimisation with no quality loss. WebUI budget 580000; versionCode 10910. See docs/1.9.10-BETA3.md."
+  "changelog": "1.9.10004 Beta (Beta4) Seamless Worlds: gameplay camera beat removed entirely from first/third-person gameplay including its Audio settings (retired keys purged on load and skipped by backup; Cinematic AFK beat unchanged exactly); the 30 ordinary Special Environments polished seamless (bright-zone azimuth fixed, smoothed phase/continuous chorus, particle wrap fade, compact near fade, exact optimisation; Incursion golden unchanged, Special default off); Library sort/filter data, stale render signatures, Search back, Queue scroll, karaoke grapheme/joining scripts and popup resize fixed, plus share-code, username i18n and Reactive Special filter. WebUI budget 584000; versionCode 10910. See docs/1.9.10-BETA4.md."
 }
