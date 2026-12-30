@@ -4,6 +4,10 @@ import sys, zipfile, hashlib
 root=Path(sys.argv[1]); output=Path(sys.argv[2])
 names=["manifest.json","liblevimusic.so","THIRD_PARTY_LICENSES.md","LICENSE","browser.dex"]
 if (root/"icon.jpg").is_file(): names.append("icon.jpg")
+# Beta5 optional local Discord injection: both files or neither.
+discord=[n for n in ("libdiscord_partner_sdk.so","discord.dex") if (root/n).is_file()]
+assert len(discord) in (0,2), "Discord injection must contain both .so and discord.dex"
+names.extend(discord)
 with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED,compresslevel=9,allowZip64=False) as z:
     for name in names:
         info=zipfile.ZipInfo(name,(2020,1,1,0,0,0))

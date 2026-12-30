@@ -43,6 +43,11 @@ inline SpatialSlot spatialSlot(Layout mode,size_t index,size_t count,uint64_t se
     const float u=n==1?.5f:float(i)/float(n-1);
     // Half-open full circle and closed partial arc, with a cue-rotated origin.
     auto angle=[&](float at){return phase+(sweep>=tau-.001f?(at/float(n)-.5f)*tau:(n==1?0.f:at/float(n-1)-.5f)*sweep);};
+    // Beta5 guard: Line is one straight line, never a polar arc.
+    // It does not enter the player-spatial ring in production; if a
+    // future caller asks here, it gets a single fixed bearing rather
+    // than silently sweeping into an arc.
+    if(mode==Layout::Line)return {0.f,1.f,.35f};
     SpatialSlot s{angle(float(i)),1.f,0.f};
     switch(mode){
         case Layout::Scatter:{
@@ -65,7 +70,6 @@ inline SpatialSlot spatialSlot(Layout mode,size_t index,size_t count,uint64_t se
         }
         case Layout::SpatialFlow:s.radial=.98f+.18f*std::sin(float(i)*2.39996f+phase);s.vertical=.38f*std::sin(float(i)*1.8f+phase);break;
         case Layout::SkyHorizon:{const float u=n==1?.5f:float(i)/float(n-1);s.vertical=.55f+.45f*(std::floor(u*4.f)/4.f);s.radial=1.f+.12f*u;break;}
-        case Layout::Line:s.vertical=.35f;s.radial=1.f;break;
         default:break;
     }
     return s;

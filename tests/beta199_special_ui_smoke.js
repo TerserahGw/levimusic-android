@@ -27,8 +27,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 584000, 'webui over 584000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 584000, raised 580000->584000 in 1.9.10 Beta4)');
+assert(Buffer.byteLength(html, 'utf8') < 592000, 'webui over 592000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 592000, raised 584000->592000 in 1.9.10 Beta5)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -46,7 +46,7 @@ const ctx = {
   allSettings: new Map(),
   root: null,
   main: null,
-  studioScroll: { left: 0, right: 0 },
+  studioScroll: {}, studioCategory: 'all', studioRenderedCategory: '', studioScrollHold: '',
   envValue: (k) => (ctx.state.settings || {})[k],
 };
 vm.createContext(ctx);
@@ -64,6 +64,7 @@ vm.runInContext([
   pick('function spSig('),
   pick('function spBannerText('),
   pick('function spLiveUpdate('),
+  pick('var studioCategory='), // carries studioScrollFor helper
   pick('function studioCapture('),
 ].join('\n'), ctx);
 
@@ -314,10 +315,13 @@ assert(html.includes("banner.appendChild(node('span',se.active?'sp-live':'muted'
 
 // --- Beta5: scroll listeners on the actual containers + sync restore ---
 for (const token of [
-  "grid.addEventListener('scroll',function(){studioScroll.left=grid.scrollTop;saveSession(false);}",
-  "left.addEventListener('scroll',function(){studioScroll.left=grid.scrollTop;saveSession(false);}",
-  "previewCol.addEventListener('scroll',function(){studioScroll.right=previewCol.scrollTop;saveSession(false);}",
-  'var putScroll=function(){grid.scrollTop=studioScroll.left;previewCol.scrollTop=studioScroll.right;};putScroll();requestAnimationFrame(putScroll);',
+  "grid.addEventListener('scroll',function(){scrollSlot.left=grid.scrollTop;saveSession(false);}",
+  "left.addEventListener('scroll',function(){scrollSlot.left=grid.scrollTop;saveSession(false);}",
+  "previewCol.addEventListener('scroll',function(){scrollSlot.right=previewCol.scrollTop;saveSession(false);}",
+  'var putScroll=function(){grid.scrollTop=scrollSlot.left;previewCol.scrollTop=scrollSlot.right;};putScroll();requestAnimationFrame(putScroll);',
+  'function studioScrollFor(c)', // Beta5 1.9.10: per-category scroll slots
+  "scrollSlot.right=0;studioScrollHold='right'", // new card preview at top
+  "scrollSlot.left=0;grid.scrollTop=0", // search resets grid
   'studioQuery=input.value;saveSession(false);', // typing persists the query (debounced)
   "page==='cosmetic'?'cosmetic:'+studioCategory", // viewKey distinguishes category
 ]) assert(html.includes(token), 'missing Beta5 token: ' + token);
@@ -332,7 +336,7 @@ const sctx = {
   settingsTabScroll: 0, libraryTabScroll: 0, expandedPlaylist: '', localFolder: '',
   librarySearchName: '', query: '', settingsAdvanced: false, forceSearchOnStart: false,
   studioCategory: 'special', studioStatus: 'active', studioSelected: 'aurora',
-  studioQuery: 'moon', spSel: 24, spPreview: 24, studioScroll: { left: 321, right: 45 },
+  studioQuery: 'moon', spSel: 24, spPreview: 24, studioScroll: { special: { left: 321, right: 45 }, sky: { left: 10, right: 2 } },
   side: 'lyrics3d', cat3d: 'scale', cats3d: [['layout'], ['scale'], ['type'], ['motion'], ['karaoke']],
   studioTypes: [['all'], ['sky'], ['atmosphere'], ['ground'], ['world'], ['special']],
   environmentCatalog: [{ id: 'aurora' }, { id: 'nebula' }],
@@ -363,7 +367,7 @@ assert.strictEqual(payload.studioStatus, 'active');
 assert.strictEqual(payload.studioSelected, 'aurora');
 assert.strictEqual(payload.studioQuery, 'moon');
 assert.strictEqual(payload.spSel, 24);
-assert.deepStrictEqual(payload.studioScroll, { left: 321, right: 45 });
+assert.deepStrictEqual(payload.studioScroll, { special: { left: 321, right: 45 }, sky: { left: 10, right: 2 } });
 assert(!('spPreview' in payload), 'preview must not be persisted');
 assert.strictEqual(payload.side, 'lyrics3d', 'Beta15 player side persisted');
 assert.strictEqual(payload.cat3d, 'scale', 'Beta15 3D category persisted');
@@ -382,7 +386,7 @@ assert.strictEqual(bigPayload.studioQuery.length, 80, 'studioQuery sliced to 80'
 const restore = (v) => {
   Object.assign(sctx, { sessionRestored: false, page: 'home', studioCategory: 'all',
     studioStatus: 'all', studioSelected: 'aurora', studioQuery: '', spSel: 0,
-    studioScroll: { left: 0, right: 0 } });
+    studioScroll: {} });
   sctx.restoreSession({ settings: {}, uiSession: JSON.stringify(v) });
 };
 restore({ page: 'cosmetic', studioCategory: 'special', studioStatus: 'reactive',
@@ -394,7 +398,7 @@ assert.strictEqual(sctx.studioStatus, 'reactive');
 assert.strictEqual(sctx.studioSelected, 'nebula');
 assert.strictEqual(sctx.studioQuery, 'sakura');
 assert.strictEqual(sctx.spSel, 29);
-assert.deepStrictEqual(JSON.parse(JSON.stringify(sctx.studioScroll)), { left: 500, right: 60 });
+assert.deepStrictEqual(JSON.parse(JSON.stringify(sctx.studioScroll)), { special: { left: 500, right: 60 } }); // legacy slot restores into its category
 restore({ studioCategory: 'bogus', studioStatus: 'bogus', studioSelected: 'bogus',
           studioQuery: 'x'.repeat(200), spSel: 999, studioScroll: { left: -5, right: 'zz' } });
 assert.strictEqual(sctx.studioCategory, 'all', 'unknown category rejected (not in studioTypes)');
@@ -402,7 +406,7 @@ assert.strictEqual(sctx.studioStatus, 'all', 'unknown status rejected');
 assert.strictEqual(sctx.studioSelected, 'aurora', 'unknown selection rejected');
 assert.strictEqual(sctx.studioQuery.length, 80);
 assert.strictEqual(sctx.spSel, 30, 'spSel clamped to 30');
-assert.deepStrictEqual(JSON.parse(JSON.stringify(sctx.studioScroll)), { left: 0, right: 0 });
+assert.deepStrictEqual(JSON.parse(JSON.stringify(sctx.studioScroll)), { all: { left: 0, right: 0 } });
 restore({ spSel: -4 });
 assert.strictEqual(sctx.spSel, 0, 'spSel clamped to 0');
 restore({ spSel: 3.7 });
@@ -493,4 +497,4 @@ assert(ctx.spBannerText().includes('Plays automatically'),
 assert(html.includes("if(envValue('specialEnvEnabled')!==true&&!prev){pv.disabled=true;"),
   'preview button disabled when off/missing');
 
-console.log('beta199 Beta9+1.9.10Beta4 special environment UI smoke passed (233 keys)');
+console.log('beta199 Beta9+1.9.10Beta5 special environment UI smoke passed (233 keys)');

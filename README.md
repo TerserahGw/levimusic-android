@@ -18,6 +18,23 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta5 "Discord Presence" (1.9.10005 Beta):** optional Discord
+  Rich Presence in Settings > Audio (default off; cover and
+  progress/end-time toggles, clear status, Classic rows synced).
+  It uses the Discord app already on the device with no account
+  login and sends only song title, artist, cover and timing,
+  targeting Listening with a Playing fallback; loading is lazy
+  and failure never touches music. The local beta package
+  injects the Discord component, while public/CI builds ship
+  without it and report unavailable. 3D Lyrics romanization is
+  now separate from HUD romanization with its own default-off
+  option (Settings, Music Player and Classic synced). Cosmetic
+  Studio preview scroll is kept per category, the 32-token
+  word-timing cap is removed, spatial Line stays one straight
+  line, and optimisation is exact-output only. Special
+  Environment still defaults off; Incursion and Cinematic are
+  unchanged and the gameplay camera beat stays removed. See
+  [docs/1.9.10-BETA5.md](docs/1.9.10-BETA5.md).
 - **Beta4 "Seamless Worlds" (1.9.10004 Beta):** gameplay camera
   beat removed entirely from first/third-person gameplay, including
   its Settings > Audio rows (retired keys purged on load and

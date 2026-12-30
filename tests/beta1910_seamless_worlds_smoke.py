@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta4 Seamless Worlds guards.
+"""1.9.10 Beta5 guards (Beta4 Seamless Worlds retained).
 
 Headline: gameplay camera beat removed entirely (absence is also
 pinned by beta1910_detail_camera_smoke.py); Cinematic AFK beat
@@ -31,17 +31,23 @@ def check(cond, msg):
 
 
 # Identity.
-check(read("BETA_ITERATION").strip() == "4", "BETA_ITERATION != 4")
+check(read("BETA_ITERATION").strip() == "5", "BETA_ITERATION != 5")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10004", "manifest != 1.9.10004")
-check(levimod["version"] == "1.9.10004", "levimod != 1.9.10004")
-check("Aurelis-Lyra-1.9.10004-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10005", "manifest != 1.9.10005")
+check(levimod["version"] == "1.9.10005", "levimod != 1.9.10005")
+check("Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10004 Beta" in read("metadata/levimc.toml"),
+check("1.9.10005 Beta" in read("metadata/levimc.toml"),
       "levimc.toml display comment not updated")
+doc5 = read("docs/1.9.10-BETA5.md")
+for token in ("Discord Presence", "1.9.10005 Beta", "592000", "10910",
+              "Aurelis-Lyra-1.9.10005-Beta-arm64-v8a",
+              "default OFF", "Device checklist",
+              "licence caveat", "Public/CI"):
+    check(token in doc5, f"docs/1.9.10-BETA5.md missing {token}")
 doc = read("docs/1.9.10-BETA4.md")
 for token in ("Seamless Worlds", "1.9.10004 Beta", "584000", "10910",
               "Aurelis-Lyra-1.9.10004-Beta-arm64-v8a",
@@ -105,7 +111,7 @@ for token in ("pushCollectionBack", "discoveryRequest=target",
 check("collectionBack.push({title:collectionTitle,"
       "request:state.discoveryQuery" not in web,
       "save/open still pushes stale discoveryQuery")
-check(len(web.encode("utf-8")) < 584000, "webui over 584000 budget")
+check(len(web.encode("utf-8")) < 592000, "webui over 592000 budget")
 
 # Extract-and-run: grapheme/joining/share/search-back helpers.
 def extract(name):
@@ -176,5 +182,5 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_seamless_worlds_smoke OK Beta4 "
-      f"(webui {len(web.encode())}/584000)")
+print(f"beta1910_seamless_worlds_smoke OK Beta5 "
+      f"(webui {len(web.encode())}/592000)")

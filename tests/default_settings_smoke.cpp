@@ -110,6 +110,12 @@ int main(){
  // 1.9.10 Beta1: Special Environment defaults OFF, one-time
  // versioned migration. Reset profile row is OFF too.
  assert(lm_defaults::ordinaryResetValue("specialEnvEnabled")=="false");
+ // 1.9.10 Beta5: Discord default OFF, cover/progress ON, separate
+ // 3D romanization default OFF (independent of HUD romanization).
+ assert(lm_defaults::ordinaryResetValue("discordPresence")=="false");
+ assert(lm_defaults::ordinaryResetValue("discordCover")=="true");
+ assert(lm_defaults::ordinaryResetValue("discordProgress")=="true");
+ assert(lm_defaults::ordinaryResetValue("lyric3dRomanized")=="false");
  const char* marker=lm_defaults::kSpecialEnvDefaultMarker;
  // Fresh install (no key): OFF + marker.
  std::map<std::string,std::string> spFresh;

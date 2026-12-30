@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10004",
+  "version": "1.9.10005",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10004-Beta-arm64-v8a.levipack": "Beta4 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.10005-Beta-arm64-v8a.levipack": "Beta5 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.10004 Beta (Beta4) Seamless Worlds: gameplay camera beat removed entirely from first/third-person gameplay including its Audio settings (retired keys purged on load and skipped by backup; Cinematic AFK beat unchanged exactly); the 30 ordinary Special Environments polished seamless (bright-zone azimuth fixed, smoothed phase/continuous chorus, particle wrap fade, compact near fade, exact optimisation; Incursion golden unchanged, Special default off); Library sort/filter data, stale render signatures, Search back, Queue scroll, karaoke grapheme/joining scripts and popup resize fixed, plus share-code, username i18n and Reactive Special filter. WebUI budget 584000; versionCode 10910. See docs/1.9.10-BETA4.md."
+  "changelog": "1.9.10005 Beta (Beta5) Discord Presence: optional Discord Rich Presence in Settings > Audio (default off, cover and progress/end-time toggles, clear status, Classic rows synced; unauthenticated RPC through the installed Discord app, no account login, only title/artist/cover/timing sent, Listening with Playing fallback, lazy load and failure-isolated; local beta package injects the Discord component, public/CI builds ship without it and report unavailable); 3D Lyrics romanization separated from HUD romanization with its own default-off option in Settings, Music Player and Classic; Cosmetic Studio per-category preview scroll, word-timing cap 32 removed, spatial Line straight-line guard, exact-output optimisation. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA5.md."
 }

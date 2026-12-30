@@ -210,7 +210,7 @@ int main(){
     assert(splitUnicodeLyric("がきく",1)==std::vector<std::string>({"が","き","く"}));
     assert(splitUnicodeLyric("夜🎵に駆ける",1)==std::vector<std::string>({"夜🎵に駆ける"}));
     auto many=splitUnicodeLyric(std::string(40,'a')+" "+std::string("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめも")+" tail",1);
-    assert(many.size()==32&&many.back().ends_with(" tail"));
+    assert(many.size()==37&&many.back()=="tail"); // Beta5 cap 64: no 32 lump
     std::string rejoined;for(const auto& part:wrapped)rejoined+=part;
     assert(rejoined=="あいうえおかきくけこさしすせそ");
     assert(unicodeParts("夜に駆ける",japanese).size()==4);

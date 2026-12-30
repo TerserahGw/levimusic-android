@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta4: Beta2 model detail retained, gameplay beat removed.
+"""1.9.10 Beta5: Beta2 model detail retained, gameplay beat removed.
 
 Pins the model-detail layer (worldDetail, detail/moving diagnostics,
 22/35/14/17/12 reallocation, shaped atmosphere) and asserts the
@@ -86,14 +86,14 @@ web = read("webui/index.html")
 check(len(re.findall(r'allSettings\.set\("cine', web)) == 73,
       "WebUI cine rows != 73")
 check("['Audio',['Playback','Equalizer','Audio effects',"
-      "'Resonance Engine']]" in web,
-      "Audio section still carries a Camera beat group")
-check(len(web.encode("utf-8")) < 584000, "webui over 584000 budget")
+      "'Discord Rich Presence','Resonance Engine']]" in web,
+      "Audio section must carry Discord group, no Camera beat group")
+check(len(web.encode("utf-8")) < 592000, "webui over 592000 budget")
 
 if fail:
     print("beta1910_detail_camera_smoke FAIL:")
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_detail_camera_smoke OK Beta4 "
-      f"(webui {len(web.encode())}/584000)")
+print(f"beta1910_detail_camera_smoke OK Beta5 "
+      f"(webui {len(web.encode())}/592000)")

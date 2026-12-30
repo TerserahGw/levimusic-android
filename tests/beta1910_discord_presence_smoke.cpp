@@ -1,0 +1,217 @@
+// 1.9.10 Beta5 Discord Presence planner + supporting lyric guards.
+// Host-only: the proprietary SDK is never present here; this pins the
+// pure policy (privacy fields, dedupe/rate-limit/seek, pause-long
+// clear, Listening -> Playing fallback) and the word-timing / Line
+// supporting fixes.
+#include "../src/DiscordPresence.hpp"
+#include "../src/LyricsPlacement.hpp"
+#include "../src/WorldLyrics3D.hpp"
+#include <cassert>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace {
+lm_discord::Input base() {
+    lm_discord::Input in;
+    in.enabled = true;
+    in.showCover = true;
+    in.showProgress = true;
+    in.playing = true;
+    in.title = "Song Title";
+    in.artist = "Artist";
+    in.coverUrl = "https://example.com/cover.jpg";
+    in.elapsedMs = 30000;
+    in.durationMs = 180000;
+    in.nowMs = 100000;
+    in.epochSec = 1700000000;
+    return in;
+}
+std::string join(const std::vector<std::string>& parts, const char* sep) {
+    std::string out;
+    for (size_t i = 0; i < parts.size(); ++i) {
+        if (i) out += sep;
+        out += parts[i];
+    }
+    return out;
+}
+}  // namespace
+
+int main() {
+    using namespace lm_discord;
+    // Default-off policy: disabled or empty title never sends.
+    {
+        Planner p;
+        auto in = base(); in.enabled = false;
+        assert(!p.update(in));
+        in = base(); in.title.clear();
+        assert(!p.update(in));
+        assert(!p.active());
+    }
+    // Listening target with only title/artist/cover/timing.
+    {
+        Planner p;
+        auto cmd = p.update(base());
+        assert(cmd && !cmd->clear);
+        assert(cmd->activity.type == 2);
+        assert(cmd->activity.name == "Aurelis Lyra");
+        assert(cmd->activity.details == "Song Title");
+        assert(cmd->activity.state == "Artist");
+        assert(cmd->activity.largeImage == "https://example.com/cover.jpg");
+        assert(cmd->activity.largeText == "Song Title");
+        assert(cmd->activity.startSec == 1700000000ULL - 30);
+        assert(cmd->activity.endSec == 1700000000ULL + 150);
+        // Dedupe: same state 1s later (poll jitter) sends nothing.
+        auto in = base(); in.nowMs += 1000; in.epochSec += 1; in.elapsedMs += 1000;
+        assert(!p.update(in));
+        // Rate limit: track change inside 1500ms is held, then sent.
+        in = base(); in.title = "Next Song"; in.nowMs += 500;
+        assert(!p.update(in));
+        in.nowMs += 1500;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.details == "Next Song");
+        // Seek >2s updates timestamps.
+        in.elapsedMs = 90000; in.nowMs += 2000;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.endSec == 1700000000ULL + 90);
+        // Toggle off clears exactly once.
+        in.enabled = false; in.nowMs += 100;
+        cmd = p.update(in);
+        assert(cmd && cmd->clear);
+        assert(!p.update(in));
+    }
+    // Cover/progress opt-outs and cover validation.
+    {
+        Planner p;
+        auto in = base(); in.showCover = false; in.showProgress = false;
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.largeImage.empty());
+        assert(cmd->activity.startSec == 0 && cmd->activity.endSec == 0);
+        for (const char* bad : {"http://example.com/c.jpg",
+                                "https://example.com/a b.jpg",
+                                "https://x", "javascript:alert(1)"}) {
+            Planner q; auto b = base(); b.coverUrl = bad;
+            auto c = q.update(b);
+            assert(c && c->activity.largeImage.empty());
+        }
+        assert(validCoverUrl("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
+    }
+    // Pause: Paused state without timestamps, clear after 60s.
+    {
+        Planner p;
+        assert(p.update(base()));
+        auto in = base(); in.playing = false; in.nowMs += 2000;
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.state.find("Paused") != std::string::npos);
+        assert(cmd->activity.startSec == 0 && cmd->activity.endSec == 0);
+        in.nowMs += 30000;
+        assert(!p.update(in));  // still paused, deduped
+        in.nowMs += 31000;      // >60s paused
+        cmd = p.update(in);
+        assert(cmd && cmd->clear);
+        assert(!p.active());
+    }
+    // Listening rejection -> Playing fallback resend; Playing
+    // rejection -> 30s backoff (Discord absent/not logged in).
+    {
+        Planner p;
+        auto in = base();
+        assert(p.update(in)->activity.type == 2);
+        p.rejected(in.nowMs);
+        assert(p.type() == 0);
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 0);
+        p.rejected(in.nowMs);
+        in.nowMs += 5000;
+        assert(!p.update(in));
+        in.nowMs += 26000;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 0);
+        p.accepted();
+    }
+    // UTF-8-safe truncation at 128 bytes.
+    {
+        Planner p;
+        auto in = base();
+        in.title = std::string(100, 'a') + "\xE6\x97\xA5\xE6\x9C\xAC";  // 106 bytes
+        in.artist = std::string(200, 'b');
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.state.size() == 128);
+        in.title = std::string(127, 'a') + "\xE6\x97\xA5";  // would split
+        in.nowMs += 2000;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.details.size() == 127);
+    }
+    // Status keys are stable for UI/diagnostics.
+    assert(std::string(statusKey(Status::Off)) == "off");
+    assert(std::string(statusKey(Status::Connecting)) == "connecting");
+    assert(std::string(statusKey(Status::Active)) == "active");
+    assert(std::string(statusKey(Status::Unavailable)) == "unavailable");
+    assert(std::string(statusKey(Status::Error)) == "error");
+    assert(kApplicationId == 1587795284900188325ULL);
+
+    // Word-timing cap 32 removed: 40 spaced words keep explicit map.
+    {
+        std::string text;
+        std::vector<lm_timing::WordCue> cues;
+        for (int i = 0; i < 40; ++i) {
+            const std::string w = "w" + std::to_string(i);
+            if (i) text += ' ';
+            text += w;
+            cues.push_back({i * 200, i * 200 + 180, w});
+        }
+        const auto groups = lm_world3d::timedGroups(text, cues, 1, false);
+        assert(!groups.empty() && groups.size() <= 32);
+        assert(groups.front().first == 0);
+        int covered = 0;
+        for (const auto& g : groups) covered += int(g.tokens.size());
+        assert(covered == 40);
+        const auto parts = lm_world3d::splitTimedLyric(text);
+        assert(join(parts, " ") == text);
+        // 70 words: fallback caps at 64 panels, tail never dropped.
+        std::string long70;
+        for (int i = 0; i < 70; ++i) {
+            if (i) long70 += ' ';
+            long70 += "x" + std::to_string(i);
+        }
+        const auto capped = lm_world3d::splitTimedLyric(long70);
+        assert(capped.size() == 64);
+        assert(capped.back().find("x69") != std::string::npos);
+    }
+    // 40 no-space CJK tokens keep per-token parts past 32.
+    {
+        const std::string kana =
+            "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろ";
+        std::vector<lm_timing::WordCue> cues;
+        std::string text;
+        int count = 0;
+        for (size_t i = 0; i + 2 < kana.size() && count < 40; i += 3, ++count) {
+            const std::string ch = kana.substr(i, 3);
+            text += ch;
+            cues.push_back({count * 200, count * 200 + 180, ch});
+        }
+        assert(count == 40);
+        const auto parts = lm_world3d::unicodeParts(text, cues);
+        std::string rejoined;
+        for (const auto& part : parts) rejoined += part;
+        assert(rejoined == text);
+        assert(parts.size() > 32 || !lm_world3d::timedGroups(text, cues, 1, false).empty());
+    }
+    // Spatial Line guard: one fixed bearing, never an arc sweep.
+    {
+        using namespace lm_lyrics_placement;
+        for (size_t i = 0; i < 8; ++i) {
+            const auto slot = spatialSlot(Layout::Line, i, 8, 12345, 360.f);
+            assert(slot.angle == 0.f && slot.radial == 1.f && slot.vertical == .35f);
+        }
+        // Line offset stays one straight row: constant up/depth.
+        float up = -1.f;
+        for (int i = 0; i < 8; ++i) {
+            const auto o = offset(Layout::Line, i, 8, 1.f, 90.f, 7, true);
+            if (i == 0) up = o.up;
+            assert(o.up == up && o.depth == 0.f);
+        }
+    }
+    std::puts("beta1910_discord_presence_smoke OK Beta5");
+    return 0;
+}

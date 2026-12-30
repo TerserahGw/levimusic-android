@@ -441,7 +441,11 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"lyricAdaptiveQuality","true"},
     {"lyricFrequencyWave","55"},
     {"lyricThirdStabilization","85"},
-    {"lyricScreenFraming","80"}
+    {"lyricScreenFraming","80"},
+    {"discordPresence","false"},
+    {"discordCover","true"},
+    {"discordProgress","true"},
+    {"lyric3dRomanized","false"}
 };
 // 1.9.10 Beta1: Special Environment defaults OFF. One-time
 // versioned migration, run on load before settings are restored:

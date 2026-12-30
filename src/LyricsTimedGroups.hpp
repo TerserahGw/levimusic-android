@@ -9,12 +9,16 @@
 namespace lm_world3d {
 struct TimedGroup{int first=0;std::vector<std::string> tokens;std::string text;bool spaced=false;};
 inline std::vector<TimedGroup> timedGroups(std::string_view text,std::span<const lm_timing::WordCue> words,int groupWords,bool phrase){
-    if(words.size()<2||words.size()>32)return {};
-    const bool onlyContinuations=groupWords<=1&&!phrase;
+    if(words.size()<2)return {};
+    // Beta5: no 32-token cliff. Long rap/syllable lines group more
+    // tokens per panel (still <=4) instead of losing the explicit
+    // word map for every token past 32.
+    const bool onlyContinuations=groupWords<=1&&!phrase&&words.size()<=32;
     const std::vector<lm_timing::WordCue> cues(words.begin(),words.end());
     const auto ends=lm_timing::alignedTokenEnds(text,cues);
     if(ends.size()!=words.size())return {};
-    const int limit=std::clamp(phrase?std::max(groupWords,3):groupWords,1,4);
+    const int needed=int((words.size()+31)/32);
+    const int limit=std::clamp(std::max(phrase?std::max(groupWords,3):groupWords,needed),1,4);
     std::vector<TimedGroup> groups;size_t cursor=0;
     for(size_t i=0;i<ends.size();++i){
         if(ends[i]<=cursor||ends[i]>text.size())return {};

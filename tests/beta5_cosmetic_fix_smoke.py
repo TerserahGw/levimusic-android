@@ -18,9 +18,9 @@ assert "rgba(10,15,20,.92)" not in web
 assert ".studio-grid" in web and "overflow-y:auto" in web
 
 # Scroll positions remembered per column.
-assert "studioScroll={left:0,right:0}" in web
-assert "studioScroll.right=previewCol.scrollTop" in web
-assert "previewCol.scrollTop=studioScroll.right" in web
+assert "studioScroll={}" in web and "function studioScrollFor(c)" in web
+assert "scrollSlot.right=previewCol.scrollTop" in web
+assert "previewCol.scrollTop=scrollSlot.right" in web
 
 # Live accent preview + cosmetic reset wiring.
 assert "state.settings.accentHue=v;paletteTarget='';applyPalette(state)" in web

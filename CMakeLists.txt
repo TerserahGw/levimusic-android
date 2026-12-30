@@ -87,6 +87,25 @@ set(BROWSER_DEX "${CMAKE_CURRENT_BINARY_DIR}/browser-dex/classes.dex")
 if(NOT EXISTS "${BROWSER_DEX}")
     message(FATAL_ERROR "Unified fallback browser.dex missing. Compile standalone_browser Java with d8 before CMake build.")
 endif()
+# Beta5 Discord Rich Presence: optional local-only injection. Public/CI
+# builds pass neither option and ship no proprietary SDK; the bridge
+# then reports unavailable. A local beta build may inject exactly the
+# arm64 SDK library + discord.dex (selected RPC classes + Aurelis
+# bridge/stubs). Never commit those binaries to the repository.
+set(LEVI_DISCORD_SDK_SO "" CACHE FILEPATH "Optional local Discord arm64 .so")
+set(LEVI_DISCORD_BRIDGE_DEX "" CACHE FILEPATH "Optional local discord.dex")
+set(LEVI_DISCORD_PACK_COMMANDS "")
+if(LEVI_DISCORD_SDK_SO OR LEVI_DISCORD_BRIDGE_DEX)
+    if(NOT LEVI_DISCORD_SDK_SO OR NOT LEVI_DISCORD_BRIDGE_DEX)
+        message(FATAL_ERROR "Discord injection needs both LEVI_DISCORD_SDK_SO and LEVI_DISCORD_BRIDGE_DEX")
+    endif()
+    if(NOT EXISTS "${LEVI_DISCORD_SDK_SO}" OR NOT EXISTS "${LEVI_DISCORD_BRIDGE_DEX}")
+        message(FATAL_ERROR "Discord injection file missing")
+    endif()
+    set(LEVI_DISCORD_PACK_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E copy "${LEVI_DISCORD_SDK_SO}" "${PACK_DIR}/libdiscord_partner_sdk.so"
+        COMMAND ${CMAKE_COMMAND} -E copy "${LEVI_DISCORD_BRIDGE_DEX}" "${PACK_DIR}/discord.dex")
+endif()
 add_custom_target(levipack
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${PACK_DIR}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${PACK_DIR}"
@@ -96,6 +115,7 @@ add_custom_target(levipack
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${PACK_DIR}/LICENSE"
     COMMAND ${CMAKE_COMMAND} -E copy "${BROWSER_DEX}" "${PACK_DIR}/browser.dex"
     COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.jpg" "${PACK_DIR}/icon.jpg"
+    ${LEVI_DISCORD_PACK_COMMANDS}
     COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/pack_levipack.py" "${PACK_DIR}" "${PACK_FILE}"
     DEPENDS levimusic
     VERBATIM)

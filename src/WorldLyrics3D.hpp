@@ -1487,9 +1487,12 @@ inline std::vector<std::string> splitLyric(std::string_view text){
 }
 inline std::vector<std::string> splitTimedLyric(std::string_view text){
     std::vector<std::string> parts;
-    for(size_t at=0;at<text.size()&&parts.size()<32;){
+    for(size_t at=0;at<text.size()&&parts.size()<64;){
         while(at<text.size()&&text[at]==' ')++at;
         if(at==text.size())break;
+        // Beta5: never drop the tail of a long line; the last panel
+        // carries the remainder (cap raised 32 -> 64 as a guard).
+        if(parts.size()==63){parts.emplace_back(text.substr(at));break;}
         size_t end=text.find(' ',at);
         if(end==text.npos)end=text.size();
         parts.emplace_back(text.substr(at,end-at));at=end;
@@ -1499,18 +1502,18 @@ inline std::vector<std::string> splitTimedLyric(std::string_view text){
 inline std::vector<std::string> splitUnicodeLyric(std::string_view text,int characters=3){
     characters=std::clamp(characters,1,6);
     std::vector<std::string> parts;
-    for(size_t at=0;at<text.size()&&parts.size()<32;){
+    for(size_t at=0;at<text.size()&&parts.size()<64;){
         while(at<text.size()&&text[at]==' ')++at;
         if(at==text.size())break;
         const size_t end=text.find(' ',at);
         const size_t limit=end==text.npos?text.size():end;
-        if(parts.size()==31){parts.emplace_back(text.substr(at));break;}
+        if(parts.size()==63){parts.emplace_back(text.substr(at));break;}
         if(!lm_lyrics_glyphs::simpleMixedEastAsianRun(text.substr(at,limit-at))){
             parts.emplace_back(text.substr(at,limit-at));at=limit;continue;
         }
         // Keep Latin words intact when adjacent to CJK. Marks stay with their base
         // character; contextual/emoji runs remain intact in the conservative path.
-        while(at<limit&&parts.size()<32){
+        while(at<limit&&parts.size()<64){
             const size_t begin=at;unsigned count=0;bool cjk=false,latin=false;
             while(at<limit){
                 size_t next=at;const auto cp=lm_lyrics_glyphs::nextCodePoint(text,next);
@@ -1523,7 +1526,7 @@ inline std::vector<std::string> splitUnicodeLyric(std::string_view text,int char
                 }
                 at=next;
             }
-            if(parts.size()==31){at=text.size();parts.emplace_back(text.substr(begin));break;}
+            if(parts.size()==63){at=text.size();parts.emplace_back(text.substr(begin));break;}
             if(at==begin){parts.emplace_back(text.substr(at,limit-at));at=limit;break;}
             parts.emplace_back(text.substr(begin,at-begin));
         }
@@ -1534,18 +1537,21 @@ inline std::vector<std::string> unicodeParts(std::string_view text,
                                              std::span<const lm_timing::WordCue> words,int characters=3,int groupWords=1,bool phrase=false){
     const auto groups=timedGroups(text,words,groupWords,phrase);
     if(!groups.empty()){std::vector<std::string> parts;for(const auto& group:groups)parts.push_back(group.text);return parts;}
-    if(text.find(' ')==text.npos&&words.size()>1&&words.size()<=32){
+    if(text.find(' ')==text.npos&&words.size()>1){
         std::vector<lm_timing::WordCue> cues(words.begin(),words.end());
         const auto ends=lm_timing::alignedTokenEnds(text,cues);
         if(ends.size()==words.size()){
             std::vector<std::string> parts;
-            parts.reserve(ends.size());
+            parts.reserve(std::min<size_t>(ends.size(),64));
+            const size_t chunk=(ends.size()+63)/64;
             size_t previous=0;
-            for(const size_t end:ends){
+            for(size_t i=0;i<ends.size();++i){
+                const size_t end=ends[i];
                 if(end<=previous||end>text.size())return splitUnicodeLyric(text,characters);
-                const auto token=text.substr(previous,end-previous);
-                parts.emplace_back(token);
-                previous=end;
+                if((i+1)%chunk==0||i+1==ends.size()){
+                    parts.emplace_back(text.substr(previous,end-previous));
+                    previous=end;
+                }
             }
             return parts;
         }

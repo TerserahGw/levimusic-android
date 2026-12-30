@@ -37,6 +37,7 @@
 #include "MusicPanelDex.hpp"
 #include "WebActivity.hpp"
 #include "EmbeddedEngine.hpp"
+#include "DiscordPresence.hpp"
 #include <cmath>
 #include <jni.h>
 #include <iterator>
@@ -2660,6 +2661,11 @@ constexpr auto quickSettings=std::to_array<SettingRow>({
     {"lyricFrequencyWave","Frequency wave strength (%)",14,0,100,false},
     {"lyricThirdStabilization","Third person stabilization (%)",16,0,100,false},
     {"lyricScreenFraming","Third person framing (%)",16,0,100,false},
+    // Beta5 appended at the end: preset tokens are positional.
+    {"discordPresence","Discord Rich Presence",4,0,1,true},
+    {"discordCover","Discord cover artwork",4,0,1,true},
+    {"discordProgress","Discord progress / end time",4,0,1,true},
+    {"lyric3dRomanized","3D Lyrics romanized line",8,0,1,true},
 });
 inline Rect classicBulkButton(const UI& l,int index,int count){
     const float u=l.m;const float width=std::min(67*u,(l.right.w-22*u)/float(count));
@@ -3636,6 +3642,11 @@ class LeviMusic {
     std::atomic<int> hudLyricReadingSize_{70},hudLyricTransition_{270},hudLyricSlide_{20},hudLyricMaxChars_{70},hudLyricCorner_{50},hudPanelOpacity_{100};
     std::atomic<bool> animation_{true};
     std::atomic<bool> browserEnabled_{false},worldLyrics3D_{true},romanizeLyrics_{true};
+    // Beta5: Discord default OFF; 3D romanization is its own opt-in,
+    // independent of HUD romanization, also default OFF.
+    std::atomic<bool> discordPresence_{false},discordCover_{true},discordProgress_{true};
+    std::atomic<bool> lyric3dRomanized_{false};
+    lm_discord::Bridge discord_;
     std::atomic<int> worldFont_{0},worldTextScript_{0};
     std::atomic<bool> lyricsRebuild_{false};
     std::map<std::string,std::string> savedSettings_;
@@ -3847,6 +3858,7 @@ public:
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Embedded unavailable")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+offlineQueueJson+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
+        if(web)out+=",\"discordStatus\":"+jsonQuoted(lm_discord::statusKey(discord_.status()))+",\"discordDetail\":"+jsonQuoted(discord_.detail());
         if(web){const auto sp=lm_world3d::specialSnapshot();
             std::string toastTitle,toastSub;int toastSeq;
             {std::lock_guard lock(mu_);toastTitle=specialToastTitle_;toastSub=specialToastSub_;toastSeq=specialToastSeq_;}
@@ -4019,7 +4031,7 @@ public:
         for(size_t i=0;i<std::min<size_t>(cues.size(),1500);++i){
             const auto& c=cues[i];if(i)encoded+=',';
             encoded+="{\"ms\":"+std::to_string(c.ms)+",\"endMs\":"+std::to_string(c.endMs)+
-                ",\"line\":"+jsonQuoted(c.line)+",\"romanized\":"+jsonQuoted(c.romanized)+",\"words\":[";
+                ",\"line\":"+jsonQuoted(c.line)+",\"romanized\":"+jsonQuoted(romanizeLyrics_.load()?c.romanized:std::string{})+",\"words\":[";
             for(size_t j=0;j<std::min<size_t>(c.words.size(),160);++j){
                 const auto& w=c.words[j];if(j)encoded+=',';
                 encoded+="{\"text\":"+jsonQuoted(w.text)+",\"startMs\":"+std::to_string(w.startMs)+
@@ -4539,6 +4551,12 @@ public:
             // now seeds the same "true" load default instead of shadowing
             // this with the reset profile's "false".
             savedSettings_.try_emplace("cineEnabled","true");
+            // Beta5 defaults: Discord OFF, cover/progress ON when enabled;
+            // 3D romanization OFF even on existing installs with HUD on.
+            savedSettings_.try_emplace("discordPresence","false");
+            savedSettings_.try_emplace("discordCover","true");
+            savedSettings_.try_emplace("discordProgress","true");
+            savedSettings_.try_emplace("lyric3dRomanized","false");
             savedSettings_.try_emplace("cineDelay","60");
             auto dir=profileDir(profiles_.activeId());
             bool loaded=readLocalPlaylists(dir/"playlists.dat");
@@ -4760,6 +4778,7 @@ public:
         if(drawWorker_.joinable())drawWorker_.join();
         stopWebPanel(true);
         if(worker_.joinable())worker_.join();
+        {EnvScope discordScope(vm_);if(discordScope)discord_.shutdown(discordScope.env);}
         if(lyricWorker_.joinable())lyricWorker_.join();
         lm_world3d::shutdown();
         {std::lock_guard paintLock(paintMu_);
@@ -5589,7 +5608,7 @@ private:
                 }
             }
             auto shown=found;
-            const bool requestedRomanization=romanizeLyrics_.load();
+            const bool requestedRomanization=romanizeLyrics_.load()||lyric3dRomanized_.load();
             if(requestedRomanization){
                 // Beta15: embedded lyrics may already carry readings;
                 // fill the rest with the local ICU transliterator.
@@ -5634,7 +5653,7 @@ private:
     }
     void prefetchNextLyrics(const Track& track,const std::string& key,bool standalone){
         if(!lyricSmartPrefetch_||track.id.empty()||track.title.empty()||localTrack(track))return;
-        {std::lock_guard lock(mu_);const auto now=std::chrono::steady_clock::now();if(lyricPrefetchPending_||(lyricPrefetchRequest_.track.id==track.id&&now-prefetchRequestedAt_<std::chrono::seconds(45))||(prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==romanizeLyrics_.load()&&now-prefetchedLyricAt_<std::chrono::minutes(5)))return;
+        {std::lock_guard lock(mu_);const auto now=std::chrono::steady_clock::now();if(lyricPrefetchPending_||(lyricPrefetchRequest_.track.id==track.id&&now-prefetchRequestedAt_<std::chrono::seconds(45))||(prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==(romanizeLyrics_.load()||lyric3dRomanized_.load())&&now-prefetchedLyricAt_<std::chrono::minutes(5)))return;
             prefetchRequestedAt_=now;
             lyricPrefetchRequest_={track,0,key,0};lyricPrefetchRequest_.standalone=standalone;
 #if defined(LEVI_STANDALONE)
@@ -5675,7 +5694,7 @@ private:
             const bool lyricDeduped=joinSerial!=0;
             if(lyricDeduped){++dedupedRequests_;lyricSerial_=joinSerial;
                 lyricRequest_.serial=joinSerial;lastLyricTrack_=lyricRequest_;}
-            if(lyricSmartPrefetch_&&lyricPreferred_==0&&prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==romanizeLyrics_.load()&&duration>0&&!prefetchedLyrics_.empty()&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)){
+            if(lyricSmartPrefetch_&&lyricPreferred_==0&&prefetchedLyricId_==track.id&&prefetchedTitle_==track.title&&prefetchedArtist_==track.artist&&prefetchedStandalone_==standalone&&prefetchedRomanized_==(romanizeLyrics_.load()||lyric3dRomanized_.load())&&duration>0&&!prefetchedLyrics_.empty()&&std::chrono::steady_clock::now()-prefetchedLyricAt_<std::chrono::minutes(5)){
                 const int tail=prefetchedLyrics_.back().ms;if(tail>duration*.5f&&tail<=duration+1000){lyricsSource_=prefetchedLyrics_;lyricsDisplayBase_=prefetchedDisplay_;applyLyricOffsetLocked();}
             }
             lyricPrefetchPending_=false;lyricPrefetchRequest_={};
@@ -6056,6 +6075,16 @@ private:
             romanizeLyrics_=v=="true"||v=="1";
             lyricsRebuild_=true;
             cv_.notify_all();
+        } else if(k=="lyric3dRomanized") {
+            lyric3dRomanized_=v=="true"||v=="1";
+            lyricsRebuild_=true;
+            cv_.notify_all();
+        } else if(k=="discordPresence") {
+            discordPresence_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="discordCover") {
+            discordCover_=v=="true"||v=="1";cv_.notify_all();
+        } else if(k=="discordProgress") {
+            discordProgress_=v=="true"||v=="1";cv_.notify_all();
         } else if(k=="worldLyrics3D") {
             worldLyrics3D_=v=="true"||v=="1";
             lm_world3d::request(worldLyrics3D_||immersiveSound_,true);
@@ -7170,7 +7199,7 @@ private:
         if(k=="hudLyricPosition"&&hudLyricFree_)return false;
         if((k=="hudLyricReadingGap"||k=="hudLyricReadingSize")&&!hudLyricRomanized_)return false;
         if(settingsAdvancedMode_)return true;
-        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront","lyricSpacing","ambientAuroraMode","ambientEnvironment","specialEnvEnabled","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
+        static constexpr std::string_view basic[]={"lyricExpressiveStyle","lyricExpressiveStrength","lyricExpressiveReactive","lyricExpressiveWords","holoResolution","holoCinematicMode","holoEnabled","holoStyle","holoAlways","holoIntro","holoStay","holoFacing","holoSize","holoDistance","holoHeight","holoOpacity","holoGlow","holoDuration","holoReactive","ambientLivingWind","ambientLivingAdaptive","ambientFireflyIntensity","ambientPetalIntensity","ambientStardustIntensity","ambientSpiritIntensity","ambientSpiritLights","ambientHalo","ambientStream","ambientHaloMode","ambientStreamMode","resonanceEnabled","resonanceMode","lyricPlacementStyle","lyricScaleMode","lyricScaleAll","lyricScaleFirst","lyricScaleBack","lyricScaleFront","lyricDistanceMode","lyricDistanceAll","lyricDistanceFirst","lyricDistanceBack","lyricDistanceFront","lyricSpacing","ambientAuroraMode","ambientEnvironment","specialEnvEnabled","ambientStyle","ambientComposition","settingsAdvancedMode","audioQuality","crossfade","crossfadeSeconds","normalization","eqPreset","immersiveSound","immersiveMode","lyricSource","lyricSmartPrefetch","lyricsOffset","romanizeLyrics","lyric3dRomanized","discordPresence","discordCover","discordProgress","worldLyrics3D","worldFont","lyricLayoutMode","lyricTrackingMode","lyricGlobalScale","lyricDistance","otherDistance","lyricAnimationStyle","lyricV3Enabled","lyricFlightPreset","lyricFlightStabilizer","lyricV5Debug","lyricFxColorMode","lyricFxGlow","lyricFxIntensity","lyricQualityProfile","lyricIntensityPreset","hud","hudTheme","hudSize","hudX","hudY","hudLyrics","hudLyricFree","hudLyricPosition","hudLyricX","hudLyricY","hudLyricAlign","hudLyricSize","hudLyricOpacity","hudLyricColor","hudLyricBackdrop","hudLyricMotion","hudLyricWrap","hudLyricWidth","hudCapsuleLength","hudCapsuleHeight","hudCapsuleOverflow","hudCapsuleIntensity","hudCapsuleWeight","hudCapsuleWordHeight","hudCapsuleWordOpacity","hudCapsuleWordColor","lyricFlightAnimStrength","lyricFlightFxStrength","lyricContinuityMs","lyricUniversalStabilizer","lyricAdaptiveDamping","lyricVocalExpression","lyricDirectorMode","hudLyricTransition","hudHighlightMs","hudLyricRomanized","hudFullKaraoke","hudKaraokeStyle","hudContextLyrics","hudPresetSlot","hudPresetSave","hudPresetApply","hudPresetDelete","menuRenderer","performanceMode","uiQualityMode","engineProfile","discoveryMode","lyricIntro","lyricEnding","lyricInstrumentStyle","lyricBeats"};
         return std::find(std::begin(basic),std::end(basic),k)!=std::end(basic);
     }
     int quickValue(const SettingRow& row){
@@ -7243,6 +7272,10 @@ private:
         if(k=="immersiveMode")return immersiveMode_;
         if(k=="compactUi")return compactUi_;
         if(k=="romanizeLyrics")return romanizeLyrics_;
+        if(k=="lyric3dRomanized")return lyric3dRomanized_;
+        if(k=="discordPresence")return discordPresence_;
+        if(k=="discordCover")return discordCover_;
+        if(k=="discordProgress")return discordProgress_;
         if(k=="animation")return animation_;
         if(k=="hudLyrics")return hudLyrics_;
         if(k=="hudLyricFree")return hudLyricFree_;
@@ -8632,7 +8665,9 @@ private:
                 const auto& item=visualLyrics[i];
                 worldIndex=int(i);
                 worldLine=item.line;
-                if(romanizeLyrics_.load()&&hudLyricRomanized_.load())
+                // Beta5: 3D romanization has its own opt-in (default
+                // off); HUD romanization must not enable it here.
+                if(lyric3dRomanized_.load())
                     worldReading=!item.romanizedWorld.empty()?item.romanizedWorld:item.romanized;
                 wordCues=&item.words;
                 cueStart=item.ms;
@@ -8872,6 +8907,8 @@ private:
                         if(index<extensionRepoEntries_.size())rowLabel=extensionRepoEntries_[index].title;
                     }
                     text(row.x+14*u,row.y+row.h*.60f,rowLabel,10.9f*u,C_TEXT,45);
+                    if(extensionKey=="discordPresence")
+                        text(row.x+14*u,row.y+row.h*.88f,discord_.detail(),7.f*u,C_DIM,45);
                     const int value=quickValue(item);
                     if(extensionKey.starts_with("extensionProbe")){
                         const std::string slot(1,extensionKey.back()),url=remembered(("extensionUrl"+slot).c_str(),"");
@@ -10556,7 +10593,7 @@ private:
                 {
                 std::vector<Lyric> raw;
                 {std::lock_guard lock(mu_);raw=lyricsSource_;}
-                if(romanizeLyrics_){
+                if(romanizeLyrics_||lyric3dRomanized_){
                     romanizeLyrics(env,raw);
                 }
                 {
@@ -10591,6 +10628,30 @@ private:
                     player.poll(env);lastPollAt=nowPoll;}
             }
             if(lm_world3d::ambientEnvironment.load())lm_world3d::ambientPlaying=player.isPlaying(env);embeddedDsp_=player.dsp();embeddedLoading_=player.pending();externalAudioPlaying_=player.externalAudio();ambientLevel_=ambientReactive_?player.intensity():0.f;
+            if(discordPresence_.load()||discord_.status()!=lm_discord::Status::Off)
+            {   // Beta5 Discord Rich Presence: lazy, opt-in, failure-isolated.
+                // Exact-output optimisation: while off and never started,
+                // no snapshot strings are copied at all.
+                lm_discord::Input din;
+                din.enabled=discordPresence_.load();
+                din.showCover=discordCover_.load();
+                din.showProgress=discordProgress_.load();
+                {std::lock_guard lock(mu_);
+                 din.title=title_;din.artist=artist_;din.coverUrl=coverUrl_;
+                 din.playing=playing_;din.durationMs=total_;
+                 din.elapsedMs=elapsed_;
+                 if(playing_){
+                     const auto age=std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now()-playerPositionStamp_).count();
+                     din.elapsedMs+=std::clamp<int64_t>(age,0,30000);
+                 }}
+                if(din.durationMs>0)din.elapsedMs=std::min(din.elapsedMs,din.durationMs);
+                din.nowMs=std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch()).count();
+                din.epochSec=std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count();
+                discord_.tick(env,din,self_.getModDir(),self_.getConfigDir());
+            }
             if(spectrumNeeded()&&player.dsp()){
                 if(player.spectrumAvailable())player.publishSpectrum();
                 else if(player.isPlaying(env))lm_world3d::publishAudioEnvelope(player.intensity());

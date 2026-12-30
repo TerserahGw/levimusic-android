@@ -53,8 +53,8 @@ assert(!html.includes('rgba(10,15,20,.92)'),'opaque black studio header must be 
 assert(html.includes('.studio-browser-head{position:relative;flex:none;margin-bottom:10px;padding:8px;border-radius:14px;background:#ffffff06'),'ambient studio header must be translucent glass');
 assert(html.includes('.lm-root[data-glass="frosted"] :is(.studio-browser-head,'),'frosted studio header treatment missing');
 assert(html.includes('.lm-root[data-glass="light"] .studio-browser-head{'),'light studio header treatment missing');
-assert(html.includes('studioScroll.left=grid.scrollTop')&&html.includes('grid.scrollTop=studioScroll.left'),'left scroll memory must track the card list');
-assert(html.includes('studioScroll.right=previewCol.scrollTop')&&html.includes('previewCol.scrollTop=studioScroll.right'),'right scroll memory must be kept');
+assert(html.includes('scrollSlot.left=grid.scrollTop')&&html.includes('grid.scrollTop=scrollSlot.left'),'left scroll memory must track the card list');
+assert(html.includes('scrollSlot.right=previewCol.scrollTop')&&html.includes('previewCol.scrollTop=scrollSlot.right'),'right scroll memory must be kept');
 
 // Beta6: preset cards/tab removed; presets stay selectable in the right panel.
 assert(!html.includes("['presets','sparkle','Presets']"),'Presets filter tab must be removed');
