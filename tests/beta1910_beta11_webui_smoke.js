@@ -150,12 +150,12 @@ async function optimistic() {
   assert.strictEqual(env.durCancel(57), true);
   assert.deepStrictEqual({ ...env.durEnd(true, 10, 90) }, { commit: false, value: 10 });
   assert.deepStrictEqual({ ...env.durEnd(false, 10, 90) }, { commit: true, value: 90 });
-  // Beta12: measured comet sprite replaces gradient comet/head/shimmer.
+  // Beta14: bloom replaces comet sprite/clip (Ana direction).
   for (const t of ['.durbar{', 'height:32px', 'rgba(255,255,255,.14)', 'font-variant-numeric:tabular-nums',
-    'transform:scaleX(', 'cometSprite(durComet)', '.durbar.paused{opacity:.75}',
-    '.durbar.buffering .dur-comet', 'new ResizeObserver', 'durW=',
-    '.dur-clip{position:absolute;inset:0;overflow:hidden}', '@media(max-height:480px) and (orientation:landscape)',
-    '.dur-rail{height:28px}', '.lm-no-motion .durbar.buffering .dur-comet', '.quality-light .durbar.buffering .dur-comet',
+    'transform:scaleX(', '.dur-bloom{', '.durbar.paused{opacity:.75}',
+    '.durbar.buffering .dur-glow', 'new ResizeObserver', 'durW=',
+    '.dur-glow{position:absolute', '@media(max-height:480px) and (orientation:landscape)',
+    '.dur-rail{height:28px}', '.lm-no-motion .durbar.buffering .dur-glow', '.quality-light .durbar.buffering .dur-glow',
     'drag=false;seekTo(seek.value);', "seek.addEventListener('pointercancel'",
     "e.key==='Escape'&&durScrub", 'durCancel(e.clientY-durScrub.y)', 'seek.disabled=dur<=0',
     "append(left,[largeArt,durBar,controls])"])
