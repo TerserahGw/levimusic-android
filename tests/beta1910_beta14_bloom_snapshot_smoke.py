@@ -35,7 +35,7 @@ check(not re.search(r"\.dur-rail\{[^}]*overflow:hidden", web),
 check(len(web.encode()) < 612000, "webui over 612000 budget")
 
 # --- Snapshot hardening WebUI: fingerprint + retain last state ---
-for token in ("function segFp(v)", "c.fp===fp", "name+':'+r+':'+fp",
+for token in ("function segFp(v)", "c.fp===fp", "name+':'+snapEpoch+':'+r+':'+fp",
               "Music data paused - showing last state"):
     check(token in web, f"snapshot webui token missing: {token}")
 
@@ -114,6 +114,18 @@ doc = doc_path.read_text(encoding="utf-8") if doc_path.exists() else ""
 for token in ("Bloom Tenang", "1.9.10014 Beta", "bloom", "snapshot",
               "Device checklist", "Incursion", "612000"):
     check(token in doc, f"docs/1.9.10-BETA14.md missing {token}")
+
+# Audit follow-up: cap seam stops A(18r), track anti-clip, epoch tripwire.
+for token in ("rgba(255,255,255,.394) 13.9%", "rgba(255,255,255,.167) 27.8%",
+              "rgba(255,255,255,.072) 44.4%", "snapEpoch++", "hasGoodSnap",
+              "snapshot shape", "x.ms+':'+String(x.line"):
+    check(token in web, f"audit token missing {token}")
+check(not re.search(r"\.dur-track\{[^}]*overflow:hidden", web),
+      "dur-track clips bloom")
+native = (ROOT / "src/LeviMusic.cpp").read_text()
+for token in ("diagFloat(ambientLevel_.load())", "++lyricPaintRevision_",
+              'offlineQueueJson.empty()?"[]"', 'stats.empty()?"{}"'):
+    check(token in native, f"native audit token missing {token}")
 
 if failures:
     for f in failures:

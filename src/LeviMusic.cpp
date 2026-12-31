@@ -3993,8 +3993,8 @@ public:
         out+=",\"palette\":["+jsonQuoted(palette[0])+","+jsonQuoted(palette[1])+","+jsonQuoted(palette[2])+"]";
         if(web)out+=",\"buildVersion\":"+jsonQuoted(LEVI_BUILD_VERSION)+",\"uiSession\":"+jsonQuoted(session);
         if(web)out+=",\"librarySort\":"+std::to_string(librarySortMode_.load())+",\"deviceTier\":"+std::to_string(int(deviceTier_))+",\"qualityFloor\":"+std::to_string(lyra_device::qualityFloor(deviceTier_))+",\"runtimePressure\":"+std::to_string(lm_world3d::effectivePressure());
-        if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Embedded unavailable")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
-        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+offlineQueueJson+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
+        if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Embedded unavailable")+",\"ambientLevel\":"+diagFloat(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
+        if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+(offlineQueueJson.empty()?"[]":offlineQueueJson)+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+(hintJson.empty()?"[]":hintJson);
         if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
         if(web)out+=","+discord_.statusFieldsJson(); // Beta10 structured status + compat fields
         if(web){const auto sp=lm_world3d::specialSnapshot();
@@ -4085,11 +4085,11 @@ public:
                     std::string r="{";bool f=true;
                     for(const auto& [k,v]:m){if(!f)r+=',';f=false;r+=jsonQuoted(k)+":"+jsonQuoted(v);}
                     return r+"}";};
-                o+=",\"profileStats\":"+stats+",\"importedSources\":"+stringMap(sources)+
-                     ",\"playlistCovers\":"+stringMap(covers)+",\"offlineStorage\":"+storage+
-                     ",\"sleepChoice\":"+jsonQuoted(sleep)+",\"importPreview\":"+preview+
-                     ",\"prunePreview\":"+prune+",\"contextMixes\":"+ctxMixes+
-                     ",\"moments\":"+ctxMoments+",\"recap\":"+ctxRecap;
+                o+=",\"profileStats\":"+(stats.empty()?"{}":stats)+",\"importedSources\":"+stringMap(sources)+
+                     ",\"playlistCovers\":"+stringMap(covers)+",\"offlineStorage\":"+(storage.empty()?"{}":storage)+
+                     ",\"sleepChoice\":"+jsonQuoted(sleep)+",\"importPreview\":"+(preview.empty()?"{}":preview)+
+                     ",\"prunePreview\":"+(prune.empty()?"{}":prune)+",\"contextMixes\":"+(ctxMixes.empty()?"[]":ctxMixes)+
+                     ",\"moments\":"+(ctxMoments.empty()?"[]":ctxMoments)+",\"recap\":"+(ctxRecap.empty()?"{}":ctxRecap);
                 return o;
              }).first;}
             out+=*seg;
@@ -6413,6 +6413,7 @@ private:
         persistSetting(k,v);
         if(k=="romanizeLyrics"){
             romanizeLyrics_=v=="true"||v=="1";
+            {std::lock_guard lock(mu_);++lyricPaintRevision_;webLyricsJson_.reset();webLyricsRevision_=0;}
             lyricsRebuild_=true;
             cv_.notify_all();
         } else if(k=="lyric3dRomanized") {
