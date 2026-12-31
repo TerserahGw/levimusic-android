@@ -364,6 +364,10 @@ inline void specialSetPreview(int index){
  std::lock_guard lock(specialMutex);
  specialState.controller.setPreview(index);specialPublishWantedLocked();
 }
+inline void specialSetPreviewVerse(bool v){
+ std::lock_guard lock(specialMutex);
+ specialState.controller.setPreviewVerse(v);specialPublishWantedLocked();
+}
 inline int specialSetSetting(int env,int field,int value){
  std::lock_guard lock(specialMutex);
  if(env<0||env>=lyra_special::kCount||field<0||field>=lyra_special::kSettingFields)return value;
@@ -408,7 +412,7 @@ struct SpecialSnapshot{
  // scene still rendering. Diagnostics below are only populated
  // while active||leaving (Beta10 stale-banner fix).
  bool active=false,held=false,preview=false,master=true,playing=false;
- bool leaving=false;
+ bool leaving=false,previewVerse=false;
  int index=-1,matched=-1,phase=0,quads=0;
  int sceneAlphaPct=0,lyricAlphaPct=0,anchorDist=0,chorusPct=0;
  float domainX=0.f,domainY=0.f,domainZ=0.f,domainRadius=0.f;
@@ -428,7 +432,7 @@ inline SpecialSnapshot specialSnapshot(){
  SpecialSnapshot out;
  {std::lock_guard lock(specialMutex);
   const auto& c=specialState.controller;
-  out.master=c.masterEnabled;out.preview=c.preview>=0;
+  out.master=c.masterEnabled;out.preview=c.preview>=0;out.previewVerse=c.previewVerse;
   out.index=c.target();out.matched=specialState.matched;
   out.playing=specialState.playing;
   out.active=out.index>=0;
@@ -2172,23 +2176,30 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
    // ambient protect() -- wider radius, ~0.18 alpha floor in the lyric
    // area, screen-centre dim, near-plane fade for geometry closer than
    // the lyric plane overlapping a cue. Cues include instrument panels.
+   // Beta10: ordinary scenes use the lower lyric floor + HUD-zone
+   // dim; Incursion keeps the legacy floors byte-exact.
+   bool spProtectOrdinary=false;
    auto protectSpecial=[&](Vec3 p){
     const Vec3 rel=p-visualCam;const float z=dot(rel,basis.forward);
-    if(z<.5f)return .18f;
+    if(z<.5f)return spProtectOrdinary?.07f:.18f;
     const float x=dot(rel,basis.right)/z,y=dot(rel,basis.up)/z;
-    float gain=lyra_ambient::specialCenterDim(x,y);
+    float gain=spProtectOrdinary?lyra_ambient::specialCenterDimOrdinary(x,y)
+                                :lyra_ambient::specialCenterDim(x,y);
     float overlap=0.f;
     for(size_t i=0;i<nCues;++i){const auto& c=cues[i];
      const float dx=x-c.x,dy=y-c.y;
      const float d=std::sqrt(dx*dx+dy*dy);
-     gain=std::min(gain,lyra_ambient::specialLyricClearance(d,c.r,c.alpha));
+     gain=std::min(gain,spProtectOrdinary
+        ?lyra_ambient::specialLyricClearanceOrdinary(d,c.r,c.alpha)
+        :lyra_ambient::specialLyricClearance(d,c.r,c.alpha));
      overlap=std::max(overlap,c.alpha*(1.f-lyra_ambient::fade((d-c.r)/std::max(.04f,c.r))));
     }
-    gain*=lyra_ambient::specialNearPlaneFade(z,spLyricDistance,overlap);
-    // Bright-scene guard: when lyrics are clearly visible the whole
-    // scene sits a step darker (dark outline side lives in lyric pass).
+    gain*=spProtectOrdinary
+        ?lyra_ambient::specialNearPlaneFadeOrdinary(z,spLyricDistance,overlap)
+        :lyra_ambient::specialNearPlaneFade(z,spLyricDistance,overlap);
+    if(spProtectOrdinary)gain*=lyra_ambient::specialHudZoneDim(y);
     if(visibleCue>.05f)gain*=.92f;
-    return std::clamp(gain,.15f,1.f);
+    return std::clamp(gain,spProtectOrdinary?.06f:.15f,1.f);
    };
    // Per-scene emit quota: renderScene(Incursion) forces budget
    // 3600 internally, so the caller quota is what guarantees the
@@ -2247,6 +2258,8 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     params.dt=dt;
     params.playing=frozen?ctrl.leavingPlaying:spPlaying;
     params.preview=scenePreview;
+    params.previewVerse=scenePreview&&ctrl.previewVerse;
+    spProtectOrdinary=!lyra_special::isIncursion(index);
     params.worldReset=reset;
     params.progress=frozen?ctrl.leavingProgress:
         preview?.5f:spProgress;

@@ -51,7 +51,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext([
-  pick('var spSel=0,spPreview=-1;'),
+  pick('var spSel=0,spPreview=-1,spPreviewVerse=false;'),
   pick('var spData='),
   pick('var spSuffix='),
   pick('function spKey('),
@@ -483,19 +483,19 @@ assert(!html.includes("envValue('specialEnvEnabled')!==false"),
   'switch must not treat missing value as on');
 assert(!html.includes("envValue('specialEnvEnabled')===false"),
   'banner/preview must not treat missing value as on');
-// Missing setting (fresh install): banner says off, preview blocked.
+// Missing setting (fresh install): banner says off; Beta10 preview allowed before master on.
 ctx.state = { settings: {}, specialEnv: { active: false } };
 assert(ctx.spBannerText().includes('Special Environment is off'),
   'missing setting banner must say off: ' + ctx.spBannerText());
 commands.length = 0; ctx.spPreview = -1;
 ctx.spTogglePreview(3);
-assert.strictEqual(commands.length, 0, 'preview must be blocked when master off/missing');
-assert.strictEqual(ctx.spPreview, -1);
+assert.strictEqual(commands.length, 1, 'Beta10 preview allowed when master off/missing');
+assert.strictEqual(ctx.spPreview, 3);
 // Explicit on: banner invites, preview allowed (already covered above).
 ctx.state = { settings: { specialEnvEnabled: true }, specialEnv: { active: false } };
 assert(ctx.spBannerText().includes('Plays automatically'),
   'explicit on banner: ' + ctx.spBannerText());
-assert(html.includes("if(envValue('specialEnvEnabled')!==true&&!prev){pv.disabled=true;"),
-  'preview button disabled when off/missing');
+assert(!html.includes('pv.disabled=true'),
+  'Beta10 preview button not disabled when off/missing');
 
 console.log('beta199 Beta9+1.9.10Beta5 special environment UI smoke passed (233 keys)');

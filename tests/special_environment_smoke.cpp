@@ -321,10 +321,9 @@ int main() {
   ctl.setPreview(-1);
   assert(ctl.shown == 3 && ctl.forceOffOthers);
   ctl.takeToasts();
-  // Beta7: master off blocks preview too. Turning master off during
-  // a preview ends it with one Restored toast naming the preview;
-  // setPreview while off is not stored, and master back on returns
-  // to the recognised song, never the stale preview.
+  // Beta10: explicit preview may run before master on; turning
+  // master off during a preview still ends it with one Restored
+  // toast, and a fresh preview while off shows the preview only.
   ctl.setPreview(30);
   assert(ctl.shown == 30 && ctl.target() == 30);
   ctl.takeToasts();
@@ -335,10 +334,13 @@ int main() {
   assert(toasts.size() == 1 && toasts[0].type == ToastEvent::Type::Restored);
   assert(toasts[0].index == 30 && !toasts[0].preview);
   ctl.setPreview(0);
-  assert(ctl.preview == -1 && ctl.shown == -1 && !ctl.forceOffOthers);
-  assert(ctl.takeToasts().empty());  // blocked preview: silent
+  assert(ctl.preview == 0 && ctl.shown == 0 && ctl.forceOffOthers);
+  ctl.takeToasts();
+  ctl.setPreview(-1);
+  assert(ctl.shown == -1 && !ctl.forceOffOthers);  // song needs master
+  ctl.takeToasts();
   ctl.setMaster(true);
-  assert(ctl.shown == 3 && ctl.forceOffOthers);  // song, not preview
+  assert(ctl.shown == 3 && ctl.forceOffOthers);  // song returns
   ctl.takeToasts();
   ctl.setPreview(0);  // preview works again with master on
   assert(ctl.shown == 0 && ctl.forceOffOthers);

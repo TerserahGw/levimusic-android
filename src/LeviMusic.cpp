@@ -3875,7 +3875,7 @@ public:
                  ",\"leaving\":"+std::string(boolean(sp.leaving))+
                  ",\"envName\":"+jsonQuoted(sp.envName)+",\"song\":"+jsonQuoted(sp.song)+
                  ",\"artist\":"+jsonQuoted(sp.artist)+",\"held\":"+boolean(sp.held)+
-                 ",\"preview\":"+boolean(sp.preview)+",\"master\":"+boolean(sp.master)+
+                 ",\"preview\":"+boolean(sp.preview)+",\"previewVerse\":"+boolean(sp.previewVerse)+",\"master\":"+boolean(sp.master)+
                  ",\"index\":"+std::to_string(sp.index)+",\"phase\":"+std::to_string(sp.phase)+
                  ",\"quads\":"+std::to_string(sp.quads)+
                  ",\"anchorMode\":"+std::to_string(lm_world3d::specialAnchorMode.load())+
@@ -4000,7 +4000,7 @@ public:
         // 1.9.9 Special Environment per-env settings (internal keys).
         {const auto spSettings=lm_world3d::specialSettingsSnapshot();
          const auto spSnap=lm_world3d::specialSnapshot();
-         out+=",\"specialEnvPreview\":"+std::to_string(spSnap.preview?spSnap.index+1:0);
+         out+=",\"specialEnvPreview\":"+std::to_string(spSnap.preview?spSnap.index+1:0)+",\"specialEnvPreviewVerse\":"+std::string(boolean(spSnap.previewVerse));
          for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
             out+=","+jsonQuoted(specialKeyName(e,f))+":"+
                  std::to_string(lyra_special::getField(spSettings[e],f));}
@@ -4221,6 +4221,10 @@ public:
                 if(setting=="panelTop"||setting=="worldTextScript"){try{size_t n=0;int v=std::stoi(value,&n);int lo=setting=="panelTop"?12:0,hi=setting=="panelTop"?32:1;if(n==value.size()&&v>=lo&&v<=hi){setConfig(setting,value);return true;}}catch(...){}return false;}
             }
             if(setting=="lyrics"&&(value=="true"||value=="false")){setConfig(setting,value);return true;}
+            if(web&&setting=="specialEnvPreviewVerse"){
+                if(value=="0"||value=="1"){setConfig(setting,value);return true;}
+                return false;
+            }
             if(web&&setting=="specialEnvPreview"){
                 try{size_t n=0;int v=std::stoi(value,&n);
                     if(n==value.size()&&v>=0&&v<=lyra_special::kCount){setConfig(setting,value);return true;}}catch(...){}
@@ -4462,7 +4466,7 @@ public:
             for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
                 savedSettings_.try_emplace(specialKeyName(e,f),
                     std::to_string(lyra_special::getField(lyra_special::defaultSettings(e),f)));
-            savedSettings_.erase("specialEnvPreview"); // transient, never restored
+            savedSettings_.erase("specialEnvPreview");savedSettings_.erase("specialEnvPreviewVerse"); // transient, never restored
             savedSettings_.try_emplace("ambientCaveEnv","0");
             savedSettings_.try_emplace("ambientWaterEnv","0");
             savedSettings_.try_emplace("ambientNightEnv","0");
@@ -6682,6 +6686,8 @@ private:
                                     "Song scenes paused - your environment stays";
                 ++specialToastSeq_;info_=specialToastTitle_;
             }
+        } else if(k=="specialEnvPreviewVerse") {
+            lm_world3d::specialSetPreviewVerse(v=="1"||v=="true");
         } else if(k=="specialEnvPreview") {
             // Transient studio preview: 0=stop, 1..31=index+1. Never persisted.
             try{size_t used=0;const int n=std::stoi(std::string(v),&used);

@@ -571,6 +571,8 @@ struct Controller {
   bool masterEnabled = true;   // master toggle, default ON
   int active = -1;             // song-matched environment (target)
   int preview = -1;            // studio preview override, -1 = none
+  bool previewVerse = false;   // Beta10 verse-representative preview
+  void setPreviewVerse(bool v) { previewVerse = v; }
   bool forceOffOthers = false; // parent suppresses all other environments
   Phase phase = Phase::Intro;
   float phaseScaleSmooth = phaseScale(Phase::Intro);
@@ -610,9 +612,11 @@ struct Controller {
   std::vector<ToastEvent> toasts;  // drain with takeToasts()
 
   int target() const {
-    // Beta7: master off blocks EVERYTHING, studio preview included.
-    if (!masterEnabled) return -1;
-    return preview >= 0 ? preview : active;
+    // Beta10: an explicit studio preview may run before the master
+    // toggle is on (default off must not hide the feature); song
+    // scenes still require master. setMaster(false) clears preview.
+    if (preview >= 0) return preview;
+    return masterEnabled ? active : -1;
   }
   bool anyShown() const { return shown >= 0 || leaving >= 0; }
 
@@ -635,16 +639,6 @@ struct Controller {
   }
   void setPreview(int index) {
     index = (index >= 0 && index < kCount) ? index : -1;
-    if (!masterEnabled) {
-      // Preview is blocked while master is off: the request is not
-      // stored, so turning master back on shows the song, never a
-      // stale preview. Clearing here also covers a preview field set
-      // directly; retarget() restores with a toast if one was shown.
-      if (preview < 0) return;
-      preview = -1;
-      retarget();
-      return;
-    }
     if (preview == index) return;
     preview = index;
     retarget();
@@ -674,7 +668,7 @@ struct Controller {
     const float k = 1.f - std::exp(-dt / 0.9f);
     phaseScaleSmooth += (want - phaseScaleSmooth) * k;
     if (shown >= 0) {
-      shownFade = std::min(1.f, shownFade + dt / 0.85f);   // fade in ~0.85s
+      shownFade = std::min(1.f, shownFade + dt / 0.75f);   // Beta10 single restore curve
       lastShownIndex = shown;
       lastProgress = std::clamp(progress01, 0.f, 1.f);
       lastDurationSec = std::max(0.f, durationSec);
@@ -683,7 +677,7 @@ struct Controller {
       lastPreview = preview >= 0 && shown == preview;
     }
     if (leaving >= 0) {
-      leavingFade -= dt / 0.60f;                            // fade out ~0.6s
+      leavingFade -= dt / 0.75f;                            // Beta10 single restore curve
       if (leavingFade <= 0.f) {
         leaving = -1; leavingFade = 0.f;
         leavingPlaying = leavingPreview = false;
