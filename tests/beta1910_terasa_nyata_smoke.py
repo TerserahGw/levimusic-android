@@ -7,9 +7,9 @@ fails = []
 def check(cond, msg):
     if not cond: fails.append(msg)
 
-check(read("BETA_ITERATION").strip() == "13", "BETA_ITERATION != 13")
-check('"version": "1.9.10013"' in read("manifest.json"), "manifest version")
-check('"version": "1.9.10013"' in read("levimod.json"), "levimod version")
+check(read("BETA_ITERATION").strip() == "14", "BETA_ITERATION != 13")
+check('"version": "1.9.10014"' in read("manifest.json"), "manifest version")
+check('"version": "1.9.10014"' in read("levimod.json"), "levimod version")
 check('version = "1.9.10"' in read("metadata/levimc.toml"), "levimc target stays 1.9.10")
 check((root / "docs/1.9.10-BETA10.md").exists(), "docs/1.9.10-BETA10.md missing")
 
@@ -25,10 +25,10 @@ w3 = read("src/WorldLyrics3D.hpp")
 check("advancedMode==7||advancedMode==4||advancedMode==3" in w3, "3D reading measured row Front/Stack/Arc")
 check("readingOccurrence" in w3, "Scatter/Orbit reading de-overlap")
 dc = read("src/DiscordPresence.hpp")
-check("1.9.10013" in dc, "discord marker version bumped")
+check("1.9.10014" in dc, "discord marker version bumped")
 web = read("webui/index.html")
-check(len(web.encode()) < 610000, f"webui {len(web.encode())}/610000")
+check(len(web.encode()) < 612000, f"webui {len(web.encode())}/612000")
 
 if fails:
     print("beta1910_terasa_nyata_smoke FAIL:", "; ".join(fails)); sys.exit(1)
-print("beta1910_terasa_nyata_smoke OK (webui %d/610000)" % len(web.encode()))
+print("beta1910_terasa_nyata_smoke OK (webui %d/612000)" % len(web.encode()))

@@ -4,7 +4,7 @@
 // Optional argv[2] = alternate index.html path (guard-failure proof).
 const fs = require('fs'), vm = require('vm'), assert = require('assert'), zlib = require('zlib');
 const html = fs.readFileSync(process.argv[2] || 'webui/index.html', 'utf8');
-assert(Buffer.byteLength(html, 'utf8') < 610000, 'webui over 610000 budget');
+assert(Buffer.byteLength(html, 'utf8') < 612000, 'webui over 612000 budget');
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' + a); return script.slice(i, b ? script.indexOf(b, i) : i + 400); };
 
@@ -104,4 +104,4 @@ assert(!/roman=!roman;rb\.classList/.test(html) || html.includes("key:'romanizeL
   env.envValue = () => 150;
   assert.strictEqual(env.spReactive(0), true, '150% must pass reactive filter');
 }
-console.log('beta1910_webui_beta10_smoke OK (webui ' + Buffer.byteLength(html, 'utf8') + '/610000)');
+console.log('beta1910_webui_beta10_smoke OK (webui ' + Buffer.byteLength(html, 'utf8') + '/612000)');

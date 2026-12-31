@@ -18,6 +18,13 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta14 "Bloom Tenang" (1.9.10014 Beta):** final polish
+  before Stable. The Music Player duration bar comet tail is
+  removed for a uniform glow bloom along the filled portion
+  (anti-clip, no capsule or ball), and snapshot handling is
+  hardened so a malformed poll can never blank the menu.
+  See docs/1.9.10-BETA14.md.
+
 - **Beta13 "Snapshot Pulih" (1.9.10013 Beta):** hotfix for a
   Beta12 malformed snapshot JSON (double closing brace after
   the cosmetics segment) that made the WebUI fail to parse

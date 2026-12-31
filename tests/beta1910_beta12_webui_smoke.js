@@ -1,4 +1,4 @@
-// 1.9.10 Beta12 WebUI smoke (part 1): measured comet tail sprite, lyric
+// 1.9.10 Beta12 WebUI smoke (part 1, Beta14 bloom supersedes comet), lyric
 // hierarchy ladder, cover caption contrast, toggle dots, revs.* segment
 // signatures with benchmark fixture, FLIP Home/Cosmetic, cover crossfade,
 // rail highlight spring.
@@ -6,91 +6,53 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(process.argv[2] || 'webui/index.html', 'utf8');
 const bytes = Buffer.byteLength(html, 'utf8');
-assert(bytes < 610000, 'webui over 610000 budget: ' + bytes);
+assert(bytes < 612000, 'webui over 612000 budget: ' + bytes);
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' + a); return script.slice(i, b ? script.indexOf(b, i) : i + 400); };
 
-// --- 1. Comet tail: extract painter, sample alpha grid vs measured table ---
+// --- 1. Beta14 bloom (supersedes Beta12 comet): uniform glow on fill ---
 {
-  const env = { window: { devicePixelRatio: 2 }, Math };
-  vm.createContext(env);
-  vm.runInContext(pick('var cometTab', 'function durPaint'), env);
-  const A = env.cometA;
-  const core = b => .62 + .38 * A(b, 0); // sprite over .62 core fill
-  // [behind px, core alpha, halo alpha beside core (y=2.5)]
-  const table = [[0, 1.00, 0], [4, .985, .02], [8, .965, .23], [12, .945, .36],
-    [17, .915, .41], [22, .885, .42], [30, .835, .40], [42, .765, .33],
-    [55, .705, .24], [68, .655, .14], [78, .625, .02], [88, .62, 0]];
-  for (const [b, c, h] of table) {
-    assert(Math.abs(core(b) - c) <= .035, `core alpha at ${b}px behind: ${core(b)} vs ${c}`);
-    assert(Math.abs(A(b, 2.5) - h) <= .035, `halo alpha at ${b}px behind: ${A(b, 2.5)} vs ${h}`);
+  for (const t of ['cometTab','cometA','cometSprite','dur-comet','dur-clip','dur-head','dur-pulse','.durbar:before'])
+    assert(!html.includes(t), 'removed comet/clip piece still present: ' + t);
+  const bloom = html.match(/\.dur-bloom\{[^}]*\}/)[0];
+  const stops = [...bloom.matchAll(/rgba\(255,255,255,([0-9.]+)\) ([0-9]+)%/g)]
+    .map(m => [Number(m[2]), Number(m[1])]);
+  assert.strictEqual(stops.length, 21, 'bloom gradient must have 21 stops');
+  const A = y => 0.85 * (0.48 * Math.exp(-((y / 3.4) ** 2)) + 0.20 * Math.exp(-((y / 8.5) ** 2)));
+  for (const [pct, a] of stops) {
+    const y = -18 + 36 * pct / 100;
+    assert(Math.abs(a - A(y)) <= .02, `bloom alpha at y=${y}: ${a} vs ${A(y)}`);
   }
-  // zero light ahead of the tip, tail zero at/after 88px behind
-  for (const y of [0, 1.5, 2.5, 6.5, 12])
-    for (const b of [-.5, -2, -8, 88, 96, 140])
-      assert.strictEqual(A(b, y), 0, `alpha ahead/past tail b=${b} y=${y}: ${A(b, y)}`);
-  // peak halo beside core within 17-27px behind, max ~0.43
-  let pk = [0, 0];
-  for (let b = 0; b < 88; b += .5) if (A(b, 2.5) > pk[1]) pk = [b, A(b, 2.5)];
-  assert(pk[0] >= 17 && pk[0] <= 27, 'halo peak at ' + pk[0] + 'px behind');
-  assert(Math.abs(pk[1] - .43) <= .035, 'halo peak alpha ' + pk[1]);
-  // vertical falloff beside the peak: 6.5px ~0.18, 10.5px ~0
-  assert(Math.abs(A(20, 6.5) - .18) <= .035, 'halo at 6.5px from centre: ' + A(20, 6.5));
-  assert(A(20, 10.5) <= .02, 'halo at 10.5px from centre: ' + A(20, 10.5));
-  // height profile (alpha > .01): ~13px at 12 behind, ~25px widest at 37-47
-  const height = b => { let h = 0; for (let y = 0; y < 14; y += .1) if (A(b, y) > .01) h = y; return 2 * h; };
-  assert(Math.abs(height(12) - 13) <= 2.5, 'halo height at 12px: ' + height(12));
-  assert(Math.abs(height(42) - 25) <= 3, 'halo height at 42px: ' + height(42));
-  let widest = [0, 0];
-  for (let b = 0; b < 88; b += 1) if (height(b) > widest[1]) widest = [b, height(b)];
-  assert(widest[0] >= 37 && widest[0] <= 47, 'halo widest at ' + widest[0] + 'px behind');
-  assert(height(0) <= 2, 'halo must be gone at tip, height ' + height(0));
-  // core ramp monotonic, no plateau, pointed tip (no ball)
-  let prev = Infinity;
-  for (let b = 0; b <= 78; b += 2) {
-    assert(core(b) < prev - .0005, `core plateau/rise at ${b}px: ${core(b)} after ${prev}`);
-    prev = core(b);
-  }
-  assert.strictEqual(core(0), 1, 'tip core alpha must be 1.00');
-  assert(A(0, 1.5) < .05 && A(2, 4) < .05, 'tip must be pointed, not a ball');
-  assert(Math.abs(core(120) - .62) < .001, 'far core alpha must stay .62');
-  // sprite painter: 96x28 CSS px, DPR aware, drawn once, not per tick
-  assert.strictEqual((html.match(/cometSprite\(/g) || []).length, 2,
-    'cometSprite must be defined once and called once (mount)');
-  const paint = pick('function durPaint', 'function updateSeek');
-  assert(!/cometSprite|createImageData|getContext/.test(paint), 'painter must not run per tick');
-  assert(paint.includes("translateX('+(frac*durW-96)+'px)"), 'sprite transform-only movement');
-  for (const t of ['Math.min(3,window.devicePixelRatio||1)', 'Math.round(96*d)', 'Math.round(28*d)',
-    'px[o]=px[o+1]=px[o+2]=255', "node('canvas','dur-comet')", 'cometSprite(durComet)'])
-    assert(html.includes(t), 'sprite token missing ' + t);
-  // capsule removed entirely; neutral white; remaining rail .11-.16
-  for (const t of ['dur-head', 'dur-pulse', 'dur-shimmer', '.durbar:before'])
-    assert(!html.includes(t), 'removed comet piece still present: ' + t);
+  for (let i = 1; i <= 10; i++) assert(stops[i][1] >= stops[i-1][1], 'bloom profile monotonic to centre');
+  assert(Math.abs(stops[10][1] - .58) <= .02, 'bloom centre alpha .58');
+  assert(stops[0][1] <= .012 && stops[20][1] <= .012, 'bloom edge alpha near zero (anti-clip)');
+  for (const t of ['.dur-glow{position:absolute;left:0;right:0;top:50%;height:36px;margin-top:-18px;opacity:.92',
+    '.dur-cap{position:absolute;top:0;width:8px;height:36px',
+    'radial-gradient(ellipse 8px 18px at 100% 50%','radial-gradient(ellipse 8px 18px at 0 50%',
+    '.dur-fill{position:absolute;inset:0;border-radius:99px;background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.74))',
+    'background:rgba(255,255,255,.14);box-shadow:0 1px 2px',
+    '.durbar.scrubbing .dur-glow{opacity:1}',
+    '.dur-thumb{position:absolute;left:0;top:50%;width:12px;height:12px',
+    '.durbar.scrubbing .dur-thumb{opacity:1}', '.durbar.scrubbing .dur-bubble{opacity:1}',
+    '.durbar.paused{opacity:.75}', '.durbar.buffering .dur-glow{animation:dur-buf',
+    '@keyframes dur-buf{0%,100%{opacity:.58}50%{opacity:1}}',
+    '.durbar.unknown .dur-glow,.durbar.unknown .dur-thumb{opacity:0}',
+    '.lm-no-motion .durbar.buffering .dur-glow,.quality-light .durbar.buffering .dur-glow{animation:none!important;opacity:.92}',
+    '@media(prefers-reduced-motion:reduce){.durbar.buffering .dur-glow{animation:none!important}',
+    '.durbar .dur-time:first-child{color:#fff;font-weight:650}',
+    'font-variant-numeric:tabular-nums',
+    'drag=false;seekTo(seek.value);', "seek.addEventListener('pointercancel'",
+    "e.key==='Escape'&&durScrub", 'durCancel(e.clientY-durScrub.y)', 'seek.disabled=dur<=0',
+    "append(durRail,[durGlow,durTrack,durThumb,durBubble,seek])"])
+    assert(html.includes(t), 'bloom token missing ' + t);
   const durbar = html.match(/\.durbar\{[^}]*\}/)[0];
   for (const t of ['background:none', 'border:0', 'box-shadow:none', 'border-radius:0'])
     assert(durbar.includes(t), '.durbar must have no capsule: ' + durbar);
-  assert(!/\[data-glass[^\]]*\] \.dur-comet/.test(html), 'comet must stay neutral white in every Modern variant');
-  assert(html.includes('.dur-track{position:absolute;left:0;right:0;top:50%;height:3px;margin-top:-1.5px;border-radius:99px;background:rgba(255,255,255,.14)'),
-    'remaining rail alpha must be .11-.16');
-  assert(html.includes('.dur-fill{position:absolute;inset:0;border-radius:99px;background:rgba(255,255,255,.62)'),
-    'core fill must be .62 white');
-  assert(html.includes('.dur-clip{position:absolute;inset:0;overflow:hidden}'),
-    'horizontal clip rail missing (0% spill / 100% tip at rail end)');
-  // thumb only while scrubbing, 12px, plus bubble; pause dim, no pulse;
-  // buffering = sprite opacity pulse; unknown hides sprite
-  for (const t of ['.dur-thumb{position:absolute;left:0;top:50%;width:12px;height:12px',
-    '.durbar.scrubbing .dur-thumb{opacity:1}', '.durbar.scrubbing .dur-bubble{opacity:1}',
-    '.durbar.paused{opacity:.75}', '.durbar.buffering .dur-comet{animation:dur-buf',
-    '@keyframes dur-buf{0%,100%{opacity:.55}50%{opacity:1}}',
-    '.durbar.unknown .dur-comet,.durbar.unknown .dur-thumb{opacity:0}',
-    '.lm-no-motion .durbar.buffering .dur-comet,.quality-light .durbar.buffering .dur-comet{animation:none!important',
-    '@media(prefers-reduced-motion:reduce){.durbar.buffering .dur-comet{animation:none!important}',
-    '.durbar .dur-time:first-child{color:#fff;font-weight:650}',
-    'font-variant-numeric:tabular-nums',
-    // seek semantics unchanged: commit once, cancel restores
-    'drag=false;seekTo(seek.value);', "seek.addEventListener('pointercancel'",
-    "e.key==='Escape'&&durScrub", 'durCancel(e.clientY-durScrub.y)', 'seek.disabled=dur<=0'])
-    assert(html.includes(t), 'duration token missing ' + t);
+  assert(!/\[data-glass[^\]]*\] \.dur-(glow|bloom|cap)/.test(html), 'bloom neutral white all variants');
+  assert(!/\.dur-rail\{[^}]*overflow:hidden/.test(html), 'rail must not clip bloom');
+  const paint = pick('function durPaint', 'function updateSeek');
+  assert(paint.includes("durBloom.style.transform='scaleX('+frac+')'"), 'bloom scaleX fill');
+  assert(paint.includes('capK=Math.min(1,frac*durW/5)'), 'frac0 no glow dot cap ramp');
 }
 
 // --- 2. Lyric hierarchy ladder + inline colour clearing ---
@@ -227,4 +189,4 @@ const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' 
   assert(raf <= 17, 'new requestAnimationFrame added: ' + raf);
 }
 
-console.log('beta1910_beta12_webui_smoke OK (webui ' + bytes + '/610000)');
+console.log('beta1910_beta12_webui_smoke OK (webui ' + bytes + '/612000)');

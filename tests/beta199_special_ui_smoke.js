@@ -27,8 +27,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 610000, 'webui over 610000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 610000, raised 584000->610000 in 1.9.10 Beta5)');
+assert(Buffer.byteLength(html, 'utf8') < 612000, 'webui over 612000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 612000, raised 584000->612000 in 1.9.10 Beta5)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {

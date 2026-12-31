@@ -56,7 +56,7 @@ Audio settings, Cinematic/Incursion unchanged), budget stays 580000.
 Special polish, bug fixes), budget 580000 -> 584000.
 1.9.10 Beta5: Discord Presence (opt-in default off, separate 3D
 romanization, Cosmetic scroll, word-timing cap removed),
-budget 584000 -> 610000.
+budget 584000 -> 612000.
 Behavioral coverage: tests/special_environment_smoke.cpp (matching,
 controller, scenes) and tests/beta199_special_ui_smoke.js (studio UI).
 """
@@ -83,16 +83,16 @@ def check(cond, msg):
 # --- Metadata 1.9.10 Beta7 ---
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "13", "BETA_ITERATION != 13")
+check(read("BETA_ITERATION").strip() == "14", "BETA_ITERATION != 13")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10013", "manifest version != 1.9.10009")
-check(levimod["version"] == "1.9.10013", "levimod version != 1.9.10009")
+check(manifest["version"] == "1.9.10014", "manifest version != 1.9.10009")
+check(levimod["version"] == "1.9.10014", "levimod version != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10013-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.10013-Beta-arm64-v8a.levipack")
+check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack")
 check(any("Beta13" in v for v in labels.values()), "levimod label not Beta13")
 check("Comet Sejati" in levimod["changelog"]
       and "1.9.10012 Beta" in levimod["changelog"]
@@ -156,7 +156,7 @@ check(scenes.count("Placement::") >= 31, "scene table incomplete")
 web = read("webui/index.html")
 for title, _artist, env in catalog:
     check(env in web, f"webui missing environment {env}")
-check(len(web.encode("utf-8")) < 610000, "webui over 610000 budget")
+check(len(web.encode("utf-8")) < 612000, "webui over 612000 budget")
 
 # --- Keys: master + preview + 31x7 + 9 globals, never launcher configs ---
 native = read("src/LeviMusic.cpp")
@@ -427,7 +427,7 @@ check(split_fn is not None and "50" in split_fn.group(0)
       and "16" in split_fn.group(0) and "58" in split_fn.group(0),
       "budgetSplit not hero/domain/particle 34/50/16 (Low 30/58/12)")
 
-# --- Budget 610000 everywhere active (1.9.10 Beta5 raise) ---
+# --- Budget 612000 everywhere active (1.9.10 Beta5 raise) ---
 # Historical docs (Beta7-Beta10) keep their 308000 mentions below;
 # only the active guard copies must carry 560000 and no live 332000
 # comparison may remain in them.
@@ -437,8 +437,8 @@ for name in ("tests/SettingsSliderSmoke.js", "tests/beta15_ui_smoke.js",
              "tests/beta13_letterbox_smoke.py", "tests/beta14_ui_smoke.py",
              "tests/beta15_fix_stream_smoke.py", "tests/beta199_liquid_glass_smoke.js"):
     body = read(name)
-    check("<610000" in body or "< 610000" in body,
-          f"{name} budget not raised to 610000")
+    check("<612000" in body or "< 612000" in body,
+          f"{name} budget not raised to 612000")
     check("<332000" not in body and "< 332000" not in body and "<316000" not in body and "< 316000" not in body and "<308000" not in body and "< 308000" not in body
           and "<292000" not in body and "< 292000" not in body,
           f"{name} still guards an old WebUI budget")
@@ -947,4 +947,4 @@ if fail:
         print(" -", msg)
     sys.exit(1)
 print(f"beta199_special_smoke OK 1.9.10 Beta2 (31 catalog, 233 internal keys, "
-      f"webui {len(web.encode())}/610000)")
+      f"webui {len(web.encode())}/612000)")

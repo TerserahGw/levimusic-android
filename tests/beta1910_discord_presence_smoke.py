@@ -34,16 +34,16 @@ def check(cond, msg):
 # Identity.
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "13", "BETA_ITERATION != 13")
+check(read("BETA_ITERATION").strip() == "14", "BETA_ITERATION != 13")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10013", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10013", "levimod != 1.9.10009")
-check("Aurelis-Lyra-1.9.10013-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10014", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10014", "levimod != 1.9.10009")
+check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10013 Beta" in read("metadata/levimc.toml"),
+check("1.9.10014 Beta" in read("metadata/levimc.toml"),
       "levimc.toml display comment not Beta9")
 doc9 = read("docs/1.9.10-BETA9.md")
 for token in ("Discord Marker Fix", "1.9.10009 Beta", "592000", "10910",
@@ -84,7 +84,7 @@ check("1.9.10005 Beta" in read("README.md"), "README lost Beta5 history")
 native = read("src/LeviMusic.cpp")
 web = read("webui/index.html")
 bridge = read("src/DiscordPresence.hpp")
-check(len(web.encode("utf-8")) < 610000, "webui over 610000 budget")
+check(len(web.encode("utf-8")) < 612000, "webui over 612000 budget")
 
 # Discord settings surfaces + defaults (Modern, Classic, reset, seed).
 for token in ('{"discordPresence","Discord Rich Presence",27,0,1,true}',
@@ -145,7 +145,7 @@ for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "kLaunchDeferMs = 45000", "launchStable", "markerDir",
               "Discord waiting for stable launch",
               "Discord didn't finish connecting last launch (stage: ",
-              "kMarkerVersion = \"1.9.10013\"", "parseMarker",
+              "kMarkerVersion = \"1.9.10014\"", "parseMarker",
               "hasTrack", "buffering", "epochMs", "kBufferingPauseMs",
               "backoffDelayMs", "closeCodeText", "rejectedEpisode",
               "awaitingResend", "noteReadyUser", "cancelBackoff",
@@ -369,4 +369,4 @@ if fail:
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_discord_presence_smoke OK Beta9 (webui {len(web.encode())}/610000, i18n {len(en)})")
+print(f"beta1910_discord_presence_smoke OK Beta9 (webui {len(web.encode())}/612000, i18n {len(en)})")

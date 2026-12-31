@@ -59,16 +59,16 @@ if m:
               "cosmetics lost")
 
 # Metadata Beta13.
-check((ROOT / "BETA_ITERATION").read_text().strip() == "13",
-      "BETA_ITERATION != 13")
+check((ROOT / "BETA_ITERATION").read_text().strip() == "14",
+      "BETA_ITERATION != 14")
 manifest = json.loads((ROOT / "manifest.json").read_text())
 levimod = json.loads((ROOT / "levimod.json").read_text())
-check(manifest["version"] == "1.9.10013", "manifest != 1.9.10013")
-check(levimod["version"] == "1.9.10013", "levimod != 1.9.10013")
+check(manifest["version"] == "1.9.10014", "manifest != 1.9.10014")
+check(levimod["version"] == "1.9.10014", "levimod != 1.9.10014")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10013-Beta-arm64-v8a.levipack" in labels,
-      "levipack filename != Beta13")
-check(any("Beta13" in v for v in labels.values()), "label not Beta13")
+check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack" in labels,
+      "levipack filename != Beta14")
+check(any("Beta14" in v for v in labels.values()), "label not Beta14")
 check("Snapshot Pulih" in levimod["changelog"]
       and "docs/1.9.10-BETA13.md" in levimod["changelog"],
       "changelog missing Beta13")

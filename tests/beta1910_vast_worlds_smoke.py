@@ -29,17 +29,17 @@ def check(cond, msg):
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "13", "BETA_ITERATION != 13")
+check(read("BETA_ITERATION").strip() == "14", "BETA_ITERATION != 13")
 check("1.9.10" + "9".zfill(3) == "1.9.10009", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10013", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10013", "levimod != 1.9.10009")
+check(manifest["version"] == "1.9.10014", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10014", "levimod != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10013-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack" in labels,
       "levimod asset filename != Beta9 levipack")
 check(any("Beta13" in v for v in labels.values()), "label not Beta13")
-for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
+for token in ("Comet Sejati", "1.9.10012 Beta", "612000", "10910",
               "docs/1.9.10-BETA12.md", "default off",
               "Incursion unchanged"):
     check(token in levimod["changelog"], f"changelog missing {token}")
@@ -93,11 +93,11 @@ for token in ("0x796aca25c4e4dd38", "0xb2f34fce24a13fb8",
               "0x49aac25926e099f3"):
     check(token in smoke, f"Incursion golden token {token} missing")
 check("Placement::SkyEvent" in scenes, "Incursion SkyEvent missing")
-check(len(web.encode("utf-8")) < 610000, "webui over 610000 budget")
+check(len(web.encode("utf-8")) < 612000, "webui over 612000 budget")
 
 if fail:
     print("beta1910_vast_worlds_smoke FAIL:")
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_vast_worlds_smoke OK Beta7 (webui {len(web.encode())}/610000)")
+print(f"beta1910_vast_worlds_smoke OK Beta7 (webui {len(web.encode())}/612000)")

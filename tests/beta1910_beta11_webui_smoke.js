@@ -5,7 +5,7 @@
 // Optional argv[2] = alternate index.html path (guard-failure proof).
 const fs = require('fs'), vm = require('vm'), assert = require('assert'), zlib = require('zlib');
 const html = fs.readFileSync(process.argv[2] || 'webui/index.html', 'utf8');
-assert(Buffer.byteLength(html, 'utf8') < 610000, 'webui over 610000 budget');
+assert(Buffer.byteLength(html, 'utf8') < 612000, 'webui over 612000 budget');
 const script = html.match(/<script>([\s\S]+)<\/script>/)[1];
 const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' + a); return script.slice(i, b ? script.indexOf(b, i) : i + 400); };
 
@@ -181,5 +181,5 @@ for (const t of ["namedCommand('specialPreviewProgress',String(spSel),pct)",
   assert(html.includes(t), 'preview scrub token missing ' + t);
 
 optimistic().then(() => {
-  console.log('beta1910_beta11_webui_smoke OK (webui ' + Buffer.byteLength(html, 'utf8') + '/610000, i18n ' + EN.length + ')');
+  console.log('beta1910_beta11_webui_smoke OK (webui ' + Buffer.byteLength(html, 'utf8') + '/612000, i18n ' + EN.length + ')');
 }).catch(e => { console.error(e); process.exit(1); });

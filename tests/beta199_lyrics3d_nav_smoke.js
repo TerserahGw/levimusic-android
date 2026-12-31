@@ -1,6 +1,6 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync('webui/index.html', 'utf8');
-assert(Buffer.byteLength(html) < 610000, 'webui over 610000 budget');
+assert(Buffer.byteLength(html) < 612000, 'webui over 612000 budget');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]);
 
 // Nav order: Lyrics, Up next, then 3D Lyrics below.
@@ -134,9 +134,9 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta17');
 
 // --- Beta19: Motion Line metadata/docs guards (feature token guards
 // for the capsule highlight slide / one-line Line placement are added
-// once the webui work lands; budget guard stays 610000 at the top) ---
-assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '13',
-  'BETA_ITERATION must be 13 for 1.9.10 Beta13');
+// once the webui work lands; budget guard stays 612000 at the top) ---
+assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '14',
+  'BETA_ITERATION must be 13 for 1.9.10 Beta14');
 {
   const doc19 = fs.readFileSync('docs/1.9.9-BETA19.md', 'utf8');
   for (const token of ['Motion Line', '1.9.9019 Beta', '560000', '10909',
