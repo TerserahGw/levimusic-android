@@ -29,19 +29,19 @@ def check(cond, msg):
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "9", "BETA_ITERATION != 9")
+check(read("BETA_ITERATION").strip() == "10", "BETA_ITERATION != 10")
 check("1.9.10" + "9".zfill(3) == "1.9.10009", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10009", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10009", "levimod != 1.9.10009")
+check(manifest["version"] == "1.9.10010", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10010", "levimod != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack" in labels,
       "levimod asset filename != Beta9 levipack")
-check(any("Beta9" in v for v in labels.values()), "label not Beta9")
-for token in ("Discord Marker Fix", "1.9.10009 Beta", "592000", "10910",
-              "docs/1.9.10-BETA9.md", "default off",
-              "Incursion and Cinematic unchanged"):
+check(any("Beta10" in v for v in labels.values()), "label not Beta10")
+for token in ("Terasa Nyata", "1.9.10010 Beta", "592000", "10910",
+              "docs/1.9.10-BETA10.md", "default off",
+              "Incursion unchanged"):
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml != target stable 1.9.10")

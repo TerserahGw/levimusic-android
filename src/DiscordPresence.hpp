@@ -1,7 +1,7 @@
 #pragma once
 
-// Discord Rich Presence (1.9.10 Beta9 "Discord Marker Fix"; bridge
-// introduced in Beta8 "Discord RPC Bridge").
+// Discord Rich Presence (1.9.10 Beta10; bridge introduced in Beta8
+// "Discord RPC Bridge", marker fix in Beta9).
 //
 // Beta5-Beta7 carried the proprietary Discord Social SDK native library
 // inside the mod and loaded it after the toggle was turned on.  That
@@ -12,7 +12,7 @@
 // shared storage).  No proprietary SDK, payload, extracted .so,
 // native Discord library loading, or com.discord.* shim remains.
 //
-// Beta8 transport is an Aurelis-written Java bridge
+// The transport is an Aurelis-written Java bridge
 // (standalone_browser/.../discord/DiscordBridge.java, compiled into the
 // same embedded dex as the Modern UI and loaded from memory with
 // InMemoryDexClassLoader, the proven pattern).  It binds the Discord
@@ -31,21 +31,29 @@
 // (bind/connect/frame/close).  Nothing in this path can abort the
 // process the way JNI_OnLoad of a second SDK copy did.
 //
-// Safety kept from Beta7: a carried-over ON never binds during launch
-// (stable-launch signal plus kLaunchDeferMs; an explicit in-session
-// toggle may start sooner), all work runs on a dedicated Discord
-// thread fed by a mailbox (tick() never blocks), and a persistent
-// marker records the stage before bind so a process death there
-// disables Discord on the next launch until toggled off/on.  The
-// marker is a plain file in the mod config directory; no code is
-// loaded from there.  Beta9: the marker is honoured ONLY when it was
-// written by this exact version at a current stage (bind /
-// bridge-load).  Beta8 ignored the version field, so Beta7's leftover
-// native-stage marker kept Discord disabled in Beta8 with the same
-// status text even though the SDK was gone.  A marker from any other
-// version, or with a legacy SDK-era stage, is stale: it is deleted
-// and Discord proceeds normally, so an update that fixes a crash can
-// never be blocked by the previous version's marker.
+// Safety: a carried-over ON never binds during launch (stable-launch
+// signal plus kLaunchDeferMs; an explicit in-session toggle may start
+// sooner), all work runs on a dedicated Discord thread fed by a mailbox
+// (tick() never blocks), and a persistent marker records the stage
+// before bind so a process death there disables Discord on the next
+// launch until toggled off/on.  The marker is a plain file in the mod
+// config directory; no code is loaded from there.  The marker is
+// honoured ONLY when it was written by this exact version at a current
+// stage (bind / bridge-load); anything else is stale and cleared, so
+// an update that fixes a crash is never blocked by an older marker.
+//
+// Beta10 hardening: no placeholder presence before a real track is
+// chosen this session (Input::hasTrack), a four-step rejection
+// fallback chain (chosen+cover -> chosen, no cover -> chosen, no cover
+// or timestamps -> other type, no cover or timestamps -> tiered
+// backoff, at most four sends per rejection episode), learned
+// fallbacks reset on any Discord setting change / a different READY
+// account / after ten minutes, setting changes cancel backoff (the
+// 1.5 s send rate limit always stays), tiered backoff with jitter,
+// binder liveness checks, a Java frame ring queue drained fully each
+// poll, explicit rejected-presence status, stage-preserving
+// close-code text, echo cleared on every new send, and a structured
+// status snapshot beside the legacy detail string.
 //
 // Privacy contract: only song title, artist, optional cover URL and
 // optional start/end timestamps are sent.  Profile name, private
@@ -55,6 +63,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
@@ -62,6 +71,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <utility>
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -79,23 +90,76 @@ namespace lm_discord {
 inline constexpr uint64_t kApplicationId = 1587795284900188325ULL;
 inline constexpr int64_t kPauseClearMs = 60000;
 inline constexpr int64_t kMinUpdateMs = 1500;
-inline constexpr int64_t kRetryMs = 30000;
 // Carried-over ON must not bind Discord during Minecraft launch.
 inline constexpr int64_t kLaunchDeferMs = 45000;
 // If no READY frame arrives this long after the handshake, send anyway
 // (labelled sent-unconfirmed until a reply lands) instead of waiting
 // forever on a protocol variant.
 inline constexpr int64_t kReadyWaitMs = 8000;
-// A SET_ACTIVITY with no reply after this long is reported as
-// "Active (sent, unconfirmed)" while the connection stays up.
+// A SET_ACTIVITY with no reply after this long is reported as sent,
+// unconfirmed (never Active) while the connection stays up.
 inline constexpr int64_t kReplyWaitMs = 5000;
 // Binding that never completes is abandoned and retried with backoff.
 inline constexpr int64_t kBindTimeoutMs = 15000;
+// Buffering longer than this is shown as Paused (short stalls do not
+// flicker the presence).
+inline constexpr int64_t kBufferingPauseMs = 3000;
+// A learned rejection fallback is forgotten after this long.
+inline constexpr int64_t kLearnedFallbackTtlMs = 600000;
+// Binder liveness is checked this often while connected.  This is a
+// local isBinderAlive() probe only; the activity is never resent as
+// a keepalive.
+inline constexpr int64_t kBinderAliveCheckMs = 5000;
 // Version stamped into crash markers.  Only a marker carrying THIS
 // exact version at a current stage disables Discord; anything else
 // (older/newer version, missing version, legacy SDK-era stage) is
 // stale and cleared.  Bump together with BETA_ITERATION/manifest.
-inline constexpr const char* kMarkerVersion = "1.9.10009";
+inline constexpr const char* kMarkerVersion = "1.9.10010";
+
+inline int64_t monotonicMs() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(
+               steady_clock::now().time_since_epoch()).count();
+}
+
+// Tiered retry backoff: 5/15/30/60/120 s cap, jitter +-20% driven by
+// jitter01 in [0,1] (0.5 = exact tier).  Discord app not installed
+// (close 4000 from the bridge) retries only every 300 s.
+inline int64_t backoffDelayMs(int attempt, double jitter01,
+                              bool notInstalled = false) {
+    if (notInstalled) return 300000;
+    static constexpr int64_t kBaseMs[] = {5000, 15000, 30000, 60000,
+                                          120000};
+    const int index = std::clamp(attempt, 0, 4);
+    const double jitter = std::clamp(jitter01, 0.0, 1.0);
+    return static_cast<int64_t>(
+        std::llround(kBaseMs[index] * (0.8 + 0.4 * jitter)));
+}
+
+// Whole seconds until a retry deadline, rounded up, never negative.
+inline int64_t retryInSec(int64_t deadlineMs, int64_t nowMs) {
+    if (deadlineMs <= nowMs) return 0;
+    return (deadlineMs - nowMs + 999) / 1000;
+}
+
+// Specific user-facing text per close code.  4000 is the bridge's own
+// "service cannot be resolved" code (Discord app missing); 1006 is the
+// bridge's abnormal-close code; the rest are Discord gateway/RPC
+// close codes worth naming instead of one generic sentence.
+inline const char* closeCodeText(int code) {
+    switch (code) {
+        case 1000: return "Discord closed the connection";
+        case 1006: return "connection to Discord was lost";
+        case 4000: return "Discord app not installed";
+        case 4003:
+        case 4004: return "not logged in to Discord";
+        case 4007: return "Discord rate limited the connection";
+        case 4008:
+        case 4009: return "Discord session expired";
+        default: return "Discord unavailable, not logged in, or "
+                        "activity sharing off";
+    }
+}
 
 struct Marker {
     std::string stage;
@@ -141,10 +205,10 @@ inline MarkerDecision markerDecision(const Marker& crashed,
     return MarkerDecision::Stale;
 }
 
-// Status shown while a same-version marker disables Discord.  It
-// only ever describes a crash in this version, never a legacy one.
+// Status shown while a same-version marker disables Discord: the
+// previous launch of this version did not finish connecting.
 inline std::string disabledDetail(const std::string& stage) {
-    return "Discord disabled after a crash in this version (stage: " +
+    return "Discord didn't finish connecting last launch (stage: " +
            stage + ") - toggle off/on to retry";
 }
 
@@ -170,10 +234,8 @@ struct Input {
     bool enabled = false;
     bool showCover = true;
     bool showProgress = true;
-    // Chosen activity type: 0 Playing (default; Discord renders it
-    // for every application) or 2 Listening (optional; Beta8 device
-    // test reached Active (Listening) with no profile card at all,
-    // and the SDK header itself calls only Playing really relevant).
+    // Chosen activity type: 0 Playing or 2 Listening (Listening is
+    // the caller-side default, device-proven visible; see caller).
     int activityType = 0;
     bool playing = false;
     std::string title;
@@ -182,12 +244,26 @@ struct Input {
     int64_t elapsedMs = 0;
     int64_t durationMs = 0;
     int64_t nowMs = 0;      // monotonic, for rate-limit/pause timing
-    int64_t epochSec = 0;   // wall clock, for Discord timestamps
+    int64_t epochSec = 0;   // wall clock seconds (legacy; see epochMs)
     // True once the launch is demonstrably stable (world entered or
     // mod menu opened).  Auto-bind waits for this plus kLaunchDeferMs.
     bool launchStable = false;
     // Mod config directory, used ONLY for the plain-text marker files.
     std::string markerDir;
+    // Beta10 fields are appended so existing aggregate/default
+    // initialisation keeps compiling unchanged.
+    // 1 = a real track was chosen this session, 0 = none yet (the
+    // placeholder title/artist must never be sent as Paused),
+    // -1 = legacy caller that does not report it: the planner then
+    // suppresses only the known placeholder while not playing, so
+    // an unwired caller is both safe and back-compatible.
+    int hasTrack = -1;
+    // Playback is buffering/loading; over kBufferingPauseMs the
+    // presence is shown Paused without timestamps.
+    bool buffering = false;
+    // Wall clock milliseconds for Discord timestamps at full
+    // precision; when 0 the planner falls back to epochSec * 1000.
+    int64_t epochMs = 0;
 };
 
 struct Activity {
@@ -201,7 +277,6 @@ struct Activity {
     // ActivityTimestamps are milliseconds (the SDK converts small
     // seconds values for its own callers, but this raw RPC frame
     // bypasses that conversion, and gateway activities are ms).
-    // Beta8 sent seconds, which read as a 1970 activity.
     uint64_t startMs = 0;
     uint64_t endMs = 0;
 };
@@ -228,44 +303,80 @@ inline bool validCoverUrl(const std::string& url) {
 }
 
 // Pure policy: dedupe, rate-limit, seek detection, pause-long clear,
-// Listening -> Playing fallback, then cover-drop fallback.  The raw
-// HTTPS cover URL goes in large_image first (the Social SDK documents
-// external image URLs there); if Discord rejects the frame, the retry
-// drops the cover instead of losing presence.  Host-testable.
+// placeholder suppression, buffering-as-paused, and the rejection
+// fallback chain.  Host-testable.
+//
+// Fallback chain per rejection episode (at most four sends):
+//   step 0: chosen type + cover + timestamps (as settings allow)
+//   step 1: chosen type, no cover
+//   step 2: chosen type, no cover, no timestamps
+//   step 3: other type, no cover, no timestamps
+//   then tiered backoff.  Steps that would resend an identical
+// variant (cover/timestamps already absent) are skipped.  The
+// learned step survives reconnects and is reset by any Discord
+// setting change, a different READY account, or after ten minutes.
 class Planner {
 public:
     std::optional<Command> update(const Input& in) {
-        if (!in.enabled || in.title.empty()) {
+        const int chosen = in.activityType == 2 ? 2 : 0;
+        // Any Discord setting change resets the learned fallback and
+        // cancels backoff.  The 1.5 s rate limit (lastSentMs_) is
+        // deliberately kept.
+        if (seenSettings_ &&
+            (in.enabled != seenEnabled_ || in.showCover != seenCover_ ||
+             in.showProgress != seenProgress_ || chosen != chosenType_)) {
+            resetLearned();
+            cancelBackoff();
+            last_.reset();
+        }
+        seenSettings_ = true;
+        seenEnabled_ = in.enabled;
+        seenCover_ = in.showCover;
+        seenProgress_ = in.showProgress;
+        chosenType_ = chosen;
+
+        if (!in.enabled || !effectiveHasTrack(in) || in.title.empty()) {
             pausedSinceMs_ = 0;
+            bufferingSinceMs_ = 0;
             if (active_) {
                 active_ = false;
+                awaitingResend_ = false;
                 last_.reset();
                 Command c; c.clear = true; return c;
             }
             return std::nullopt;
         }
+        if (step_ > 0 && learnedAtMs_ != 0 &&
+            in.nowMs - learnedAtMs_ >= kLearnedFallbackTtlMs) {
+            resetLearned();
+            last_.reset();
+        }
         if (in.nowMs < retryAfterMs_) return std::nullopt;
 
-        const int chosen = in.activityType == 2 ? 2 : 0;
-        if (chosen != chosenType_) {
-            // User changed the choice: fresh fallback chain.
-            chosenType_ = chosen;
-            typeFallback_ = false;
-            coverRejected_ = false;
-            last_.reset();
-            lastSentMs_ = 0;
+        bool playing = in.playing;
+        if (playing && in.buffering) {
+            if (bufferingSinceMs_ == 0) bufferingSinceMs_ = in.nowMs;
+            if (in.nowMs - bufferingSinceMs_ > kBufferingPauseMs) {
+                playing = false;
+                if (pausedSinceMs_ == 0)
+                    pausedSinceMs_ = bufferingSinceMs_;
+            }
+        } else {
+            bufferingSinceMs_ = 0;
         }
+
         Activity want;
         want.type = type();
         want.details = truncateUtf8(in.title, 128);
         // Discord requires 2-128 characters for details/state.
         if (want.details.size() < 2) want.details += ' ';
         std::string state = in.artist.empty() ? "Aurelis Lyra" : in.artist;
-        if (!in.playing) {
+        if (!playing) {
             if (pausedSinceMs_ == 0) pausedSinceMs_ = in.nowMs;
             if (in.nowMs - pausedSinceMs_ >= kPauseClearMs) {
                 if (active_) {
                     active_ = false;
+                    awaitingResend_ = false;
                     last_.reset();
                     Command c; c.clear = true; return c;
                 }
@@ -277,20 +388,22 @@ public:
         }
         want.state = truncateUtf8(state, 128);
         if (want.state.size() < 2) want.state += ' ';
-        if (in.showCover && !coverRejected_ && validCoverUrl(in.coverUrl)) {
+        if (step_ == 0 && in.showCover && validCoverUrl(in.coverUrl)) {
             want.largeImage = in.coverUrl;
             // Ana's device screenshot: large_text renders as the
             // card's third line, duplicating the title.  Show the
             // app name there instead.
             want.largeText = "Aurelis Lyra";
         }
-        if (in.playing && in.showProgress && in.epochSec > 0) {
+        const int64_t epochMs =
+            in.epochMs > 0 ? in.epochMs : in.epochSec * 1000;
+        if (playing && in.showProgress && step_ < 2 && epochMs > 0) {
             const int64_t elapsed = std::max<int64_t>(0, in.elapsedMs);
             want.startMs = static_cast<uint64_t>(
-                std::max<int64_t>(0, in.epochSec * 1000 - elapsed));
+                std::max<int64_t>(0, epochMs - elapsed));
             if (in.durationMs > elapsed) {
                 want.endMs = static_cast<uint64_t>(
-                    in.epochSec * 1000 + (in.durationMs - elapsed));
+                    epochMs + (in.durationMs - elapsed));
             }
         }
 
@@ -300,50 +413,109 @@ public:
         last_ = want;
         lastSentMs_ = in.nowMs;
         active_ = true;
+        awaitingResend_ = false;
+        rejected_ = false;
         Command c; c.activity = want; return c;
     }
 
-    // Discord answered the SET_ACTIVITY with an ERROR frame.  Fall
-    // back to the other activity type once and resend; next drop the
-    // cover and resend; only then back off instead of spamming RPC.
-    void rejected(int64_t nowMs, bool coverWasSent) {
-        if (!typeFallback_) {
-            typeFallback_ = true;
-            last_.reset();
-            lastSentMs_ = 0;
-            return;
-        }
-        if (coverWasSent && !coverRejected_) {
-            coverRejected_ = true;
-            last_.reset();
-            lastSentMs_ = 0;
-            return;
-        }
+    // Discord answered the SET_ACTIVITY with an ERROR frame.  Advance
+    // the fallback chain, skipping variants identical to the rejected
+    // send; after the last distinct variant, tiered backoff instead
+    // of spamming RPC.  Returns true when a fallback resend is due
+    // (still subject to the 1.5 s rate limit in update()).
+    bool rejected(int64_t nowMs, bool coverWasSent,
+                  bool timestampsWereSent = true, double jitter01 = 0.5) {
         active_ = false;
         last_.reset();
-        retryAfterMs_ = nowMs + kRetryMs;
+        int next = step_ + 1;
+        while (next <= 3 && ((next == 1 && !coverWasSent) ||
+                             (next == 2 && !timestampsWereSent)))
+            ++next;
+        if (step_ == 0) learnedAtMs_ = nowMs;
+        if (next <= 3) {
+            step_ = next;
+            awaitingResend_ = true;
+            rejected_ = false;
+            return true;
+        }
+        step_ = 3;
+        awaitingResend_ = false;
+        rejected_ = true;
+        retryAfterMs_ = nowMs + backoffDelayMs(attempt_++, jitter01);
+        return false;
     }
 
-    void accepted() { retryAfterMs_ = 0; }
+    void accepted() {
+        retryAfterMs_ = 0;
+        awaitingResend_ = false;
+    }
+    // READY seen and a SET_ACTIVITY echo confirmed: the connection
+    // and presence are proven, so the backoff tier resets.
+    void confirmed() {
+        accepted();
+        rejected_ = false;
+        attempt_ = 0;
+    }
+    // Setting change: retry now (rate limit still applies in
+    // update()) and restart the backoff tier.
+    void cancelBackoff() {
+        retryAfterMs_ = 0;
+        rejected_ = false;
+        attempt_ = 0;
+    }
+    void resetLearned() {
+        step_ = 0;
+        learnedAtMs_ = 0;
+        awaitingResend_ = false;
+        last_.reset();
+    }
+    // READY handshake account.  A different account than last time
+    // forgets the learned fallback (it was learned against the old
+    // account's rendering).  Returns true when it reset.
+    bool noteReadyUser(const std::string& username) {
+        if (username.empty()) return false;
+        const bool changed =
+            !readyUser_.empty() && username != readyUser_;
+        readyUser_ = username;
+        if (changed) resetLearned();
+        return changed;
+    }
     // Connection dropped: forget what was sent so the next connection
-    // re-sends, but keep the learned type/cover fallbacks.
+    // re-sends, but keep the learned fallback step.
     void resetSession() {
         active_ = false;
+        awaitingResend_ = false;
         last_.reset();
-        lastSentMs_ = 0;
         pausedSinceMs_ = 0;
+        bufferingSinceMs_ = 0;
     }
-    // Effective type actually sent (chosen, or the other type after
-    // a rejection fallback).
+    // Effective type actually sent (chosen, or the other type at
+    // fallback step 3).
     int type() const {
-        return typeFallback_ ? (chosenType_ == 2 ? 0 : 2) : chosenType_;
+        return step_ >= 3 ? (chosenType_ == 2 ? 0 : 2) : chosenType_;
     }
     int chosenType() const { return chosenType_; }
-    bool typeFallback() const { return typeFallback_; }
+    int step() const { return step_; }
+    bool typeFallback() const { return step_ >= 3; }
+    bool coverRejected() const { return step_ >= 1; }
     bool active() const { return active_; }
-    bool coverRejected() const { return coverRejected_; }
+    bool awaitingResend() const { return awaitingResend_; }
+    // Final-variant rejection: presence is explicitly rejected until
+    // the backoff expires, a setting changes, or a send succeeds.
+    bool rejectedEpisode() const { return rejected_; }
+    int64_t retryAfterMs() const { return retryAfterMs_; }
+    int backoffAttempt() const { return attempt_; }
 
 private:
+    static bool effectiveHasTrack(const Input& in) {
+        if (in.hasTrack > 0) return true;
+        if (in.hasTrack == 0) return false;
+        // Legacy caller: suppress only the known placeholder while
+        // not playing; a real paused track still sends.
+        return in.playing ||
+               !(in.title == "Aurelis Lyra" &&
+                 in.artist == "Online Music");
+    }
     static bool same(const Activity& a, const Activity& b) {
         if (a.type != b.type || a.details != b.details || a.state != b.state ||
             a.largeImage != b.largeImage) return false;
@@ -354,13 +526,22 @@ private:
         return close(a.startMs, b.startMs) && close(a.endMs, b.endMs);
     }
 
-    int chosenType_ = -1;
-    bool typeFallback_ = false;
-    bool coverRejected_ = false;
+    int chosenType_ = 2;
+    bool seenSettings_ = false;
+    bool seenEnabled_ = false;
+    bool seenCover_ = true;
+    bool seenProgress_ = true;
+    int step_ = 0;
+    int64_t learnedAtMs_ = 0;
+    int attempt_ = 0;
     bool active_ = false;
+    bool awaitingResend_ = false;
+    bool rejected_ = false;
     int64_t pausedSinceMs_ = 0;
+    int64_t bufferingSinceMs_ = 0;
     int64_t lastSentMs_ = 0;
     int64_t retryAfterMs_ = 0;
+    std::string readyUser_;
     std::optional<Activity> last_;
 };
 
@@ -444,11 +625,8 @@ struct ParsedFrame {
     FrameKind kind = FrameKind::Other;
     std::string nonce;
     int errorCode = 0;
-    // SET_ACTIVITY reply echo: what Discord says it stored.  Beta9
-    // surfaces this in the status detail because Beta8 reached
-    // "Active (Listening)" while Ana's profile showed nothing at
-    // all; the echo proves whether Discord stored the activity,
-    // and with which type/cover/timestamps.  Sanitized, no tokens
+    // SET_ACTIVITY reply echo: what Discord says it stored, parsed
+    // only from the reply's data object.  Sanitized, no tokens
     // (none exist in these frames).
     std::string echoName;
     std::string echoDetails;
@@ -475,68 +653,292 @@ inline std::string echoSummary(const ParsedFrame& parsed) {
     return out;
 }
 
-// Defensive substring parse: Discord's exact key order/spacing is not
-// ours to assume, and a malformed frame must never break the bridge.
+// Status detail builders (pure, host-tested).  Active is only ever
+// claimed after Discord's reply echo; a send without a reply is
+// "sent, unconfirmed", and a final rejection says so explicitly.
+inline std::string activeDetailText(int type, bool typeFallback,
+                                    bool coverRejected,
+                                    const std::string& echo) {
+    std::string detail = type == 2 ? "Active (Listening"
+                                   : "Active (Playing";
+    if (typeFallback) detail += " fallback";
+    detail += ")";
+    if (coverRejected) detail += " (cover rejected)";
+    if (!echo.empty()) detail += " [" + echo + "]";
+    return detail;
+}
+inline std::string sentUnconfirmedDetailText(int type,
+                                             bool typeFallback) {
+    std::string detail = "Discord presence sent (";
+    detail += type == 2 ? "Listening" : "Playing";
+    if (typeFallback) detail += " fallback";
+    detail += "), unconfirmed - waiting for Discord reply";
+    return detail;
+}
+inline std::string rejectedDetailText(int errorCode, int64_t retrySec) {
+    std::string detail = "Discord rejected the presence";
+    if (errorCode != 0)
+        detail += " (error " + std::to_string(errorCode) + ")";
+    if (retrySec > 0)
+        detail += "; retrying in " + std::to_string(retrySec) + "s";
+    return detail;
+}
+
+namespace detail {
+
+// Decode one JSON string starting at s[pos] == '"', with full escape
+// handling including \uXXXX and surrogate pairs -> UTF-8.  Returns
+// false on malformed input; endPos lands past the closing quote.
+inline bool parseJsonString(const std::string& s, size_t pos,
+                            std::string& out, size_t& endPos) {
+    if (pos >= s.size() || s[pos] != '"') return false;
+    out.clear();
+    auto appendUtf8 = [&out](uint32_t cp) {
+        if (cp < 0x80) {
+            out += static_cast<char>(cp);
+        } else if (cp < 0x800) {
+            out += static_cast<char>(0xC0 | (cp >> 6));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out += static_cast<char>(0xE0 | (cp >> 12));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        } else {
+            out += static_cast<char>(0xF0 | (cp >> 18));
+            out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+            out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+            out += static_cast<char>(0x80 | (cp & 0x3F));
+        }
+    };
+    auto hex4 = [&s](size_t at, uint32_t& value) {
+        if (at + 4 > s.size()) return false;
+        value = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char c = s[at + i];
+            value <<= 4;
+            if (c >= '0' && c <= '9') value |= uint32_t(c - '0');
+            else if (c >= 'a' && c <= 'f') value |= uint32_t(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') value |= uint32_t(c - 'A' + 10);
+            else return false;
+        }
+        return true;
+    };
+    size_t i = pos + 1;
+    while (i < s.size()) {
+        const char c = s[i];
+        if (c == '"') {
+            endPos = i + 1;
+            return true;
+        }
+        if (c != '\\') {
+            out += c;
+            ++i;
+            continue;
+        }
+        if (i + 1 >= s.size()) return false;
+        const char esc = s[i + 1];
+        i += 2;
+        switch (esc) {
+            case '"': out += '"'; break;
+            case '\\': out += '\\'; break;
+            case '/': out += '/'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'n': out += '\n'; break;
+            case 'r': out += '\r'; break;
+            case 't': out += '\t'; break;
+            case 'u': {
+                uint32_t cp = 0;
+                if (!hex4(i, cp)) return false;
+                i += 4;
+                if (cp >= 0xD800 && cp <= 0xDBFF && i + 6 <= s.size() &&
+                    s[i] == '\\' && s[i + 1] == 'u') {
+                    uint32_t low = 0;
+                    if (hex4(i + 2, low) && low >= 0xDC00 &&
+                        low <= 0xDFFF) {
+                        cp = 0x10000 + ((cp - 0xD800) << 10) +
+                             (low - 0xDC00);
+                        i += 6;
+                    }
+                }
+                if (cp >= 0xD800 && cp <= 0xDFFF) cp = 0xFFFD;
+                appendUtf8(cp);
+                break;
+            }
+            default: return false;
+        }
+    }
+    return false;
+}
+
+// Find a depth-1 key in a JSON object scope and return the position
+// of its value, or npos.  Nested objects and string contents (a song
+// title containing "\"assets\"" etc.) never match.
+inline size_t objectValuePos(const std::string& scope, const char* key) {
+    int depth = 0;
+    size_t i = 0;
+    while (i < scope.size()) {
+        const char c = scope[i];
+        if (c == '"') {
+            std::string token;
+            size_t end = i;
+            if (!parseJsonString(scope, i, token, end)) return std::string::npos;
+            if (depth == 1 && token == key) {
+                size_t j = end;
+                while (j < scope.size() &&
+                       (scope[j] == ' ' || scope[j] == '\t' ||
+                        scope[j] == '\n' || scope[j] == '\r'))
+                    ++j;
+                if (j < scope.size() && scope[j] == ':') {
+                    ++j;
+                    while (j < scope.size() &&
+                           (scope[j] == ' ' || scope[j] == '\t' ||
+                            scope[j] == '\n' || scope[j] == '\r'))
+                        ++j;
+                    return j;
+                }
+            }
+            i = end;
+            continue;
+        }
+        if (c == '{' || c == '[') ++depth;
+        else if (c == '}' || c == ']') --depth;
+        ++i;
+    }
+    return std::string::npos;
+}
+
+inline std::string objectStringField(const std::string& scope,
+                                     const char* key) {
+    const size_t at = objectValuePos(scope, key);
+    if (at == std::string::npos) return {};
+    std::string value;
+    size_t end = at;
+    if (!parseJsonString(scope, at, value, end)) return {};
+    return value;
+}
+
+inline int objectIntField(const std::string& scope, const char* key) {
+    const size_t at = objectValuePos(scope, key);
+    if (at == std::string::npos) return -1;
+    return std::atoi(scope.c_str() + at);
+}
+
+// The object substring for a depth-1 key, or "" when the value is
+// null / not an object (so "assets":null reads as no cover).
+inline std::string objectField(const std::string& scope, const char* key) {
+    const size_t at = objectValuePos(scope, key);
+    if (at == std::string::npos || at >= scope.size() || scope[at] != '{')
+        return {};
+    int depth = 0;
+    size_t i = at;
+    while (i < scope.size()) {
+        const char c = scope[i];
+        if (c == '"') {
+            std::string token;
+            size_t end = i;
+            if (!parseJsonString(scope, i, token, end)) return {};
+            i = end;
+            continue;
+        }
+        if (c == '{' || c == '[') ++depth;
+        else if (c == '}' || c == ']') {
+            if (--depth == 0) return scope.substr(at, i - at + 1);
+        }
+        ++i;
+    }
+    return {};
+}
+
+}  // namespace detail
+
+// Defensive parse, scoped: cmd/evt/nonce from the top level only, the
+// echo/error/READY payload from the data object only.  Discord's key
+// order/spacing is not ours to assume, and a malformed frame must
+// never break the bridge.
 inline ParsedFrame parseFrame(const std::string& frame) {
     ParsedFrame out;
-    auto stringField = [&](const char* key) -> std::string {
-        const std::string needle = std::string("\"") + key + "\"";
-        size_t at = frame.find(needle);
-        if (at == std::string::npos) return {};
-        at = frame.find(':', at + needle.size());
-        if (at == std::string::npos) return {};
-        at = frame.find('"', at);
-        if (at == std::string::npos) return {};
-        std::string value;
-        for (size_t i = at + 1; i < frame.size(); ++i) {
-            if (frame[i] == '\\' && i + 1 < frame.size()) {
-                value += frame[++i];
-            } else if (frame[i] == '"') {
-                return value;
-            } else {
-                value += frame[i];
-            }
-        }
-        return {};
-    };
-    auto intField = [&](const char* key) -> int {
-        const std::string needle = std::string("\"") + key + "\"";
-        size_t at = frame.find(needle);
-        if (at == std::string::npos) return -1;
-        at = frame.find(':', at + needle.size());
-        if (at == std::string::npos) return -1;
-        return std::atoi(frame.c_str() + at + 1);
-    };
     auto clean = [](std::string value) {
         for (char& c : value)
             if (static_cast<unsigned char>(c) < 0x20) c = ' ';
         return truncateUtf8(value, 48);
     };
-    out.nonce = stringField("nonce");
-    const std::string cmd = stringField("cmd");
-    const std::string evt = stringField("evt");
+    out.nonce = detail::objectStringField(frame, "nonce");
+    const std::string cmd = detail::objectStringField(frame, "cmd");
+    const std::string evt = detail::objectStringField(frame, "evt");
+    const std::string data = detail::objectField(frame, "data");
     if (evt == "READY") {
         out.kind = FrameKind::Ready;
-        out.readyUsername = clean(stringField("username"));
-        out.readyVersion = intField("v");
+        const std::string user = detail::objectField(data, "user");
+        out.readyUsername = clean(detail::objectStringField(
+            user.empty() ? data : user, "username"));
+        out.readyVersion = detail::objectIntField(data, "v");
     } else if (evt == "ERROR") {
         out.kind = FrameKind::Error;
-        const size_t at = frame.find("\"code\"");
-        if (at != std::string::npos) {
-            const size_t colon = frame.find(':', at);
-            if (colon != std::string::npos)
-                out.errorCode = std::atoi(frame.c_str() + colon + 1);
-        }
+        const int code = detail::objectIntField(data, "code");
+        out.errorCode = code < 0 ? 0 : code;
     } else if (cmd == "SET_ACTIVITY") {
         out.kind = FrameKind::SetActivityOk;
-        out.echoName = clean(stringField("name"));
-        out.echoDetails = clean(stringField("details"));
-        out.echoAppId = clean(stringField("application_id"));
-        out.echoType = intField("type");
-        out.echoAssets = frame.find("\"assets\"") != std::string::npos;
+        out.echoName = clean(detail::objectStringField(data, "name"));
+        out.echoDetails =
+            clean(detail::objectStringField(data, "details"));
+        out.echoAppId =
+            clean(detail::objectStringField(data, "application_id"));
+        out.echoType = detail::objectIntField(data, "type");
+        out.echoAssets = !detail::objectField(data, "assets").empty();
         out.echoTimestamps =
-            frame.find("\"timestamps\"") != std::string::npos;
+            !detail::objectField(data, "timestamps").empty();
     }
+    return out;
+}
+
+// Structured status for the snapshot JSON, beside the legacy
+// status/detail strings (kept for compatibility).  code is a stable
+// machine token; the params let the UI localise/compose without
+// parsing the English detail.
+struct StatusSnapshot {
+    Status status = Status::Off;
+    std::string code = "off";
+    std::string detail = "Off";
+    std::string stage;
+    int closeCode = 0;
+    int64_t retryInSec = 0;
+    int activityType = 2;
+    bool typeFallback = false;
+    bool coverRejected = false;
+    bool rejected = false;
+    std::string echo;
+    std::string readyUser;
+};
+
+// JSON object fields (no surrounding braces) for direct splicing
+// into the caller-built snapshot.
+inline std::string buildStatusFieldsJson(const StatusSnapshot& snap) {
+    std::string out = "\"discordStatus\":\"";
+    out += statusKey(snap.status);
+    out += "\",\"discordDetail\":\"";
+    out += jsonEscape(snap.detail);
+    out += "\",\"discordStatusCode\":\"";
+    out += jsonEscape(snap.code);
+    out += "\",\"discordStage\":\"";
+    out += jsonEscape(snap.stage);
+    out += "\",\"discordCloseCode\":";
+    out += std::to_string(snap.closeCode);
+    out += ",\"discordRetryInSec\":";
+    out += std::to_string(snap.retryInSec);
+    out += ",\"discordActivityTypeSent\":";
+    out += std::to_string(snap.activityType);
+    out += ",\"discordTypeFallback\":";
+    out += snap.typeFallback ? "true" : "false";
+    out += ",\"discordCoverRejected\":";
+    out += snap.coverRejected ? "true" : "false";
+    out += ",\"discordRejected\":";
+    out += snap.rejected ? "true" : "false";
+    out += ",\"discordEcho\":\"";
+    out += jsonEscape(snap.echo);
+    out += "\",\"discordReadyUser\":\"";
+    out += jsonEscape(snap.readyUser);
+    out += "\"";
     return out;
 }
 
@@ -548,6 +950,34 @@ public:
         std::lock_guard lock(mu_);
         return detail_;
     }
+    StatusSnapshot snapshot() const {
+        StatusSnapshot snap;
+        snap.status = status_.load();
+        {
+            std::lock_guard lock(mu_);
+            snap.code = code_;
+            snap.detail = detail_;
+            snap.stage = stage_;
+            snap.closeCode = closeCode_;
+            snap.activityType = snapActivityType_;
+            snap.typeFallback = snapTypeFallback_;
+            snap.coverRejected = snapCoverRejected_;
+            snap.rejected = snapRejected_;
+            snap.echo = echoSummary_;
+            snap.readyUser = readyUser_;
+        }
+        snap.retryInSec =
+            retryInSec(retryDeadlineMs_.load(), monotonicMs());
+        return snap;
+    }
+    // Structured snapshot fields; keeps discordStatus/discordDetail
+    // for existing consumers.
+    std::string statusFieldsJson() const {
+        return buildStatusFieldsJson(snapshot());
+    }
+    // Beta10 Retry connection row: manual retry cancels backoff
+    // (1.5 s send rate limit still applies in the planner).
+    void requestRetry() { retryRequested_.store(true); mailCv_.notify_all(); }
 
     // Called from the music worker thread.  Mailbox only: never binds,
     // never blocks.  A dedicated Discord thread does every stage
@@ -556,10 +986,14 @@ public:
     // and launch is never gated on it.
     void tick(JNIEnv* env, const Input& in) {
         if (!env) return;
-        if (!vm_) env->GetJavaVM(&vm_);
+        if (!vm_.load()) {
+            JavaVM* vm = nullptr;
+            env->GetJavaVM(&vm);
+            vm_.store(vm);
+        }
         {
             std::lock_guard lock(mailMu_);
-            if (firstTickMs_ == 0) firstTickMs_ = in.nowMs;
+            if (firstTickMs_.load() == 0) firstTickMs_.store(in.nowMs);
             const bool transition = seenTick_ && in.enabled != prevEnabled_;
             // First tick already at a stable launch means the user
             // toggled it on in-session (a carried-over ON ticks
@@ -571,8 +1005,8 @@ public:
                 // launch deferral, and is the manual retry that
                 // clears a marker-disable.
                 manualArm_ = true;
-                if (crashDisabled_) {
-                    crashDisabled_ = false;
+                if (crashDisabled_.load()) {
+                    crashDisabled_.store(false);
                     clearCrashFiles(in.markerDir);
                 }
             }
@@ -596,32 +1030,63 @@ public:
             hasLatest_ = true;  // wake the thread to clear presence
         }
         mailCv_.notify_all();
-        if (thread_.joinable()) thread_.detach();
-        status_ = Status::Off;
+        {
+            std::lock_guard lock(mailMu_);
+            if (thread_.joinable()) thread_.detach();
+        }
+        retryDeadlineMs_.store(0);
+        setStatus(Status::Off, "Off", "off", "");
     }
 
 private:
     Planner planner_;
     std::atomic<Status> status_{Status::Off};
-    mutable std::mutex mu_;
+    mutable std::mutex mu_;  // guards the snapshot cache below
     std::string detail_ = "Off";
+    std::string code_ = "off";
+    std::string stage_;
+    int closeCode_ = 0;
+    int snapActivityType_ = 2;
+    bool snapTypeFallback_ = false;
+    bool snapCoverRejected_ = false;
+    bool snapRejected_ = false;
+    std::string echoSummary_;   // last SET_ACTIVITY reply echo
+    std::string readyUser_;     // READY handshake account name
+    std::atomic<int64_t> retryDeadlineMs_{0};
+    std::atomic<bool> retryRequested_{false};
     jclass bridgeClass_ = nullptr;  // global ref, kept for process life
     jobject loaderRef_ = nullptr;   // global ref: dex loader stays alive
+    jclass classClass_ = nullptr;       // cached java/lang/Class
+    jclass throwableClass_ = nullptr;   // cached java/lang/Throwable
+    jmethodID classGetName_ = nullptr;
+    jmethodID throwableGetMessage_ = nullptr;
+    std::unordered_map<std::string, jmethodID> methodCache_;
     bool loadOk_ = false;
     int64_t loadRetryAfterMs_ = 0;
-    bool started_ = false;          // bind requested, not yet stopped
+    std::atomic<bool> started_{false};  // bind requested, not stopped
     bool ready_ = false;            // READY (or first) frame seen
+    bool readySeen_ = false;        // real READY frame this connection
+    bool echoConfirmed_ = false;    // SET_ACTIVITY echo this connection
     int64_t connectStartMs_ = 0;
     int64_t retryAfterMs_ = 0;
-    int lastFrameSeq_ = 0;
+    int bridgeAttempt_ = 0;         // tiered-backoff attempt counter
+    std::string retryDetailBase_;   // countdown composed per poll
+    std::string retryCode_ = "unavailable";
+    std::string retryStage_ = "bind";
+    int retryCloseCode_ = 0;
     uint64_t nonceCounter_ = 0;
+    uint64_t jitterCounter_ = 0;
     std::string pendingNonce_;
     bool pendingCover_ = false;
+    bool pendingTimestamps_ = false;
     int64_t pendingSentMs_ = 0;
     bool pendingUnconfirmed_ = false;
-    JavaVM* vm_ = nullptr;
+    int lastRejectCode_ = 0;
+    int64_t lastAliveCheckMs_ = 0;
+    bool markerClearPending_ = false;
+    std::atomic<JavaVM*> vm_{nullptr};
     std::thread thread_;
-    bool threadStarted_ = false;
+    std::atomic<bool> threadStarted_{false};
     std::mutex mailMu_;
     std::condition_variable mailCv_;
     Input latest_;
@@ -630,31 +1095,62 @@ private:
     bool manualArm_ = false;
     bool seenTick_ = false;
     bool prevEnabled_ = false;
-    int64_t firstTickMs_ = 0;
-    std::string echoSummary_;   // last SET_ACTIVITY reply echo
-    std::string readyUser_;     // READY handshake account name
+    std::atomic<int64_t> firstTickMs_{0};
     bool markerChecked_ = false;
-    bool crashDisabled_ = false;
-    std::string crashStage_;
+    std::atomic<bool> crashDisabled_{false};
+    std::string crashStage_;  // Discord thread only
+    bool seenProcessSettings_ = false;
+    bool procEnabled_ = false;
+    bool procCover_ = true;
+    bool procProgress_ = true;
+    int procType_ = 2;
 
-    void setStatus(Status s, const std::string& detail) {
-        status_ = s;
+    void setStatus(Status s, const std::string& detail,
+                   const std::string& code, const std::string& stage,
+                   int closeCode = 0) {
+        status_.store(s);
         std::lock_guard lock(mu_);
         detail_ = detail;
+        code_ = code;
+        stage_ = stage;
+        closeCode_ = closeCode;
     }
 
-    std::string activeDetail(bool unconfirmed) {
-        std::string detail = planner_.type() == 2
-                ? "Active (Listening" : "Active (Playing";
-        if (planner_.typeFallback()) detail += " fallback";
-        detail += ")";
-        if (planner_.coverRejected()) detail += " (cover rejected)";
-        if (unconfirmed) detail += " (sent, unconfirmed)";
+    // Planner-derived snapshot fields + retry deadline, refreshed on
+    // the Discord thread after every process() pass so snapshot()
+    // readers never touch planner state directly.
+    void cachePlannerState() {
+        const int64_t deadline =
+            std::max({retryAfterMs_, loadRetryAfterMs_,
+                      planner_.retryAfterMs()});
+        retryDeadlineMs_.store(deadline);
+        std::lock_guard lock(mu_);
+        snapActivityType_ = planner_.type();
+        snapTypeFallback_ = planner_.typeFallback();
+        snapCoverRejected_ = planner_.coverRejected();
+        snapRejected_ = planner_.rejectedEpisode();
+    }
+
+    std::string activeDetail() {
+        std::string echo;
+        {
+            std::lock_guard lock(mu_);
+            echo = echoSummary_;
+        }
         // Active means Discord accepted the frame; another activity
         // may still be displayed first on the profile.  The echo
         // shows what Discord stored, for screenshot diagnosis.
-        if (!echoSummary_.empty()) detail += " [" + echoSummary_ + "]";
-        return detail;
+        return activeDetailText(planner_.type(), planner_.typeFallback(),
+                                planner_.coverRejected(), echo);
+    }
+
+    double jitter01(int64_t nowMs) {
+        // Cheap deterministic spread; exact distribution is irrelevant,
+        // only that retries do not align to the tier boundary.
+        uint64_t x = static_cast<uint64_t>(nowMs) * 2654435761ULL +
+                     (++jitterCounter_ * 40503ULL);
+        x ^= x >> 33;
+        return static_cast<double>(x % 1000) / 999.0;
     }
 
     // ---- marker files (general guard, stages are no longer native) --
@@ -693,11 +1189,16 @@ private:
         writeMarker(in.markerDir, "discord-load-in-progress.txt",
                     std::string("stage=") + stage + "\nversion=" +
                     kMarkerVersion + "\n");
+        markerClearPending_ = true;
         setStatus(Status::Connecting,
-                  std::string("Connecting to Discord (") + stage + ")");
+                  std::string("Connecting to Discord (") + stage + ")",
+                  "connecting", stage);
     }
+    // Remove the in-progress marker at most once per connection
+    // (it used to be an unlink on every 250 ms poll).
     void clearMarker(const Input& in) {
-        if (in.markerDir.empty()) return;
+        if (!markerClearPending_ || in.markerDir.empty()) return;
+        markerClearPending_ = false;
         std::error_code ec;
         std::filesystem::remove(
             markerPath(in.markerDir, "discord-load-in-progress.txt"), ec);
@@ -706,8 +1207,7 @@ private:
     // during that stage last time.  Only a same-version marker at a
     // current stage keeps Discord off this launch (until the user
     // toggles off/on); a stale marker - older version or legacy
-    // SDK-era stage, e.g. Beta7's native crash surviving into
-    // Beta8/Beta9 - is deleted and Discord proceeds normally.
+    // SDK-era stage - is deleted and Discord proceeds normally.
     void checkCrashMarker(const Input& in) {
         if (markerChecked_) return;
         markerChecked_ = true;
@@ -732,36 +1232,52 @@ private:
         writeMarker(in.markerDir, "discord-load-crashed.txt",
                     "stage=" + stage + "\nversion=" + kMarkerVersion +
                     "\n");
-        clearMarker(in);
-        crashDisabled_ = true;
+        if (!in.markerDir.empty()) {
+            std::error_code ec;
+            std::filesystem::remove(
+                markerPath(in.markerDir, "discord-load-in-progress.txt"),
+                ec);
+        }
+        crashDisabled_.store(true);
         crashStage_ = stage;
     }
 
     // ---- thread / mailbox -------------------------------------------
     void ensureThread() {
+        bool expected = false;
+        if (!threadStarted_.compare_exchange_strong(expected, true))
+            return;
         std::lock_guard lock(mailMu_);
-        if (threadStarted_) return;
-        threadStarted_ = true;
         thread_ = std::thread([this] { threadMain(); });
     }
 
     void threadMain() {
         JNIEnv* env = nullptr;
-        if (!vm_ || vm_->AttachCurrentThread(&env, nullptr) != JNI_OK || !env)
+        JavaVM* vm = vm_.load();
+        if (!vm || vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env)
             return;
         while (true) {
             Input in;
             bool stopping = false;
             {
                 std::unique_lock lock(mailMu_);
-                mailCv_.wait_for(lock, std::chrono::milliseconds(250),
-                                 [&] { return hasLatest_ || stopping_; });
+                const auto wake = [&] { return hasLatest_ || stopping_; };
+                // Poll at 250 ms only while enabled/started (frames,
+                // countdowns, pause-clear).  While off, wait without
+                // a timeout: the caller gate stops ticking, and the
+                // next tick/shutdown wakes us.
+                if (started_.load() || latest_.enabled)
+                    mailCv_.wait_for(lock,
+                                     std::chrono::milliseconds(250),
+                                     wake);
+                else
+                    mailCv_.wait(lock, wake);
                 in = latest_;
                 hasLatest_ = false;
                 stopping = stopping_;
                 // Periodic re-process while active so pause-clear,
                 // reply timeouts and retries advance without input.
-                if (!stopping && (started_ || in.enabled))
+                if (!stopping && (started_.load() || in.enabled))
                     in.nowMs = std::max(in.nowMs, monotonicMs());
             }
             if (stopping) {
@@ -769,14 +1285,9 @@ private:
                 break;
             }
             process(env, in);
+            cachePlannerState();
         }
-        vm_->DetachCurrentThread();
-    }
-
-    static int64_t monotonicMs() {
-        using namespace std::chrono;
-        return duration_cast<milliseconds>(
-                   steady_clock::now().time_since_epoch()).count();
+        vm->DetachCurrentThread();
     }
 
     // ---- JNI helpers --------------------------------------------------
@@ -785,35 +1296,50 @@ private:
         jthrowable exc = env->ExceptionOccurred();
         env->ExceptionClear();
         std::string name = "Throwable", message;
+        if (!classClass_) {
+            jclass cls = env->FindClass("java/lang/Class");
+            if (cls) {
+                classClass_ = static_cast<jclass>(env->NewGlobalRef(cls));
+                env->DeleteLocalRef(cls);
+                classGetName_ = env->GetMethodID(
+                    classClass_, "getName", "()Ljava/lang/String;");
+            }
+        }
+        if (!throwableClass_) {
+            jclass cls = env->FindClass("java/lang/Throwable");
+            if (cls) {
+                throwableClass_ =
+                    static_cast<jclass>(env->NewGlobalRef(cls));
+                env->DeleteLocalRef(cls);
+                throwableGetMessage_ = env->GetMethodID(
+                    throwableClass_, "getMessage",
+                    "()Ljava/lang/String;");
+            }
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        auto readString = [env](jobject obj, jmethodID mid) {
+            std::string out;
+            if (!obj || !mid) return out;
+            auto s = static_cast<jstring>(env->CallObjectMethod(obj, mid));
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (s) {
+                const char* chars = env->GetStringUTFChars(s, nullptr);
+                if (chars) {
+                    out = chars;
+                    env->ReleaseStringUTFChars(s, chars);
+                }
+                env->DeleteLocalRef(s);
+            }
+            return out;
+        };
         if (exc) {
             jclass cls = env->GetObjectClass(exc);
             if (cls) {
-                jmethodID getName = env->GetMethodID(
-                    env->FindClass("java/lang/Class"), "getName",
-                    "()Ljava/lang/String;");
-                if (getName) {
-                    auto s = static_cast<jstring>(
-                        env->CallObjectMethod(cls, getName));
-                    if (s) {
-                        const char* chars = env->GetStringUTFChars(s, nullptr);
-                        if (chars) { name = chars; env->ReleaseStringUTFChars(s, chars); }
-                        env->DeleteLocalRef(s);
-                    }
-                }
+                const std::string full = readString(cls, classGetName_);
+                if (!full.empty()) name = full;
                 env->DeleteLocalRef(cls);
             }
-            jmethodID getMessage = env->GetMethodID(
-                env->FindClass("java/lang/Throwable"), "getMessage",
-                "()Ljava/lang/String;");
-            if (getMessage) {
-                auto s = static_cast<jstring>(
-                    env->CallObjectMethod(exc, getMessage));
-                if (s) {
-                    const char* chars = env->GetStringUTFChars(s, nullptr);
-                    if (chars) { message = chars; env->ReleaseStringUTFChars(s, chars); }
-                    env->DeleteLocalRef(s);
-                }
-            }
+            message = readString(exc, throwableGetMessage_);
             env->DeleteLocalRef(exc);
         }
         if (env->ExceptionCheck()) env->ExceptionClear();
@@ -833,10 +1359,16 @@ private:
         return value;
     }
 
+    // Method IDs are cached after first lookup (the bridge class is
+    // loaded once and kept for the process lifetime).
     jmethodID bridgeMethod(JNIEnv* env, const char* name, const char* sig) {
         if (!bridgeClass_) return nullptr;
+        const std::string key = std::string(name) + sig;
+        const auto it = methodCache_.find(key);
+        if (it != methodCache_.end()) return it->second;
         jmethodID mid = env->GetStaticMethodID(bridgeClass_, name, sig);
         if (!mid) captureExc(env, "bridge-method");
+        if (mid) methodCache_.emplace(key, mid);
         return mid;
     }
 
@@ -845,6 +1377,15 @@ private:
         if (!mid) return -100;
         const int value = env->CallStaticIntMethod(bridgeClass_, mid);
         if (env->ExceptionCheck()) { captureExc(env, name); return -100; }
+        return value;
+    }
+
+    bool callBoolean(JNIEnv* env, const char* name) {
+        jmethodID mid = bridgeMethod(env, name, "()Z");
+        if (!mid) return false;
+        const bool value =
+            env->CallStaticBooleanMethod(bridgeClass_, mid) == JNI_TRUE;
+        if (env->ExceptionCheck()) { captureExc(env, name); return false; }
         return value;
     }
 
@@ -870,10 +1411,20 @@ private:
         if (in.nowMs < loadRetryAfterMs_) return false;
         markStage(in, "bridge-load");
         auto fail = [&](const std::string& why) {
-            loadRetryAfterMs_ = in.nowMs + kRetryMs;
+            const int64_t delay =
+                backoffDelayMs(bridgeAttempt_++, jitter01(in.nowMs));
+            loadRetryAfterMs_ = in.nowMs + delay;
             clearMarker(in);
+            retryDetailBase_ =
+                "Discord unavailable (bridge-load: " + why + ")";
+            retryCode_ = "unavailable";
+            retryStage_ = "bridge-load";
+            retryCloseCode_ = 0;
             setStatus(Status::Unavailable,
-                      "Discord unavailable (bridge-load: " + why + ")");
+                      retryDetailBase_ + "; retrying in " +
+                          std::to_string(retryInSec(loadRetryAfterMs_,
+                                                    in.nowMs)) + "s",
+                      retryCode_, "bridge-load");
             return false;
         };
         jclass loaderClass =
@@ -922,87 +1473,213 @@ private:
     }
 
     bool sendFrame(JNIEnv* env, const Input& in, const std::string& frame,
-                   bool coverWasSent, bool isClear) {
+                   bool coverWasSent, bool timestampsWereSent,
+                   bool isClear) {
         jmethodID mid = bridgeMethod(env, "send", "(Ljava/lang/String;)I");
         if (!mid) return false;
+        // A new send invalidates the previous reply echo.
+        {
+            std::lock_guard lock(mu_);
+            echoSummary_.clear();
+        }
         jstring text = env->NewStringUTF(frame.c_str());
         const int rc = env->CallStaticIntMethod(bridgeClass_, mid, text);
         if (text) env->DeleteLocalRef(text);
         if (env->ExceptionCheck()) captureExc(env, "frame");
         if (rc != 0) {
             const std::string why = sanitize(callString(env, "lastError"));
-            setStatus(Status::Unavailable,
-                      "Discord unavailable (frame: " +
-                      (why.empty() ? std::string("send failed") : why) + ")");
-            handleClosed(env, in);
+            handleClosed(env, in, "frame", -1,
+                         why.empty() ? "send failed" : why);
             return false;
         }
         if (!isClear) {
             pendingCover_ = coverWasSent;
+            pendingTimestamps_ = timestampsWereSent;
             pendingSentMs_ = in.nowMs;
             pendingUnconfirmed_ = false;
         }
         return true;
     }
 
-    // Connection ended (onClose, bind/connect failure, send failure):
-    // stop cleanly, forget sent state, back off, name the stage.
-    void handleClosed(JNIEnv* env, const Input& in) {
-        const int code = callInt(env, "closeCode");
-        std::string reason = sanitize(callString(env, "closeReason"));
+    // Connection ended (onClose, bind/connect failure, send failure,
+    // dead binder): stop cleanly, forget sent state, tiered backoff,
+    // and keep the failing stage + specific close-code text in the
+    // status instead of overwriting it with a generic sentence.
+    void handleClosed(JNIEnv* env, const Input& in, const char* stage,
+                      int forcedCode = -1,
+                      const std::string& forcedReason = "") {
+        const int code =
+            forcedCode >= 0 ? forcedCode : callInt(env, "closeCode");
+        std::string reason = forcedReason;
+        if (reason.empty())
+            reason = sanitize(callString(env, "closeReason"));
         if (reason.empty()) reason = sanitize(callString(env, "lastError"));
         jmethodID stop = bridgeMethod(env, "stop", "()V");
         if (stop) env->CallStaticVoidMethod(bridgeClass_, stop);
         if (env->ExceptionCheck()) captureExc(env, "close");
-        started_ = false;
+        started_.store(false);
         ready_ = false;
+        readySeen_ = false;
+        echoConfirmed_ = false;
         pendingNonce_.clear();
-        echoSummary_.clear();
+        {
+            std::lock_guard lock(mu_);
+            echoSummary_.clear();
+        }
         planner_.resetSession();
-        retryAfterMs_ = in.nowMs + kRetryMs;
+        const int64_t delay = backoffDelayMs(bridgeAttempt_++,
+                                             jitter01(in.nowMs),
+                                             code == 4000);
+        retryAfterMs_ = in.nowMs + delay;
         clearMarker(in);
-        std::string detail = "Discord unavailable, not logged in, or "
-                             "activity sharing off";
-        detail += " (close " + std::to_string(code);
-        if (!reason.empty()) detail += ": " + reason;
-        detail += ")";
-        setStatus(Status::Unavailable, detail);
+        retryDetailBase_ = std::string(closeCodeText(code));
+        retryDetailBase_ += " (stage: ";
+        retryDetailBase_ += stage;
+        retryDetailBase_ += ", close " + std::to_string(code);
+        if (!reason.empty() && retryDetailBase_.find(reason) ==
+                                   std::string::npos)
+            retryDetailBase_ += ": " + reason;
+        retryDetailBase_ += ")";
+        retryCode_ =
+            code == 4000 ? "unavailable_not_installed" : "unavailable";
+        retryStage_ = stage;
+        retryCloseCode_ = code;
+        setStatus(Status::Unavailable,
+                  retryDetailBase_ + "; retrying in " +
+                      std::to_string(retryInSec(retryAfterMs_,
+                                                in.nowMs)) + "s",
+                  retryCode_, stage, code);
     }
 
     void stopPresence(JNIEnv* env, const Input& in, bool sendClear) {
-        if (!started_) return;
+        if (!started_.load()) return;
         if (sendClear && loadOk_) {
             const std::string nonce = nextNonce();
             pendingNonce_ = nonce;
             sendFrame(env, in, buildClearFrame(::getpid(), nonce),
-                      false, true);
+                      false, false, true);
         }
         jmethodID stop = bridgeMethod(env, "stop", "()V");
         if (stop) env->CallStaticVoidMethod(bridgeClass_, stop);
         if (env->ExceptionCheck()) captureExc(env, "close");
-        started_ = false;
+        started_.store(false);
         ready_ = false;
+        readySeen_ = false;
+        echoConfirmed_ = false;
         pendingNonce_.clear();
-        echoSummary_.clear();
+        {
+            std::lock_guard lock(mu_);
+            echoSummary_.clear();
+        }
         planner_.resetSession();
         clearMarker(in);
     }
 
+    void handleFrame(const ParsedFrame& parsed, const Input& in) {
+        if (parsed.kind == FrameKind::Ready) {
+            ready_ = true;
+            readySeen_ = true;
+            // A different READY account forgets the learned fallback.
+            planner_.noteReadyUser(parsed.readyUsername);
+            {
+                std::lock_guard lock(mu_);
+                readyUser_ = parsed.readyUsername;
+            }
+            if (echoConfirmed_) {
+                bridgeAttempt_ = 0;
+                planner_.confirmed();
+            }
+            __android_log_print(ANDROID_LOG_INFO, "AurelisDiscord",
+                                "READY user=%s v=%d",
+                                parsed.readyUsername.c_str(),
+                                parsed.readyVersion);
+        } else if (parsed.kind == FrameKind::Error &&
+                   !pendingNonce_.empty() &&
+                   parsed.nonce == pendingNonce_) {
+            pendingNonce_.clear();
+            lastRejectCode_ = parsed.errorCode;
+            const bool resend = planner_.rejected(
+                in.nowMs, pendingCover_, pendingTimestamps_,
+                jitter01(in.nowMs));
+            if (resend) {
+                setStatus(Status::Connecting,
+                          "Discord rejected the presence (error " +
+                              std::to_string(parsed.errorCode) +
+                              "); retrying with fallback",
+                          "rejected_fallback", "frame",
+                          parsed.errorCode);
+            } else {
+                setStatus(Status::Error,
+                          rejectedDetailText(
+                              parsed.errorCode,
+                              retryInSec(planner_.retryAfterMs(),
+                                         in.nowMs)),
+                          "rejected", "frame", parsed.errorCode);
+            }
+        } else if (parsed.kind == FrameKind::SetActivityOk &&
+                   !pendingNonce_.empty() &&
+                   parsed.nonce == pendingNonce_) {
+            pendingNonce_.clear();
+            echoConfirmed_ = true;
+            if (readySeen_) {
+                // READY + echo: proven end to end, reset backoff.
+                bridgeAttempt_ = 0;
+                planner_.confirmed();
+            } else {
+                planner_.accepted();
+            }
+            {
+                std::lock_guard lock(mu_);
+                echoSummary_ = echoSummary(parsed);
+            }
+            __android_log_print(
+                ANDROID_LOG_INFO, "AurelisDiscord",
+                "SET_ACTIVITY echo name=%s type=%d details=%s "
+                "app=%s assets=%d timestamps=%d",
+                parsed.echoName.c_str(), parsed.echoType,
+                parsed.echoDetails.c_str(), parsed.echoAppId.c_str(),
+                parsed.echoAssets ? 1 : 0,
+                parsed.echoTimestamps ? 1 : 0);
+            setStatus(Status::Active, activeDetail(), "active", "frame");
+        }
+    }
+
     void process(JNIEnv* env, const Input& in) {
         checkCrashMarker(in);
+        // Any Discord setting change cancels backoff (connection and
+        // presence) and resets the learned fallback, even while not
+        // started.  The planner applies the same rule in update();
+        // its 1.5 s rate limit is never reset.
+        const int chosen = in.activityType == 2 ? 2 : 0;
+        if ((seenProcessSettings_ &&
+            (in.enabled != procEnabled_ || in.showCover != procCover_ ||
+             in.showProgress != procProgress_ || chosen != procType_)) ||
+            retryRequested_.exchange(false)) {
+            retryAfterMs_ = 0;
+            loadRetryAfterMs_ = 0;
+            planner_.cancelBackoff();
+            planner_.resetLearned();
+        }
+        seenProcessSettings_ = true;
+        procEnabled_ = in.enabled;
+        procCover_ = in.showCover;
+        procProgress_ = in.showProgress;
+        procType_ = chosen;
+
         if (!in.enabled) {
-            if (started_) stopPresence(env, in, true);
+            if (started_.load()) stopPresence(env, in, true);
             retryAfterMs_ = 0;
             // Toggle OFF always reads Off, even while a marker
             // disable is still armed internally for the next ON.
-            setStatus(Status::Off, "Off");
+            setStatus(Status::Off, "Off", "off", "");
             return;
         }
-        if (crashDisabled_) {
-            setStatus(Status::Error, disabledDetail(crashStage_));
+        if (crashDisabled_.load()) {
+            setStatus(Status::Error, disabledDetail(crashStage_),
+                      "disabled_marker", crashStage_);
             return;
         }
-        if (!started_) {
+        if (!started_.load()) {
             // Launch deferral for a carried-over ON: never bind while
             // Minecraft is still launching.
             bool manual = false;
@@ -1012,18 +1689,39 @@ private:
             }
             if (!manual &&
                 (!in.launchStable ||
-                 in.nowMs - firstTickMs_ < kLaunchDeferMs)) {
+                 in.nowMs - firstTickMs_.load() < kLaunchDeferMs)) {
                 setStatus(Status::Connecting,
-                          "Discord waiting for stable launch");
+                          "Discord waiting for stable launch",
+                          "waiting_launch", "bind");
                 return;
             }
-            if (in.nowMs < retryAfterMs_) return;
+            if (in.nowMs < retryAfterMs_ ||
+                in.nowMs < loadRetryAfterMs_) {
+                const int64_t deadline =
+                    std::max(retryAfterMs_, loadRetryAfterMs_);
+                if (!retryDetailBase_.empty())
+                    setStatus(Status::Unavailable,
+                              retryDetailBase_ + "; retrying in " +
+                                  std::to_string(
+                                      retryInSec(deadline, in.nowMs)) +
+                                  "s",
+                              retryCode_, retryStage_,
+                              retryCloseCode_);
+                return;
+            }
             if (!ensureBridgeLoaded(env, in)) return;
             markStage(in, "bind");
             jmethodID start = bridgeMethod(env, "start", "(J)I");
             if (!start) {
                 clearMarker(in);
-                retryAfterMs_ = in.nowMs + kRetryMs;
+                retryAfterMs_ = in.nowMs + backoffDelayMs(
+                    bridgeAttempt_++, jitter01(in.nowMs));
+                retryDetailBase_ =
+                    "Discord unavailable (stage: bind, bridge method "
+                    "missing)";
+                retryCode_ = "unavailable";
+                retryStage_ = "bind";
+                retryCloseCode_ = 0;
                 return;
             }
             const int rc = env->CallStaticIntMethod(
@@ -1033,72 +1731,52 @@ private:
                 // No Activity yet; retry on the next tick, no backoff.
                 clearMarker(in);
                 setStatus(Status::Connecting,
-                          "Connecting to Discord (bind: waiting for activity)");
+                          "Connecting to Discord (bind: waiting for activity)",
+                          "connecting", "bind");
                 return;
             }
             if (rc < 0) {
-                handleClosed(env, in);
+                handleClosed(env, in, "bind");
                 return;
             }
-            started_ = true;
+            started_.store(true);
             ready_ = false;
+            readySeen_ = false;
+            echoConfirmed_ = false;
             connectStartMs_ = in.nowMs;
-            lastFrameSeq_ = callInt(env, "frameSeq");
-            setStatus(Status::Connecting, "Connecting to Discord (bind)");
+            lastAliveCheckMs_ = in.nowMs;
+            setStatus(Status::Connecting, "Connecting to Discord (bind)",
+                      "connecting", "bind");
             return;
         }
 
-        // Started: poll bridge state and incoming frames.
+        // Started: poll bridge state, drain every queued frame, and
+        // probe binder liveness (local check only, no resend).
         const int state = callInt(env, "state");
         if (state == 4) {  // STATE_CLOSED
-            handleClosed(env, in);
+            handleClosed(env, in, "close");
             return;
         }
         if (state == 1 && in.nowMs - connectStartMs_ > kBindTimeoutMs) {
-            setStatus(Status::Unavailable,
-                      "Discord unavailable (bind: timeout)");
-            handleClosed(env, in);
+            handleClosed(env, in, "bind", 1006, "bind timed out");
             return;
         }
-        if (state >= 2) clearMarker(in);  // handshake survived
-        const int seq = callInt(env, "frameSeq");
-        if (seq != lastFrameSeq_) {
-            lastFrameSeq_ = seq;
-            const ParsedFrame parsed =
-                parseFrame(callString(env, "lastFrame"));
-            if (parsed.kind == FrameKind::Ready) {
-                ready_ = true;
-                readyUser_ = parsed.readyUsername;
-                __android_log_print(ANDROID_LOG_INFO, "AurelisDiscord",
-                                    "READY user=%s v=%d",
-                                    readyUser_.c_str(),
-                                    parsed.readyVersion);
-            } else if (parsed.kind == FrameKind::Error &&
-                       !pendingNonce_.empty() &&
-                       parsed.nonce == pendingNonce_) {
-                pendingNonce_.clear();
-                planner_.rejected(in.nowMs, pendingCover_);
-                setStatus(Status::Connecting,
-                          "Connecting to Discord (frame rejected " +
-                          std::to_string(parsed.errorCode) + ", retrying)");
-            } else if (parsed.kind == FrameKind::SetActivityOk &&
-                       !pendingNonce_.empty() &&
-                       parsed.nonce == pendingNonce_) {
-                pendingNonce_.clear();
-                planner_.accepted();
-                echoSummary_ = echoSummary(parsed);
-                __android_log_print(
-                    ANDROID_LOG_INFO, "AurelisDiscord",
-                    "SET_ACTIVITY echo name=%s type=%d details=%s "
-                    "app=%s assets=%d timestamps=%d user=%s",
-                    parsed.echoName.c_str(), parsed.echoType,
-                    parsed.echoDetails.c_str(), parsed.echoAppId.c_str(),
-                    parsed.echoAssets ? 1 : 0,
-                    parsed.echoTimestamps ? 1 : 0, readyUser_.c_str());
-                setStatus(Status::Active, activeDetail(false));
-            }
+        if (state >= 2) clearMarker(in);  // handshake survived, once
+        for (int drained = 0; drained < 32; ++drained) {
+            const std::string frame = callString(env, "pollFrame");
+            if (frame.empty()) break;
+            handleFrame(parseFrame(frame), in);
         }
         if (state == 3) ready_ = true;
+        if (state >= 2 &&
+            in.nowMs - lastAliveCheckMs_ >= kBinderAliveCheckMs) {
+            lastAliveCheckMs_ = in.nowMs;
+            if (!callBoolean(env, "isBinderAlive")) {
+                handleClosed(env, in, "binder", 1006,
+                             "connection binder died");
+                return;
+            }
+        }
 
         const bool canSend = state >= 2 &&
             (ready_ || in.nowMs - connectStartMs_ > kReadyWaitMs);
@@ -1106,7 +1784,8 @@ private:
             if (status_.load() != Status::Active)
                 setStatus(Status::Connecting,
                           state >= 2 ? "Connecting to Discord (connect)"
-                                     : "Connecting to Discord (bind)");
+                                     : "Connecting to Discord (bind)",
+                          "connecting", state >= 2 ? "connect" : "bind");
             return;
         }
 
@@ -1115,31 +1794,51 @@ private:
             pendingNonce_ = nonce;
             if (cmd->clear) {
                 if (sendFrame(env, in, buildClearFrame(::getpid(), nonce),
-                              false, true)) {
+                              false, false, true)) {
                     pendingNonce_.clear();
                     setStatus(Status::Connecting,
-                              "Connected; nothing playing");
+                              "Connected; nothing playing",
+                              "nothing_playing", "frame");
                 }
-            } else if (sendFrame(env, in,
-                                 buildSetActivityFrame(cmd->activity,
-                                                       ::getpid(), nonce),
-                                 !cmd->activity.largeImage.empty(),
-                                 false)) {
-                if (status_.load() != Status::Active)
-                    setStatus(Status::Connecting,
-                              "Connecting to Discord (frame)");
+            } else if (sendFrame(
+                           env, in,
+                           buildSetActivityFrame(cmd->activity,
+                                                 ::getpid(), nonce),
+                           !cmd->activity.largeImage.empty(),
+                           cmd->activity.startMs != 0 ||
+                               cmd->activity.endMs != 0,
+                           false)) {
+                setStatus(Status::Connecting,
+                          "Connecting to Discord (frame)",
+                          "connecting", "frame");
             }
             return;
         }
 
-        // Nothing new to send: settle the status line.
-        if (!pendingNonce_.empty() && !pendingUnconfirmed_ &&
-            in.nowMs - pendingSentMs_ > kReplyWaitMs) {
+        // Nothing new to send: settle the status line.  A rejected
+        // presence is never reported as "nothing playing".
+        if (planner_.rejectedEpisode()) {
+            setStatus(Status::Error,
+                      rejectedDetailText(
+                          lastRejectCode_,
+                          retryInSec(planner_.retryAfterMs(), in.nowMs)),
+                      "rejected", "frame", lastRejectCode_);
+        } else if (planner_.awaitingResend()) {
+            setStatus(Status::Connecting,
+                      "Discord rejected the presence (error " +
+                          std::to_string(lastRejectCode_) +
+                          "); retrying with fallback",
+                      "rejected_fallback", "frame", lastRejectCode_);
+        } else if (!pendingNonce_.empty() && !pendingUnconfirmed_ &&
+                   in.nowMs - pendingSentMs_ > kReplyWaitMs) {
             pendingUnconfirmed_ = true;
-            planner_.accepted();
-            setStatus(Status::Active, activeDetail(true));
+            setStatus(Status::Connecting,
+                      sentUnconfirmedDetailText(planner_.type(),
+                                                planner_.typeFallback()),
+                      "sent_unconfirmed", "frame");
         } else if (pendingNonce_.empty() && !planner_.active()) {
-            setStatus(Status::Connecting, "Connected; nothing playing");
+            setStatus(Status::Connecting, "Connected; nothing playing",
+                      "nothing_playing", "frame");
         }
     }
 };

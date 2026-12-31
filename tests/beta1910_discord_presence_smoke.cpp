@@ -1,7 +1,8 @@
-// 1.9.10 Beta9 Discord Marker Fix planner/frame + lyric guards.
+// 1.9.10 Beta10 Discord planner/frame + lyric guards.
 // Host-only: pins the pure policy (privacy fields, dedupe/rate-limit/
-// seek, pause-long clear, Listening -> Playing -> cover-drop
-// fallback), the SET_ACTIVITY JSON builder/parser, and the
+// seek, pause-long clear, placeholder suppression, buffering,
+// four-step rejection fallback, tiered backoff), the SET_ACTIVITY
+// JSON builder/parser, and the
 // word-timing / Line supporting fixes.
 #include "../src/DiscordPresence.hpp"
 #include "../src/LyricsPlacement.hpp"
@@ -26,6 +27,7 @@ lm_discord::Input base() {
     in.nowMs = 100000;
     in.epochSec = 1700000000;
     in.activityType = 2;  // Listening chosen; Playing-default below
+    in.hasTrack = 1;      // real track chosen this session
     return in;
 }
 std::string join(const std::vector<std::string>& parts, const char* sep) {
@@ -112,53 +114,248 @@ int main() {
         assert(cmd && cmd->clear);
         assert(!p.active());
     }
-    // Listening rejection -> Playing fallback resend; Playing
-    // rejection -> 30s backoff (Discord absent/not logged in).
+    // Beta10 fallback chain (Listening chosen): chosen+cover ->
+    // chosen no cover -> chosen no cover/no timestamps -> other
+    // type -> tiered backoff.  At most four sends per episode, and
+    // the 1.5 s rate limit applies between fallback resends too.
     {
         Planner p;
         auto in = base();
-        assert(p.update(in)->activity.type == 2);
-        p.rejected(in.nowMs, true);
-        assert(p.type() == 0 && !p.coverRejected());
-        auto cmd = p.update(in);
-        assert(cmd && cmd->activity.type == 0);
-        assert(!cmd->activity.largeImage.empty());
-        p.rejected(in.nowMs, true);  // cover rejected: drop and resend
-        assert(p.coverRejected());
-        cmd = p.update(in);
-        assert(cmd && cmd->activity.type == 0);
+        int sends = 0;
+        auto cmd = p.update(in); ++sends;
+        assert(cmd && cmd->activity.type == 2);
+        assert(!cmd->activity.largeImage.empty() && cmd->activity.startMs);
+        assert(p.step() == 0);
+        assert(p.rejected(in.nowMs, true, true));
+        assert(p.step() == 1 && p.type() == 2 && p.coverRejected());
+        assert(p.awaitingResend() && !p.rejectedEpisode());
+        assert(!p.update(in));  // rate limit stays
+        in.nowMs += 1500;
+        cmd = p.update(in); ++sends;
+        assert(cmd && cmd->activity.type == 2);
+        assert(cmd->activity.largeImage.empty() && cmd->activity.startMs);
+        assert(p.rejected(in.nowMs, false, true));
+        assert(p.step() == 2);
+        in.nowMs += 1500;
+        cmd = p.update(in); ++sends;
+        assert(cmd && cmd->activity.type == 2);
         assert(cmd->activity.largeImage.empty());
-        p.rejected(in.nowMs, false);
-        in.nowMs += 5000;
-        assert(!p.update(in));
-        in.nowMs += 26000;
-        cmd = p.update(in);
+        assert(cmd->activity.startMs == 0 && cmd->activity.endMs == 0);
+        assert(p.rejected(in.nowMs, false, false));
+        assert(p.step() == 3 && p.type() == 0 && p.typeFallback());
+        in.nowMs += 1500;
+        cmd = p.update(in); ++sends;
         assert(cmd && cmd->activity.type == 0);
-        p.accepted();
+        assert(sends == 4);
+        // Final variant rejected: explicit rejected episode, 5 s
+        // first-tier backoff (jitter 0.5 = exact tier).
+        assert(!p.rejected(in.nowMs, false, false));
+        assert(p.rejectedEpisode() && !p.awaitingResend());
+        assert(p.retryAfterMs() == in.nowMs + 5000);
+        in.nowMs += 4999;
+        assert(!p.update(in));
+        in.nowMs += 1;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 0);  // learned step kept
+        p.confirmed();
+        assert(p.backoffAttempt() == 0 && !p.rejectedEpisode());
     }
-    // Beta9: Playing is the default choice; rejection falls back to
-    // Listening, then drops the cover.  Changing the choice resets
-    // the fallback chain.
+    // Identical variants are skipped: paused (no timestamps) with
+    // cover goes step 0 -> 1 -> 3; no cover + no progress goes
+    // straight to the other type.
+    {
+        Planner p;
+        auto in = base(); in.playing = false;
+        auto cmd = p.update(in);
+        assert(cmd && !cmd->activity.largeImage.empty());
+        assert(cmd->activity.startMs == 0);
+        assert(p.rejected(in.nowMs, true, false));
+        assert(p.step() == 1);
+        in.nowMs += 1500;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.largeImage.empty());
+        assert(p.rejected(in.nowMs, false, false));
+        assert(p.step() == 3 && p.type() == 0);
+    }
+    {
+        Planner p;
+        auto in = base(); in.showCover = false; in.showProgress = false;
+        assert(p.update(in));
+        assert(p.rejected(in.nowMs, false, false));
+        assert(p.step() == 3 && p.type() == 0);
+    }
+    // Playing chosen: same chain mirrored (0,0,0, then Listening).
+    // Changing any Discord setting resets the learned chain and
+    // cancels backoff, but the 1.5 s rate limit stays.
     {
         Planner p;
         auto in = base(); in.activityType = 0;
         auto cmd = p.update(in);
-        assert(cmd && cmd->activity.type == 0);
-        assert(p.chosenType() == 0 && !p.typeFallback());
-        p.rejected(in.nowMs, true);
-        assert(p.type() == 2 && p.typeFallback() && !p.coverRejected());
+        assert(cmd && cmd->activity.type == 0 && p.step() == 0);
+        assert(p.rejected(in.nowMs, true, true));
+        in.nowMs += 1500;
         cmd = p.update(in);
-        assert(cmd && cmd->activity.type == 2);
-        p.rejected(in.nowMs, true);
-        assert(p.coverRejected());
+        assert(cmd && cmd->activity.type == 0 && p.step() == 1);
+        assert(cmd->activity.largeImage.empty() && cmd->activity.startMs);
+        assert(p.rejected(in.nowMs, false, true));
+        in.nowMs += 1500;
         cmd = p.update(in);
-        assert(cmd && cmd->activity.type == 2);
-        assert(cmd->activity.largeImage.empty());
-        // Switch choice to Listening: chain resets, cover returns.
-        in.activityType = 2; in.nowMs += 2000;
+        assert(cmd && cmd->activity.type == 0 && p.step() == 2);
+        assert(cmd->activity.startMs == 0);
+        assert(p.rejected(in.nowMs, false, false));
+        in.nowMs += 1500;
         cmd = p.update(in);
-        assert(cmd && cmd->activity.type == 2 && !p.typeFallback());
+        assert(cmd && cmd->activity.type == 2 && p.step() == 3);
+        assert(!p.rejected(in.nowMs, false, false));
+        assert(p.rejectedEpisode());
+        // Setting change inside the rate-limit window: backoff is
+        // cancelled and the chain reset, but no send yet.
+        in.showCover = false;
+        assert(!p.update(in));
+        assert(p.step() == 0 && !p.rejectedEpisode());
+        assert(p.retryAfterMs() == 0 && p.backoffAttempt() == 0);
+        in.nowMs += 1500;  // still inside the old 5 s backoff
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 0 && p.step() == 0);
+    }
+    // Learned fallback resets after ten minutes and on a different
+    // READY account, not on the same account reconnecting.
+    {
+        Planner p;
+        auto in = base();
+        assert(!p.noteReadyUser("ana"));
+        assert(p.update(in));
+        assert(p.rejected(in.nowMs, true, true));
+        in.nowMs += 1500;
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.largeImage.empty() && p.step() == 1);
+        p.accepted();
+        assert(!p.noteReadyUser("ana"));
+        assert(p.step() == 1);
+        assert(p.noteReadyUser("budi"));
+        assert(p.step() == 0);
+        in.nowMs += 1500;
+        cmd = p.update(in);
+        assert(cmd && !cmd->activity.largeImage.empty());
+        // Learn again, then let ten minutes pass: cover returns.
+        assert(p.rejected(in.nowMs, true, true));
+        in.nowMs += 1500;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.largeImage.empty() && p.step() == 1);
+        p.accepted();
+        in.nowMs += kLearnedFallbackTtlMs;
+        in.elapsedMs += int(kLearnedFallbackTtlMs);
+        in.epochSec += kLearnedFallbackTtlMs / 1000;
+        cmd = p.update(in);
+        assert(cmd && p.step() == 0);
         assert(!cmd->activity.largeImage.empty());
+    }
+    // hasTrack: no placeholder Paused before a real track is chosen.
+    {
+        Planner p;
+        auto in = base();
+        in.hasTrack = 0; in.playing = false;
+        in.title = "Aurelis Lyra"; in.artist = "Online Music";
+        assert(!p.update(in));
+        in.title = "Recovered Song";  // recovery title, not chosen yet
+        assert(!p.update(in));
+        in.hasTrack = 1;
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.state.find("Paused") != std::string::npos);
+        // Legacy caller (hasTrack unset): placeholder suppressed,
+        // a real paused track still sends (back-compatible).
+        Planner q;
+        auto legacy = base();
+        legacy.hasTrack = -1; legacy.playing = false;
+        legacy.title = "Aurelis Lyra"; legacy.artist = "Online Music";
+        assert(!q.update(legacy));
+        legacy.title = "Real Song";
+        assert(q.update(legacy));
+    }
+    // Buffering over 3 s reads Paused (no timestamps); short stalls
+    // do not flicker; a very long buffer clears like a long pause.
+    {
+        Planner p;
+        auto in = base();
+        assert(p.update(in));
+        in.buffering = true; in.nowMs += 2000; in.elapsedMs += 2000;
+        in.epochSec += 2;
+        assert(!p.update(in));  // 0 s of buffering seen so far, deduped
+        in.nowMs += 2000; in.elapsedMs += 2000; in.epochSec += 2;
+        assert(!p.update(in));  // 2 s buffering: still playing
+        in.nowMs += 2000;
+        auto cmd = p.update(in);  // 4 s buffering: Paused
+        assert(cmd && cmd->activity.state.find("Paused") != std::string::npos);
+        assert(cmd->activity.startMs == 0 && cmd->activity.endMs == 0);
+        in.buffering = false; in.nowMs += 2000; in.epochSec += 2;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.state.find("Paused") == std::string::npos);
+        assert(cmd->activity.startMs != 0);
+        Planner q;
+        auto b = base();
+        assert(q.update(b));
+        b.buffering = true; b.nowMs += 2000;
+        assert(!q.update(b));
+        b.nowMs += 65000;
+        cmd = q.update(b);
+        assert(cmd && cmd->clear);
+    }
+    // epochMs carries full millisecond precision; epochSec is the
+    // legacy fallback only.
+    {
+        Planner p;
+        auto in = base();
+        in.epochMs = 1700000000123LL;
+        auto cmd = p.update(in);
+        assert(cmd && cmd->activity.startMs == 1700000000123ULL - 30000);
+        assert(cmd->activity.endMs == 1700000000123ULL + 150000);
+    }
+    // Tiered backoff schedule, jitter bounds, not-installed tier.
+    {
+        const int64_t tiers[] = {5000, 15000, 30000, 60000, 120000,
+                                 120000, 120000};
+        for (int attempt = 0; attempt < 7; ++attempt)
+            assert(backoffDelayMs(attempt, 0.5) == tiers[attempt]);
+        assert(backoffDelayMs(0, 0.0) == 4000);
+        assert(backoffDelayMs(0, 1.0) == 6000);
+        assert(backoffDelayMs(4, 0.0) == 96000);
+        assert(backoffDelayMs(4, 1.0) == 144000);
+        assert(backoffDelayMs(0, 0.5, true) == 300000);
+        assert(backoffDelayMs(9, 0.5, true) == 300000);
+        assert(retryInSec(10000, 4001) == 6);
+        assert(retryInSec(10000, 10000) == 0);
+        assert(std::string(closeCodeText(4000)).find("not installed")
+               != std::string::npos);
+        assert(std::string(closeCodeText(1006)).find("lost")
+               != std::string::npos);
+        assert(std::string(closeCodeText(4007)).find("rate limited")
+               != std::string::npos);
+    }
+    // Status wording: unconfirmed is never Active; rejected is
+    // explicit with a retry countdown.
+    {
+        const std::string unconfirmed = sentUnconfirmedDetailText(2, false);
+        assert(unconfirmed.find("Active") == std::string::npos);
+        assert(unconfirmed.find("unconfirmed") != std::string::npos);
+        const std::string rejected = rejectedDetailText(4000, 5);
+        assert(rejected.find("rejected") != std::string::npos);
+        assert(rejected.find("retrying in 5s") != std::string::npos);
+        assert(rejected.find("nothing playing") == std::string::npos);
+        StatusSnapshot snap;
+        snap.status = Status::Error;
+        snap.code = "rejected";
+        snap.detail = rejected;
+        snap.stage = "frame";
+        snap.closeCode = 4000;
+        snap.retryInSec = 5;
+        snap.rejected = true;
+        const std::string json = buildStatusFieldsJson(snap);
+        assert(json.find("\"discordStatus\":\"error\"") != std::string::npos);
+        assert(json.find("\"discordStatusCode\":\"rejected\"")
+               != std::string::npos);
+        assert(json.find("\"discordRetryInSec\":5") != std::string::npos);
+        assert(json.find("\"discordRejected\":true") != std::string::npos);
+        assert(json.find("\"discordDetail\"") != std::string::npos);
     }
     // UTF-8-safe truncation at 128 bytes.
     {
@@ -304,6 +501,33 @@ int main() {
         assert(!bareEcho.echoAssets && !bareEcho.echoTimestamps);
         assert(echoSummary(bareEcho) ==
                "echo: Aurelis Lyra type 0, no cover, no timestamps");
+        // assets:null / timestamps:null read as absent, not stored.
+        const auto nullEcho = parseFrame(
+            "{\"cmd\":\"SET_ACTIVITY\",\"data\":{\"name\":\"Aurelis Lyra\","
+            "\"type\":2,\"assets\":null,\"timestamps\":null},"
+            "\"nonce\":\"aurelis-10\"}");
+        assert(nullEcho.kind == FrameKind::SetActivityOk);
+        assert(!nullEcho.echoAssets && !nullEcho.echoTimestamps);
+        // Echo is scoped to the data object: top-level or nested
+        // lookalikes (and a title quoting the keys) never count.
+        const auto scoped = parseFrame(
+            "{\"cmd\":\"SET_ACTIVITY\",\"assets\":{\"large_image\":\"x\"},"
+            "\"data\":{\"name\":\"Aurelis Lyra\",\"type\":2,"
+            "\"details\":\"fake \\\"assets\\\":{\\\"large_image\\\":\\\"y\\\"}\","
+            "\"party\":{\"name\":\"Fake\",\"assets\":{},"
+            "\"timestamps\":{}},\"assets\":null,\"timestamps\":null},"
+            "\"nonce\":\"aurelis-11\"}");
+        assert(scoped.echoName == "Aurelis Lyra" && scoped.echoType == 2);
+        assert(!scoped.echoAssets && !scoped.echoTimestamps);
+        assert(scoped.nonce == "aurelis-11");
+        // Full JSON unicode escapes, including surrogate pairs.
+        const auto uni = parseFrame(
+            "{\"cmd\":\"SET_ACTIVITY\",\"data\":{\"name\":\"Aurelis Lyra\","
+            "\"type\":2,\"details\":\"Caf\\u00e9 \\ud83c\\udfb5 "
+            "\\u65e5\\u672c\\nLine2\"},\"nonce\":\"aurelis-12\"}");
+        assert(uni.echoDetails ==
+               "Caf\xC3\xA9 \xF0\x9F\x8E\xB5 "
+               "\xE6\x97\xA5\xE6\x9C\xAC Line2");
         // READY handshake account capture.
         const auto ready = parseFrame(
             "{\"cmd\":\"DISPATCH\",\"data\":{\"v\":1,\"user\":"
@@ -313,7 +537,7 @@ int main() {
         assert(parseFrame("not json").kind == FrameKind::Other);
         assert(parseFrame("").kind == FrameKind::Other);
     }
-    // Beta9 marker policy: only a same-version marker at a current
+    // Marker policy: only a same-version marker at a current
     // stage disables Discord.  Beta7's leftover native-stage marker
     // (the exact Ana case) must be stale, never a disable.
     {
@@ -338,11 +562,11 @@ int main() {
         }
         // Older version at a current stage: stale (update may fix it).
         assert(markerDecision(
-                   parseMarker("stage=bind\nversion=1.9.10008\n"),
+                   parseMarker("stage=bind\nversion=1.9.10009\n"),
                    parseMarker("")) == MarkerDecision::Stale);
         // Newer version (downgrade) and missing version: stale.
         assert(markerDecision(
-                   parseMarker("stage=bind\nversion=1.9.10010\n"),
+                   parseMarker("stage=bind\nversion=1.9.10011\n"),
                    parseMarker("")) == MarkerDecision::Stale);
         assert(markerDecision(parseMarker("stage=bind\n"),
                               parseMarker("")) == MarkerDecision::Stale);
@@ -372,12 +596,14 @@ int main() {
         const Marker crlf = parseMarker(
             std::string("version=") + kMarkerVersion + "\r\nstage=bind\r\n");
         assert(crlf.stage == "bind" && crlf.version == kMarkerVersion);
-        // Disabled text claims only a crash in this version.
-        assert(disabledDetail("bind").find("in this version") !=
+        // Beta10 marker version + wording.
+        assert(std::string(kMarkerVersion) == "1.9.10010");
+        assert(disabledDetail("bind").find(
+                   "didn't finish connecting last launch") !=
                std::string::npos);
         assert(disabledDetail("bind").find("load crash") ==
                std::string::npos);
     }
-    std::puts("beta1910_discord_presence_smoke OK Beta9");
+    std::puts("beta1910_discord_presence_smoke OK Beta10");
     return 0;
 }

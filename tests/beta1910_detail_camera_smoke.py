@@ -32,7 +32,7 @@ def check(cond, msg):
 
 scenes = read("src/SpecialScenes.hpp")
 for token in ("void worldDetail(int index, const WorldFrame& w, int target)",
-              "worldDetail(index, w, detailTarget)",
+              "worldDetail(index, w, detailEff)",
               "sky 22 / mega 35 /",
               "detail 14 / ground 17 / atmosphere 12 (Low 30/32/12/14/12)",
               "int detailQuads = 0;", "int movingQuads = 0;",

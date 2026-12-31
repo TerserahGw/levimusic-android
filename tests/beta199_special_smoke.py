@@ -83,20 +83,20 @@ def check(cond, msg):
 # --- Metadata 1.9.10 Beta7 ---
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "9", "BETA_ITERATION != 9")
+check(read("BETA_ITERATION").strip() == "10", "BETA_ITERATION != 10")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10009", "manifest version != 1.9.10009")
-check(levimod["version"] == "1.9.10009", "levimod version != 1.9.10009")
+check(manifest["version"] == "1.9.10010", "manifest version != 1.9.10009")
+check(levimod["version"] == "1.9.10010", "levimod version != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack")
-check(any("Beta9" in v for v in labels.values()), "levimod label not Beta9")
-check("Discord Marker Fix" in levimod["changelog"]
-      and "1.9.10009 Beta" in levimod["changelog"]
-      and "docs/1.9.10-BETA9.md" in levimod["changelog"]
+check("Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack")
+check(any("Beta10" in v for v in labels.values()), "levimod label not Beta10")
+check("Terasa Nyata" in levimod["changelog"]
+      and "1.9.10010 Beta" in levimod["changelog"]
+      and "docs/1.9.10-BETA10.md" in levimod["changelog"]
       and "default off" in levimod["changelog"],
       "levimod changelog missing Beta9 highlights")
 check("1.9.10001 Beta" in read("README.md")

@@ -263,7 +263,8 @@ for (const stable of [{ active: false }, { envName: 'Other' }, { song: 'Other' }
 }
 ctx.state = {};
 assert.strictEqual(JSON.stringify(ctx.spSig()), JSON.stringify([undefined, undefined, undefined,
-  undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+  undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+  undefined, undefined, undefined, undefined, undefined])
   .replace(/undefined/g, 'null'), 'absent specialEnv is a stable empty signature');
 // Cosmetic sig segment: no whole specialEnv, no studioQuery (typing filters in place).
 const renderLine = pick('function render(force)');
@@ -275,7 +276,7 @@ assert(renderLine.includes("if(!force&&(page==='settings'||page==='cosmetic')&&(
   'cosmetic slider drag guards rebuild like settings');
 assert(renderLine.includes("page==='search'||page==='library'||page==='cosmetic'"),
   'cosmetic search focus is restored after a rebuild');
-assert(renderLine.includes('studioCapture();glassPrune(main);main.replaceChildren();'),
+assert(renderLine.includes('studioCapture();glassPrune(main);var flipOld=staySet?rowTops(main):null;main.replaceChildren();'),
   'studio scroll is captured before a rebuild replaces the DOM');
 
 // --- Beta5: banner/diag text updates in place (same nodes) ---
@@ -337,7 +338,7 @@ const sctx = {
   librarySearchName: '', query: '', settingsAdvanced: false, forceSearchOnStart: false,
   studioCategory: 'special', studioStatus: 'active', studioSelected: 'aurora',
   studioQuery: 'moon', spSel: 24, spPreview: 24, studioScroll: { special: { left: 321, right: 45 }, sky: { left: 10, right: 2 } },
-  side: 'lyrics3d', cat3d: 'scale', cats3d: [['layout'], ['scale'], ['type'], ['motion'], ['karaoke']],
+  side: 'lyrics3d', cat3d: 'scale', sideScroll: { queue: 123 }, cats3d: [['layout'], ['scale'], ['type'], ['motion'], ['karaoke']],
   studioTypes: [['all'], ['sky'], ['atmosphere'], ['ground'], ['world'], ['special']],
   environmentCatalog: [{ id: 'aurora' }, { id: 'nebula' }],
   groups: [['Audio']], settingsSections: [['Audio', ['Audio']], ['x', []], ['x', []],

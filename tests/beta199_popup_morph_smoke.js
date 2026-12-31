@@ -69,7 +69,7 @@ check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
 // dots->close icon morph, reverse shrink.
 for (const t of ['function anchorPopover(p,anchor)', 'function popClip(p,r,corner)',
                  "corner=(down?'t':'b')+(right?'r':'l')",
-                 'below>=above||below>300', 'Math.min(340,vw-24)',
+                 'need<=below?true:need<=above?false:below>=above', 'Math.min(340,vw-24)',
                  "cubic-bezier(.22,1,.36,1)", '16+Math.min(i,10)*16',
                  'place=popPlace(r,anchor.x,vw)'])
   check(web.includes(t), 'anchored popover missing ' + t);
@@ -167,7 +167,7 @@ check(!web.includes('old.animate([{opacity:1},{opacity:0}]'),
 // Beta26 tempo: word progress + clock slew execution.
 for (const t of ['function lyricWordP(t,start,end,next,n)',
                  'function lyricClock(prevPos,prevAt,rate,reported,now,playing,same)',
-                 'lyricWordP(t,w.start,w.end,next,w.n)', 'sung+=p*w.n',
+                 'lyricWordP(t,w.start,wEnd,next,w.n)', 'sung+=p*w.n',
                  'clockRate=cc.rate'])
   check(web.includes(t), 'Beta26 tempo missing ' + t);
 const wi = web.indexOf('function lyricWordP(');
@@ -397,7 +397,7 @@ check(!web.includes('lastMoreSize!==list.length&&sentinel.isConnected'),
   'permanent lastMoreSize lock remains');
 
 if (fail) { console.error('beta199_popup_morph_smoke FAIL ' + fail); process.exit(1); }
-for (const t of ['var anchor=(lastAnchor&&Date.now()-lastAnchor.t<600)?lastAnchor:null;lastAnchor=null;glassClear(true);dismiss(true);',
+for (const t of ['var anchor=(lastAnchor&&(Date.now()-lastAnchor.t<600||(sheet&&lastAnchor.el&&sheet.contains(lastAnchor.el))))?lastAnchor:(sheet?sheetAnchor:null);lastAnchor=null;glassClear(true);dismiss(true);',
                  "p.querySelector('.choice.chosen')",
                  "root.addEventListener('pointerup',function(){settingsDragging=false;}",
                  'discoveryTabScroll'])

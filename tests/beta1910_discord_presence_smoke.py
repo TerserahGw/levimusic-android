@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1.9.10 Beta9 Discord Marker Fix integration guards.
+"""1.9.10 Beta10 Discord integration guards.
 
 Pins identity, Discord settings/defaults/status/privacy wiring,
 separate 3D romanization, Cosmetic per-category scroll,
@@ -34,16 +34,16 @@ def check(cond, msg):
 # Identity.
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "9", "BETA_ITERATION != 9")
+check(read("BETA_ITERATION").strip() == "10", "BETA_ITERATION != 10")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10009", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10009", "levimod != 1.9.10009")
-check("Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10010", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10010", "levimod != 1.9.10009")
+check("Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10009 Beta" in read("metadata/levimc.toml"),
+check("1.9.10010 Beta" in read("metadata/levimc.toml"),
       "levimc.toml display comment not Beta9")
 doc9 = read("docs/1.9.10-BETA9.md")
 for token in ("Discord Marker Fix", "1.9.10009 Beta", "592000", "10910",
@@ -100,7 +100,7 @@ for token in ('{"discordPresence","Discord Rich Presence",27,0,1,true}',
               'savedSettings_.try_emplace("discordCover","true")',
               'savedSettings_.try_emplace("discordProgress","true")',
               'std::atomic<bool> discordPresence_{false}',
-              'discordStatus', 'discordDetail',
+              'statusFieldsJson', 'discordRetry',
               'discord_.tick(env,din)', 'din.launchStable=sawWorld||inWorld||webVisible_.load()',
               'din.markerDir=self_.getConfigDir().string()',
               'discord_.shutdown(discordScope.env)',
@@ -140,12 +140,23 @@ for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "FrameKind::Ready", "FrameKind::Error",
               "status_display_type", "coverRejected",
               "kReadyWaitMs = 8000", "kReplyWaitMs = 5000",
-              "kBindTimeoutMs = 15000", "sent, unconfirmed",
+              "kBindTimeoutMs = 15000", "unconfirmed - waiting",
               "cover rejected", "nextNonce", "pendingNonce_",
               "kLaunchDeferMs = 45000", "launchStable", "markerDir",
               "Discord waiting for stable launch",
-              "Discord disabled after a crash in this version (stage: ",
-              "kMarkerVersion = \"1.9.10009\"", "parseMarker",
+              "Discord didn't finish connecting last launch (stage: ",
+              "kMarkerVersion = \"1.9.10010\"", "parseMarker",
+              "hasTrack", "buffering", "epochMs", "kBufferingPauseMs",
+              "backoffDelayMs", "closeCodeText", "rejectedEpisode",
+              "awaitingResend", "noteReadyUser", "cancelBackoff",
+              "resetLearned", "kLearnedFallbackTtlMs",
+              "kBinderAliveCheckMs", "isBinderAlive", "pollFrame",
+              "buildStatusFieldsJson", "discordStatusCode",
+              "discordRetryInSec", "sentUnconfirmedDetailText",
+              "rejectedDetailText", "methodCache_", "markerClearPending_",
+              "std::atomic<bool> started_",
+              "std::atomic<bool> crashDisabled_",
+              "std::atomic<int64_t> firstTickMs_", "retrying in",
               "markerDecision", "MarkerDecision::Stale",
               "MarkerDecision::Disable", "disabledDetail", "echoSummary",
               "readyUsername", "startMs", "endMs",
@@ -243,7 +254,7 @@ check(set(data) == {"id", "es", "pt", "ja", "ko", "ru", "de", "fr", "tr", "zh", 
 for code, blob in data.items():
     parts = gzip.decompress(base64.b64decode(blob)).decode().split("\u0001")
     check(len(parts) == len(en), f"i18n {code} count {len(parts)} != {len(en)}")
-    check(all(parts), f"i18n {code} has empty entry")
+    check(all(p == "" or p.strip() for p in parts), f"i18n {code} blank entry")  # "" = English fallback (Beta10)
 
 # No Discord payload packaging: importer requires exactly one .so
 # entry, and Beta8 ships no Discord component beside or inside it -
@@ -320,7 +331,9 @@ for token in ("com.discord.socialsdk.rpc.IDiscordRpcService",
               "enforceInterface(DESCRIPTOR_CALLBACK)",
               "INTERFACE_TRANSACTION", "BIND_AUTO_CREATE",
               "getApplicationContext()", "resolveService",
-              "HandlerThread", "unbindService", "lastError", "describe"):
+              "HandlerThread", "unbindService", "lastError", "describe",
+              "FRAME_QUEUE_CAP = 16", "pollFrame", "isBinderAlive",
+              "frameQueue", "serviceBinder"):
     check(token in bridge_java, f"DiscordBridge missing {token}")
 for banned in ("getMainLooper", "System.load", "loadLibrary",
                "setEngineActivity", "RECORD_AUDIO", "native void", "native int",

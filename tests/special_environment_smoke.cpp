@@ -627,7 +627,10 @@ int main() {
     inB.global.intro = 0;
     assert(b.update(inB).intro == 1.f);
   }
-  {  // Chorus moment: entry edge only, decays, gated by the setting.
+  {  // Chorus moment: Beta10 smoothed envelope (tau 0.45s attack
+     // toward a decaying target), gated by the setting. First
+     // frame at dt=0.1 moves <0.2 (was instant ~0.93), peak ~0.57
+     // arrives later, then it settles in chorus.
     auto runChorus = [&](int chorusMoment) {
       AnchorState a;
       auto in = anchorInput(8, {0, 0, 0}, {0, 0, 1}, 0);
@@ -639,13 +642,19 @@ int main() {
       in.progress = 0.5f; in.energy = 0.9f;            // enter chorus
       out = a.update(in);
       assert(out.phase == Phase2::Chorus);
-      const float peak = out.chorus;
-      for (int i = 0; i < 10; ++i) out = a.update(in);
-      assert(peak == 0.f || out.chorus < peak);          // decays in chorus
-      return peak;
+      const float first = out.chorus;
+      float peak = first;
+      for (int i = 0; i < 30; ++i) {
+        out = a.update(in);
+        peak = std::max(peak, out.chorus);
+      }
+      assert(peak == 0.f || out.chorus < peak);  // settles in chorus
+      return std::pair<float, float>(first, peak);
     };
-    assert(runChorus(1) > 0.8f);
-    assert(runChorus(0) == 0.f);
+    const auto chorusOn = runChorus(1);
+    assert(chorusOn.first > 0.f && chorusOn.first < 0.2f);
+    assert(chorusOn.second > 0.45f && chorusOn.second < 0.7f);
+    assert(runChorus(0).second == 0.f);
   }
   {  // Special-to-special: glide from the old anchor with an alpha dip.
     AnchorState a;
@@ -1787,6 +1796,290 @@ int main() {
     const auto incOut = inc.update(incIn);
     assert(incOut.chorus01 == 0.f);
     std::printf("beta4 seamless azimuth/phase/cycle/compact OK\n");
+  }
+
+  {  // ---- Beta10 seamless Special Environment (ordinary only) ----
+    using namespace lyra_ambient;
+    auto in10 = [](int index, float prog, float energy) {
+      AnchorState::Input in;
+      in.index = index;
+      in.player = {0, 0, 0};
+      in.camera = {0, kEyeHeight, 0};
+      in.hasCamera = true;
+      in.forward = {0, 0, 1};
+      in.dt = 1.f / 60.f;
+      in.progress = prog;
+      in.energy = energy;
+      return in;
+    };
+    // Chorus entry per-frame step under threshold at 60fps:
+    // pulse step <=0.04 (mega swell step <=0.4%, pulse-term step
+    // <=0.018), peak ~0.57 at ~0.7s, never the instant 1.0.
+    {
+      AnchorState a;
+      auto in = in10(8, .25f, .3f);
+      AnchorState::Output out;
+      for (int i = 0; i < 180; ++i) out = a.update(in);
+      assert(out.phase == Phase2::Verse && out.chorus == 0.f);
+      in = in10(8, .5f, .9f);
+      float prev = out.chorus, maxStep = 0, peak = 0;
+      for (int i = 0; i < 180; ++i) {
+        out = a.update(in);
+        maxStep = std::max(maxStep, std::abs(out.chorus - prev));
+        prev = out.chorus;
+        peak = std::max(peak, out.chorus);
+      }
+      assert(maxStep <= .04f);
+      assert(maxStep * .10f <= .004f);   // mega swell step
+      assert(maxStep * .45f <= .018f);   // pulse term step
+      assert(peak > .45f && peak < .7f);
+      assert(out.chorus < peak);         // settled
+      std::printf("beta10 chorus maxStep=%.4f peak=%.3f\n",
+                  maxStep, peak);
+    }
+    // Hysteresis: energy oscillating 0.58-0.66 (outside the
+    // mid-song window) enters chorus exactly once, never
+    // retriggers; exit only below 0.54.
+    {
+      assert(phase2ForHysteresis(.85f, .62f, true, false) ==
+             Phase2::Chorus);
+      assert(phase2ForHysteresis(.85f, .58f, true, false) ==
+             Phase2::Verse);
+      assert(phase2ForHysteresis(.85f, .58f, true, true) ==
+             Phase2::Chorus);
+      assert(phase2ForHysteresis(.85f, .53f, true, true) ==
+             Phase2::Verse);
+      AnchorState a;
+      auto in = in10(8, .85f, .3f);
+      AnchorState::Output out;
+      for (int i = 0; i < 180; ++i) out = a.update(in);
+      int entries = 0;
+      Phase2 prevPhase = out.phase;
+      for (int i = 0; i < 600; ++i) {
+        in = in10(8, .85f, (i / 30) % 2 ? .58f : .66f);
+        out = a.update(in);
+        if (out.phase == Phase2::Chorus &&
+            prevPhase != Phase2::Chorus) ++entries;
+        prevPhase = out.phase;
+      }
+      assert(entries == 1);
+      in = in10(8, .85f, .50f);
+      for (int i = 0; i < 60; ++i) out = a.update(in);
+      assert(out.phase == Phase2::Verse);
+    }
+    // Seek worldU gradual (tau 0.6s); new song immediate.
+    {
+      AnchorState a;
+      auto in = in10(8, .10f, .3f);
+      AnchorState::Output out;
+      for (int i = 0; i < 180; ++i) out = a.update(in);
+      const float before = out.worldU;
+      assert(std::abs(before - worldUForProgress(.10f)) < .01f);
+      in = in10(8, .50f, .9f);  // seek
+      out = a.update(in);
+      assert(std::abs(out.worldU - before) <= .02f);
+      assert(out.worldU < worldUForProgress(.50f) - .3f);
+      for (int i = 0; i < 240; ++i) out = a.update(in);
+      assert(std::abs(out.worldU - 1.f) < .02f);
+      assert(std::abs(out.progressSmooth - .5f) < .02f);
+      in = in10(9, .10f, .3f);  // new song: immediate target
+      out = a.update(in);
+      assert(std::abs(out.worldU - worldUForProgress(.10f)) < 1e-4f);
+      assert(std::abs(out.progressSmooth - .10f) < 1e-4f);
+    }
+    // Unified outro from 86%: every OutroKind alpha-settles
+    // (exposure at progress 1.0 well under progress 0.80).
+    assert(outroUForProgress(.85f) == 0.f);
+    assert(outroUForProgress(.86f) == 0.f);
+    assert(outroUForProgress(.88f) > 0.f &&
+           outroUForProgress(.88f) < .1f);
+    assert(outroUForProgress(1.f) == 1.f);
+    {
+      bool seenKind[4] = {false, false, false, false};
+      for (int i = 0; i < 30; ++i) {
+        const int kind = int(worldDescriptor(i).outro);
+        if (seenKind[kind]) continue;
+        seenKind[kind] = true;
+        auto exposure = [&](float prog) {
+          SceneParams p;
+          p.index = i; p.tier = 3; p.time = 3.7f; p.beat = .8f;
+          p.energy = .5f; p.progress = prog;
+          p.settings = defaultSettings(i);
+          p.eye = {0, kEyeHeight, 0}; p.camera = p.eye;
+          p.hasCamera = true; p.anchor = {0, 0, 0};
+          p.forward = {0, 0, 1};
+          double tot = 0;
+          renderScene(p, [&](const std::array<Vec, 4>&, Color,
+                             const std::array<float, 4>& al) {
+            for (float a : al) tot += a / 4;
+          });
+          return tot;
+        };
+        assert(exposure(1.f) < exposure(.80f) * .88);
+      }
+      for (bool seen : seenKind) assert(seen);
+    }
+    // Lyric-protection floors: ordinary ~0.06-0.08, legacy
+    // Incursion curves exact; HUD/hotbar zone dim.
+    assert(std::abs(specialLyricClearanceOrdinary(0.f, 1.f) -
+                    .07f) < 1e-6f);
+    assert(std::abs(specialCenterDimOrdinary(0.f, 0.f) -
+                    .07f) < 1e-6f);
+    assert(std::abs(specialNearPlaneFadeOrdinary(0.f, 2.8f, 1.f) -
+                    .06f) < 1e-6f);
+    assert(specialLyricClearanceOrdinary(10.f, 1.f) == 1.f);
+    assert(std::abs(specialLyricClearance(0.f, 1.f) - .18f) < 1e-6f);
+    assert(std::abs(specialCenterDim(0.f, 0.f) - .22f) < 1e-6f);
+    assert(std::abs(specialNearPlaneFade(0.f, 2.8f, 1.f) -
+                    .15f) < 1e-6f);
+    assert(std::abs(specialHudZoneDim(-.8f) - .35f) < 1e-6f);
+    assert(specialHudZoneDim(0.f) == 1.f);
+    assert(specialHudZoneDim(-.4f) > .35f &&
+           specialHudZoneDim(-.4f) < 1.f);
+    assert(hudNearDim01(0.f, 60.f) == .45f);
+    assert(hudNearDim01(60.f, 60.f) == 1.f);
+    // Compact blend 0.8-1.2s + variant hysteresis + kind crossfade.
+    {
+      AnchorState a;
+      auto in = in10(8, .5f, .9f);
+      AnchorState::Output out;
+      for (int i = 0; i < 60; ++i) out = a.update(in);
+      assert(out.compact01 == 0.f);
+      in.variant = Variant::Cave;
+      float t95 = -1;
+      for (int i = 0; i < 180; ++i) {
+        out = a.update(in);
+        if (t95 < 0 && out.compact01 >= .95f) t95 = i / 60.f;
+      }
+      assert(t95 >= .8f && t95 <= 1.25f);
+      assert(out.compact01 == 1.f &&
+             out.variantKind == Variant::Cave);
+      // Flicker to normal for 0.2s: latch holds, no flap.
+      in.variant = Variant::Normal;
+      for (int i = 0; i < 12; ++i) out = a.update(in);
+      assert(out.compact01 > .95f);
+      // Kind switch crossfades instead of stepping.
+      in.variant = Variant::Underwater;
+      for (int i = 0; i < 30; ++i) out = a.update(in);
+      assert(out.variantKind == Variant::Underwater);
+      assert(out.variantPrevKind == Variant::Cave);
+      assert(out.variantKindBlend > .3f &&
+             out.variantKindBlend < .8f);
+      for (int i = 0; i < 180; ++i) out = a.update(in);
+      assert(out.variantKindBlend == 1.f);
+      // Exit blends back out.
+      in.variant = Variant::Normal;
+      for (int i = 0; i < 240; ++i) out = a.update(in);
+      assert(out.compact01 == 0.f);
+      std::printf("beta10 compact t95=%.2fs\n", t95);
+    }
+    // Crossfade curve/density + per-unit reveal helpers.
+    assert(crossfadeCurve01(0.f) == 0.f);
+    assert(std::abs(crossfadeCurve01(.5f) - .5f) < 1e-6f);
+    assert(crossfadeCurve01(1.f) == 1.f);
+    assert(crossfadeDensity01(1.f) == 1.f);
+    assert(crossfadeDensity01(.5f) > .6f &&
+           crossfadeDensity01(.5f) < .75f);
+    assert(crossfadeDensity01(.25f) < crossfadeDensity01(.5f));
+    assert(unitReveal01(.9f, 1.f) == 1.f);
+    assert(unitReveal01(.5f, .8f) == 1.f);
+    assert(unitReveal01(.95f, .8f) < .2f);
+    // Render measures: verse calmer than chorus (alpha + angular),
+    // alpha exposure near player / lower zone tiny, domain-off
+    // monument cap, crossfade density follows fade, preview
+    // verse/chorus representative.
+    auto render10 = [](int index, float prog, float energy,
+                       float fade = 1.f, bool domain = true,
+                       bool preview = false, bool previewVerse = false,
+                       double* nearExp = nullptr,
+                       double* lowerFrac = nullptr) {
+      SceneParams p;
+      p.index = index; p.tier = 3; p.time = 3.7f; p.beat = .8f;
+      p.energy = energy; p.progress = prog; p.fade = fade;
+      p.preview = preview; p.previewVerse = previewVerse;
+      p.phaseScale = energy < .5f ? .88f : 1.16f;
+      p.settings = defaultSettings(index);
+      p.global.domain = domain ? 1 : 0;
+      p.eye = {0, kEyeHeight, 0}; p.camera = p.eye;
+      p.hasCamera = true; p.anchor = {0, 0, 0};
+      p.forward = {0, 0, 1};
+      double nearE = 0, lowerE = 0, totE = 0;
+      const SceneReport r = renderScene(
+          p, [&](const std::array<Vec, 4>& pts, Color,
+                 const std::array<float, 4>& al) {
+            Vec c{}; double a = 0;
+            for (int k = 0; k < 4; ++k) {
+              c = c + pts[size_t(k)] * .25f;
+              a += al[size_t(k)] / 4;
+            }
+            totE += a;
+            if (lp::length(c - Vec{0, kEyeHeight, 0}) < 12.f)
+              nearE += a;
+            if (c.z > 1.f && (c.y - kEyeHeight) / c.z < -.28f)
+              lowerE += a;
+          });
+      if (nearExp) *nearExp = nearE;
+      if (lowerFrac) *lowerFrac = totE > 0 ? lowerE / totE : 0;
+      return r;
+    };
+    {
+      double nearV = 0, lowerV = 0, nearC = 0, lowerC = 0;
+      const auto verse = render10(8, .25f, .3f, 1.f, true, false,
+                                  false, &nearV, &lowerV);
+      const auto chorus = render10(8, .5f, .9f, 1.f, true, false,
+                                   false, &nearC, &lowerC);
+      // Quiet verse measured: alpha ratio ~0.86, angular smaller.
+      assert(verse.sceneAlpha < chorus.sceneAlpha * .90f);
+      assert(verse.sceneAlpha > chorus.sceneAlpha * .80f);
+      assert(verse.megaAngularDeg < chorus.megaAngularDeg - 5.f);
+      assert(verse.chorus01 == 0.f && chorus.chorus01 == 1.f);
+      // Alpha exposure near player / HUD band stays tiny.
+      assert(nearV < 1.0 && nearC < 1.0);
+      assert(lowerV < .02 && lowerC < .02);
+      std::printf("beta10 verse alpha=%.3f ang=%.1f chorus "
+                  "alpha=%.3f ang=%.1f near=%.2f/%.2f lower=%.3f\n",
+                  verse.sceneAlpha, verse.megaAngularDeg,
+                  chorus.sceneAlpha, chorus.megaAngularDeg,
+                  nearV, nearC, lowerC);
+    }
+    for (int i : {0, 3, 8, 18, 29}) {
+      const auto off = render10(i, .5f, .9f, 1.f, false);
+      assert(off.worldQuads == 0 && off.domainQuads == 0);
+      // Domain-off monument cap ~38% of budget (emitted below cap).
+      assert(off.heroQuads <= off.budget * 38 / 100 + 2);
+      assert(off.heroQuads > off.budget * 25 / 100);
+      assert(off.emitted <= off.budget);
+    }
+    {
+      const auto full = render10(8, .5f, .9f, 1.f);
+      const auto half = render10(8, .5f, .9f, .5f);
+      const auto quarter = render10(8, .5f, .9f, .25f);
+      // Alpha-first: density follows fade, alpha on single curve.
+      assert(std::abs(half.sceneAlpha - full.sceneAlpha * .5f) <
+             .01f);
+      assert(quarter.sceneAlpha < full.sceneAlpha * .25f);
+      assert(half.emitted < full.emitted * .85f);
+      assert(half.emitted > full.emitted * .55f);
+      assert(quarter.emitted < half.emitted);
+      std::printf("beta10 crossfade emitted full=%d half=%d "
+                  "quarter=%d\n", full.emitted, half.emitted,
+                  quarter.emitted);
+    }
+    {
+      const auto pv = render10(8, 0.f, .9f, 1.f, true, true, true);
+      const auto pc = render10(8, 0.f, .9f, 1.f, true, true, false);
+      assert(pv.previewVerse && !pc.previewVerse);
+      assert(pv.phase == Phase2::Verse);
+      assert(pc.phase == Phase2::Chorus);
+      assert(pv.worldU < pc.worldU - .2f);
+      assert(pv.megaAngularDeg < pc.megaAngularDeg);
+      assert(pv.sceneAlpha < pc.sceneAlpha);
+      // Incursion preview ignores previewVerse (impact moment).
+      const auto incPv = render10(30, 0.f, .9f, 1.f, true, true,
+                                  true);
+      assert(incPv.skyEvent && incPv.phase == Phase2::Chorus);
+    }
+    std::printf("beta10 seamless special OK\n");
   }
 
   std::printf("special_environment_smoke: ALL PASS "

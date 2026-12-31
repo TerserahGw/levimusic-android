@@ -23,7 +23,7 @@ assert.deepStrictEqual(setting('ambientGroundOffset').slice(2),[-16,20,-40]);
 const src=html.slice(html.indexOf('function slider(label'),html.indexOf('function empty(',html.indexOf('function slider(label')));
 let sent=[],nodes=[];
 function element(){const el={style:{},events:{},children:[],setAttribute(){},setPointerCapture(){},getBoundingClientRect(){return {left:0,width:100}},addEventListener(k,fn){this.events[k]=fn}};nodes.push(el);return el;}
-const env={node:element,button:(label,fn)=>{let e=element();e.click=fn;return e},append:(el,items)=>el.children.push(...items),settingsDragging:false,Math};
+const env={node:element,button:(label,fn)=>{let e=element();e.click=fn;return e},append:(el,items)=>el.children.push(...items),settingsDragging:false,Math,setTimeout,clearTimeout};
 vm.createContext(env);vm.runInContext(src,env);const w=env.slider('Test',50,100,0,v=>sent.push(v)),rail=w.children[1].children[1];
 const ev=(x,y)=>({clientX:x,clientY:y,pointerId:1,button:0,preventDefault(){}});
 rail.events.pointerdown(ev(50,0));rail.events.pointermove(ev(52,30));rail.events.pointerup(ev(52,30));assert.deepStrictEqual(sent,[]);

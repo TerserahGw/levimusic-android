@@ -13,11 +13,13 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.concurrent.Executor;
 
 /**
- * Aurelis-written Discord Rich Presence transport (1.9.10 Beta8).
+ * Aurelis-written Discord Rich Presence transport (1.9.10 Beta10;
+ * bridge introduced in Beta8).
  *
  * Beta5-Beta7 carried the proprietary Discord Social SDK native library
  * inside the mod. Loading that second copy inside LeviLauncher - which
@@ -78,7 +80,14 @@ public final class DiscordBridge {
     private static HandlerThread callbackThread;
     private static Handler callbackHandler;
     private static ServiceConnection serviceConnection;
+    private static IBinder serviceBinder;
     private static IBinder connectionBinder;
+    // Incoming frames ring queue: READY and a SET_ACTIVITY reply can
+    // arrive back to back, so native drains every queued frame each
+    // poll instead of reading only the latest.  Oldest drops past 16.
+    static final int FRAME_QUEUE_CAP = 16;
+    private static final ArrayDeque<String> frameQueue =
+            new ArrayDeque<String>();
     private static boolean bound;
     private static int frameSeq;
     private static String lastFrame = "";
@@ -111,6 +120,10 @@ public final class DiscordBridge {
                 synchronized (LOCK) {
                     if (gen == generation) {
                         lastFrame = frame == null ? "" : frame;
+                        if (frameQueue.size() >= FRAME_QUEUE_CAP) {
+                            frameQueue.pollFirst();
+                        }
+                        frameQueue.addLast(lastFrame);
                         frameSeq++;
                         if (state == STATE_CONNECTED) state = STATE_READY;
                     }
@@ -249,6 +262,8 @@ public final class DiscordBridge {
             closeReason = "";
             lastError = "";
             connectionBinder = null;
+            serviceBinder = null;
+            frameQueue.clear();
             appContext = context;
             if (callbackThread == null) {
                 callbackThread = new HandlerThread("AurelisDiscordRpc");
@@ -280,6 +295,7 @@ public final class DiscordBridge {
                             lastError = failure;
                         } else {
                             connectionBinder = connection;
+                            serviceBinder = service;
                             state = STATE_CONNECTED;
                         }
                     }
@@ -356,6 +372,7 @@ public final class DiscordBridge {
         synchronized (LOCK) {
             if (gen != generation) return;
             connectionBinder = null;
+            serviceBinder = null;
             state = STATE_CLOSED;
             closeCode = code;
             closeReason = reason;
@@ -398,6 +415,8 @@ public final class DiscordBridge {
             generation++;
             connection = connectionBinder;
             connectionBinder = null;
+            serviceBinder = null;
+            frameQueue.clear();
             context = appContext;
             conn = serviceConnection;
             serviceConnection = null;
@@ -427,6 +446,33 @@ public final class DiscordBridge {
 
     public static String lastFrame() {
         synchronized (LOCK) { return lastFrame; }
+    }
+
+    /** Oldest queued incoming frame, or "" when the queue is empty.
+     *  Native drains this until empty on every poll. */
+    public static String pollFrame() {
+        synchronized (LOCK) {
+            String frame = frameQueue.pollFirst();
+            return frame == null ? "" : frame;
+        }
+    }
+
+    /** Local binder liveness probe (no frame is sent).  False when
+     *  there is no connection or either binder has died. */
+    public static boolean isBinderAlive() {
+        IBinder connection;
+        IBinder service;
+        synchronized (LOCK) {
+            connection = connectionBinder;
+            service = serviceBinder;
+        }
+        if (connection == null) return false;
+        try {
+            if (!connection.isBinderAlive()) return false;
+            return service == null || service.isBinderAlive();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public static int closeCode() {

@@ -4465,7 +4465,10 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
             // per-parent anchor stacked every reading word that mapped to
             // the same parent at one x, at unscaled subtitle size, so a
             // long primary line shrank while its romanization overlapped.
-            const bool lineReading=advancedMode==10&&!slots.empty()&&!motionSlots.empty();
+            // Beta10: Front View / Vertical Stack / Arc get the same
+            // measured reading row as Line; Scatter/Orbit keep parent
+            // anchors with per-parent de-overlap below.
+            const bool lineReading=(advancedMode==10||advancedMode==7||advancedMode==4||advancedMode==3)&&!slots.empty()&&!motionSlots.empty();
             std::vector<lm_lyrics_layout::Slot> readingSlots;
             std::vector<float> readingHeights;
             float readingY=0.f;
@@ -4488,9 +4491,11 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     readingMaxH,readingSlots.empty()?slots[0].scale:readingSlots[0].scale);
                 for(auto& s:readingSlots)s.y=readingY;
             }
+            std::vector<int> readingPerParent(primaryCount,0);
             for(size_t i=0;i<readings.size();++i){
                 const size_t parent=std::min(primaryCount-1,
                     i*primaryCount/std::max<size_t>(1,readings.size()));
+                const int readingOccurrence=readingPerParent[parent]++;
                 const Panel& basePanel=scene.panels[parent]; // Beta21: no panel copy
                 Panel panel;
                 panel.reading=true;panel.partIndex=basePanel.partIndex;panel.experienceStage=basePanel.experienceStage;panel.experienceStyle=basePanel.experienceStyle;
@@ -4500,7 +4505,7 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                     panel.motionFront={readingSlots[i].x,readingSlots[i].y,readingSlots[i].scale};
                     panel.motionSlotValid=true;
                 }else{
-                    panel.motionSlot=basePanel.motionSlot;panel.motionSlot.y-=.075f;panel.motionFront=basePanel.motionFront;panel.motionFront.y-=.055f;panel.motionSlotValid=basePanel.motionSlotValid;
+                    panel.motionSlot=basePanel.motionSlot;panel.motionSlot.y-=.075f+float(readingOccurrence)*.055f;panel.motionFront=basePanel.motionFront;panel.motionFront.y-=.055f+float(readingOccurrence)*.045f;panel.motionSlotValid=basePanel.motionSlotValid;
                 }
                 panel.motionReferenceDepth=basePanel.motionReferenceDepth;panel.motionRawScale=.011f;panel.motionHeight=.10f;
                 panel.directorDriven=basePanel.directorDriven;panel.directorBand=basePanel.directorBand;
@@ -4521,14 +4526,14 @@ inline void renderHook(void* renderer,void* ctx,void* arg){
                         readingSlots[i].scale*depthFactor;
                     panel.anchor=thirdPerson
                         ?cam+cameraWorld(basis,{readingSlots[i].x*lineDepth,
-                            (lm_lyrics_layout::lineThirdY(lineThirdBase,readingY)+lineThirdShift)*lineDepth,
+                            (advancedMode==10?lm_lyrics_layout::lineThirdY(lineThirdBase,readingY)+lineThirdShift:readingY)*lineDepth,
                             lineDepth})
                         :cam+cameraWorld(basis,{readingSlots[i].x*lineDepth,
                             readingY*lineDepth,lineDepth});
                 }else{
                     panel.pixelScale=.011f;panel.width=float(panel.letters)*6.f*panel.pixelScale*
                         float(panel.fontPercent)*.01f;
-                    panel.anchor=basePanel.anchor+Vec3{0,(-.30f-float(i%2)*.06f)*float(globalScale)*.01f,0};
+                    panel.anchor=basePanel.anchor+Vec3{0,(-.30f-float(readingOccurrence)*.22f)*float(globalScale)*.01f,0};
                 }
                 panel.visualAnchor=panel.anchor;panel.spawnPlayer=view.position;
                 panel.cameraLocal=cameraLocal(basis,panel.anchor-cam);panel.cameraLocalValid=true;panel.spawnUp=basePanel.spawnUp;

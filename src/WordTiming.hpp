@@ -101,6 +101,54 @@ inline std::string revealedText(std::string_view line,
     return std::string(line.substr(0,completeGlyphPrefix(line,index)));
 }
 
+// Beta10 HUD per-letter sweep: within the active word, letters are
+// revealed by cumulative sing weight (vowels/CJK linger, consonants and
+// spaces pass quickly) instead of a linear character fraction, so the
+// highlight flows like singing rather than typing. Monotonic in time,
+// endpoints exact, combining marks stay with their base glyph.
+inline float letterSingWeight(uint32_t cp){
+    if(cp==' '||cp=='\t')return .35f;
+    if(cp>=0x2E80)return 1.6f; // CJK/kana/hangul syllable
+    switch(cp){case 'a':case 'e':case 'i':case 'o':case 'u':
+    case 'A':case 'E':case 'I':case 'O':case 'U':return 1.45f;default:break;}
+    if(cp<128&&std::ispunct(int(cp)))return .5f;
+    return 1.f;
+}
+inline size_t sweepPrefixBytes(std::string_view line,
+                               const std::vector<WordCue>& words,int positionMs){
+    if(words.empty())return line.size();
+    const size_t visible=revealedCount(words,positionMs);
+    if(!visible)return 0;
+    if(visible>=words.size()&&positionMs>=words.back().endMs)return line.size();
+    // Token end boundaries, same alignment rules as revealedText.
+    std::vector<size_t> ends=alignedTokenEnds(line,words);
+    if(ends.size()!=words.size()){
+        ends.clear();
+        for(size_t i=0;i<line.size();){while(i<line.size()&&std::isspace((unsigned char)line[i]))++i;if(i==line.size())break;while(i<line.size()&&!std::isspace((unsigned char)line[i]))++i;ends.push_back(i);}
+        if(ends.size()!=words.size())return revealedText(line,words,positionMs).size();
+    }
+    const size_t wi=visible-1;
+    const size_t wordEnd=ends[wi];
+    const size_t wordStart=wi?ends[wi-1]:0;
+    const auto& word=words[wi];
+    const float fraction=std::clamp(float(positionMs-word.startMs)/
+        float(std::max(1,word.endMs-word.startMs)),0.f,1.f);
+    if(fraction>=1.f)return completeGlyphPrefix(line,wordEnd);
+    // Weighted letter boundaries inside [wordStart,wordEnd).
+    float total=0.f;size_t i=wordStart;
+    std::vector<std::pair<size_t,float>> bounds; // byte end, cumulative weight
+    while(i<wordEnd){size_t next=i;const uint32_t cp=tokenCodepoint(line,next);
+        if(continuationMark(cp)){if(!bounds.empty())bounds.back().first=next;i=next;continue;}
+        total+=letterSingWeight(cp);bounds.emplace_back(next,total);i=next;}
+    if(bounds.empty()||total<=0.f)return completeGlyphPrefix(line,wordStart);
+    const float target=fraction*total;
+    size_t cut=wordStart;
+    for(const auto& b:bounds){if(b.second<=target+.001f)cut=b.first;else break;}
+    // Always show at least the first glyph once the word has started.
+    if(cut==wordStart&&fraction>0.f)cut=bounds.front().first;
+    return completeGlyphPrefix(line,cut);
+}
+
 inline int sourceWordIndex(int displayIndex,int displayCount,int sourceCount){
     if(sourceCount<=0||displayCount<=0)return -1;
     return std::clamp(displayIndex*sourceCount/displayCount,0,sourceCount-1);

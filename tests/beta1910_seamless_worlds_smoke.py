@@ -31,16 +31,16 @@ def check(cond, msg):
 
 
 # Identity.
-check(read("BETA_ITERATION").strip() == "9", "BETA_ITERATION != 9")
+check(read("BETA_ITERATION").strip() == "10", "BETA_ITERATION != 10")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10009", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10009", "levimod != 1.9.10009")
-check("Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10010", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10010", "levimod != 1.9.10009")
+check("Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10009 Beta" in read("metadata/levimc.toml"),
+check("1.9.10010 Beta" in read("metadata/levimc.toml"),
       "levimc.toml display comment not updated")
 doc6 = read("docs/1.9.10-BETA6.md")
 for token in ("Discord Bridge Fix", "1.9.10006 Beta", "592000", "10910",
@@ -79,7 +79,7 @@ web = read("webui/index.html")
 # Special polish tokens (ordinary only; Incursion never reads).
 for token in ("polarBearing(w.dx, w.dz)", "w.polarBearing",
               "phaseSmoothStep", "chorus01ForPhaseSmooth",
-              "cycleFade01(cycle)", "compactNearFade01(r, worldCompact)",
+              "cycleFade01(cycle)", "compactNearFade01(r, compact01)",
               "chorus01 * .07f", "chorus01 * 1.2f",
               "chorus01 * .35f", "chorus01 * .3f",
               "matCache", "heroOffset(index, p.variant"):
@@ -88,6 +88,29 @@ check("phase2 == Phase2::Chorus ?" not in scenes,
       "discrete Chorus term remains in SpecialScenes")
 check("atan2(w.dx, w.dz)" not in scenes,
       "swapped bright-zone azimuth remains")
+
+# Beta10 seamless Special Environment (ordinary only; Incursion
+# legacy-exact). Behavioural coverage: special_environment_smoke.cpp
+# beta10 section (chorus step/hysteresis/seek/compact/domain-off
+# cap/crossfade density/preview verse/Incursion golden).
+for token in ("phase2ForHysteresis", "chorusPulseStep",
+              "worldSmoothStep", "outroUForProgress",
+              "crossfadeCurve01", "crossfadeDensity01",
+              "unitReveal01", "hudNearDim01", "verseAlpha01",
+              "verseScale01", "previewVerse", "compact01",
+              "budget * 38 / 100", "detailExtra", "atmoExtra",
+              "fillUnit(", "chorusTarget"):
+    check(token in scenes, f"SpecialScenes Beta10 token missing: {token}")
+ambient = read("src/AmbientEnvironment.hpp")
+for token in ("specialLyricClearanceOrdinary",
+              "specialCenterDimOrdinary",
+              "specialNearPlaneFadeOrdinary", "specialHudZoneDim"):
+    check(token in ambient, f"Ambient Beta10 token missing: {token}")
+# Legacy Incursion lyric floors stay exact in Ambient.
+check("return std::clamp(1.f-.82f*a*inside,.18f,1.f);" in ambient,
+      "legacy Incursion lyric floor changed")
+check("chorusPulse = 1.f;" in scenes,
+      "Incursion legacy instant chorus pulse removed")
 
 # Bug 1: Library enrich + Duration sort hidden.
 for token in ("offlineIdsSnapshot", "std::chrono::seconds(5)",

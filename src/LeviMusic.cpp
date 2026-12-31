@@ -3640,6 +3640,7 @@ class LeviMusic {
     std::shared_ptr<const std::string> webLyricsJson_; // revision-cached, only one current track
     mutable std::mutex settingsFileMu_;
     bool settingsWritePending_=true; // guarded by settingsFileMu_
+    std::atomic<int64_t> settingsFlushAtMs_{0}; // Beta10 coalesced write deadline
     inline static thread_local bool deferSettingWrites_=false;
     std::atomic<int> hudLyricReadingSize_{70},hudLyricTransition_{270},hudLyricSlide_{20},hudLyricMaxChars_{70},hudLyricCorner_{50},hudPanelOpacity_{100};
     std::atomic<bool> animation_{true};
@@ -3830,7 +3831,7 @@ public:
         // Library Recently-added / Most-played / Offline-only sort
         // and filter work on real data (search/queue stay lean).
         auto list=[&](const std::vector<Track>& tracks,bool enrich=false){
-            std::string out="[";
+            std::string out;out.reserve(2+std::min<size_t>(tracks.size(),5000)*(enrich?220:170));out="[";
             for(size_t i=0;i<std::min<size_t>(tracks.size(),5000);++i){
                 const auto& t=tracks[i];if(i)out+=',';
                 out+="{\"id\":"+jsonQuoted(t.id)+",\"title\":"+jsonQuoted(t.title)+
@@ -3861,7 +3862,7 @@ public:
         if(web)out+=",\"embeddedDsp\":"+std::string(boolean(embeddedDsp_))+",\"loading\":"+boolean(embeddedLoading_)+",\"engine\":"+jsonQuoted(standaloneSource_==1?(externalAudioPlaying_?"Extension audio":"Embedded"):standaloneSource_==3?"Offline":embeddedEnabled_?"Embedded (ready on demand)":"Embedded unavailable")+",\"ambientLevel\":"+std::to_string(ambientLevel_.load())+",\"info\":"+jsonQuoted(info)+",\"playlistLoaded\":"+boolean(playlistLoaded&&!playlist.empty());
         if(web)out+=",\"offlineBusy\":"+std::string(boolean(offlineBusy_))+",\"offlineStatus\":"+jsonQuoted(offlineStatus)+",\"offlineActiveId\":"+jsonQuoted(offlineActiveId)+",\"offlineQueuedIds\":"+jsonQuoted(offlineQueuedIds)+",\"offlineQueue\":"+offlineQueueJson+",\"offlinePaused\":"+std::string(boolean(offlinePaused_))+",\"sleepRemainingSec\":"+std::to_string(sleepRemainingSec_.load())+",\"sleepEndOfPlaylist\":"+boolean(sleepEndOfPlaylist_.load())+",\"sleepTracksLeft\":"+std::to_string(sleepTracksLeft_.load())+",\"sleepEndOfTrack\":"+std::string(boolean(sleepEndOfTrack_.load()))+",\"searchHasMore\":"+boolean(catalogMore_)+",\"searchLoadingMore\":"+boolean(catalogBusy_)+",\"discoverySource\":"+jsonQuoted(catalogSource)+",\"discoveryTitle\":"+jsonQuoted(catalogTitle)+",\"discoverySubtitle\":"+jsonQuoted(catalogSubtitle)+",\"discoveryArt\":"+jsonQuoted(catalogArt)+",\"discoveryError\":"+jsonQuoted(catalogError)+",\"discoveryQuery\":"+jsonQuoted(catalogQuery)+",\"suggestionQuery\":"+jsonQuoted(hintQuery)+",\"suggestions\":"+hintJson;
         if(web)out+=",\"activeParticles\":"+std::to_string(lyra_newenv::activeParticles.load());
-        if(web)out+=",\"discordStatus\":"+jsonQuoted(lm_discord::statusKey(discord_.status()))+",\"discordDetail\":"+jsonQuoted(discord_.detail());
+        if(web)out+=","+discord_.statusFieldsJson(); // Beta10 structured status + compat fields
         if(web){const auto sp=lm_world3d::specialSnapshot();
             std::string toastTitle,toastSub;int toastSeq;
             {std::lock_guard lock(mu_);toastTitle=specialToastTitle_;toastSub=specialToastSub_;toastSeq=specialToastSeq_;}
@@ -4168,6 +4169,7 @@ public:
         }
         if(web&&(action=="extensionSet"||action=="extensionEnable"||action=="extensionRemove"||action=="extensionStream"||action=="extensionPriority"||action=="extensionProbe"))return extensionCommand(action,setting,value);
         if(web&&action=="resetOrdinarySettings")return setting=="confirm"&&resetOrdinarySettings(value);
+        if(web&&action=="discordRetry"){discord_.requestRetry();cv_.notify_all();return true;}
         if(web&&action=="resetCameraPage"){
             if(value!="confirm"||setting.size()!=2||setting[0]!='2'||setting[1]<'0'||setting[1]>'6')return false;
             return resetCameraPage(20+setting[1]-'0');
@@ -4983,7 +4985,17 @@ private:
         if(!settingsWritePending_&&it!=savedSettings_.end()&&it->second==v)return;
         savedSettings_[std::string(k)]=std::string(v);
         settingsWritePending_=true;
-        if(!deferSettingWrites_)writeSettingsLocked();
+        if(deferSettingWrites_)return;
+        // Beta10: coalesce bursts (slider live preview commits ~20/s)
+        // into one file write 400ms after the last change, capped so a
+        // continuous drag still flushes within ~2s. In-memory value is
+        // already applied; crash window is that 400ms-2s for the file
+        // only. Final file content is byte-identical to immediate writes.
+        const int64_t nowMs=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        int64_t deadline=settingsFlushAtMs_.load();
+        if(deadline<=nowMs)deadline=nowMs+2000;
+        settingsFlushAtMs_=std::min(deadline,nowMs+400);
     }
     void writeSettingsLocked(){
         settingsWritePending_=true;
@@ -8403,10 +8415,21 @@ private:
     float hudUltraAge_=1.f;bool hudUltraShown_=false,hudUltraExiting_=false;
     lyra_ultra::Envelope hudUltraBeat_{};
     std::string hudUltraTrack_;float hudUltraFlipAge_=1.f;
-    struct FadeCue {std::vector<Lyric> lines;std::string title,artist,track;int elapsed=0,total=0;};
+    struct FadeCue {std::vector<Lyric> lines;std::string title,artist,track;int elapsed=0,total=0;size_t winBegin=0,winEnd=0;};
     FadeCue fadeCue_;
     std::string palettePendingKey_;int64_t palettePendingSince_=0;
+    void flushSettingsIfDue(){
+        const int64_t at=settingsFlushAtMs_.load();
+        if(!at)return;
+        const int64_t nowMs=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        if(nowMs<at)return;
+        std::lock_guard lock(settingsFileMu_);
+        if(settingsWritePending_)writeSettingsLocked();
+        settingsFlushAtMs_=0;
+    }
     void paint(){
+        flushSettingsIfDue();
         lyra_perf::Scope timing(lyra_perf::Hud);
         std::lock_guard paintLock(paintMu_);
         if(!enabled_)return;
@@ -8507,10 +8530,15 @@ private:
         // Keep the last visible lyric neighborhood during stop/track buffering.
         // It is used only by the lyric overlays, never the library or player menu.
         if(playing){
-            if(fadeCue_.track!=worldTrack||fadeCue_.elapsed!=elapsed||fadeCue_.lines.empty()){
+            {   // Beta10 exact-output: copy the retained window only when
+                // the window itself (or track) changes, not every frame.
                 const size_t next=size_t(std::upper_bound(timedLyrics.begin(),timedLyrics.end(),elapsed,[](int value,const Lyric& line){return value<line.ms;})-timedLyrics.begin());
                 const auto window=lyra_ambient::fadeCueWindow(timedLyrics.size(),next);
-                fadeCue_.lines.assign(timedLyrics.begin()+window[0],timedLyrics.begin()+window[1]);
+                if(fadeCue_.track!=worldTrack||fadeCue_.lines.empty()||
+                   fadeCue_.winBegin!=window[0]||fadeCue_.winEnd!=window[1]){
+                    fadeCue_.lines.assign(timedLyrics.begin()+window[0],timedLyrics.begin()+window[1]);
+                    fadeCue_.winBegin=window[0];fadeCue_.winEnd=window[1];
+                }
             }
             fadeCue_.title=title;fadeCue_.artist=artist;fadeCue_.track=worldTrack;fadeCue_.elapsed=elapsed;fadeCue_.total=total;
         }else if(hudPlaybackAlpha_<=0.f)fadeCue_={};
@@ -8916,7 +8944,8 @@ private:
                     }
                     text(row.x+14*u,row.y+row.h*.60f,rowLabel,10.9f*u,C_TEXT,45);
                     if(extensionKey=="discordPresence")
-                        text(row.x+14*u,row.y+row.h*.88f,discord_.detail(),7.f*u,C_DIM,45);
+                        // Beta10: echo/reason must not truncate away.
+                        text(row.x+14*u,row.y+row.h*.88f,discord_.detail(),7.f*u,C_DIM,90);
                     const int value=quickValue(item);
                     if(extensionKey.starts_with("extensionProbe")){
                         const std::string slot(1,extensionKey.back()),url=remembered(("extensionUrl"+slot).c_str(),"");
@@ -8982,6 +9011,8 @@ private:
                         else if(settingKey=="lyricDirectorMode")displayValue=std::array<const char*,4>{"Auto","Chill","Balanced","Energetic"}[size_t(std::clamp(value,0,3))];
                         else if(settingKey=="hudCapsuleOverflow")displayValue=std::array<const char*,3>{"Smart Split","Smooth Scroll","Auto"}[size_t(std::clamp(value,0,2))];
                         else if(settingKey=="hudKaraokeStyle")displayValue=std::array<const char*,4>{"Instant","Smooth Fade","Progressive","Capsule Highlight"}[size_t(std::clamp(value,0,3))];
+                        else if(settingKey=="discordActivityType")displayValue=value==1?"Listening":"Playing";
+                        else if(settingKey=="uiLanguage")displayValue=std::array<const char*,13>{"Auto","English","Indonesian","Spanish","Portuguese (BR)","Japanese","Korean","Russian","German","French","Turkish","Chinese (S)","Hindi"}[size_t(std::clamp(value,0,12))];
                         else if(settingKey=="lyricScaleMode"||settingKey=="lyricDistanceMode")displayValue=value==1?"Per Camera":"Universal";
                         else if(settingKey=="lyricPlacementStyle"||settingKey=="lyricLayoutMode")displayValue=std::array<const char*,11>{"Legacy","Scatter","Orbit","Arc","Vertical Stack","Ground","Cinematic","Front View","Spatial Flow","Sky Horizon","Line"}[size_t(std::clamp(value,0,10))];
                         else if(settingKey=="lyricTrackingMode")displayValue=std::array<const char*,5>{"Legacy","Player","Camera","Anchored","Elastic"}[size_t(std::clamp(value,0,4))];
@@ -9416,6 +9447,10 @@ private:
                             }
                         }
                         const std::string revealed=lm_timing::revealedText(item.line,item.words,visualElapsed);
+                        // Beta10: per-letter weighted sweep inside the active
+                        // word (Progressive/Smooth HUD + reading), flowing
+                        // like singing instead of jumping word to word.
+                        const std::string swept=item.line.substr(0,lm_timing::sweepPrefixBytes(item.line,item.words,visualElapsed));
                         const size_t shown=lm_timing::revealedCount(item.words,visualElapsed);
                         const float wordBlend=shown&&karaokeStyle==1?lm_world3d::smoothstep(float(visualElapsed-item.words[shown-1].startMs)/lyra_expressive::timingWindow(hudHighlightMs_.load(),item.words[shown-1].startMs,item.words[shown-1].endMs,.55f)):1.f;
                         const std::string prior=shown?lm_timing::revealedText(item.line,item.words,item.words[shown-1].startMs-1):std::string{};
@@ -9428,7 +9463,7 @@ private:
                             const float yy=y+size+float(ri)*step;
                             if(item.words.empty()){outlineText(x,yy,row.text,size,alpha);continue;}
                             auto prefixFor=[&](const std::string& source){return row.text.substr(0,lm_hud_layout::safePrefix(row.text,source.size()>row.offset?source.size()-row.offset:0));};
-                            const auto prefix=prefixFor(revealed),old=prefixFor(prior);
+                            const auto prefix=prefixFor(revealed),old=prefixFor(prior),sweep=prefixFor(swept);
                             if(hudFullKaraoke_){
                                 const float inactive=hudInactiveOpacity_.load()*.01f;
                                 if(!capsule)outlineText(x,yy,row.text,size,alpha*inactive);
@@ -9458,8 +9493,14 @@ private:
                                     // Repaint the full dim line and sung prefix above the pill.
                                     outlineText(x,yy,row.text,size,alpha*inactive);
                                     if(!prefix.empty())outlineText(x,yy,prefix,size,alpha);
-                                }else if(karaokeStyle==2&&shown){const auto& word=item.words[shown-1];const float fraction=float(visualElapsed-word.startMs)/float(std::max(1,word.endMs-word.startMs));
-                                    const size_t n=lm_hud_layout::progressPrefix(row.text,old.size(),prefix.size(),fraction);if(n)outlineText(x,yy,row.text.substr(0,n),size,alpha);
+                                }else if(karaokeStyle==2&&shown){
+                                    // Progressive: weighted per-letter sweep.
+                                    if(!sweep.empty())outlineText(x,yy,sweep,size,alpha);
+                                }else if(karaokeStyle==1&&shown){
+                                    // Smooth Fade: prior words full, active word
+                                    // letters sweep in with the fade blend.
+                                    if(!old.empty())outlineText(x,yy,old,size,alpha);
+                                    if(sweep.size()>old.size())outlineText(x+hudWidth(old,size),yy,sweep.substr(old.size()),size,alpha*wordBlend);
                                 }else{
                                     if(!old.empty()&&wordBlend<1.f)outlineText(x,yy,old,size,alpha);
                                     if(!prefix.empty())outlineText(x,yy,prefix,size,alpha*wordBlend);
@@ -9481,7 +9522,7 @@ private:
                             }
                         }
                         if(readingEnabled){const float rw=hudWidth(reading,readSize),rx=contentLeft+(contentWidth-rw)*.5f*float(alignment),ry=y+size+float(rows.size()-1)*step+gap;
-                            if(hudFullKaraoke_&&!item.words.empty()){outlineText(rx,ry,reading,readSize,alpha*.78f*hudInactiveOpacity_.load()*.01f);const auto shownReading=lm_timing::revealedText(item.romanized,item.words,visualElapsed);const size_t n=lm_hud_layout::safePrefix(reading,shownReading.size());if(n)outlineText(rx,ry,reading.substr(0,n),readSize,alpha*.78f*wordBlend);}
+                            if(hudFullKaraoke_&&!item.words.empty()){outlineText(rx,ry,reading,readSize,alpha*.78f*hudInactiveOpacity_.load()*.01f);const size_t n=lm_hud_layout::safePrefix(reading,lm_timing::sweepPrefixBytes(item.romanized,item.words,visualElapsed));if(n)outlineText(rx,ry,reading.substr(0,n),readSize,alpha*.78f*wordBlend);}
                             else outlineText(rx,ry,reading,readSize,alpha*.78f);
                         }
                         if(hudContextLyrics_&&index==active){
@@ -10645,6 +10686,10 @@ private:
                 din.showCover=discordCover_.load();
                 din.showProgress=discordProgress_.load();
                 din.activityType=discordActivityType_.load()==1?2:0;
+                // Beta10: no placeholder Paused before a real track is
+                // chosen this session (recovery title alone does not count).
+                din.hasTrack=(!playingTrack.id.empty()||!pendingTrack.id.empty())?1:0;
+                din.buffering=player.pending();
                 {std::lock_guard lock(mu_);
                  din.title=title_;din.artist=artist_;din.coverUrl=coverUrl_;
                  din.playing=playing_;din.durationMs=total_;
@@ -10657,8 +10702,12 @@ private:
                 if(din.durationMs>0)din.elapsedMs=std::min(din.elapsedMs,din.durationMs);
                 din.nowMs=std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now().time_since_epoch()).count();
-                din.epochSec=std::chrono::duration_cast<std::chrono::seconds>(
+                din.epochMs=std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count();
+                // Beta10: offline cover is a data: URL in the UI; Discord
+                // gets the track's real HTTPS art instead of a rejection.
+                if(din.coverUrl.rfind("data:",0)==0)
+                    din.coverUrl=playingTrack.art.rfind("https://",0)==0?playingTrack.art:std::string{};
                 // Beta7 launch safety: Discord auto-load waits for a
                 // stable launch (world entered or mod menu opened)
                 // plus a delay inside the bridge; the config dir is

@@ -155,6 +155,35 @@ inline float specialNearPlaneFade(float depth,float lyricDistance,float overlap)
  const float near=fade((depth-lyricDistance*.55f)/std::max(.3f,lyricDistance*.45f));
  return std::clamp(1.f-overlap*(1.f-near)*.85f,.15f,1.f);
 }
+// 1.9.10 Beta10 seamless (ordinary scenes ONLY): the three legacy
+// curves above stay byte-exact for Incursion, whose rendered alpha
+// must not change. Ordinary worlds get a deeper lyric-protection
+// floor (~0.07 instead of 0.15-0.22) so geometry crossing the lyric
+// area / screen centre / near plane is a faint wash, never a veil
+// over text, plus a lower HUD/hotbar zone dim. Callers must select
+// these only for non-Incursion scenes (see parent snippet).
+inline float specialLyricClearanceOrdinary(float d,float r,float alpha=1.f){
+ const float a=std::clamp(alpha,0.f,1.f);
+ const float inside=1.f-fade((d-r*.72f)/std::max(.04f,r*1.35f));
+ return std::clamp(1.f-.93f*a*inside,.07f,1.f);
+}
+inline float specialCenterDimOrdinary(float x,float y){
+ const float d=std::sqrt(x*x+y*y);
+ return .07f+.93f*fade((d-.16f)/.42f);
+}
+inline float specialNearPlaneFadeOrdinary(float depth,float lyricDistance,float overlap){
+ if(overlap<=0.f||lyricDistance<=0.f)return 1.f;
+ const float near=fade((depth-lyricDistance*.55f)/std::max(.3f,lyricDistance*.45f));
+ return std::clamp(1.f-overlap*(1.f-near)*.94f,.06f,1.f);
+}
+// Lower HUD/hotbar zone dim (ordinary only): y is the view-space
+// ratio (up positive, as in specialCenterDim). The hotbar band at
+// the bottom of the screen (y <= ~-0.55) is pulled to 0.35x, easing
+// back to 1x by y=-0.24, so ground wash / near elements never fight
+// the hotbar. Centre and upper screen are exactly 1.
+inline float specialHudZoneDim(float y){
+ return .35f+.65f*fade((y+.55f)/.31f);
+}
 inline float visibility(float current,bool playing,float dt){return std::clamp(current+(playing?1.f:-1.f)*std::clamp(dt,0.f,.2f)/(playing?.55f:.75f),0.f,1.f);}
 // Bounded neighborhood for a stopped HUD/world cue; no full-song retention.
 inline std::array<size_t,2> fadeCueWindow(size_t count,size_t next){next=std::min(count,next);return {next>4?next-4:0,std::min(count,next+2)};}

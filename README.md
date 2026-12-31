@@ -18,6 +18,20 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta10 "Terasa Nyata" (1.9.10010 Beta):** sliders preview live
+  while dragging, Settings and Music Player rows update in place,
+  and the Discord status updates in the open tab. HUD Progressive
+  and Smooth karaoke sweep per letter like singing; Music Player
+  romanization follows its setting; 3D romanization gets measured
+  rows on Front View, Vertical Stack and Arc. Special Environment
+  chorus, seek and cave transitions are seamless with a quiet verse
+  and gradual chorus reveal, HUD-zone protection and a
+  representative preview before the master toggle is on; Incursion
+  is unchanged. Discord presence is honest: no placeholder Paused,
+  fallbacks honour the chosen activity type, tiered backoff with a
+  Retry connection row and translated status text. Exact-output
+  optimisation throughout. See
+  [docs/1.9.10-BETA10.md](docs/1.9.10-BETA10.md).
 - **Beta9 "Discord Marker Fix" (1.9.10009 Beta):** Beta8 showed no
   Discord presence on a device that had crashed in Beta7, because
   the crash-marker check ignored the marker version and Beta7's

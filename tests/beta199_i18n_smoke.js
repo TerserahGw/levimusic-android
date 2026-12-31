@@ -25,7 +25,7 @@ for (const c of codes) {
   assert(typeof RAW[c] === 'string' && RAW[c].length > 1000, 'missing language ' + c);
   const parts = DATA[c].split('\u0001');
   assert(parts.length === EN.length, c + ' entries ' + parts.length + ' != ' + EN.length);
-  assert(parts.every(p => p && p.trim()), c + ' has empty entries');
+  assert(parts.every(p => p === '' || p.trim()), c + ' has blank-but-not-empty entries'); // '' = English fallback (Beta10: saves ~9.5KB, identical output)
   const changed = parts.filter((p, i) => p !== EN[i]).length;
   assert(changed / EN.length > 0.8, c + ' only ' + changed + ' translated');
 }

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10009",
+  "version": "1.9.10010",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10009-Beta-arm64-v8a.levipack": "Beta9 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack": "Beta10 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.10009 Beta (Beta9) Discord Marker Fix: Beta8 never showed Discord presence on a device that had crashed in Beta7, because the crash-marker check ignored the marker version and Beta7's leftover native-stage marker kept Discord disabled with the same status text. The marker is now honoured only when written by this exact version at a current stage (bind/bridge-load); older-version or legacy SDK-era markers are deleted and Discord proceeds normally, so an update that fixes a crash is never blocked by the previous version's marker. Toggle OFF always reads Off, the disabled status only claims a crash in this version, and Beta5's extracted discord-private folder is cleaned up. Activity timestamps are now sent in milliseconds (Beta8 sent seconds, which reads as a 1970 activity and likely kept the accepted Listening presence off the profile), the SET_ACTIVITY reply echo is shown in the status detail for diagnosis, and Settings > Advanced > Discord gains an activity type choice (Listening default, Playing optional); isolation showed cover art renders and the timestamps field was suppressing the card. The Beta8 Aurelis-written RPC bridge is otherwise unchanged: no proprietary SDK, Settings > Advanced, same keys/default off, launch deferral, Listening/Playing/no-cover fallbacks, only title/artist/cover/timing sent. Special Environment default off, Incursion and Cinematic unchanged, gameplay camera beat absent. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA9.md."
+  "changelog": "1.9.10010 Beta (Beta10) Terasa Nyata: slider live preview while dragging with coalesced settings writes, optimistic in-place Settings/Music Player rows, live Discord status in the open tab; HUD Progressive/Smooth karaoke sweeps per letter with sing weights, Music Player romanization bound to its setting, measured 3D romanization rows for Front View/Vertical Stack/Arc; Special Environment chorus/seek/cave transitions seamless, quiet verse and chorus reveal, HUD-zone protection, preview verse/chorus before master on, Incursion unchanged; Discord presence honest (no placeholder Paused, fallback chain honours chosen type, tiered backoff with Retry connection, structured status, 12-language status text); exact-output optimisation (snapshot/fadeCue/settings/WebUI caches). Special Environment default off, Discord Advanced default off Listening default, camera beat absent, Cinematic unchanged. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA10.md."
 }
