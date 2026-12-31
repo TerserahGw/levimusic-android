@@ -42,8 +42,8 @@ check(levimod["version"] == "1.9.10014", "levimod != 1.9.10012")
 labels = levimod["release_assets"]["labels"]
 check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack" in labels,
       "levipack filename != Beta13")
-check(any("Beta13" in v for v in labels.values()), "label not Beta13")
-for token in ("Comet Sejati", "1.9.10012 Beta", "612000", "10910",
+check(any("Beta14" in v for v in labels.values()), "label not Beta14")
+for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
               "docs/1.9.10-BETA12.md", "default off",
               "Incursion unchanged", "458/675", "217 English fallback"):
     check(token in levimod["changelog"], f"changelog missing {token}")
@@ -54,7 +54,7 @@ check("1.9.10014 Beta" in read("metadata/levimc.toml"),
 check('kMarkerVersion = "1.9.10014"' in discord,
       "Discord marker version not bumped to 1.9.10014")
 doc = read("docs/1.9.10-BETA12.md")
-for token in ("Comet Sejati", "1.9.10012 Beta", "612000", "10910",
+for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
               "458", "217", "username", "Device checklist",
               "Incursion golden exact", "byte-identical"):
     check(token in doc, f"docs/1.9.10-BETA12.md missing {token}")

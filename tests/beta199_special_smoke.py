@@ -93,7 +93,7 @@ check(levimod["version"] == "1.9.10014", "levimod version != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
 check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack" in labels,
       "levimod asset filename != Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack")
-check(any("Beta13" in v for v in labels.values()), "levimod label not Beta13")
+check(any("Beta14" in v for v in labels.values()), "levimod label not Beta14")
 check("Comet Sejati" in levimod["changelog"]
       and "1.9.10012 Beta" in levimod["changelog"]
       and "docs/1.9.10-BETA12.md" in levimod["changelog"]
