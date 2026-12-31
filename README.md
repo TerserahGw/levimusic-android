@@ -18,6 +18,27 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta12 "Comet Sejati" (1.9.10012 Beta):** the Music Player
+  duration bar comet is rebuilt as a measured tail sprite (no
+  capsule, neutral white, scrub thumb and bubble, honest buffering
+  pulse), with a lyric hierarchy ladder, stronger cover caption
+  contrast, toggle indicator dots, FLIP animation on Home and
+  Cosmetic Studio, and `revs.*` segment signatures so unchanged
+  lists are not re-stringified every poll. The native snapshot
+  segment cache is completed: savedCollections, extensions,
+  cosmetics, profiles and settings resolve through an input-keyed
+  cache with byte-identical output and revisions that bump only
+  on real change. Classic menu i18n stage 1 translates Classic
+  labels for Latin-script languages (Indonesian, Spanish,
+  Portuguese, German, French, Turkish) from the existing WebUI
+  dictionary — 458 of 675 setting labels are in the dictionary,
+  the other 217 stay English for now, and Japanese/Korean/
+  Russian/Chinese/Hindi stay English in Classic until the Classic
+  renderer's glyph coverage is proven; usernames are never
+  translated and language changes apply immediately without
+  reopening. Copy diagnostics now includes Discord
+  status/fallback and Last key lines. Incursion unchanged. See
+  [docs/1.9.10-BETA12.md](docs/1.9.10-BETA12.md).
 - **Beta11 "Kendali Comet" (1.9.10011 Beta):** keybinds work in
   every state — native dispatch with the menu open or closed in
   Modern and Classic, Classic typing no longer swallows binds,

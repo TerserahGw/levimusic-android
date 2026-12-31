@@ -17,13 +17,14 @@ assert len(web.encode("utf-8")) < 610000, "webui over 610000 budget"
 
 # --- Ultra / animation inventory: Beta13 set + Beta19 shadein (sheet shade fade)
 # + Beta24 lyric clip selector (.lm-root.lm-ultra current line, count 53 -> 54)
-# + Beta11 (1.9.10) dur-pulse/dur-shimmer duration-bar comet keyframes ---
+# + Beta12 (1.9.10) dur-buf buffering comet keyframe (dur-pulse/dur-shimmer removed);
+# Beta12 lyric ladder replaces Ultra neighbour-opacity rules + active slab (lm-ultra 54 -> 50) ---
 assert sorted(re.findall(r"@keyframes\s+([\w-]+)", web)) == [
-    "artin", "drift", "dur-pulse", "dur-shimmer", "env-beat", "envFloat", "expandPlaylist", "item-rise",
+    "artin", "drift", "dur-buf", "env-beat", "envFloat", "expandPlaylist", "item-rise",
     "pagein", "shadein", "sheetin", "ultra-expand", "ultra-in", "ultra-lyric",
     "ultra-orb", "ultra-shade", "ultra-sheet", "ultra-sheet2", "ultra-shimmer",
 ], "keyframe set changed"
-for token, count in [("lm-ultra", 54), ("lm-ultra-lowfps", 11),
+for token, count in [("lm-ultra", 50), ("lm-ultra-lowfps", 11),
                      ("ultra-sheet", 4), ("ultra-shade", 2), ("ultra-in", 7),
                      ("ultra-shimmer", 2), ("ultra-orb", 2),
                      ("ultra-expand", 2), ("ultra-lyric", 2),
@@ -66,7 +67,9 @@ props = transition_props()
 # transitions: transform 38, opacity 31, cx/stroke-dashoffset gone.
 # 1.9.10 Beta11 duration-bar bubble + list FLIP add two opacity-only
 # transitions: opacity 33, transform unchanged, still no layout props.
-assert props["transform"] == 38 and props["opacity"] == 33, props
+# 1.9.10 Beta12 lyric marker (transform+opacity) and scrub thumb (opacity)
+# add transform 39, opacity 35, still no layout props.
+assert props["transform"] == 39 and props["opacity"] == 35, props
 assert props["cx"] == 0 and props["stroke-dashoffset"] == 0, props
 assert props["border-radius"] == 5, props
 # Layout-thrashing transitions converted/removed; only the isolated

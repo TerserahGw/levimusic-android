@@ -2,7 +2,7 @@ format = 4
 id = "github.com/TerserahGw/Aurelis-Lyra"
 version = "1.9.10"
 # Distribution/stable sync identity for LeviMC: stays at the target
-# stable VERSION (1.9.10) during beta; beta display 1.9.10011 Beta
+# stable VERSION (1.9.10) during beta; beta display 1.9.10012 Beta
 # lives in manifest/levimod/CMake only. URLs go live at Stable merge.
 
 [info]

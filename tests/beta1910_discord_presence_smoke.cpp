@@ -566,7 +566,7 @@ int main() {
                    parseMarker("")) == MarkerDecision::Stale);
         // Newer version (downgrade) and missing version: stale.
         assert(markerDecision(
-                   parseMarker("stage=bind\nversion=1.9.10012\n"),
+                   parseMarker("stage=bind\nversion=1.9.10013\n"),
                    parseMarker("")) == MarkerDecision::Stale);
         assert(markerDecision(parseMarker("stage=bind\n"),
                               parseMarker("")) == MarkerDecision::Stale);
@@ -596,8 +596,8 @@ int main() {
         const Marker crlf = parseMarker(
             std::string("version=") + kMarkerVersion + "\r\nstage=bind\r\n");
         assert(crlf.stage == "bind" && crlf.version == kMarkerVersion);
-        // Beta11 marker version + wording.
-        assert(std::string(kMarkerVersion) == "1.9.10011");
+        // Beta12 marker version + wording.
+        assert(std::string(kMarkerVersion) == "1.9.10012");
         assert(disabledDetail("bind").find(
                    "didn't finish connecting last launch") !=
                std::string::npos);

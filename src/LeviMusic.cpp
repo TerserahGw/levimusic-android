@@ -27,6 +27,8 @@
 #include "UniversalKeybind.hpp"
 #include "LyraRuntimePressure.hpp"
 #include "CosmeticRuntime.hpp"
+#include "SnapshotSegments.hpp"
+#include "ClassicI18n.hpp"
 #include <dlfcn.h>
 #include "OreUIProfile.hpp"
 #include "OreUINativeProbe.hpp"
@@ -3683,7 +3685,13 @@ class LeviMusic {
     TrackSegmentCache tracksSeg_,queueSeg_,playlistTracksSeg_;
     SnapshotSegment namesSeg_;
     std::vector<std::string> namesKey_;
-    SnapshotSegment settingsSeg_[2]; // [ore, web]
+    // Beta12: remaining segments resolve through the input-keyed
+    // cache in SnapshotSegments.hpp instead of rebuilding their
+    // JSON on every snapshot poll. Revisions bump only when the
+    // rebuilt bytes actually change.
+    lm_snapshot::SegmentCache settingsSeg_[2]; // [ore, web]
+    lm_snapshot::SegmentCache savedCollectionsSeg_,extensionsSeg_,
+        cosmeticsSeg_,profilesSeg_;
     uint64_t playlistsRev_=0;
     uint64_t playlistsNamesRev_=~uint64_t(0);
     uint64_t playlistsTracksRev_=~uint64_t(0);
@@ -3935,9 +3943,13 @@ public:
                                     :std::map<std::string,int>{};
                 cache.offline=enrich?offlineIds
                                      :std::set<std::string>{};
-                cache.seg.json=std::make_shared<const std::string>(
-                    list(tracks,enrich));
-                ++cache.seg.rev;
+                std::string built=list(tracks,enrich);
+                if(!cache.seg.json||*cache.seg.json!=built){
+                    cache.seg.json=
+                        std::make_shared<const std::string>(
+                            std::move(built));
+                    ++cache.seg.rev;
+                }
                 return cache.seg;
             };
             const auto tSeg=resolve(tracksSeg_,search,false);
@@ -3952,9 +3964,12 @@ public:
                 for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){
                     if(i)built+=',';built+=jsonQuoted(names[i]);}
                 built+="]";
-                namesSeg_.json=
-                    std::make_shared<const std::string>(std::move(built));
-                ++namesSeg_.rev;
+                if(!namesSeg_.json||*namesSeg_.json!=built){
+                    namesSeg_.json=
+                        std::make_shared<const std::string>(
+                            std::move(built));
+                    ++namesSeg_.rev;
+                }
             }
             namesJson=namesSeg_.json;
             if(playlistsNamesRev_!=namesSeg_.rev||
@@ -4037,11 +4052,10 @@ public:
                  ",\"toastSeq\":"+std::to_string(toastSeq)+
                  ",\"toastTitle\":"+jsonQuoted(toastTitle)+",\"toastSub\":"+jsonQuoted(toastSub)+"}";}
         if(web)out+=",\"envReaction\":"+std::to_string(lyra_newenv::diagReaction.load())+",\"envFogCoverage\":"+std::to_string(lyra_newenv::diagFogCoverage.load())+",\"quadsPerFrame\":"+std::to_string(lyra_newenv::diagQuadsPerFrame.load())+",\"renderCacheHits\":"+std::to_string(lyra_newenv::diagCacheHitsPerFrame.load())+",\"renderCacheMisses\":"+std::to_string(lyra_newenv::diagCacheMissesPerFrame.load())+",\"renderCulled\":"+std::to_string(lyra_newenv::diagCulledPerFrame.load());
-        if(web){out+=",\"activeProfile\":"+jsonQuoted(profiles_.activeId())+",\"profiles\":[";
-            bool first=true;for(const auto& pr:profiles_.profiles()){if(!first)out+=',';first=false;
-                out+="{\"id\":"+jsonQuoted(pr.id)+",\"name\":"+jsonQuoted(pr.name)+",\"color\":"+std::to_string(pr.color)+
-                    ",\"icon\":"+std::to_string(pr.icon)+",\"autoDownload\":"+boolean(pr.autoDownload)+"}";}
-            out+="]";
+        if(web){
+            // Beta12 segment cache: profiles + per-profile extras.
+            const std::string activeId=profiles_.activeId();
+            const auto profileList=profiles_.profiles();
             std::string stats,storage,preview,prune,sleep;
             std::map<std::string,std::string> sources,covers;
             {std::lock_guard lock(mu_);stats=profileStatsJson_;storage=offlineStorageJson_;}
@@ -4049,15 +4063,37 @@ public:
             {std::lock_guard lock(profileExtraMu_);sources=importedSources_;covers=playlistCovers_;
              sleep=sleepChoice_;preview=importPreviewJson_;prune=prunePreviewJson_;
              ctxMixes=contextMixesJson_;ctxMoments=momentsJson_;ctxRecap=recapJson_;}
-            auto stringMap=[](const std::map<std::string,std::string>& m){
-                std::string o="{";bool f=true;
-                for(const auto& [k,v]:m){if(!f)o+=',';f=false;o+=jsonQuoted(k)+":"+jsonQuoted(v);}
-                return o+"}";};
-            out+=",\"profileStats\":"+stats+",\"importedSources\":"+stringMap(sources)+
-                 ",\"playlistCovers\":"+stringMap(covers)+",\"offlineStorage\":"+storage+
-                 ",\"sleepChoice\":"+jsonQuoted(sleep)+",\"importPreview\":"+preview+
-                 ",\"prunePreview\":"+prune+",\"contextMixes\":"+ctxMixes+
-                 ",\"moments\":"+ctxMoments+",\"recap\":"+ctxRecap;}
+            lm_snapshot::KeyBuilder kb;
+            kb.add(activeId);
+            for(const auto& pr:profileList)
+                kb.add(pr.id).add(pr.name).addInt(pr.color)
+                  .addInt(pr.icon).addBool(pr.autoDownload);
+            kb.add(stats).add(storage).add(preview).add(prune)
+              .add(sleep).add(ctxMixes).add(ctxMoments).add(ctxRecap);
+            for(const auto& [k,v]:sources)kb.add(k).add(v);
+            kb.addInt(-1);
+            for(const auto& [k,v]:covers)kb.add(k).add(v);
+            std::shared_ptr<const std::string> seg;
+            {std::lock_guard segLock(snapshotSegMu_);
+             seg=profilesSeg_.resolve(kb.take(),[&]{
+                std::string o=",\"activeProfile\":"+jsonQuoted(activeId)+",\"profiles\":[";
+                bool first=true;for(const auto& pr:profileList){if(!first)o+=',';first=false;
+                    o+="{\"id\":"+jsonQuoted(pr.id)+",\"name\":"+jsonQuoted(pr.name)+",\"color\":"+std::to_string(pr.color)+
+                        ",\"icon\":"+std::to_string(pr.icon)+",\"autoDownload\":"+boolean(pr.autoDownload)+"}";}
+                o+="]";
+                auto stringMap=[](const std::map<std::string,std::string>& m){
+                    std::string r="{";bool f=true;
+                    for(const auto& [k,v]:m){if(!f)r+=',';f=false;r+=jsonQuoted(k)+":"+jsonQuoted(v);}
+                    return r+"}";};
+                o+=",\"profileStats\":"+stats+",\"importedSources\":"+stringMap(sources)+
+                     ",\"playlistCovers\":"+stringMap(covers)+",\"offlineStorage\":"+storage+
+                     ",\"sleepChoice\":"+jsonQuoted(sleep)+",\"importPreview\":"+preview+
+                     ",\"prunePreview\":"+prune+",\"contextMixes\":"+ctxMixes+
+                     ",\"moments\":"+ctxMoments+",\"recap\":"+ctxRecap;
+                return o;
+             }).first;}
+            out+=*seg;
+        }
         if(web&&menuOpenMs_.load()>0)out+=",\"menuOpenMs\":"+std::to_string(menuOpenMs_.load());
         // Beta14 optimization diagnostics (additive, web state only).
         if(web)out+=",\"libraryLoadMs\":"+std::to_string(libraryLoadMs_.load())+
@@ -4080,31 +4116,71 @@ public:
                  ",\"momentsCount\":"+std::to_string(momentsCount);}
         out+=",\"playlists\":"+*namesJson;
         if(web){
-            out+=",\"savedCollections\":{";
-            std::lock_guard metaLock(collectionMetaMu_);bool first=true;
-            for(const auto& [name,m]:collectionMeta_){
-                if(!first)out+=',';first=false;
-                out+=jsonQuoted(name)+":{\"source\":"+jsonQuoted(m.source)+",\"title\":"+jsonQuoted(m.title)+
-                     ",\"artist\":"+jsonQuoted(m.artist)+",\"art\":"+jsonQuoted(m.art)+",\"kind\":"+jsonQuoted(m.source.starts_with("@browse:MPRE")?"album":"playlist")+"}";
-            }
-            out+="}";
+            // Beta12 segment cache: savedCollections. Key and build
+            // read the same locked map; on a hit only the key is
+            // walked, no JSON quoting or concatenation runs.
+            std::shared_ptr<const std::string> seg;
+            {std::lock_guard metaLock(collectionMetaMu_);
+             lm_snapshot::KeyBuilder kb;
+             for(const auto& [name,m]:collectionMeta_)
+                 kb.add(name).add(m.source).add(m.title)
+                   .add(m.artist).add(m.art);
+             std::lock_guard segLock(snapshotSegMu_);
+             seg=savedCollectionsSeg_.resolve(kb.take(),[&]{
+                std::string o=",\"savedCollections\":{";
+                bool first=true;
+                for(const auto& [name,m]:collectionMeta_){
+                    if(!first)o+=',';first=false;
+                    o+=jsonQuoted(name)+":{\"source\":"+jsonQuoted(m.source)+",\"title\":"+jsonQuoted(m.title)+
+                         ",\"artist\":"+jsonQuoted(m.artist)+",\"art\":"+jsonQuoted(m.art)+",\"kind\":"+jsonQuoted(m.source.starts_with("@browse:MPRE")?"album":"playlist")+"}";
+                }
+                return o+"}";
+             }).first;}
+            out+=*seg;
         }
         if(web){
-            out+=",\"extensions\":[";
-            for(int i=0;i<lyra_extensions::slots;++i){if(i)out+=',';const auto slot=std::to_string(i);
+            // Beta12 segment cache: extensions + repository. Inputs
+            // are gathered once (remembered/health/repo), keyed, and
+            // the JSON is rebuilt only when an input changes.
+            struct ExtSlot{std::string url,health;bool enabled,stream;int priority;};
+            std::vector<ExtSlot> slots;
+            for(int i=0;i<lyra_extensions::slots;++i){const auto slot=std::to_string(i);
                 const auto url=remembered(("extensionUrl"+slot).c_str(),"");
-                out+="{\"url\":"+jsonQuoted(url)+
-                    ",\"enabled\":"+boolean(remembered(("extensionEnabled"+slot).c_str(),"false")=="true")+
-                    ",\"streamEnabled\":"+boolean(remembered(("extensionStreamEnabled"+slot).c_str(),"false")=="true")+
-                    ",\"priority\":"+std::to_string(extensionPriority(i))+
-                    ",\"health\":"+jsonQuoted(extensionHealth(url))+"}";
+                slots.push_back({url,extensionHealth(url),
+                    remembered(("extensionEnabled"+slot).c_str(),"false")=="true",
+                    remembered(("extensionStreamEnabled"+slot).c_str(),"false")=="true",
+                    extensionPriority(i)});
             }
-            out+="]";
+            std::string repoUrl,repoError;bool repoBusy;
+            std::vector<Track> repoEntries;
             {std::lock_guard lock(extensionRepoMu_);
-                out+=",\"extensionRepository\":{\"url\":"+jsonQuoted(extensionRepoUrl_)+",\"error\":"+jsonQuoted(extensionRepoError_)+",\"busy\":"+boolean(extensionRepoBusy_.load())+",\"entries\":[";
-                bool first=true;for(const auto& entry:extensionRepoEntries_){if(!first)out+=',';first=false;out+="{\"url\":"+jsonQuoted(entry.id)+",\"name\":"+jsonQuoted(entry.title)+",\"description\":"+jsonQuoted(entry.artist)+",\"version\":"+jsonQuoted(entry.album)+",\"category\":"+jsonQuoted(entry.kind)+"}";}
-                out+="]}";
-            }
+             repoUrl=extensionRepoUrl_;repoError=extensionRepoError_;
+             repoBusy=extensionRepoBusy_.load();repoEntries=extensionRepoEntries_;}
+            lm_snapshot::KeyBuilder kb;
+            for(const auto& e:slots)
+                kb.add(e.url).add(e.health).addBool(e.enabled)
+                  .addBool(e.stream).addInt(e.priority);
+            kb.add(repoUrl).add(repoError).addBool(repoBusy);
+            for(const auto& entry:repoEntries)
+                kb.add(entry.id).add(entry.title).add(entry.artist)
+                  .add(entry.album).add(entry.kind);
+            std::shared_ptr<const std::string> seg;
+            {std::lock_guard segLock(snapshotSegMu_);
+             seg=extensionsSeg_.resolve(kb.take(),[&]{
+                std::string o=",\"extensions\":[";
+                for(size_t i=0;i<slots.size();++i){if(i)o+=',';
+                    const auto& e=slots[i];
+                    o+="{\"url\":"+jsonQuoted(e.url)+
+                        ",\"enabled\":"+boolean(e.enabled)+
+                        ",\"streamEnabled\":"+boolean(e.stream)+
+                        ",\"priority\":"+std::to_string(e.priority)+
+                        ",\"health\":"+jsonQuoted(e.health)+"}";
+                }
+                o+="],\"extensionRepository\":{\"url\":"+jsonQuoted(repoUrl)+",\"error\":"+jsonQuoted(repoError)+",\"busy\":"+boolean(repoBusy)+",\"entries\":[";
+                bool first=true;for(const auto& entry:repoEntries){if(!first)o+=',';first=false;o+="{\"url\":"+jsonQuoted(entry.id)+",\"name\":"+jsonQuoted(entry.title)+",\"description\":"+jsonQuoted(entry.artist)+",\"version\":"+jsonQuoted(entry.album)+",\"category\":"+jsonQuoted(entry.kind)+"}";}
+                return o+"]}";
+             }).first;}
+            out+=*seg;
         }
         out+=",\"season\":"+std::to_string(lm_world3d::activeSeason())+",\"keyNavigation\":"+std::to_string(keyNavigation);
         // Beta11 KEYBIND last-key diagnostic: every dispatched physical
@@ -4114,65 +4190,123 @@ public:
              ",\"action\":"+jsonQuoted(keyLastAction)+
              ",\"time\":"+jsonQuoted(keyLastTime)+
              ",\"source\":"+jsonQuoted(keyLastSource)+"}";
-        std::string settingsSeg;
-        settingsSeg+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
-        settingsSeg+=",\"cineAvailable\":"+std::string(boolean(lyra_camera::available()))+",\"cineCompatible\":"+boolean(lyra_camera::compatible())+",\"cineStatus\":"+jsonQuoted(lyra_camera::status());
-        settingsSeg+=",\"studioStatus\":"+std::to_string(lyra_camera::studioStatus());
+        // Beta12 segment cache: settings. Inputs are gathered once
+        // and keyed; the ~700-row JSON is rebuilt only when an
+        // input changes. The revision therefore bumps only on a
+        // real settings change (volatile cineStatus/studioStatus/
+        // specialEnvPreview included, as before; the WebUI stable
+        // settings signature excludes those three itself).
+        const bool cineAvail=lyra_camera::available();
+        const bool cineCompat=lyra_camera::compatible();
+        const std::string cineStatus=lyra_camera::status();
+        const int studioStatus=lyra_camera::studioStatus();
+        std::vector<std::pair<const SettingRow*,int>> rowValues;
+        rowValues.reserve(quickSettings.size());
         for(const auto& row:quickSettings){
-            if(std::string_view(row.key).starts_with("cine")&&!lyra_camera::compatible())continue;
+            if(std::string_view(row.key).starts_with("cine")&&!cineCompat)continue;
             int value=std::string_view(row.key)=="hud"?int(hud):quickValue(row);
-            settingsSeg+=","+jsonQuoted(row.key)+":"+(row.toggle?std::string(boolean(value!=0)):std::to_string(value));
+            rowValues.emplace_back(&row,value);
         }
-        // 1.9.9 Special Environment per-env settings (internal keys).
-        {const auto spSettings=lm_world3d::specialSettingsSnapshot();
-         const auto spSnap=lm_world3d::specialSnapshot();
-         settingsSeg+=",\"specialEnvPreview\":"+std::to_string(spSnap.preview?spSnap.index+1:0)+",\"specialEnvPreviewVerse\":"+std::string(boolean(spSnap.previewVerse));
-         for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
-            settingsSeg+=","+jsonQuoted(specialKeyName(e,f))+":"+
-                 std::to_string(lyra_special::getField(spSettings[e],f));}
+        const auto spSettings=lm_world3d::specialSettingsSnapshot();
+        const auto spSnap=lm_world3d::specialSnapshot();
+        std::vector<int> spFields;
+        spFields.reserve(size_t(lyra_special::kCount)*lyra_special::kSettingFields);
+        for(int e=0;e<lyra_special::kCount;++e)
+            for(int f=0;f<lyra_special::kSettingFields;++f)
+                spFields.push_back(lyra_special::getField(spSettings[e],f));
+        std::vector<int> glassValues;
+        std::string presetName;
         if(web){
-            {std::lock_guard lock(settingsFileMu_); for(const auto& option:lyra_glass::options){
+            {std::lock_guard lock(settingsFileMu_);
+             for(const auto& option:lyra_glass::options){
                 const auto it=savedSettings_.find(option.key);
-                const int value=it==savedSettings_.end()?option.initial:lyra_glass::parse(option,it->second,option.initial);
-                settingsSeg+=","+jsonQuoted(option.key)+":"+std::to_string(value);
+                glassValues.push_back(it==savedSettings_.end()?option.initial:lyra_glass::parse(option,it->second,option.initial));
             }}
             const auto presetNameKey="custom3d_name"+std::to_string(lyricPresetSlot_.load());
-            settingsSeg+=",\"lyricPresetName\":"+jsonQuoted(remembered(presetNameKey.c_str(),""));
-            settingsSeg+=",\"lyricDiag\":"+jsonQuoted(lyricDiag);
-            settingsSeg+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language);
-            for(size_t i=0;i<webKeys.size();++i)settingsSeg+=","+jsonQuoted(lyra_keys::actions[i].key)+":"+std::to_string(webKeys[i]);
+            presetName=remembered(presetNameKey.c_str(),"");
         }
-        settingsSeg+="}";
+        lm_snapshot::KeyBuilder skb;
+        skb.addBool(lyricsOn).addBool(cineAvail).addBool(cineCompat)
+           .add(cineStatus).addInt(studioStatus);
+        for(const auto& [row,value]:rowValues)
+            skb.add(row->key).addInt(value).addBool(row->toggle);
+        skb.addInt(spSnap.preview?spSnap.index+1:0)
+           .addBool(spSnap.previewVerse);
+        for(int v:spFields)skb.addInt(v);
+        if(web){
+            for(int v:glassValues)skb.addInt(v);
+            skb.add(presetName).add(lyricDiag)
+               .addBool(floatingLyrics_).addBool(lyricsBelow_)
+               .addBool(browserEnabled_).addInt(panelTop_)
+               .addInt(worldTextScript_).add(language);
+            for(size_t i=0;i<webKeys.size();++i)skb.addInt(webKeys[i]);
+        }
         uint64_t settingsRev=0;
-        {
-            std::lock_guard segLock(snapshotSegMu_);
-            auto& cache=settingsSeg_[web?1:0];
-            if(!cache.json||*cache.json!=settingsSeg){
-                cache.json=std::make_shared<const std::string>(
-                    settingsSeg);
-                ++cache.rev;
+        std::shared_ptr<const std::string> settingsJson;
+        {std::lock_guard segLock(snapshotSegMu_);
+         auto resolved=settingsSeg_[web?1:0].resolve(skb.take(),[&]{
+            std::string o;
+            o+=",\"settings\":{\"lyrics\":"+std::string(boolean(lyricsOn));
+            o+=",\"cineAvailable\":"+std::string(boolean(cineAvail))+",\"cineCompatible\":"+boolean(cineCompat)+",\"cineStatus\":"+jsonQuoted(cineStatus);
+            o+=",\"studioStatus\":"+std::to_string(studioStatus);
+            for(const auto& [row,value]:rowValues)
+                o+=","+jsonQuoted(row->key)+":"+(row->toggle?std::string(boolean(value!=0)):std::to_string(value));
+            // 1.9.9 Special Environment per-env settings (internal keys).
+            o+=",\"specialEnvPreview\":"+std::to_string(spSnap.preview?spSnap.index+1:0)+",\"specialEnvPreviewVerse\":"+std::string(boolean(spSnap.previewVerse));
+            size_t at=0;
+            for(int e=0;e<lyra_special::kCount;++e)for(int f=0;f<lyra_special::kSettingFields;++f)
+                o+=","+jsonQuoted(specialKeyName(e,f))+":"+
+                     std::to_string(spFields[at++]);
+            if(web){
+                for(size_t i=0;i<glassValues.size();++i)
+                    o+=","+jsonQuoted(lyra_glass::options[i].key)+":"+std::to_string(glassValues[i]);
+                o+=",\"lyricPresetName\":"+jsonQuoted(presetName);
+                o+=",\"lyricDiag\":"+jsonQuoted(lyricDiag);
+                o+=",\"floatingLyrics\":"+std::string(boolean(floatingLyrics_))+",\"lyricBelow\":"+boolean(lyricsBelow_)+",\"embeddedBrowser\":"+boolean(browserEnabled_)+",\"panelTop\":"+std::to_string(panelTop_)+",\"worldTextScript\":"+std::to_string(worldTextScript_)+",\"romanizeLanguage\":"+jsonQuoted(language);
+                for(size_t i=0;i<webKeys.size();++i)o+=","+jsonQuoted(lyra_keys::actions[i].key)+":"+std::to_string(webKeys[i]);
             }
-            settingsRev=cache.rev;
-        }
-        out+=settingsSeg;
+            return o+"}";
+         });
+         settingsJson=resolved.first;settingsRev=resolved.second;}
+        out+=*settingsJson;
         if(web)out+=",\"rev\":"+std::to_string(settingsRev)+
             ",\"revs\":{\"tracks\":"+std::to_string(tracksRev)+
             ",\"queue\":"+std::to_string(queueRev)+
             ",\"playlists\":"+std::to_string(playlistsRev)+
             ",\"lyrics\":"+std::to_string(lyricsRevision)+
             ",\"settings\":"+std::to_string(settingsRev)+"}";
-        out+=",\"cosmetics\":{";
-        for(size_t i=0;i<lyra_cosmetic::catalog.size();++i){
-            const auto& cosmetic=lyra_cosmetic::catalog[i];if(i)out+=',';
-            out+=jsonQuoted(cosmetic.id)+":{\"type\":"+jsonQuoted(cosmetic.type);
-            for(const auto field:lyra_cosmetic::fields){
-                const auto key=lyra_cosmetic::storageKey(cosmetic.id,field);
-                auto value=remembered(key.c_str(),lyra_cosmetic::initial(field).data());
-                if(!lyra_cosmetic::validValue(field,value))value=std::string(lyra_cosmetic::initial(field));
-                const bool flag=field=="enabled"||field=="equipped"||field=="reactive"||field=="particles";
-                out+=","+jsonQuoted(field)+":"+(flag?boolean(value=="true"||value=="1"):value);
-            }
-            out+="}";
+        // Beta12 segment cache: cosmetics (catalog is static; the
+        // per-field remembered values are the inputs).
+        {
+            std::vector<std::string> values;
+            values.reserve(lyra_cosmetic::catalog.size()*lyra_cosmetic::fields.size());
+            for(const auto& cosmetic:lyra_cosmetic::catalog)
+                for(const auto field:lyra_cosmetic::fields){
+                    const auto key=lyra_cosmetic::storageKey(cosmetic.id,field);
+                    auto value=remembered(key.c_str(),lyra_cosmetic::initial(field).data());
+                    if(!lyra_cosmetic::validValue(field,value))value=std::string(lyra_cosmetic::initial(field));
+                    values.push_back(std::move(value));
+                }
+            lm_snapshot::KeyBuilder kb;
+            for(const auto& v:values)kb.add(v);
+            std::shared_ptr<const std::string> seg;
+            {std::lock_guard segLock(snapshotSegMu_);
+             seg=cosmeticsSeg_.resolve(kb.take(),[&]{
+                std::string o=",\"cosmetics\":{";
+                size_t at=0;
+                for(size_t i=0;i<lyra_cosmetic::catalog.size();++i){
+                    const auto& cosmetic=lyra_cosmetic::catalog[i];if(i)o+=',';
+                    o+=jsonQuoted(cosmetic.id)+":{\"type\":"+jsonQuoted(cosmetic.type);
+                    for(const auto field:lyra_cosmetic::fields){
+                        const auto& value=values[at++];
+                        const bool flag=field=="enabled"||field=="equipped"||field=="reactive"||field=="particles";
+                        o+=","+jsonQuoted(field)+":"+(flag?boolean(value=="true"||value=="1"):value);
+                    }
+                    o+="}";
+                }
+                return o+"}";
+             }).first;}
+            out+=*seg;
         }
         out+="},\"lyrics\":[";
         if(lyricsJson)return out+*lyricsJson+"]}";
@@ -9189,7 +9323,53 @@ private:
             c.type=pl::modmenu::DrawCommandType::RectFilled;
             c.x=r.x;c.y=r.y;c.w=r.w;c.h=r.h;c.x3=radius*u;c.color=color;out.push_back(std::move(c));
         };
+        // Beta12 Classic i18n stage 1: translate Classic menu labels
+        // through the generated native table (Latin-script languages;
+        // non-Latin falls back to English). Resolved per paint from
+        // uiLanguage_, so a language change applies immediately
+        // without reopening. Auto reads the Android system locale.
+        // HUD/Cinematic text is untouched: panelVisible is false
+        // there. User content (profile/username, track, playlist,
+        // lyric, query strings) is never translated.
+        int classicLang=1;
+        if(panelVisible){
+            classicLang=uiLanguage_.load();
+            if(classicLang==0){
+                char locale[PROP_VALUE_MAX]={};
+                __system_property_get("persist.sys.locale",locale);
+                classicLang=lm_classic_i18n::resolveAuto(locale);
+            }
+        }
+        const bool classicI18n=panelVisible&&
+            lm_classic_i18n::columnFor(classicLang)>=0;
+        std::set<std::string> classicUserStrings;
+        if(classicI18n){
+            for(const auto* v:{&title,&artist,&info,&query,&lyric,
+                    &activePlaylist,&localFolder,&discoveryHeading})
+                if(!v->empty())classicUserStrings.insert(*v);
+            for(const auto& pr:profiles_.profiles())
+                if(!pr.name.empty())classicUserStrings.insert(pr.name);
+            size_t budget=1200;
+            for(const auto& name:playlistNames){
+                if(!budget--)break;
+                classicUserStrings.insert(name);
+            }
+            for(const auto* list:{&tracks,&queueTracks})
+                for(const auto& t:*list){
+                    if(budget<2)break;
+                    budget-=2;
+                    classicUserStrings.insert(t.title);
+                    classicUserStrings.insert(t.artist);
+                }
+            for(const auto& line:timedLyrics){
+                if(!budget--)break;
+                classicUserStrings.insert(line.line);
+                if(!line.romanized.empty())classicUserStrings.insert(line.romanized);
+            }
+        }
         auto text=[&](float x,float y,std::string v,float size,uint32_t color,size_t max=60){
+            if(classicI18n&&!classicUserStrings.count(v))
+                v=lm_classic_i18n::label(classicLang,v);
             pl::modmenu::DrawCommand c;c.type=pl::modmenu::DrawCommandType::Text;
             c.x=x;c.y=y;c.size=size;c.color=color;c.text=shorten(v,max);
             out.push_back(std::move(c));

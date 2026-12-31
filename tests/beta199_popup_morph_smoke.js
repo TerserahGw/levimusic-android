@@ -60,7 +60,7 @@ if (m) {
 for (const t of ['.lm-root.lm-ultra .lyric-line.current{transform:none',
                  '.lyrics-scroll{padding-right:12px}',
                  '.lyric-text{max-width:100%;overflow-wrap:break-word',
-                 'box-shadow:inset 3px 0 0 var(--lm-accent'])
+                 '.lm-root .lyric-line.current:before{opacity:1;transform:scaleY(1)}'] /* Beta12 marker replaces slab */)
   check(web.includes(t), 'lyric clip fix missing ' + t);
 check(!web.includes('.lyric-line.current{transform:scale(1.06)'),
   'active lyric scale clip remains');
@@ -209,7 +209,7 @@ for (const t of ['function paintLetters(letters,p,amp,dur,wordEl)',
                  'Math.max(.24,Math.min(.6,280/dur))',
                  'glow=Math.exp(-d*d)*edge', 'x=x*x*x*(x*(x*6-15)+10)',
                  'drop-shadow(0 0 ', 'wordEl._gq', "root.classList.contains('quality-light')",
-                 'paintLetters(w.letters,at>active?1:0,1,0,w.el)'])
+                 'lyricClear(lines[active])'] /* Beta12: clear inline colour on leave */)
   check(web.includes(t), 'Beta27 flowing lyric missing ' + t);
 if (li >= 0) {
   const lyricLetter = eval('(' + web.slice(li, web.indexOf('function graphemeClusters(', li)) + ')'); // Beta4 grapheme helpers sit before splitInto
@@ -333,6 +333,7 @@ if (si >= 0) {
       { start: 8000, end: 12000, words: [mkWord()], romanLetters: [] },
     ],
     paintLetters: (l, f) => calls.push(['paint', f]),
+    lyricClear: (L) => L.words.forEach((w) => { w.fill = null; }),  // Beta12 seek-back repaint
     updateSeek: () => calls.push(['seekbar']),
     updateLyrics: (f) => calls.push(['lyrics', f]),
     command: (a, v) => calls.push([a, v]),

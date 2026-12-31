@@ -29,18 +29,18 @@ def check(cond, msg):
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "11", "BETA_ITERATION != 11")
+check(read("BETA_ITERATION").strip() == "12", "BETA_ITERATION != 12")
 check("1.9.10" + "9".zfill(3) == "1.9.10009", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10011", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10011", "levimod != 1.9.10009")
+check(manifest["version"] == "1.9.10012", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10012", "levimod != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10011-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10012-Beta-arm64-v8a.levipack" in labels,
       "levimod asset filename != Beta9 levipack")
-check(any("Beta11" in v for v in labels.values()), "label not Beta11")
-for token in ("Kendali Comet", "1.9.10011 Beta", "610000", "10910",
-              "docs/1.9.10-BETA11.md", "default off",
+check(any("Beta12" in v for v in labels.values()), "label not Beta12")
+for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
+              "docs/1.9.10-BETA12.md", "default off",
               "Incursion unchanged"):
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
