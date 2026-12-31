@@ -566,7 +566,7 @@ int main() {
                    parseMarker("")) == MarkerDecision::Stale);
         // Newer version (downgrade) and missing version: stale.
         assert(markerDecision(
-                   parseMarker("stage=bind\nversion=1.9.10014\n"),
+                   parseMarker("stage=bind\nversion=1.9.10015\n"),
                    parseMarker("")) == MarkerDecision::Stale);
         assert(markerDecision(parseMarker("stage=bind\n"),
                               parseMarker("")) == MarkerDecision::Stale);
