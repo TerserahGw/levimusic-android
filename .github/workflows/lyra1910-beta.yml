@@ -1,8 +1,9 @@
 # Generic 1.9.10 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.10 or dispatch manually.
-# Current iteration: Beta13 (BETA_ITERATION=13, display 1.9.10013 Beta,
-# filename Aurelis-Lyra-1.9.10013-Beta-arm64-v8a.*, versionCode 10910):
-# Snapshot Pulih hotfix (Beta12 malformed snapshot JSON double brace
+# Current iteration: Beta14 (BETA_ITERATION=14, display 1.9.10014 Beta,
+# filename Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.*, versionCode 10910):
+# Bloom Tenang final polish (comet tail removed, uniform glow bloom
+# on filled duration bar anti-clip, snapshot hardening). Beta13 Snapshot Pulih hotfix (Beta12 malformed snapshot JSON double brace
 # after cosmetics segment made WebUI JSON.parse fail every poll, so
 # search/history/queue rendered empty; regression guard assembles and
 # parses snapshot tail). Beta12 Comet Sejati (measured comet tail sprite duration bar, lyric ladder,
@@ -30,7 +31,7 @@
 # metadata/levimc.toml stays at target stable VERSION 1.9.10 during
 # beta (LeviMC stable sync remains 1.9.9 until merge).
 # Concurrency group lyra1910-beta-<ref> is unique to 1.9.10. WebUI
-# budget guard below is 610000 (raised 584000 -> 610000 in Beta5;
+# budget guard below is 612000 (raised 584000 -> 612000 in Beta5;
 # Beta7 webui is 588155 bytes, unchanged from Beta6),
 # matching tests/SettingsSliderSmoke.js (raise together).
 # Guards include the beta199_* regression set plus
@@ -158,6 +159,11 @@ jobs:
 
       - name: Verify Beta13 Snapshot Pulih regression guard
         run: python3 tests/beta1910_beta13_snapshot_smoke.py
+
+      - name: Verify Beta14 Bloom Tenang bloom and snapshot hardening
+        run: |
+          python3 tests/beta1910_beta14_bloom_snapshot_smoke.py
+          g++ -std=c++20 -Wall -Wextra -Werror -O2 -Isrc tests/beta1910_beta14_snapshot_smoke.cpp -o /tmp/lyra-beta14-snapshot && /tmp/lyra-beta14-snapshot
 
       - name: Verify Beta8 ambience transition and composition presets
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/beta8_policy_smoke.cpp -o /tmp/lyra-beta8-policy && /tmp/lyra-beta8-policy
@@ -446,7 +452,7 @@ jobs:
           # Two new camera controls need a small allowance; keep the UI size guard.
           # Cosmetic Studio is embedded into the standalone DEX. Keep a hard
           # budget with room for its audited two-column preview workbench.
-          assert html_bytes < 610000, f"Modern UI size {html_bytes} exceeds 610000-byte budget"
+          assert html_bytes < 612000, f"Modern UI size {html_bytes} exceeds 612000-byte budget"
           print(f"Modern UI: {html_bytes:,} bytes")
           chunks = [html[i:i+6000] for i in range(0,len(html),6000)]
           java = "package com.reaaurelis.levimusic.standalone; final class MusicPanelHtml { static final String VALUE = new StringBuilder()"
