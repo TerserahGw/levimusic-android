@@ -55,12 +55,19 @@
 // close-code text, echo cleared on every new send, and a structured
 // status snapshot beside the legacy detail string.
 //
+// Beta11 conservative error classification: only a DEFINITIVE
+// rejection (invalid payload/activity/asset/timestamp) advances the
+// fallback chain or learns a fallback. Rate-limit, transient and
+// UNKNOWN error codes keep cover/timestamps/type exactly as chosen,
+// learn nothing, and only back off before resending the same variant.
+//
 // Privacy contract: only song title, artist, optional cover URL and
 // optional start/end timestamps are sent.  Profile name, private
 // playlist, world/server, lyrics and tokens are never read by this code.  No OAuth/account login, no user token, no PC bridge: the
 // installed, logged-in Discord app owns the session.
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -114,7 +121,7 @@ inline constexpr int64_t kBinderAliveCheckMs = 5000;
 // exact version at a current stage disables Discord; anything else
 // (older/newer version, missing version, legacy SDK-era stage) is
 // stale and cleared.  Bump together with BETA_ITERATION/manifest.
-inline constexpr const char* kMarkerVersion = "1.9.10010";
+inline constexpr const char* kMarkerVersion = "1.9.10011";
 
 inline int64_t monotonicMs() {
     using namespace std::chrono;
@@ -302,6 +309,38 @@ inline bool validCoverUrl(const std::string& url) {
     return true;
 }
 
+enum class ErrorClass { Definitive, Transient, Unknown };
+
+// Classify a SET_ACTIVITY ERROR frame. Conservative by design: the
+// only definitive signal is Discord saying the payload itself is
+// invalid (RPC 4001, or an invalid payload/activity/asset/timestamp
+// message) -- that is the one case where dropping cover, then
+// timestamps, then flipping type can help. Rate limits (429 /
+// message), unknown-error 4000, 5xxx service errors and timeout /
+// temporarily-unavailable messages are transient. Everything else
+// (including a missing code) is Unknown and treated like transient:
+// backoff, keep the chain, learn nothing.
+inline ErrorClass classifyError(int code, const std::string& message) {
+    std::string m = message;
+    for (char& c : m)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    auto has = [&m](const char* needle) {
+        return m.find(needle) != std::string::npos;
+    };
+    if (code == 429 || has("rate limit") || has("rate-limit") ||
+        has("too many") || has("retry after") || has("retry_after"))
+        return ErrorClass::Transient;
+    if (code == 4001 || has("invalid payload") ||
+        has("invalid activity") || has("invalid asset") ||
+        has("invalid timestamp") || has("invalid image"))
+        return ErrorClass::Definitive;
+    if (code == 4000 || code >= 5000 || has("timeout") ||
+        has("timed out") || has("temporarily") || has("unavailable") ||
+        has("internal") || has("unknown error"))
+        return ErrorClass::Transient;
+    return ErrorClass::Unknown;
+}
+
 // Pure policy: dedupe, rate-limit, seek detection, pause-long clear,
 // placeholder suppression, buffering-as-paused, and the rejection
 // fallback chain.  Host-testable.
@@ -415,6 +454,7 @@ public:
         active_ = true;
         awaitingResend_ = false;
         rejected_ = false;
+        transient_ = false;
         Command c; c.activity = want; return c;
     }
 
@@ -424,7 +464,14 @@ public:
     // of spamming RPC.  Returns true when a fallback resend is due
     // (still subject to the 1.5 s rate limit in update()).
     bool rejected(int64_t nowMs, bool coverWasSent,
-                  bool timestampsWereSent = true, double jitter01 = 0.5) {
+                  bool timestampsWereSent = true, double jitter01 = 0.5,
+                  ErrorClass cls = ErrorClass::Definitive,
+                  int64_t retryAfterHintMs = 0) {
+        // Beta11: transient/unknown errors never advance or learn
+        // the fallback chain; they only back off (see below).
+        if (cls != ErrorClass::Definitive)
+            return transientError(nowMs, jitter01, retryAfterHintMs);
+        transient_ = false;
         active_ = false;
         last_.reset();
         int next = step_ + 1;
@@ -445,15 +492,36 @@ public:
         return false;
     }
 
+    // Rate-limit / transient / unknown error: keep the chosen
+    // variant (cover, timestamps, type) and any previously learned
+    // step exactly as-is, learn nothing new, and resend the SAME
+    // variant after tiered backoff (or Discord's retry_after hint,
+    // capped at the 120 s tier). Returns false: no fallback resend.
+    bool transientError(int64_t nowMs, double jitter01 = 0.5,
+                        int64_t retryAfterHintMs = 0) {
+        active_ = false;
+        last_.reset();  // same variant must resend after backoff
+        awaitingResend_ = false;
+        rejected_ = false;
+        transient_ = true;
+        const int64_t hint =
+            std::clamp<int64_t>(retryAfterHintMs, 0, 120000);
+        retryAfterMs_ = nowMs + std::max(
+            backoffDelayMs(attempt_++, jitter01), hint);
+        return false;
+    }
+
     void accepted() {
         retryAfterMs_ = 0;
         awaitingResend_ = false;
+        transient_ = false;
     }
     // READY seen and a SET_ACTIVITY echo confirmed: the connection
     // and presence are proven, so the backoff tier resets.
     void confirmed() {
         accepted();
         rejected_ = false;
+        transient_ = false;
         attempt_ = 0;
     }
     // Setting change: retry now (rate limit still applies in
@@ -461,6 +529,7 @@ public:
     void cancelBackoff() {
         retryAfterMs_ = 0;
         rejected_ = false;
+        transient_ = false;
         attempt_ = 0;
     }
     void resetLearned() {
@@ -503,6 +572,9 @@ public:
     // Final-variant rejection: presence is explicitly rejected until
     // the backoff expires, a setting changes, or a send succeeds.
     bool rejectedEpisode() const { return rejected_; }
+    // Transient/unknown error episode: backing off with the chosen
+    // variant kept; never a learned fallback.
+    bool transientEpisode() const { return transient_; }
     int64_t retryAfterMs() const { return retryAfterMs_; }
     int backoffAttempt() const { return attempt_; }
 
@@ -537,6 +609,7 @@ private:
     bool active_ = false;
     bool awaitingResend_ = false;
     bool rejected_ = false;
+    bool transient_ = false;
     int64_t pausedSinceMs_ = 0;
     int64_t bufferingSinceMs_ = 0;
     int64_t lastSentMs_ = 0;
@@ -625,6 +698,8 @@ struct ParsedFrame {
     FrameKind kind = FrameKind::Other;
     std::string nonce;
     int errorCode = 0;
+    std::string errorMessage;   // data.message (sanitized)
+    int retryAfterSec = 0;      // data.retry_after, 0 = absent
     // SET_ACTIVITY reply echo: what Discord says it stored, parsed
     // only from the reply's data object.  Sanitized, no tokens
     // (none exist in these frames).
@@ -681,6 +756,19 @@ inline std::string rejectedDetailText(int errorCode, int64_t retrySec) {
         detail += " (error " + std::to_string(errorCode) + ")";
     if (retrySec > 0)
         detail += "; retrying in " + std::to_string(retrySec) + "s";
+    return detail;
+}
+
+inline std::string transientDetailText(int errorCode, int64_t retrySec,
+                                       bool rateLimited) {
+    std::string detail = rateLimited
+        ? "Discord rate limited the presence update"
+        : "Discord presence update failed temporarily";
+    if (errorCode != 0)
+        detail += " (error " + std::to_string(errorCode) + ")";
+    detail += "; keeping cover and progress";
+    if (retrySec > 0)
+        detail += ", retrying in " + std::to_string(retrySec) + "s";
     return detail;
 }
 
@@ -877,6 +965,10 @@ inline ParsedFrame parseFrame(const std::string& frame) {
         out.kind = FrameKind::Error;
         const int code = detail::objectIntField(data, "code");
         out.errorCode = code < 0 ? 0 : code;
+        out.errorMessage =
+            clean(detail::objectStringField(data, "message"));
+        const int retry = detail::objectIntField(data, "retry_after");
+        out.retryAfterSec = retry < 0 ? 0 : retry;
     } else if (cmd == "SET_ACTIVITY") {
         out.kind = FrameKind::SetActivityOk;
         out.echoName = clean(detail::objectStringField(data, "name"));
@@ -1598,10 +1690,29 @@ private:
                    parsed.nonce == pendingNonce_) {
             pendingNonce_.clear();
             lastRejectCode_ = parsed.errorCode;
+            // Beta11: only a definitive rejection advances/learns
+            // the fallback chain; rate-limit/transient/unknown
+            // errors keep cover/timestamps/type and only back off.
+            const ErrorClass cls = classifyError(
+                parsed.errorCode, parsed.errorMessage);
             const bool resend = planner_.rejected(
                 in.nowMs, pendingCover_, pendingTimestamps_,
-                jitter01(in.nowMs));
-            if (resend) {
+                jitter01(in.nowMs), cls,
+                int64_t(parsed.retryAfterSec) * 1000);
+            if (cls != ErrorClass::Definitive) {
+                const bool rateLimited =
+                    parsed.errorCode == 429 ||
+                    parsed.retryAfterSec > 0;
+                setStatus(Status::Error,
+                          transientDetailText(
+                              parsed.errorCode,
+                              retryInSec(planner_.retryAfterMs(),
+                                         in.nowMs),
+                              rateLimited),
+                          rateLimited ? "rate_limited"
+                                      : "transient_error",
+                          "frame", parsed.errorCode);
+            } else if (resend) {
                 setStatus(Status::Connecting,
                           "Discord rejected the presence (error " +
                               std::to_string(parsed.errorCode) +
@@ -1817,7 +1928,16 @@ private:
 
         // Nothing new to send: settle the status line.  A rejected
         // presence is never reported as "nothing playing".
-        if (planner_.rejectedEpisode()) {
+        if (planner_.transientEpisode()) {
+            setStatus(Status::Error,
+                      transientDetailText(
+                          lastRejectCode_,
+                          retryInSec(planner_.retryAfterMs(), in.nowMs),
+                          lastRejectCode_ == 429),
+                      lastRejectCode_ == 429 ? "rate_limited"
+                                             : "transient_error",
+                      "frame", lastRejectCode_);
+        } else if (planner_.rejectedEpisode()) {
             setStatus(Status::Error,
                       rejectedDetailText(
                           lastRejectCode_,

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "levimusic",
-  "version": "1.9.10010",
+  "version": "1.9.10011",
   "minecraft_versions": [
     "1.26.52",
     "1.26.60",
@@ -28,8 +28,8 @@
       "*.levipack"
     ],
     "labels": {
-      "Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack": "Beta10 — ARM64-v8a"
+      "Aurelis-Lyra-1.9.10011-Beta-arm64-v8a.levipack": "Beta11 — ARM64-v8a"
     }
   },
-  "changelog": "1.9.10010 Beta (Beta10) Terasa Nyata: slider live preview while dragging with coalesced settings writes, optimistic in-place Settings/Music Player rows, live Discord status in the open tab; HUD Progressive/Smooth karaoke sweeps per letter with sing weights, Music Player romanization bound to its setting, measured 3D romanization rows for Front View/Vertical Stack/Arc; Special Environment chorus/seek/cave transitions seamless, quiet verse and chorus reveal, HUD-zone protection, preview verse/chorus before master on, Incursion unchanged; Discord presence honest (no placeholder Paused, fallback chain honours chosen type, tiered backoff with Retry connection, structured status, 12-language status text); exact-output optimisation (snapshot/fadeCue/settings/WebUI caches). Special Environment default off, Discord Advanced default off Listening default, camera beat absent, Cinematic unchanged. WebUI budget 592000; versionCode 10910. See docs/1.9.10-BETA10.md."
+  "changelog": "1.9.10011 Beta (Beta11) Kendali Comet: keybinds fixed in every state (native dispatch menu open/closed Modern+Classic, Classic typing no longer swallows binds, modifier expiry, Esc bindable, media keys as secondary defaults, Last key diagnostic card for real physical keys, optional keybind toast and test mode; no simulated panel). Music Player duration bar redesigned: thin white track with comet glow head, scrub bubble, honest buffering shimmer. Beta10 cluster fixes, Queue/Library/Search FLIP animation, continuous HUD letter sweep, Special preview scrub slider, Discord fallback error classification, settings flush on disable, snapshot revision optimisation. Special Environment default off, Discord Advanced default off Listening default, Incursion unchanged, camera beat absent, Cinematic unchanged. WebUI budget 610000; versionCode 10910. See docs/1.9.10-BETA11.md."
 }

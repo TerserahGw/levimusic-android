@@ -212,7 +212,7 @@ print("Beta5 cinematic settings routed in both UIs; launcher budget preserved")
 # Stable ordinary preference reset must remain inside the registered UI surface.
 reset_source = Path("src/SettingsReset.hpp").read_text()
 ordinary = re.findall(r'\{"([^"]+)","([^"]+)"\}', reset_source)
-assert len(ordinary) == 441  # 436 + 4 Beta5 keys + Beta9 discordActivityType
+assert len(ordinary) == 443  # 441 + Beta11 keybindToast/keybindTestMode
 assert len(dict(ordinary)) == len(ordinary)
 assert {"specialAnchorMode","specialFollowDistance","specialFestivity","specialGlowLuxury","specialIntro","specialChorusMoment","specialFloorReflection","specialCoverColor","specialAnimSpeed","specialDomain","specialDomainRadius","specialHeroDistance","specialPerimeterWave","specialFootsteps"}.issubset(dict(ordinary))
 assert dict(ordinary)['ambientAstronomyLineThickness']=='100' and dict(ordinary)['ambientAstronomyLineOpacity']=='62'
@@ -225,12 +225,12 @@ for k,v in ordinary:
     lo,hi,t = registered[k]
     n = int(v=="true") if t=="true" else int(v)
     assert lo <= n <= hi
-    assert not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))
+    assert k in ("keybindToast","keybindTestMode") or not k.startswith(("extension","cine","key","hudPreset","lyricPreset"))  # Beta11 keybind toggles are ordinary prefs, bindings are not
 assert {"lyricsOffset","lyricSource","menuRenderer","globalVisualQuality","performanceReport","ambientComposition"}.isdisjoint(dict(ordinary))
 assert 'resetOrdinarySettings' in ui and 'ordinaryResetValue' in source
 assert dict(ordinary)["discordPresence"] == "false" and dict(ordinary)["discordCover"] == "true"
 assert dict(ordinary)["discordProgress"] == "true" and dict(ordinary)["lyric3dRomanized"] == "false"
-print("Stable ordinary reset: 441 bounded preferences; saved presets and per-track data protected")
+print("Stable ordinary reset: 443 bounded preferences; saved presets and per-track data protected")
 
 # Universal scale settings replace the six retired reset keys, preserving the old preset schema.
 retired_scale = {"lyricGlobalScale","lyricFontSize","otherFontSize","firstPlacement","otherPlacement","lyricLayoutMode"}

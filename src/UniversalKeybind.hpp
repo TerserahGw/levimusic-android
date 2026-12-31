@@ -73,4 +73,60 @@ inline void migrate(std::map<std::string,std::string>& saved){
  saved["keybindSchema2"]="1";
 }
 inline int modifier(int k){return k==113||k==114?1024:k==57||k==58?2048:k==59||k==60?4096:0;}
+
+// ---- Beta11 KEYBIND dispatch decisions (pure, host-tested) ----
+// Secondary media defaults: an unmodified Android media key fires its
+// transport action when no explicit binding matches that code. An explicit
+// binding of the media code to any action wins (resolve() checks primary
+// bindings first). The fallback fires even if the transport action itself
+// is bound to another key or cleared: it is a secondary default, not a
+// second binding slot. To silence one, bind that media code elsewhere.
+inline int mediaFallbackAction(int code){
+ if(code&~1023)return -1; // chords never fall back
+ switch(code){
+  case 85:return index("keyPlay");
+  case 87:return index("keyNext");
+  case 88:return index("keyPrevious");
+  case 86:return index("keyStop");
+  default:return -1;
+ }
+}
+inline int resolve(const Bindings& b,int code){
+ if(code<=0)return -1;
+ for(size_t i=0;i<b.size();++i)if(b[i]==code)return int(i);
+ return mediaFallbackAction(code);
+}
+// Plain printable keys produce text while a search/text field is focused.
+inline bool printable(int code){
+ if(code&~1023)return false;
+ return (code>=29&&code<=54)||(code>=7&&code<=16)||code==62||
+        code==55||code==56||(code>=68&&code<=76)||(code>=144&&code<=158);
+}
+enum class Gate{Fire,Text,Ignore};
+// Typing gate: while text input is focused (Classic typing_ or Modern
+// input focus reported via keybindTyping), plain printable keys type text
+// even when bound -- otherwise Classic/Modern search could not contain
+// letters bound by default (O=open, U=search, K=play, L=next). Modifier
+// chords and non-printable binds (Esc, F-keys, media, arrows) always
+// fire, so Open/Close/Search bound to such keys still win while typing.
+// Unbound backspace/enter stay text editing; other unbound keys pass on.
+inline Gate gate(int action,int code,bool textFocused){
+ const int base=code&1023;
+ if(!textFocused)return action>=0?Gate::Fire:Gate::Ignore;
+ if(printable(code))return Gate::Text;
+ if(action>=0)return Gate::Fire;
+ if(base==67||base==66)return Gate::Text; // backspace / enter
+ return Gate::Ignore;
+}
+// Test mode: a bound action reports instead of executing, except Open
+// (index 0) which always executes so the menu can still be toggled.
+inline bool testModeBlocks(int action,bool testMode){
+ return testMode&&action>0;
+}
+// Held modifier/pressed expiry and capture timeout share one rule.
+inline bool expired(long long nowMs,long long sinceMs,long long ttlMs){
+ return sinceMs>0&&nowMs-sinceMs>=ttlMs;
+}
+inline constexpr long long heldTtlMs=10000;
+inline constexpr long long captureTtlMs=8000;
 }

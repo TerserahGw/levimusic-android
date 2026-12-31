@@ -18,6 +18,20 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta11 "Kendali Comet" (1.9.10011 Beta):** keybinds work in
+  every state — native dispatch with the menu open or closed in
+  Modern and Classic, Classic typing no longer swallows binds,
+  stuck modifiers expire, Esc is bindable, media keys act as
+  secondary defaults, and a Last key card in Advanced > Keybinds
+  shows the last real physical key, its action and source, with
+  optional toast feedback and a test mode. The Music Player
+  duration bar is redesigned as a thin white track with a comet
+  glow head, scrub bubble and honest buffering shimmer. Plus
+  Beta10 cluster fixes, animated Queue/Library/Search lists,
+  continuous HUD letter sweep, a Special Environment preview
+  scrub slider, Discord fallback error classification, settings
+  flush on disable and snapshot revision optimisation. Incursion
+  unchanged.
 - **Beta10 "Terasa Nyata" (1.9.10010 Beta):** sliders preview live
   while dragging, Settings and Music Player rows update in place,
   and the Discord status updates in the open tab. HUD Progressive

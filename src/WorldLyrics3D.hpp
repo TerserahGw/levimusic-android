@@ -368,6 +368,15 @@ inline void specialSetPreviewVerse(bool v){
  std::lock_guard lock(specialMutex);
  specialState.controller.setPreviewVerse(v);specialPublishWantedLocked();
 }
+// Beta11 preview scrub (WebUI namedCommand specialPreviewProgress):
+// scrubbing starts the preview at the scrubbed representative
+// progress; Verse/Chorus toggle reaches the same state via
+// specialSetPreviewVerse (25/75).
+inline void specialSetPreviewProgress(int index,float progress01){
+ std::lock_guard lock(specialMutex);
+ specialState.controller.setPreviewProgress(index,progress01);
+ specialPublishWantedLocked();
+}
 inline int specialSetSetting(int env,int field,int value){
  std::lock_guard lock(specialMutex);
  if(env<0||env>=lyra_special::kCount||field<0||field>=lyra_special::kSettingFields)return value;
@@ -413,6 +422,7 @@ struct SpecialSnapshot{
  // while active||leaving (Beta10 stale-banner fix).
  bool active=false,held=false,preview=false,master=true,playing=false;
  bool leaving=false,previewVerse=false;
+ int previewPct=50; // Beta11 scrub representative progress %
  int index=-1,matched=-1,phase=0,quads=0;
  int sceneAlphaPct=0,lyricAlphaPct=0,anchorDist=0,chorusPct=0;
  float domainX=0.f,domainY=0.f,domainZ=0.f,domainRadius=0.f;
@@ -433,6 +443,7 @@ inline SpecialSnapshot specialSnapshot(){
  {std::lock_guard lock(specialMutex);
   const auto& c=specialState.controller;
   out.master=c.masterEnabled;out.preview=c.preview>=0;out.previewVerse=c.previewVerse;
+  out.previewPct=int(c.previewProgress*100.f+.5f);
   out.index=c.target();out.matched=specialState.matched;
   out.playing=specialState.playing;
   out.active=out.index>=0;
@@ -2106,8 +2117,17 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     // Beta10: duration feeds the leaving-freeze snapshot; it is
     // captured only for the shown scene, so a leaving-only frame
     // with the next song's duration cannot overwrite the freeze.
-    specialState.controller.update(dt,preview?.5f:spProgress,
-        preview?std::max(f.energy,.55f):f.energy,preview||spPlaying,
+    // Beta11: ordinary preview reads phase/energy from the
+    // scrubbed progress; Incursion preview stays .5/floored exact.
+    const bool previewOrdinary=preview&&
+        !lyra_special::isIncursion(specialState.controller.preview);
+    const float previewProg=specialState.controller.previewProgress;
+    specialState.controller.update(dt,
+        preview?(previewOrdinary?previewProg:.5f):spProgress,
+        preview?(previewOrdinary
+            ?lyra_special::previewEnergyForProgress(previewProg)
+            :std::max(f.energy,.55f)):f.energy,
+        preview||spPlaying,
         preview?0.f:float(ambientSongDuration.load())/1000.f);
     ctrl=specialState.controller;specialPublishWantedLocked();
    }
@@ -2236,8 +2256,11 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     lyra_special::SceneParams params;
     params.index=index;params.time=f.t;
     params.beat=scenePreview&&!spPlaying?0.f:f.beat;
+    const bool sceneOrdinary=!lyra_special::isIncursion(index);
     params.energy=frozen?ctrl.leavingEnergy:
-        preview?std::max(f.energy,.55f):f.energy;
+        preview?(sceneOrdinary
+            ?lyra_special::previewEnergyForProgress(ctrl.previewProgress)
+            :std::max(f.energy,.55f)):f.energy;
     params.fade=fade;
     params.phaseScale=frozen?ctrl.leavingPhaseScale:ctrl.phaseScaleSmooth;
     // Incursion is Ultra-locked at the caller too, not only inside
@@ -2258,11 +2281,16 @@ inline void renderAmbient(void* renderer,void* ctx,const Pose& view,int64_t now)
     params.dt=dt;
     params.playing=frozen?ctrl.leavingPlaying:spPlaying;
     params.preview=scenePreview;
-    params.previewVerse=scenePreview&&ctrl.previewVerse;
+    params.previewVerse=scenePreview&&
+        (frozen?ctrl.leavingPreviewVerse:ctrl.previewVerse);
+    // Beta11 scrub progress (ordinary preview only; frozen leaving
+    // preview keeps its captured progress, Incursion stays legacy).
+    params.previewProgress=scenePreview&&sceneOrdinary
+        ?(frozen?ctrl.leavingProgress:ctrl.previewProgress):-1.f;
     spProtectOrdinary=!lyra_special::isIncursion(index);
     params.worldReset=reset;
     params.progress=frozen?ctrl.leavingProgress:
-        preview?.5f:spProgress;
+        preview?(sceneOrdinary?ctrl.previewProgress:.5f):spProgress;
     // Beta9: fixed-duration Incursion ending flash. Beta10: the
     // leaving scene keeps its own song's duration, so the flash
     // envelope cannot jump when the next track is shorter/longer.

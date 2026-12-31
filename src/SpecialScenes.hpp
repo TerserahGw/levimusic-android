@@ -366,6 +366,27 @@ inline float phase2Scale(Phase2 p) {
   }
   return 1.f;
 }
+// Beta11 preview scrub energy: representative song energy for a
+// scrubbed preview progress, so phase/energy both read from the
+// scrub position (intro calm, verse low, chorus peak, bridge dip,
+// outro settle). Smoothstep between keys; .25 -> verse energy,
+// .5/.75 -> chorus energy, matching the Verse/Chorus toggle.
+inline float previewEnergyForProgress(float progress01) {
+  static constexpr std::array<std::array<float, 2>, 9> kKeys{{
+      {{0.f, .35f}}, {{.10f, .38f}}, {{.25f, .38f}}, {{.40f, .62f}},
+      {{.50f, .80f}}, {{.65f, .85f}}, {{.72f, .55f}}, {{.80f, .75f}},
+      {{1.f, .35f}}}};
+  const float p = std::clamp(progress01, 0.f, 1.f);
+  for (size_t i = 1; i < kKeys.size(); ++i) {
+    if (p <= kKeys[i][0]) {
+      const float u = (p - kKeys[i - 1][0]) /
+                      std::max(1e-5f, kKeys[i][0] - kKeys[i - 1][0]);
+      const float sm = u * u * (3.f - 2.f * u);
+      return kKeys[i - 1][1] + (kKeys[i][1] - kKeys[i - 1][1]) * sm;
+    }
+  }
+  return kKeys.back()[1];
+}
 // Beta4 seamless helpers (ordinary scenes only; Incursion never
 // reads phaseSmooth/chorus01 and its golden output is unchanged).
 inline float polarBearing(float dx, float dz) {
@@ -374,6 +395,15 @@ inline float polarBearing(float dx, float dz) {
 inline float phaseSmoothStep(float current, float target, float dt) {
   const float k = dt <= 0.f ? 0.f
       : 1.f - std::exp(-std::clamp(dt, 0.f, 0.2f) / 0.9f);
+  return current + (target - current) * k;
+}
+// Beta11: preview phase follows the Verse/Chorus toggle / scrub
+// with a short tau (explicit user action must feel immediate, not
+// glide for ~2 s at the song tau); song phase keeps 0.9 s.
+inline float phaseSmoothStepTau(float current, float target, float dt,
+                                float tau) {
+  const float k = dt <= 0.f ? 0.f
+      : 1.f - std::exp(-std::clamp(dt, 0.f, 0.2f) / tau);
   return current + (target - current) * k;
 }
 // Continuous chorus amount from the smoothed phase scale: 0 at or
@@ -712,6 +742,7 @@ struct AnchorState {
   float variantKindBlend = 1.f;               // kind crossfade
   float fillSmooth01 = 1.f;   // smoothed fill fraction (unit fade)
   bool fillInit = false;
+  bool wasPreview = false;    // Beta11 preview->real re-lock edge
 
   // World/scene reset keeps the calibration: the view.position
   // convention does not change across worlds or songs.
@@ -731,6 +762,7 @@ struct AnchorState {
     bool playing = true;
     bool preview = false;
     bool previewVerse = false;  // Beta10: verse-representative preview
+    float previewProgress = -1.f;  // Beta11 scrub 0..1, -1 = legacy
     bool worldReset = false;
     Variant variant = Variant::Normal;
     float lyricDistance = 2.8f;
@@ -807,7 +839,10 @@ struct AnchorState {
       // immediately -- seek smoothing only glides within a song.
       // Preview representative: chorus progress .5 / verse .25.
       {
-        const float effP = in.preview
+        const float effP = in.preview && !isIncursion(in.index) &&
+                in.previewProgress >= 0.f
+            ? std::clamp(in.previewProgress, 0.f, 1.f)
+            : in.preview
             ? (in.previewVerse && !isIncursion(in.index) ? .25f : .5f)
             : std::clamp(in.progress, 0.f, 1.f);
         progressSmooth = effP;
@@ -816,10 +851,13 @@ struct AnchorState {
       }
       fillInit = false;
       if (!isIncursion(in.index)) {
-        const float effE = in.preview && in.previewVerse
-            ? .3f : in.energy;
-        const float effP = in.preview
+        const float effP = in.preview && in.previewProgress >= 0.f
+            ? std::clamp(in.previewProgress, 0.f, 1.f)
+            : in.preview
             ? (in.previewVerse ? .25f : .5f) : in.progress;
+        const float effE = in.preview && in.previewProgress >= 0.f
+            ? previewEnergyForProgress(effP)
+            : in.preview && in.previewVerse ? .3f : in.energy;
         phaseSmooth = phase2Scale(phase2ForHysteresis(
             effP, effE, in.playing || in.preview, false));
         phaseSmoothInit = true;
@@ -836,11 +874,41 @@ struct AnchorState {
         stepAccum = 0;
       } else {  // special-to-special: shared domain, hero glides
         reanchor = 1;
+        // Beta11: preview -> real song must glide to the PLAYER,
+        // not stay centred where the studio preview was opened
+        // (the player may have moved since). Ordinary only;
+        // Incursion keeps its exact legacy anchor behaviour.
+        if (wasPreview && !in.preview && !isIncursion(in.index))
+          origin = feet;
       }
       ready = true;
       prevPlayer = feet;
       hasPrev = true;
     }
+    // Beta11 preview -> real song, same scene: the preview
+    // representative (progress/phase/intro, domain centred where
+    // the preview opened) must not glide into the song. Re-lock
+    // the domain target on the player (centre/hero glide there
+    // under the reanchor dip), restart the intro, and init
+    // phase/world at the real song position. Ordinary only.
+    if (wasPreview && !in.preview && ready && index == in.index &&
+        !isIncursion(in.index)) {
+      origin = feet;
+      reanchor = 1.f;
+      introAge = 0.f;
+      chorusPulse = 0.f;
+      chorusTarget = 0.f;
+      chorusLatch = false;
+      const float p = std::clamp(in.progress, 0.f, 1.f);
+      phaseSmooth = phase2Scale(phase2ForHysteresis(
+          p, in.energy, in.playing, false));
+      phaseSmoothInit = true;
+      progressSmooth = p;
+      worldUSmooth = worldUForProgress(p);
+      worldSmoothInit = true;
+      fillInit = false;
+    }
+    wasPreview = in.preview;
     if (paused) {  // pause/resume: everything freezes
       prevPlayer = feet;
       return output(in, g);
@@ -933,10 +1001,16 @@ struct AnchorState {
     // Beta10 preview representative (ordinary): verse preview reads
     // progress .25 / energy .3, chorus preview .5 / floored energy,
     // whatever the caller passed; Incursion preview is unchanged.
-    const float effProgress = in.preview && !incursion
+    const float effProgress = in.preview && !incursion &&
+            in.previewProgress >= 0.f
+        ? std::clamp(in.previewProgress, 0.f, 1.f)
+        : in.preview && !incursion
         ? (in.previewVerse ? .25f : .5f)
         : std::clamp(in.progress, 0.f, 1.f);
-    const float effEnergy = in.preview && !incursion
+    const float effEnergy = in.preview && !incursion &&
+            in.previewProgress >= 0.f
+        ? previewEnergyForProgress(effProgress)
+        : in.preview && !incursion
         ? (in.previewVerse ? .3f : std::max(in.energy, .55f))
         : in.energy;
     // Incursion keeps the exact legacy discrete phase; ordinary
@@ -947,7 +1021,8 @@ struct AnchorState {
                               in.playing || in.preview, chorusLatch);
     if (!incursion) chorusLatch = next == Phase2::Chorus;
     if (next == Phase2::Chorus && phase != Phase2::Chorus &&
-        g.chorusMoment && introAge > 1.f) {
+        g.chorusMoment &&
+        (introAge > 1.f || (in.preview && !incursion))) {
       // Ordinary: arm the envelope target only -- the pulse attacks
       // with tau 0.45s (no instant mega/pulse step). Incursion:
       // legacy instant set, exactly as before.
@@ -958,7 +1033,10 @@ struct AnchorState {
     if (!incursion) {
       const float target = phase2Scale(next);
       phaseSmooth = phaseSmoothInit
-          ? phaseSmoothStep(phaseSmooth, target, dt) : target;
+          ? (in.preview
+                 ? phaseSmoothStepTau(phaseSmooth, target, dt, .22f)
+                 : phaseSmoothStep(phaseSmooth, target, dt))
+          : target;
       phaseSmoothInit = true;
       // Seek smoothing (tau 0.6s); preview snaps to representative.
       if (in.preview || !worldSmoothInit) {
@@ -994,10 +1072,20 @@ struct AnchorState {
       // Variant dressing kind crossfade (cave <-> underwater):
       // new kind fades in over ~0.9s while the old fades out.
       if (rawCompact && in.variant != variantKind) {
-        variantPrevKind = variantKind;
-        variantKind = in.variant;
-        variantKindBlend = variantPrevKind == Variant::Normal
-            ? 1.f : 0.f;
+        if (in.variant == variantPrevKind &&
+            variantPrevKind != Variant::Normal) {
+          // Beta11 flip-back (cave -> underwater -> cave inside
+          // the crossfade): swap kinds and mirror the blend so
+          // both dressing weights are exactly continuous instead
+          // of restarting the fade and popping.
+          std::swap(variantKind, variantPrevKind);
+          variantKindBlend = 1.f - variantKindBlend;
+        } else {
+          variantPrevKind = variantKind;
+          variantKind = in.variant;
+          variantKindBlend = variantPrevKind == Variant::Normal
+              ? 1.f : 0.f;
+        }
       }
       variantKindBlend =
           std::min(1.f, variantKindBlend + dt / .9f);
@@ -1027,11 +1115,15 @@ struct AnchorState {
     }
     if (incursion) {
       chorusPulse *= std::exp(-dt / 1.35f);  // legacy exact
+      if (!g.chorusMoment) { chorusPulse = 0; chorusTarget = 0; }
     } else {
+      // Beta11: chorusMoment off mid-pulse decays through the
+      // envelope (target 0, attack tau) instead of zeroing the
+      // pulse in one frame and popping the mega scale.
+      if (!g.chorusMoment) chorusTarget = 0;
       chorusTarget *= std::exp(-dt / 1.35f);
       chorusPulse = chorusPulseStep(chorusPulse, chorusTarget, dt);
     }
-    if (!g.chorusMoment) { chorusPulse = 0; chorusTarget = 0; }
     return output(in, g);
   }
 
@@ -1098,6 +1190,7 @@ struct SceneParams {
   // Incursion preview stays the impact moment). Default false =
   // chorus representative, exactly the legacy preview.
   bool previewVerse = false;
+  float previewProgress = -1.f;  // Beta11 scrub 0..1, -1 = legacy
   bool worldReset = false;
   float progress = 0;       // song progress 0..1 (phase estimate)
   float durationSec = 0;    // Beta9: total song seconds (0 unknown);
@@ -6991,6 +7084,7 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     in.playing = p.playing;
     in.preview = p.preview;
     in.previewVerse = p.previewVerse;
+    in.previewProgress = p.previewProgress;
     in.worldReset = p.worldReset;
     in.variant = p.variant;
     in.lyricDistance = p.lyricDistance;
@@ -7017,9 +7111,15 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
   } else {
     // Beta10 stateless preview representative (ordinary): verse
     // preview reads progress .25 / energy .3, chorus .5 / floored.
-    const float effP = p.preview && !incursion
+    const float effP = p.preview && !incursion &&
+            p.previewProgress >= 0.f
+        ? std::clamp(p.previewProgress, 0.f, 1.f)
+        : p.preview && !incursion
         ? (p.previewVerse ? .25f : .5f) : p.progress;
-    const float effE = p.preview && !incursion
+    const float effE = p.preview && !incursion &&
+            p.previewProgress >= 0.f
+        ? previewEnergyForProgress(effP)
+        : p.preview && !incursion
         ? (p.previewVerse ? .3f : std::max(c.energy, .55f))
         : c.energy;
     c.phase2 = phase2For(effP, effE, p.playing || p.preview);
@@ -7046,7 +7146,20 @@ inline SceneReport renderScene(const SceneParams& p, const lp::EmitFn& emit) {
     // Stateless compact01 is 0/1 (exact legacy palette); cover
     // accent re-applied after the blend, as before.
     const auto palNormal = paletteFor(index, set.color, Variant::Normal);
-    const auto palVariant = paletteFor(index, set.color, p.variant);
+    auto palVariant = paletteFor(index, set.color, p.variant);
+    // Beta11: cave <-> underwater palette follows the dressing
+    // kind crossfade instead of stepping on the raw variant flip
+    // (anchored ordinary only; stateless/Incursion exact legacy).
+    if (anchored && anchorOut.variantPrevKind != Variant::Normal &&
+        anchorOut.variantKindBlend < 1.f) {
+      const auto palPrev =
+          paletteFor(index, set.color, anchorOut.variantPrevKind);
+      const auto palKind =
+          paletteFor(index, set.color, anchorOut.variantKind);
+      for (size_t i = 0; i < palVariant.size(); ++i)
+        palVariant[i] = lp::blendColor(palPrev[i], palKind[i],
+                                       anchorOut.variantKindBlend);
+    }
     for (size_t i = 0; i < c.pal.size(); ++i)
       c.pal[i] = lp::blendColor(palNormal[i], palVariant[i],
                                 c.compact01);

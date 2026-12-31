@@ -13,12 +13,13 @@ import subprocess
 
 root = pathlib.Path(__file__).resolve().parent.parent
 web = (root / "webui/index.html").read_text(encoding="utf-8")
-assert len(web.encode("utf-8")) < 592000, "webui over 592000 budget"
+assert len(web.encode("utf-8")) < 610000, "webui over 610000 budget"
 
 # --- Ultra / animation inventory: Beta13 set + Beta19 shadein (sheet shade fade)
-# + Beta24 lyric clip selector (.lm-root.lm-ultra current line, count 53 -> 54) ---
+# + Beta24 lyric clip selector (.lm-root.lm-ultra current line, count 53 -> 54)
+# + Beta11 (1.9.10) dur-pulse/dur-shimmer duration-bar comet keyframes ---
 assert sorted(re.findall(r"@keyframes\s+([\w-]+)", web)) == [
-    "artin", "drift", "env-beat", "envFloat", "expandPlaylist", "item-rise",
+    "artin", "drift", "dur-pulse", "dur-shimmer", "env-beat", "envFloat", "expandPlaylist", "item-rise",
     "pagein", "shadein", "sheetin", "ultra-expand", "ultra-in", "ultra-lyric",
     "ultra-orb", "ultra-shade", "ultra-sheet", "ultra-sheet2", "ultra-shimmer",
 ], "keyframe set changed"
@@ -63,7 +64,9 @@ props = transition_props()
 # morph icon svg only: transform 39, still no layout props.
 # Beta29 removes the popup morph-close X and its svg/circle/path
 # transitions: transform 38, opacity 31, cx/stroke-dashoffset gone.
-assert props["transform"] == 38 and props["opacity"] == 31, props
+# 1.9.10 Beta11 duration-bar bubble + list FLIP add two opacity-only
+# transitions: opacity 33, transform unchanged, still no layout props.
+assert props["transform"] == 38 and props["opacity"] == 33, props
 assert props["cx"] == 0 and props["stroke-dashoffset"] == 0, props
 assert props["border-radius"] == 5, props
 # Layout-thrashing transitions converted/removed; only the isolated
@@ -128,12 +131,12 @@ assert.equal(img1.getAttribute('src'),url);assert.equal(img1.loading,'lazy');
 // library index vs Beta13 algorithm
 let plQuery='',plSort=0,plOffline=false,captured=null;
 const host={replaceChildren(){},appendChild(){captured=[];}};
-const empty=()=>({});const rows=(h,list)=>{captured=list.map(t=>t.id);};
+const flipCapture=()=>null,flipPlay=()=>{};const empty=()=>({});const rows=(h,list)=>{captured=list.map(t=>t.id);};
 const all=[];
 for(let i=0;i<400;i++)all.push({id:(i%17?'t':'offline:')+i,title:'Song '+(i*37%101)+' '+(i%5?'Love':'Blue'),
  artist:'Artist '+(i*13%29),addedAt:i%3?i*10:0,playCount:i*7%50,
  durationMs:i%4?180000+i:0,offline:i%11===0,downloaded:i%13===0});
-""" + pick("var libIdx=") + "\n" + pick("function fill(){host") + r"""
+""" + pick("var libIdx=") + "\n" + pick("function fill(){var libFlip") + r"""
 function beta13(){const q=plQuery.trim().toLowerCase();
  let list=all.filter(t=>(!q||(safe(t.title)+' '+safe(t.artist)).toLowerCase().indexOf(q)>=0)&&
   (!plOffline||t.offline||t.downloaded||safe(t.id).indexOf('offline:')===0));

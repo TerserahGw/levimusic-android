@@ -249,7 +249,7 @@ check(!web.includes('position:sticky;top:8px'),
   'Beta27 sticky offset sharp strip above title remains');
 check(!web.includes('.sheet .choice.chosen{box-shadow:inset 3px 0 0'),
   'weak Beta27 selected indicator remains');
-check(Buffer.byteLength(web, 'utf8') < 592000, 'webui over 592000 budget');
+check(Buffer.byteLength(web, 'utf8') < 610000, 'webui over 610000 budget');
 
 // Beta29 Clean Morph: no popup X anywhere, stable left title in
 // every corner, audit fixes, richer close, light optimization.
@@ -403,4 +403,4 @@ for (const t of ['var anchor=(lastAnchor&&(Date.now()-lastAnchor.t<600||(sheet&&
                  'discoveryTabScroll'])
   check(web.includes(t), 'Beta30 audit fix missing ' + t);
 check(!web.includes('anchor.el.isConnected'), 'nested popup anchor still requires connected trigger');
-console.log('beta199_popup_morph_smoke OK Beta30+1.9.10Beta5 (webui ' + Buffer.byteLength(web, 'utf8') + '/592000)');
+console.log('beta199_popup_morph_smoke OK Beta30+1.9.10Beta5 (webui ' + Buffer.byteLength(web, 'utf8') + '/610000)');

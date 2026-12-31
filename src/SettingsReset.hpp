@@ -446,7 +446,11 @@ inline constexpr const char* ordinaryResetProfile[][2]={
     {"discordCover","true"},
     {"discordProgress","true"},
     {"discordActivityType","1"},
-    {"lyric3dRomanized","false"}
+    {"lyric3dRomanized","false"},
+    // Beta11 keybinds: ordinary-reset whitelist (bindings themselves
+    // reset via keybindReset, never through the ordinary profile).
+    {"keybindToast","false"},
+    {"keybindTestMode","false"}
 };
 // 1.9.10 Beta1: Special Environment defaults OFF. One-time
 // versioned migration, run on load before settings are restored:

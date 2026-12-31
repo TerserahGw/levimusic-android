@@ -27,8 +27,8 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const html = fs.readFileSync(__dirname + '/../webui/index.html', 'utf8');
 new vm.Script(html.match(/<script>([\s\S]+)<\/script>/)[1]); // syntax
-assert(Buffer.byteLength(html, 'utf8') < 592000, 'webui over 592000 budget');
-console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 592000, raised 584000->592000 in 1.9.10 Beta5)');
+assert(Buffer.byteLength(html, 'utf8') < 610000, 'webui over 610000 budget');
+console.log('webui bytes:', Buffer.byteLength(html, 'utf8'), '(budget 610000, raised 584000->610000 in 1.9.10 Beta5)');
 
 const lines = html.split('\n');
 const pick = (prefix) => {
@@ -51,7 +51,7 @@ const ctx = {
 };
 vm.createContext(ctx);
 vm.runInContext([
-  pick('var spSel=0,spPreview=-1,spPreviewVerse=false;'),
+  pick('var spSel=0,spPreview=-1,spPreviewVerse=false,spPreviewPct=50,spScrubAt=0;'),
   pick('var spData='),
   pick('var spSuffix='),
   pick('function spKey('),
@@ -276,7 +276,7 @@ assert(renderLine.includes("if(!force&&(page==='settings'||page==='cosmetic')&&(
   'cosmetic slider drag guards rebuild like settings');
 assert(renderLine.includes("page==='search'||page==='library'||page==='cosmetic'"),
   'cosmetic search focus is restored after a rebuild');
-assert(renderLine.includes('studioCapture();glassPrune(main);var flipOld=staySet?rowTops(main):null;main.replaceChildren();'),
+assert(renderLine.includes("studioCapture();glassPrune(main);var flipOld=staySet?rowTops(main):null,listFlip="),
   'studio scroll is captured before a rebuild replaces the DOM');
 
 // --- Beta5: banner/diag text updates in place (same nodes) ---

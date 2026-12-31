@@ -116,6 +116,10 @@ int main(){
  assert(lm_defaults::ordinaryResetValue("discordCover")=="true");
  assert(lm_defaults::ordinaryResetValue("discordProgress")=="true");
  assert(lm_defaults::ordinaryResetValue("lyric3dRomanized")=="false");
+ // Beta11: keybind toast/test-mode are ordinary-resettable (default
+ // OFF); the bindings themselves are not in the ordinary profile.
+ assert(lm_defaults::ordinaryResetValue("keybindToast")=="false");
+ assert(lm_defaults::ordinaryResetValue("keybindTestMode")=="false");
  const char* marker=lm_defaults::kSpecialEnvDefaultMarker;
  // Fresh install (no key): OFF + marker.
  std::map<std::string,std::string> spFresh;

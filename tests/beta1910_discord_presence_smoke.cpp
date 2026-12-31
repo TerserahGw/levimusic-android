@@ -566,7 +566,7 @@ int main() {
                    parseMarker("")) == MarkerDecision::Stale);
         // Newer version (downgrade) and missing version: stale.
         assert(markerDecision(
-                   parseMarker("stage=bind\nversion=1.9.10011\n"),
+                   parseMarker("stage=bind\nversion=1.9.10012\n"),
                    parseMarker("")) == MarkerDecision::Stale);
         assert(markerDecision(parseMarker("stage=bind\n"),
                               parseMarker("")) == MarkerDecision::Stale);
@@ -596,13 +596,76 @@ int main() {
         const Marker crlf = parseMarker(
             std::string("version=") + kMarkerVersion + "\r\nstage=bind\r\n");
         assert(crlf.stage == "bind" && crlf.version == kMarkerVersion);
-        // Beta10 marker version + wording.
-        assert(std::string(kMarkerVersion) == "1.9.10010");
+        // Beta11 marker version + wording.
+        assert(std::string(kMarkerVersion) == "1.9.10011");
         assert(disabledDetail("bind").find(
                    "didn't finish connecting last launch") !=
                std::string::npos);
         assert(disabledDetail("bind").find("load crash") ==
                std::string::npos);
+    }
+    // Beta11 conservative error classification: only definitive
+    // invalid-payload rejections advance/learn the fallback chain.
+    {
+        assert(classifyError(4001, "Invalid payload") ==
+               ErrorClass::Definitive);
+        assert(classifyError(0, "invalid activity assets") ==
+               ErrorClass::Definitive);
+        assert(classifyError(429, "") == ErrorClass::Transient);
+        assert(classifyError(4000, "Unknown error") ==
+               ErrorClass::Transient);
+        assert(classifyError(5001, "timed out") ==
+               ErrorClass::Transient);
+        assert(classifyError(0, "You are being rate limited") ==
+               ErrorClass::Transient);
+        // Unknown codes/messages default conservative.
+        assert(classifyError(4999, "something new") ==
+               ErrorClass::Unknown);
+        assert(classifyError(0, "") == ErrorClass::Unknown);
+        const auto rl = parseFrame(
+            "{\"cmd\":\"SET_ACTIVITY\",\"evt\":\"ERROR\","
+            "\"data\":{\"code\":429,\"message\":\"rate limited\","
+            "\"retry_after\":30},\"nonce\":\"aurelis-20\"}");
+        assert(rl.errorCode == 429 && rl.retryAfterSec == 30);
+        assert(rl.errorMessage == "rate limited");
+        // Rate limit: same variant resends after backoff, cover +
+        // timestamps + type kept, nothing learned for 10 minutes.
+        Planner p;
+        auto in = base();
+        auto cmd = p.update(in);
+        assert(cmd && !cmd->activity.largeImage.empty());
+        assert(!p.rejected(in.nowMs, true, true, 0.5,
+                           ErrorClass::Transient, 30000));
+        assert(p.step() == 0 && !p.coverRejected() &&
+               !p.typeFallback() && p.transientEpisode() &&
+               !p.rejectedEpisode() && !p.awaitingResend());
+        assert(p.retryAfterMs() == in.nowMs + 30000);  // hint wins
+        in.nowMs += 10000;
+        assert(!p.update(in));  // still backing off
+        in.nowMs += 21000; in.elapsedMs += 31000; in.epochSec += 31;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 2 &&
+               !cmd->activity.largeImage.empty() &&
+               cmd->activity.startMs != 0 && !p.transientEpisode());
+        // Unknown error after a learned step keeps that step and
+        // does not advance it.
+        assert(p.rejected(in.nowMs, true, true));  // definitive -> 1
+        assert(p.step() == 1);
+        in.nowMs += 2000; in.elapsedMs += 2000; in.epochSec += 2;
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.largeImage.empty());
+        assert(!p.rejected(in.nowMs, false, true, 0.5,
+                           ErrorClass::Unknown));
+        assert(p.step() == 1 && p.transientEpisode());
+        in.nowMs += 16000; in.elapsedMs += 16000; in.epochSec += 16;  // tier-1 backoff 15s
+        cmd = p.update(in);
+        assert(cmd && cmd->activity.type == 2 &&
+               cmd->activity.startMs != 0);  // timestamps kept
+        // Transient detail never claims rejection/fallback.
+        const std::string td = transientDetailText(429, 30, true);
+        assert(td.find("rate limited") != std::string::npos);
+        assert(td.find("keeping cover") != std::string::npos);
+        assert(td.find("fallback") == std::string::npos);
     }
     std::puts("beta1910_discord_presence_smoke OK Beta10");
     return 0;

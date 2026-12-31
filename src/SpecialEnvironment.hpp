@@ -572,7 +572,30 @@ struct Controller {
   int active = -1;             // song-matched environment (target)
   int preview = -1;            // studio preview override, -1 = none
   bool previewVerse = false;   // Beta10 verse-representative preview
-  void setPreviewVerse(bool v) { previewVerse = v; }
+  // Beta11 preview scrub: representative song progress 0..1 for the
+  // previewed scene (ordinary scenes only; Incursion preview stays
+  // the .5 impact moment). Verse/Chorus toggle and the WebUI scrub
+  // slider share this one path (25% / 75%). Backward compatible:
+  // starting a preview without scrubbing lands on the Beta10
+  // representative for the current verse flag (verse .25, chorus
+  // .5, matching the WebUI slider's initial 50%).
+  float previewProgress = 0.5f;
+  void setPreviewVerse(bool v) {
+    previewVerse = v;
+    previewProgress = v ? 0.25f : 0.75f;
+  }
+  // Scrubbing starts the preview itself (the WebUI also sends the
+  // specialEnvPreview setting on release; same index is a no-op
+  // there, so the scrubbed progress survives).
+  void setPreviewProgress(int index, float progress01) {
+    if (index < 0 || index >= kCount) return;
+    previewProgress = std::clamp(progress01, 0.f, 1.f);
+    previewVerse = previewProgress < 0.5f;
+    if (preview != index) {
+      preview = index;
+      retarget();
+    }
+  }
   bool forceOffOthers = false; // parent suppresses all other environments
   Phase phase = Phase::Intro;
   float phaseScaleSmooth = phaseScale(Phase::Intro);
@@ -599,6 +622,7 @@ struct Controller {
   Phase leavingPhase = Phase::Intro;
   bool leavingPlaying = false;
   bool leavingPreview = false;
+  bool leavingPreviewVerse = false;  // Beta11 freeze, as above
   // Last shown-scene inputs, captured by update() while that scene
   // is `shown` (preview inputs included: progress .5, duration 0).
   // retarget() copies them into the leaving* snapshot above.
@@ -639,8 +663,9 @@ struct Controller {
   }
   void setPreview(int index) {
     index = (index >= 0 && index < kCount) ? index : -1;
-    if (preview == index) return;
+    if (preview == index) return;  // keep any scrubbed progress
     preview = index;
+    if (index >= 0) previewProgress = previewVerse ? 0.25f : 0.5f;
     retarget();
   }
   // Feed the recognised song each track change (or every frame; cheap).
@@ -721,6 +746,7 @@ struct Controller {
       leavingPhaseScale = phaseScaleSmooth;
       leavingPlaying = lastPlaying;
       leavingPreview = lastPreview;
+      leavingPreviewVerse = previewVerse;
       forceOffOthers = true;
       toasts.push_back({ToastEvent::Type::Activated, want, preview >= 0});
       return;
@@ -740,6 +766,7 @@ struct Controller {
       leavingPhaseScale = phaseScaleSmooth;
       leavingPlaying = lastPlaying;
       leavingPreview = lastPreview;
+      leavingPreviewVerse = previewVerse;
     }
     shown = want;
     shownFade = want >= 0 ? 0.f : 0.f;

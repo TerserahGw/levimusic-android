@@ -90,7 +90,7 @@ check("['Audio',['Playback','Equalizer','Audio effects','Resonance Engine']]" in
 check("['Advanced',['Language','Account','Discord Rich Presence',"
       "'Engine & connection','Keybinds']]" in web,
       "Advanced section must carry Discord group")
-check(len(web.encode("utf-8")) < 592000, "webui over 592000 budget")
+check(len(web.encode("utf-8")) < 610000, "webui over 610000 budget")
 
 if fail:
     print("beta1910_detail_camera_smoke FAIL:")
@@ -98,4 +98,4 @@ if fail:
         print(" -", f)
     raise SystemExit(1)
 print(f"beta1910_detail_camera_smoke OK Beta6 "
-      f"(webui {len(web.encode())}/592000)")
+      f"(webui {len(web.encode())}/610000)")

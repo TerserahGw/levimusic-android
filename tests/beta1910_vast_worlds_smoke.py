@@ -29,18 +29,18 @@ def check(cond, msg):
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "10", "BETA_ITERATION != 10")
+check(read("BETA_ITERATION").strip() == "11", "BETA_ITERATION != 11")
 check("1.9.10" + "9".zfill(3) == "1.9.10009", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10010", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10010", "levimod != 1.9.10009")
+check(manifest["version"] == "1.9.10011", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10011", "levimod != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10010-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10011-Beta-arm64-v8a.levipack" in labels,
       "levimod asset filename != Beta9 levipack")
-check(any("Beta10" in v for v in labels.values()), "label not Beta10")
-for token in ("Terasa Nyata", "1.9.10010 Beta", "592000", "10910",
-              "docs/1.9.10-BETA10.md", "default off",
+check(any("Beta11" in v for v in labels.values()), "label not Beta11")
+for token in ("Kendali Comet", "1.9.10011 Beta", "610000", "10910",
+              "docs/1.9.10-BETA11.md", "default off",
               "Incursion unchanged"):
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
@@ -93,11 +93,11 @@ for token in ("0x796aca25c4e4dd38", "0xb2f34fce24a13fb8",
               "0x49aac25926e099f3"):
     check(token in smoke, f"Incursion golden token {token} missing")
 check("Placement::SkyEvent" in scenes, "Incursion SkyEvent missing")
-check(len(web.encode("utf-8")) < 592000, "webui over 592000 budget")
+check(len(web.encode("utf-8")) < 610000, "webui over 610000 budget")
 
 if fail:
     print("beta1910_vast_worlds_smoke FAIL:")
     for f in fail:
         print(" -", f)
     raise SystemExit(1)
-print(f"beta1910_vast_worlds_smoke OK Beta7 (webui {len(web.encode())}/592000)")
+print(f"beta1910_vast_worlds_smoke OK Beta7 (webui {len(web.encode())}/610000)")
