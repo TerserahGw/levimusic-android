@@ -34,16 +34,16 @@ def check(cond, msg):
 # Identity.
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "12", "BETA_ITERATION != 12")
+check(read("BETA_ITERATION").strip() == "13", "BETA_ITERATION != 13")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10012", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10012", "levimod != 1.9.10009")
-check("Aurelis-Lyra-1.9.10012-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10013", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10013", "levimod != 1.9.10009")
+check("Aurelis-Lyra-1.9.10013-Beta-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10012 Beta" in read("metadata/levimc.toml"),
+check("1.9.10013 Beta" in read("metadata/levimc.toml"),
       "levimc.toml display comment not Beta9")
 doc9 = read("docs/1.9.10-BETA9.md")
 for token in ("Discord Marker Fix", "1.9.10009 Beta", "592000", "10910",
@@ -145,7 +145,7 @@ for token in ("1587795284900188325", "kPauseClearMs = 60000",
               "kLaunchDeferMs = 45000", "launchStable", "markerDir",
               "Discord waiting for stable launch",
               "Discord didn't finish connecting last launch (stage: ",
-              "kMarkerVersion = \"1.9.10012\"", "parseMarker",
+              "kMarkerVersion = \"1.9.10013\"", "parseMarker",
               "hasTrack", "buffering", "epochMs", "kBufferingPauseMs",
               "backoffDelayMs", "closeCodeText", "rejectedEpisode",
               "awaitingResend", "noteReadyUser", "cancelBackoff",

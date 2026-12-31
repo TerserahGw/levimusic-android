@@ -4308,7 +4308,7 @@ public:
              }).first;}
             out+=*seg;
         }
-        out+="},\"lyrics\":[";
+        out+=",\"lyrics\":[";
         if(lyricsJson)return out+*lyricsJson+"]}";
         std::string encoded;
         for(size_t i=0;i<std::min<size_t>(cues.size(),1500);++i){

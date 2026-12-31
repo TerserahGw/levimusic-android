@@ -18,6 +18,13 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta13 "Snapshot Pulih" (1.9.10013 Beta):** hotfix for a
+  Beta12 malformed snapshot JSON (double closing brace after
+  the cosmetics segment) that made the WebUI fail to parse
+  every poll, so search, history and queue rendered empty.
+  User data was never lost; display only. A regression guard
+  now assembles and parses the snapshot tail. See
+  docs/1.9.10-BETA13.md.
 - **Beta12 "Comet Sejati" (1.9.10012 Beta):** the Music Player
   duration bar comet is rebuilt as a measured tail sprite (no
   capsule, neutral white, scrub thumb and bubble, honest buffering
