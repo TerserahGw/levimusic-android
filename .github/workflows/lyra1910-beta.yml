@@ -1,7 +1,9 @@
 # Generic 1.9.10 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.10 or dispatch manually.
-# Current iteration: Beta17 (BETA_ITERATION=17, display 1.9.10017 Beta,
-# filename Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.*, versionCode 10910):
+# Current iteration: Stable candidate (RELEASE_CHANNEL=stable,
+# BETA_ITERATION=0, display plain 1.9.10,
+# filename Aurelis-Lyra-1.9.10-arm64-v8a.*, versionCode 10910),
+# label-only flip from Beta17 source. Beta17 was:
 # Baris Nyata hotfix: row()/addName() undeclared m/meta/kind under
 # 'use strict' (Beta11 fid comma assignments) threw ReferenceError
 # on every normal track/playlist row, poll paused with last state,
@@ -59,7 +61,7 @@
 # word-timing/Line, i18n, no SDK anywhere) and
 # tests/special_environment_smoke.cpp (azimuth/phase/cycle/compact,
 # Incursion golden).
-name: Aurelis Lyra 1.9.10 Beta dual package
+name: Aurelis Lyra 1.9.10 dual package
 on:
   push:
     branches: ['1.9.10']
@@ -87,19 +89,29 @@ jobs:
         run: |
           set -euo pipefail
           version="$(cat VERSION)"; channel="$(cat RELEASE_CHANNEL)"; beta="$(cat BETA_ITERATION)"
-          [[ "$version" == 1.9.10 && "$channel" == beta && "$beta" =~ ^[0-9]+$ && "$beta" -ge 1 ]]
-          # Beta version format: zero-padded 3-digit iteration appended
-          # to the patch component (1.9.10 Beta1 -> 1.9.10001 Beta).
-          printf -v beta_padded '%03d' "$beta"
-          beta_version="${version}${beta_padded}"
+          [[ "$version" == 1.9.10 && "$beta" =~ ^[0-9]+$ ]]
+          if [[ "$channel" == beta ]]; then
+            [[ "$beta" -ge 1 ]]
+            # Beta version format: zero-padded 3-digit iteration appended
+            # to the patch component (1.9.10 Beta1 -> 1.9.10001 Beta).
+            printf -v beta_padded '%03d' "$beta"
+            beta_version="${version}${beta_padded}"
+            display_version="${beta_version}-Beta"
+          elif [[ "$channel" == stable ]]; then
+            [[ "$beta" == 0 ]]
+            beta_version="$version"
+            display_version="$version"
+          else
+            echo "unknown RELEASE_CHANNEL $channel" >&2; exit 1
+          fi
           {
             echo "version=$version"
             echo "beta_version=$beta_version"
-            echo "display_version=${beta_version}-Beta"
+            echo "display_version=$display_version"
             echo "channel=$channel"
             echo "beta_iteration=$beta"
           } >> "$GITHUB_OUTPUT"
-          echo "Building Aurelis Lyra ${beta_version} Beta (Beta${beta})"
+          echo "Building Aurelis Lyra ${display_version} (${channel})"
 
       - name: Verify configurable Environment Visual Studio and update checker boundaries
         run: |
@@ -636,7 +648,7 @@ jobs:
                   assert b"Lcom/discord/" not in dex
           print("package shape ok: six entries, exactly one .so, no Discord SDK payload, bridge present")
           PYEOF
-          echo "CI packages are the full Beta10 build: Aurelis RPC bridge, no proprietary Discord component"
+          echo "CI packages: Aurelis RPC bridge, no proprietary Discord component"
           echo "mcmod=$mcmod" >> "$GITHUB_OUTPUT"
           echo "file=$release_file" >> "$GITHUB_OUTPUT"
 
