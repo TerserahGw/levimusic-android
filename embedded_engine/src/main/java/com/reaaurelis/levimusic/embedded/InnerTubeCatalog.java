@@ -117,7 +117,10 @@ final class InnerTubeCatalog {
             if(!q.isEmpty()&&q.indexOf('\n')<0&&q.indexOf('\r')<0&&seen.add(q))out.put(q);
             return;
         }
-        for(String key:new String[]{"contents","content","searchSuggestionsSectionRenderer","items"})collectSuggestions(o.opt(key),depth+1,visits,seen,out);
+        // Bounded generic walk: newer InnerTube layouts nest suggestion
+        // renderers under keys other than contents/items (ytmusicapi lesson).
+        java.util.Iterator<String> keys=o.keys();
+        while(keys.hasNext()&&out.length()<8)collectSuggestions(o.opt(keys.next()),depth+1,visits,seen,out);
     }
     private static String continuation(JSONObject shelf){
         JSONArray c=shelf.optJSONArray("continuations");
