@@ -36,7 +36,7 @@ final class InnerTubeClient {
         okhttp3.Request request=new okhttp3.Request.Builder().url(url.build())
             .header("Origin",ORIGIN).header("Referer",ORIGIN+"/")
             .header("X-YouTube-Client-Name","67").header("X-YouTube-Client-Version",version)
-            .header("X-Goog-Api-Format-Version","1").header("User-Agent","Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("X-Goog-Api-Format-Version","1").header("User-Agent","Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36")
             .post(RequestBody.create(payload.toString(),MediaType.get("application/json; charset=utf-8"))).build();
         Thread caller=Thread.currentThread();okhttp3.Call call=http.newCall(request);calls.put(caller,call);
         try{if(Thread.currentThread().isInterrupted())throw new IOException("Cancelled");}catch(IOException e){calls.remove(caller,call);throw e;}
