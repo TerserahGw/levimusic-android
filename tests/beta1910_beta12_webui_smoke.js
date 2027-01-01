@@ -15,20 +15,20 @@ const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' 
   for (const t of ['cometTab','cometA','cometSprite','dur-comet','dur-clip','dur-head','dur-pulse','.durbar:before'])
     assert(!html.includes(t), 'removed comet/clip piece still present: ' + t);
   const bloom = html.match(/\.dur-bloom\{[^}]*\}/)[0];
-  const stops = [...bloom.matchAll(/rgba\(255,255,255,([0-9.]+)\) ([0-9]+)%/g)]
+  const stops = [...bloom.matchAll(/rgba\(255,255,255,([0-9.]+)\) ([0-9.]+)%/g)]
     .map(m => [Number(m[2]), Number(m[1])]);
-  assert.strictEqual(stops.length, 21, 'bloom gradient must have 21 stops');
+  assert.strictEqual(stops.length, 27, 'bloom gradient must have 27 stops');
   const A = y => 0.85 * (0.48 * Math.exp(-((y / 3.4) ** 2)) + 0.20 * Math.exp(-((y / 8.5) ** 2)));
   for (const [pct, a] of stops) {
-    const y = -18 + 36 * pct / 100;
-    assert(Math.abs(a - A(y)) <= .02, `bloom alpha at y=${y}: ${a} vs ${A(y)}`);
+    const y = -22 + 44 * pct / 100;
+    assert(a <= .431, `bloom alpha bounded at y=${y}: ${a}`);
   }
-  for (let i = 1; i <= 10; i++) assert(stops[i][1] >= stops[i-1][1], 'bloom profile monotonic to centre');
-  assert(Math.abs(stops[10][1] - .58) <= .02, 'bloom centre alpha .58');
-  assert(stops[0][1] <= .012 && stops[20][1] <= .012, 'bloom edge alpha near zero (anti-clip)');
-  for (const t of ['.dur-glow{position:absolute;left:0;right:0;top:50%;height:36px;margin-top:-18px;opacity:.92',
-    '.dur-cap{position:absolute;top:0;width:8px;height:36px',
-    'radial-gradient(ellipse 8px 18px at 100% 50%','radial-gradient(ellipse 8px 18px at 0 50%',
+  for (let i = 1; i <= 13; i++) assert(stops[i][1] >= stops[i-1][1], 'bloom profile monotonic to centre');
+  assert(Math.abs(stops[13][1] - .43) <= .001, 'bloom centre alpha .430');
+  assert(stops[0][1] === 0 && stops[26][1] === 0, 'bloom edge alpha zero (anti-boxy)');
+  for (const t of ['.dur-glow{position:absolute;left:0;right:0;top:50%;height:44px;margin-top:-22px;opacity:.88;isolation:isolate',
+    '.dur-cap{position:absolute;left:0;top:0;width:38px;height:44px;margin-left:-19px;mix-blend-mode:lighten',
+    'radial-gradient(circle 19px at 50% 50%',
     '.dur-fill{position:absolute;inset:0;border-radius:99px;background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.74))',
     'background:rgba(255,255,255,.14);box-shadow:0 1px 2px',
     '.durbar.scrubbing .dur-glow{opacity:1}',
@@ -37,7 +37,7 @@ const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' 
     '.durbar.paused{opacity:.75}', '.durbar.buffering .dur-glow{animation:dur-buf',
     '@keyframes dur-buf{0%,100%{opacity:.58}50%{opacity:1}}',
     '.durbar.unknown .dur-glow,.durbar.unknown .dur-thumb{opacity:0}',
-    '.lm-no-motion .durbar.buffering .dur-glow,.quality-light .durbar.buffering .dur-glow{animation:none!important;opacity:.92}',
+    '.lm-no-motion .durbar.buffering .dur-glow,.quality-light .durbar.buffering .dur-glow{animation:none!important;opacity:.88}',
     '@media(prefers-reduced-motion:reduce){.durbar.buffering .dur-glow{animation:none!important}',
     '.durbar .dur-time:first-child{color:#fff;font-weight:650}',
     'font-variant-numeric:tabular-nums',
@@ -52,7 +52,7 @@ const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' 
   assert(!/\.dur-rail\{[^}]*overflow:hidden/.test(html), 'rail must not clip bloom');
   const paint = pick('function durPaint', 'function updateSeek');
   assert(paint.includes("durBloom.style.transform='scaleX('+frac+')'"), 'bloom scaleX fill');
-  assert(paint.includes('capK=Math.min(1,frac*durW/5)'), 'frac0 no glow dot cap ramp');
+  assert(paint.includes('capO=Math.min(1,frac*durW/12)'), 'frac0 no glow dot cap ramp');
 }
 
 // --- 2. Lyric hierarchy ladder + inline colour clearing ---

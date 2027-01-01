@@ -26,8 +26,8 @@ def check(cond, msg):
 # --- Bloom: comet/clip gone, glow present, anti-clip ---
 for token in ("cometTab", "cometSprite", "dur-comet", "dur-clip"):
     check(token not in web, f"removed comet/clip token present: {token}")
-for token in (".dur-glow{", ".dur-bloom{", ".dur-cap-l{", ".dur-cap-r{",
-              "opacity:.92", "height:36px",
+for token in (".dur-glow{", ".dur-bloom{", ".dur-cap{",
+              "opacity:.88", "height:44px",
               "append(durRail,[durGlow,durTrack,durThumb,durBubble,seek])"):
     check(token in web, f"bloom token missing: {token}")
 check(not re.search(r"\.dur-rail\{[^}]*overflow:hidden", web),
@@ -36,7 +36,7 @@ check(len(web.encode()) < 612000, "webui over 612000 budget")
 
 # --- Snapshot hardening WebUI: fingerprint + retain last state ---
 for token in ("function segFp(v)", "c.fp===fp", "name+':'+snapEpoch+':'+r+':'+fp",
-              "Music data paused - showing last state"):
+              "Music data paused ("):
     check(token in web, f"snapshot webui token missing: {token}")
 
 # --- Full assembly: segment builders self-closed, root parses ---
@@ -93,22 +93,22 @@ for token in key_tokens:
     check(token in src, f"segment key input missing: {token}")
 
 # --- Metadata Beta14 ---
-check((ROOT / "BETA_ITERATION").read_text().strip() == "14",
-      "BETA_ITERATION != 14")
+check((ROOT / "BETA_ITERATION").read_text().strip() == "17",
+      "BETA_ITERATION != 17")
 manifest = json.loads((ROOT / "manifest.json").read_text())
 levimod = json.loads((ROOT / "levimod.json").read_text())
-check(manifest["version"] == "1.9.10014", "manifest != 1.9.10014")
-check(levimod["version"] == "1.9.10014", "levimod != 1.9.10014")
+check(manifest["version"] == "1.9.10017", "manifest != 1.9.10017")
+check(levimod["version"] == "1.9.10017", "levimod != 1.9.10017")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack" in labels,
       "levipack filename != Beta14")
 check("Bloom Tenang" in levimod["changelog"]
       and "docs/1.9.10-BETA14.md" in levimod["changelog"],
       "changelog missing Beta14")
 check('version = "1.9.10"' in (ROOT / "metadata/levimc.toml").read_text(),
       "levimc.toml != target stable 1.9.10")
-check('"1.9.10014"' in (ROOT / "src/DiscordPresence.hpp").read_text(),
-      "Discord marker version != 1.9.10014")
+check('"1.9.10017"' in (ROOT / "src/DiscordPresence.hpp").read_text(),
+      "Discord marker version != 1.9.10017")
 doc_path = ROOT / "docs/1.9.10-BETA14.md"
 doc = doc_path.read_text(encoding="utf-8") if doc_path.exists() else ""
 for token in ("Bloom Tenang", "1.9.10014 Beta", "bloom", "snapshot",
@@ -116,9 +116,9 @@ for token in ("Bloom Tenang", "1.9.10014 Beta", "bloom", "snapshot",
     check(token in doc, f"docs/1.9.10-BETA14.md missing {token}")
 
 # Audit follow-up: cap seam stops A(18r), track anti-clip, epoch tripwire.
-for token in ("rgba(255,255,255,.394) 13.9%", "rgba(255,255,255,.167) 27.8%",
-              "rgba(255,255,255,.072) 44.4%", "snapEpoch++", "hasGoodSnap",
-              "snapshot shape", "x.ms+':'+String(x.line"):
+for token in ("radial-gradient(circle 19px", "mix-blend-mode:lighten",
+              "capO=Math.min(1,frac*durW/12)", "snapEpoch++", "hasGoodSnap",
+              "snapshot shape", "I=Math.imul"):
     check(token in web, f"audit token missing {token}")
 check(not re.search(r"\.dur-track\{[^}]*overflow:hidden", web),
       "dur-track clips bloom")

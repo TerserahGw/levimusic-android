@@ -32,27 +32,27 @@ discord = read("src/DiscordPresence.hpp")
 web = read("webui/index.html")
 
 # 1. Metadata Beta12.
-check(read("BETA_ITERATION").strip() == "14", "BETA_ITERATION != 13")
+check(read("BETA_ITERATION").strip() == "17", "BETA_ITERATION != 17")
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
 check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10014", "manifest != 1.9.10012")
-check(levimod["version"] == "1.9.10014", "levimod != 1.9.10012")
+check(manifest["version"] == "1.9.10017", "manifest != 1.9.10012")
+check(levimod["version"] == "1.9.10017", "levimod != 1.9.10012")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack" in labels,
       "levipack filename != Beta13")
-check(any("Beta14" in v for v in labels.values()), "label not Beta14")
+check(any("Beta17" in v for v in labels.values()), "label not Beta17")
 for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
               "docs/1.9.10-BETA12.md", "default off",
               "Incursion unchanged", "458/675", "217 English fallback"):
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml != target stable 1.9.10")
-check("1.9.10014 Beta" in read("metadata/levimc.toml"),
+check("1.9.10017 Beta" in read("metadata/levimc.toml"),
       "levimc.toml display comment not Beta13")
-check('kMarkerVersion = "1.9.10014"' in discord,
-      "Discord marker version not bumped to 1.9.10014")
+check('kMarkerVersion = "1.9.10017"' in discord,
+      "Discord marker version not bumped to 1.9.10017")
 doc = read("docs/1.9.10-BETA12.md")
 for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
               "458", "217", "username", "Device checklist",

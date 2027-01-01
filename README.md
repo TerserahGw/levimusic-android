@@ -18,6 +18,37 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 
 ## 1.9.10 Beta
 
+- **Beta17 "Baris Nyata" (1.9.10017 Beta):** hotfix baris
+  lagu/library tidak muncul ("m is not defined"). Sejak Beta11,
+  `row()` dan `addName()` meng-assign `m` / `meta` / `kind` lewat
+  koma setelah `dataset.fid` tanpa deklarasi; WebUI berjalan di
+  strict mode sehingga baris pertama melempar ReferenceError dan
+  hasil search serta daftar library tidak pernah render. Sekarang
+  ketiganya dideklarasikan (`var m`, `var meta, kind`). Guard
+  baru strict-eval `row()`/`addName()` dan terbukti FAIL di html
+  Beta16. Native dan embedded engine tidak berubah.
+  See docs/1.9.10-BETA17.md.
+
+- **Beta16 "Cari Aman" (1.9.10016 Beta):** hotfix crash saat
+  mengetik/mencari. Beta15 `pollSuggestions` deleted the JNI
+  local ref for the suggestions array, then reused the freed
+  ref to rebuild `hintJson` (use-after-free on the search
+  suggest debounce). The array now stays alive until the
+  rebuild finishes and is released exactly once after
+  `hintJson_=safe`. WebUI malformed-row guards hardened and a
+  failed render now retries on the next poll. Embedded engine
+  unchanged from Beta15. See docs/1.9.10-BETA16.md.
+
+- **Beta15 "Pulih Nyata" (1.9.10015 Beta):** hotfix/polish,
+  Stable postponed. Search empty / songs not playing hardened:
+  full-row list fingerprint (middle-only changes re-render),
+  partial snapshot salvage instead of a frozen menu, stuck-search
+  watchdog, visible command rejections and the real provider
+  resolve error surfaced. Snapshot JSON hardened (cosmetics
+  numbers, suggestions, size caps). Music Player duration bloom
+  anti-boxy: feathered 27-stop profile and radial end caps, no
+  hard edges. See docs/1.9.10-BETA15.md.
+
 - **Beta14 "Bloom Tenang" (1.9.10014 Beta):** final polish
   before Stable. The Music Player duration bar comet tail is
   removed for a uniform glow bloom along the filled portion

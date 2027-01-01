@@ -511,14 +511,17 @@ public final class LocalEngine {
      * setting itself is unchanged. Synchronized: NewPipe extraction is
      * serialized, callers dedupe via the stream cache in AsyncPlayback. */
     static synchronized String resolve(String video,int modeOverride){
-        if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())return "";
+        if(cancelled||!initialize()||video==null||!VIDEO_ID.matcher(video).matches())
+            return resolveError("Audio unavailable (engine closed or invalid id)");
         begin();try{
             StreamInfo info=StreamInfo.getInfo(ServiceList.YouTube,HOST+video);
             // StreamInfo already contains related items: reuse metadata instead of a second fetch.
             try{JSONArray related=new JSONArray();Set<String> known=new HashSet<>();known.add(video);
                 append(info.getRelatedItems(),related,known,24,true);related=rankedRelated(info,related);remember("related:"+video,reply(related,""),related.length());
             }catch(Exception ignored){}
-            List<AudioStream> streams=info.getAudioStreams();if(streams==null)return "";
+            List<AudioStream> streams=info.getAudioStreams();
+            if(streams==null||streams.isEmpty())
+                return resolveError("Audio: no streams returned by provider");
             final int mode=modeOverride<0?playbackQuality:StreamReliability.clampQuality(modeOverride);
             List<StreamCandidatePolicy.Candidate> candidates=new ArrayList<>();
             for(AudioStream stream:streams){
@@ -529,7 +532,17 @@ public final class LocalEngine {
             JSONArray urls=new JSONArray();
             for(String url:StreamCandidatePolicy.select(candidates,System.currentTimeMillis()))urls.put(url);
             return new JSONObject().put("urls",urls).toString();
-        }catch(Exception|LinkageError e){return failed("Audio",e);}finally{deadline.remove();}
+        }catch(Exception|LinkageError e){
+            failed("Audio",e);
+            // Beta15: surface the real provider error instead of a
+            // bare empty reply the UI can only show as generic failure.
+            return resolveError(SearchFallback.describe("Audio",e));
+        }finally{deadline.remove();}
+    }
+    private static String resolveError(String error){
+        try{return new JSONObject().put("urls",new JSONArray())
+            .put("error",error==null?"Audio unavailable":error).toString();}
+        catch(Exception ignored){return "";}
     }
     private static int trackRank(AudioStream s){
         AudioTrackType t=s.getAudioTrackType();

@@ -135,8 +135,13 @@ final class EmbeddedDownloads {
             }
             if(!saved){
                 String resolved=LocalEngine.resolve(video);
-                JSONArray urls=new JSONObject(resolved).optJSONArray("urls");
-                if(urls==null||urls.length()==0)throw new IOException("Audio source unavailable");
+                JSONObject resolvedJson=new JSONObject(resolved);
+                JSONArray urls=resolvedJson.optJSONArray("urls");
+                if(urls==null||urls.length()==0){
+                    String resolveErr=resolvedJson.optString("error","");
+                    throw new IOException(resolveErr.isEmpty()
+                        ?"Audio source unavailable":resolveErr);
+                }
                 status("running",part.isFile()&&part.length()>0?"Resuming audio":"Saving audio",progress);
                 for(int i=0;i<Math.min(3,urls.length());i++){
                     // A failed candidate keeps the .part; the next candidate

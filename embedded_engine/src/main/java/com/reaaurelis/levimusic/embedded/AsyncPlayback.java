@@ -126,7 +126,7 @@ final class AsyncPlayback {
     // the stream (offline/cache/prefetch/resolve/recovery/extension).
     private long diagResolveMs=-1,diagFirstSoundMs=-1;
     private int diagRetries;
-    private String diagPath="";
+    private String diagPath="",diagError="";
     private boolean diagCacheHit;
     private volatile long totalRetries;
     private String bands=AudioTuning.preset(0);
@@ -162,7 +162,7 @@ final class AsyncPlayback {
                 .put("dsp",p!=null&&"Media3".equals(p.name()))
                 .put("resolveMs",diagResolveMs).put("firstSoundMs",diagFirstSoundMs)
                 .put("retries",diagRetries).put("totalRetries",totalRetries)
-                .put("path",diagPath).put("qualityMode",effectiveQuality)
+                .put("path",diagPath).put("error",diagError).put("qualityMode",effectiveQuality)
                 .put("streamCacheHit",diagCacheHit)
                 .put("streamCacheHits",streamCache.hits()).put("streamCacheMisses",streamCache.misses())
                 .put("streamCacheSize",streamCache.size())
@@ -225,7 +225,7 @@ final class AsyncPlayback {
         snapshot="{\"state\":\"loading\"}";
         handler.post(()->{
             if(closed||ticket!=generation)return;
-            activeGeneration=ticket;activeRequest=j;resolveDeadline=PlaybackRecovery.resolveDeadline(SystemClock.elapsedRealtime());recovery.reset();stall.reset();recovering=false;slowNetwork=false;hasPlayed=false;resumedAfterLongPause=false;pausedAt=0;playbackSource="";requestedAt=SystemClock.elapsedRealtime();diagResolveMs=-1;diagFirstSoundMs=-1;diagRetries=0;diagPath="";diagCacheHit=false;effectiveQuality=requestedQuality;try{release(incoming);incoming=null;finishFade();
+            activeGeneration=ticket;activeRequest=j;resolveDeadline=PlaybackRecovery.resolveDeadline(SystemClock.elapsedRealtime());recovery.reset();stall.reset();recovering=false;slowNetwork=false;hasPlayed=false;resumedAfterLongPause=false;pausedAt=0;playbackSource="";requestedAt=SystemClock.elapsedRealtime();diagResolveMs=-1;diagFirstSoundMs=-1;diagRetries=0;diagPath="";diagError="";diagCacheHit=false;effectiveQuality=requestedQuality;try{release(incoming);incoming=null;finishFade();
             oldWasPlaying=current!=null&&current.playing();
             id=next;state="loading";wanted=true;lastDuration=0;lastPosition=seekAt=Math.max(0,j.optInt("seek"));volume=Math.max(0,Math.min(100,j.optInt("volume",75)));
             wantsMedia3=j.optBoolean("media3");fadeEnabled=j.optBoolean("fade");fadeSeconds=Math.max(1,Math.min(10,j.optInt("seconds",5)));
@@ -288,7 +288,7 @@ final class AsyncPlayback {
                 if(!acceptResolve(ticket))return;
                 resolveDeadline=0;diagResolveMs=resolveMs;diagPath=resultPath;diagCacheHit=resultCacheHit;
                 if(StreamReliability.slowResolve(resolveMs)&&!resultCacheHit)slowNetwork=true;
-                try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
+                try{JSONObject parsed=new JSONObject(result);candidates=parsed.optJSONArray("urls");diagError=candidates!=null&&candidates.length()>0?"":parsed.optString("error","");}catch(Exception e){candidates=null;}
                 if(candidates!=null&&candidates.length()>0&&candidates.optString(0).startsWith("lyra-extension:"))recovery.usedExternal();
                 candidateIndex=0;prepareDeadline=PlaybackRecovery.prepareDeadline(SystemClock.elapsedRealtime());attempt(ticket,wantsMedia3&&context!=null);
             });
@@ -363,7 +363,7 @@ final class AsyncPlayback {
                 if(!acceptResolve(ticket))return;
                 resolveDeadline=0;diagResolveMs=resolveMs;
                 if(StreamReliability.slowResolve(resolveMs))slowNetwork=true;
-                try{candidates=new JSONObject(result).optJSONArray("urls");}catch(Exception e){candidates=null;}
+                try{JSONObject parsed=new JSONObject(result);candidates=parsed.optJSONArray("urls");diagError=candidates!=null&&candidates.length()>0?"":parsed.optString("error","");}catch(Exception e){candidates=null;}
                 candidateIndex=0;prepareDeadline=PlaybackRecovery.prepareDeadline(SystemClock.elapsedRealtime());attempt(ticket,wantsMedia3&&context!=null);
             });
             }finally{resolverEnd("recovery:"+ticket);}

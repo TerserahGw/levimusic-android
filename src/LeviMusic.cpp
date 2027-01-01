@@ -273,8 +273,8 @@ struct EnvScope {
 };
 
 // Convert UTF-8 safely; NewStringUTF alone can crash on song-title emojis.
-jstring toJava(JNIEnv* env, const std::string& value) {
-    if (value.size() > 1000000) return nullptr;
+jstring toJava(JNIEnv* env, const std::string& value, size_t limit = 1000000) {
+    if (value.size() > limit) return nullptr;
     jclass cls = env->FindClass("java/lang/String");
     if (!cls || clearException(env, "String class")) return nullptr;
     jmethodID ctor = env->GetMethodID(cls, "<init>", "([BLjava/lang/String;)V");
@@ -1747,7 +1747,7 @@ class HybridPlayer {
     lm_embedded::Engine& engine_;
     AndroidPlayer legacy_;
     bool embedded_=false;
-    std::string state_="idle",backend_,source_;
+    std::string state_="idle",backend_,source_,error_;
     int pos_=0,dur_=0,env_=0,quality_=-1,analysisHz_=-1;
     std::string bands_;
     bool playing_=false,dsp_=false,norm_=false,meter_=false,buffering_=false;
@@ -1769,6 +1769,7 @@ public:
     bool spectrumAvailable()const{return embedded_&&playing_&&!buffering_&&spectrumAvailable_&&spectrumAge_<=350&&visualSignal_.valid;}
     void publishSpectrum()const{lm_world3d::publishVisualSignal(visualSignal_);lm_world3d::publishSpectrum(bass_,mid_,treble_,onset_,bpm_,confidence_,beats_,energy_,spectrumAge_,offlineAhead_,beatAge_);}
     const std::string& backend()const{return backend_;}
+    const std::string& resolveError()const{return error_;}
     bool externalAudio()const{return embedded_&&source_=="Extension";}
     void poll(JNIEnv* e){
         if(!embedded_)return;
@@ -1781,7 +1782,7 @@ public:
         auto body=cmd("{\"cmd\":\"status\"}");if(body.empty()){state_="error";playing_=false;return;}
         auto j=makeJson(e,body);if(!j)return;
         auto st=optString(e,j,"state");if(!st.empty())state_=st;
-        backend_=optString(e,j,"backend");source_=optString(e,j,"source");buffering_=optString(e,j,"buffering")=="true";playing_=optString(e,j,"playing")=="true";dsp_=optString(e,j,"dsp")=="true";
+        backend_=optString(e,j,"backend");source_=optString(e,j,"source");error_=optString(e,j,"error");if(error_.size()>240)error_.resize(240);buffering_=optString(e,j,"buffering")=="true";playing_=optString(e,j,"playing")=="true";dsp_=optString(e,j,"dsp")=="true";
         try{pos_=std::max(0,std::stoi(optString(e,j,"position")));dur_=std::max(0,std::stoi(optString(e,j,"duration")));}catch(...){}
         try{intensity_=std::clamp(std::stof(optString(e,j,"intensity")),0.f,1.f);}catch(...){intensity_=0.f;}
         spectrumAvailable_=optString(e,j,"spectrumAvailable")=="true";
@@ -3584,6 +3585,7 @@ class LeviMusic {
     std::string collectionSaveTitle_,collectionSaveArtist_,collectionSaveArt_;
     std::atomic<int> classicSearchCategory_{0};
     std::atomic<bool> catalogMore_{false},catalogBusy_{false};
+    std::chrono::steady_clock::time_point catalogBusySince_{}; // mu_-guarded watchdog
     int repeatMode_=1; // 0 off, 1 all, 2 one; playlists loop by default.
     bool shuffle_=false,bridgePlaylistQueue_=false;
     bool open_=false,typing_=false,hud_=true,lyricsOn_=true,playing_=false,shutdown_=false;
@@ -3893,8 +3895,8 @@ public:
         // Library Recently-added / Most-played / Offline-only sort
         // and filter work on real data (search/queue stay lean).
         auto list=[&](const std::vector<Track>& tracks,bool enrich=false){
-            std::string out;out.reserve(2+std::min<size_t>(tracks.size(),5000)*(enrich?220:170));out="[";
-            for(size_t i=0;i<std::min<size_t>(tracks.size(),5000);++i){
+            std::string out;out.reserve(2+std::min<size_t>(tracks.size(),1200)*(enrich?220:170));out="[";
+            for(size_t i=0;i<std::min<size_t>(tracks.size(),1200);++i){
                 const auto& t=tracks[i];if(i)out+=',';
                 out+="{\"id\":"+jsonQuoted(t.id)+",\"title\":"+jsonQuoted(t.title)+
                     ",\"artist\":"+jsonQuoted(t.artist)+",\"art\":"+jsonQuoted(t.art)+",\"album\":"+jsonQuoted(t.album)+",\"kind\":"+jsonQuoted(t.kind)+",\"artistId\":"+jsonQuoted(t.artistId)+",\"albumId\":"+jsonQuoted(t.albumId);
@@ -3961,7 +3963,7 @@ public:
             if(!namesSeg_.json||namesKey_!=names){
                 namesKey_=names;
                 std::string built="[";
-                for(size_t i=0;i<std::min<size_t>(names.size(),5000);++i){
+                for(size_t i=0;i<std::min<size_t>(names.size(),1200);++i){
                     if(i)built+=',';built+=jsonQuoted(names[i]);}
                 built+="]";
                 if(!namesSeg_.json||*namesSeg_.json!=built){
@@ -4088,7 +4090,7 @@ public:
                 o+=",\"profileStats\":"+(stats.empty()?"{}":stats)+",\"importedSources\":"+stringMap(sources)+
                      ",\"playlistCovers\":"+stringMap(covers)+",\"offlineStorage\":"+(storage.empty()?"{}":storage)+
                      ",\"sleepChoice\":"+jsonQuoted(sleep)+",\"importPreview\":"+(preview.empty()?"{}":preview)+
-                     ",\"prunePreview\":"+(prune.empty()?"{}":prune)+",\"contextMixes\":"+(ctxMixes.empty()?"[]":ctxMixes)+
+                     ",\"prunePreview\":"+(prune.empty()?"[]":prune)+",\"contextMixes\":"+(ctxMixes.empty()?"[]":ctxMixes)+
                      ",\"moments\":"+(ctxMoments.empty()?"[]":ctxMoments)+",\"recap\":"+(ctxRecap.empty()?"{}":ctxRecap);
                 return o;
              }).first;}
@@ -4300,7 +4302,7 @@ public:
                     for(const auto field:lyra_cosmetic::fields){
                         const auto& value=values[at++];
                         const bool flag=field=="enabled"||field=="equipped"||field=="reactive"||field=="particles";
-                        o+=","+jsonQuoted(field)+":"+(flag?boolean(value=="true"||value=="1"):value);
+                        o+=","+jsonQuoted(field)+":"+(flag?boolean(value=="true"||value=="1"):std::to_string(std::stoi(value)));
                     }
                     o+="}";
                 }
@@ -4311,11 +4313,11 @@ public:
         out+=",\"lyrics\":[";
         if(lyricsJson)return out+*lyricsJson+"]}";
         std::string encoded;
-        for(size_t i=0;i<std::min<size_t>(cues.size(),1500);++i){
+        for(size_t i=0;i<std::min<size_t>(cues.size(),1000);++i){
             const auto& c=cues[i];if(i)encoded+=',';
             encoded+="{\"ms\":"+std::to_string(c.ms)+",\"endMs\":"+std::to_string(c.endMs)+
                 ",\"line\":"+jsonQuoted(c.line)+",\"romanized\":"+jsonQuoted(romanizeLyrics_.load()?c.romanized:std::string{})+",\"words\":[";
-            for(size_t j=0;j<std::min<size_t>(c.words.size(),160);++j){
+            for(size_t j=0;j<std::min<size_t>(c.words.size(),40);++j){
                 const auto& w=c.words[j];if(j)encoded+=',';
                 encoded+="{\"text\":"+jsonQuoted(w.text)+",\"startMs\":"+std::to_string(w.startMs)+
                     ",\"endMs\":"+std::to_string(w.endMs)+"}";
@@ -4335,6 +4337,14 @@ public:
         // restarting the network request. Callers binding a collection
         // save to searchEpoch_ still bind to that same in-flight search.
         // A repeat after completion (catalogBusy_ false) refreshes as before.
+        // Beta15 watchdog: busy >45s with no queued Search job for this
+        // epoch is stuck (lost ticket/finish); clear it so the same
+        // query can retry instead of deduping forever. A live ticket
+        // that old is superseded by the new epoch; its stale finish
+        // cannot clear the newer search's busy flag.
+        if(catalogBusy_&&std::chrono::steady_clock::now()-catalogBusySince_>std::chrono::seconds(45)&&
+           std::none_of(jobs_.begin(),jobs_.end(),[&](const Job& j){return j.action==Action::Search&&j.positionMs==searchEpoch_;})){
+            catalogBusy_=false;info_="Search timed out - retrying";}
         if(!more&&catalogBusy_&&query==catalogQuery_){++dedupedRequests_;return true;}
         if(more){if(!catalogMore_||catalogBusy_||query!=catalogQuery_)return false;}
         else {
@@ -4343,7 +4353,7 @@ public:
             resetClassicBulkLocked();hintQuery_.clear();hintJson_="[]";hintFirst_.clear();
             std::erase_if(jobs_,[](const Job& j){return j.action==Action::Search||j.action==Action::Suggest;});
         }
-        catalogBusy_=true;
+        catalogBusy_=true;catalogBusySince_=std::chrono::steady_clock::now();
         jobs_.push_back({Action::Search,more?"@more:"+query:query,searchEpoch_});cv_.notify_one();return true;
     }
     // A save is bound to one catalog session. Switching searches cancels the
@@ -4554,7 +4564,7 @@ public:
             return false;
         }
         std::lock_guard lock(mu_);
-        if(shutdown_||jobs_.size()>=30)return false;
+        if(shutdown_||jobs_.size()>=30){info_="Busy - try again in a moment";return false;}
         auto enqueue=[&](Action a,std::string arg={}){jobs_.push_back({a,std::move(arg)});cv_.notify_one();return true;};
         auto member=[&](const std::vector<Track>& list){return std::find_if(list.begin(),list.end(),[&](const Track& t){return t.id==value;});};
         if(action=="pair")return false;
@@ -4635,8 +4645,8 @@ public:
             bridgePositionStamp_=playerPositionStamp_=std::chrono::steady_clock::now();
             jobs_.push_back({Action::Seek,{},n});cv_.notify_one();return true;
         }
-        if(action=="searchMore")return rightTab_==0&&queueSearchLocked(catalogQuery_,true);
-        if(action=="search"){libraryMode_=0;rightTab_=0;return queueSearchLocked(value);}
+        if(action=="searchMore"){const bool ok=rightTab_==0&&queueSearchLocked(catalogQuery_,true);if(!ok)info_="Cannot load more right now";return ok;}
+        if(action=="search"){libraryMode_=0;rightTab_=0;const bool ok=queueSearchLocked(value);if(!ok)info_="Search unavailable right now - retry";return ok;}
         if(action=="suggest"){
             if(value.size()>180)return false;
             // Beta14: identical suggestion already queued -> keep it.
@@ -4660,7 +4670,7 @@ public:
             return enqueue(Action::PlayCollection,value);
         }
         if(action=="play"){
-            auto i=member(searchCache_);if(i==searchCache_.end())return false;
+            auto i=member(searchCache_);if(i==searchCache_.end()){info_="Track no longer in list - search again";return false;}
             if(catalogEntity(i->id)){libraryMode_=0;rightTab_=0;return queueSearchLocked("@browse:"+i->id.substr(7));}
             auto index=std::distance(searchCache_.cbegin(),std::vector<Track>::const_iterator(i));
             results_=searchCache_;libraryMode_=0;rightTab_=0;selected_=int(index);
@@ -4668,7 +4678,7 @@ public:
         }
         if(action=="queueRefresh")return enqueue(Action::QueueRefresh);
         if(action=="queuePlay"||action=="queueRemove"){
-            if(member(queueTracks_)==queueTracks_.end())return false;
+            if(member(queueTracks_)==queueTracks_.end()){info_="Track no longer in queue";return false;}
             return enqueue(action=="queuePlay"?Action::QueuePlay:Action::QueueRemove,value);
         }
         if(action=="queueAdd"){
@@ -4688,7 +4698,7 @@ public:
         }
         if(action=="playlistPlay"||action=="playlistRemove"){
             if(libraryMode_!=2||activePlaylist_.empty()||(action=="playlistRemove"&&libraryReadOnly(activePlaylist_)))return false;
-            auto i=member(results_);if(i==results_.end())return false;
+            auto i=member(results_);if(i==results_.end()){info_="Track no longer in playlist - reopen it";return false;}
             return enqueue(action=="playlistPlay"?Action::PlaylistPlay:Action::PlaylistRemove,value);
         }
         if(action=="playlistAdd"){
@@ -5114,7 +5124,7 @@ private:
         } catch(...) {return nullptr;}
     }
     static jstring JNICALL webSnapshot(JNIEnv* e,jclass) {
-        try {return toJava(e,instance().oreSnapshot(true));}
+        try {return toJava(e,instance().oreSnapshot(true),4000000);}
         catch(...) {return toJava(e,"{}");}
     }
     static jboolean JNICALL webCommand(JNIEnv* e,jclass,jstring action,jstring setting,jstring value) {
@@ -10759,8 +10769,10 @@ private:
                 return true;
             }
             lyra_camera::cancelTrackChange();standaloneSource_=0;
-            setStreamDiag("failed",lyra_stream::statusText(lyra_stream::Path::GiveUp,attemptDone));
-            update(tr.title,tr.artist,lyra_stream::statusText(lyra_stream::Path::GiveUp,attemptDone));
+            std::string giveUp=lyra_stream::statusText(lyra_stream::Path::GiveUp,attemptDone);
+            if(!player.resolveError().empty())giveUp+=" - "+player.resolveError();
+            setStreamDiag("failed",giveUp);
+            update(tr.title,tr.artist,giveUp);
             return false;
         };
         std::function<void(Track,int,int)> playSelectedImpl=
@@ -11043,9 +11055,16 @@ private:
             if(!lastHintRequest.empty()||webVisible_){
                 auto r=embedded.call("pollSuggestions","");if(!r.empty()){
                     auto root=makeJson(env,r);if(root){
-                        auto query=optString(env,root,"query"),json=optString(env,root,"suggestions");auto arr=optArray(env,root,"suggestions");std::string first;
-                        if(arr){auto cls=env->GetObjectClass(arr);auto get=cls?env->GetMethodID(cls,"optString","(I)Ljava/lang/String;"):nullptr;auto value=get?static_cast<jstring>(env->CallObjectMethod(arr,get,0)):nullptr;if(!clearException(env,"suggestion"))first=fromJava(env,value);if(value)env->DeleteLocalRef(value);if(cls)env->DeleteLocalRef(cls);env->DeleteLocalRef(arr);}
-                        if(json.starts_with("[")&&json.ends_with("]")&&json.size()<8000){std::lock_guard lock(mu_);hintQuery_=query;hintJson_=json;hintFirst_=first;}
+                        auto query=optString(env,root,"query");auto arr=optArray(env,root,"suggestions");std::string first;
+                        if(arr){auto cls=env->GetObjectClass(arr);auto get=cls?env->GetMethodID(cls,"optString","(I)Ljava/lang/String;"):nullptr;auto value=get?static_cast<jstring>(env->CallObjectMethod(arr,get,0)):nullptr;if(!clearException(env,"suggestion"))first=fromJava(env,value);if(value)env->DeleteLocalRef(value);if(cls)env->DeleteLocalRef(cls);}
+                        // Beta16: arr stays alive until this rebuild finishes;
+                        // Beta15 deleted its local ref above and reused it
+                        // here (JNI use-after-free crash on search).
+                        // Rebuild suggestions from the parsed
+                        // array; a string field that merely starts/ends
+                        // with brackets can no longer inject invalid
+                        // JSON into every snapshot.
+                        if(arr){std::string safe="[";auto cls2=env->GetObjectClass(arr);auto lenM=cls2?env->GetMethodID(cls2,"length","()I"):nullptr;auto getM=cls2?env->GetMethodID(cls2,"optString","(I)Ljava/lang/String;"):nullptr;int count=lenM?env->CallIntMethod(arr,lenM):0;if(clearException(env,"suggestion length"))count=0;bool firstOut=true;for(int i=0;getM&&i<std::min(count,20);++i){auto v=static_cast<jstring>(env->CallObjectMethod(arr,getM,i));if(clearException(env,"suggestion row")){if(v)env->DeleteLocalRef(v);continue;}std::string text=fromJava(env,v);if(v)env->DeleteLocalRef(v);if(text.size()>180)text.resize(180);if(!firstOut)safe+=',';firstOut=false;safe+=jsonQuoted(text);}if(cls2)env->DeleteLocalRef(cls2);safe+="]";std::lock_guard lock(mu_);hintQuery_=query;hintJson_=safe;hintFirst_=first;env->DeleteLocalRef(arr);}
                         env->DeleteLocalRef(root);
                     }
                 }
