@@ -171,7 +171,7 @@ public final class LocalEngine {
                     for(Map.Entry<String,List<String>> h:r.headers().entrySet())
                         for(String value:h.getValue())b.addHeader(h.getKey(),value);
                     if(r.headers().keySet().stream().noneMatch(k->k.equalsIgnoreCase("User-Agent")))
-                        b.header("User-Agent","Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36");
+                        b.header("User-Agent","Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36");
                     String method=r.httpMethod();
                     byte[] data=r.dataToSend();
                     RequestBody body=("POST".equals(method)||"PUT".equals(method)||"PATCH".equals(method))
