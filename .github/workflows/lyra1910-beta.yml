@@ -1,9 +1,20 @@
 # Generic 1.9.10 beta workflow: reads BETA_ITERATION dynamically, so future
 # betas need no new workflow file. Push to branch 1.9.10 or dispatch manually.
-# Current iteration: Beta14 (BETA_ITERATION=14, display 1.9.10014 Beta,
-# filename Aurelis-Lyra-1.9.10014-Beta-arm64-v8a.*, versionCode 10910):
-# Bloom Tenang final polish (comet tail removed, uniform glow bloom
-# on filled duration bar anti-clip, snapshot hardening). Beta13 Snapshot Pulih hotfix (Beta12 malformed snapshot JSON double brace
+# Current iteration: Beta17 (BETA_ITERATION=17, display 1.9.10017 Beta,
+# filename Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.*, versionCode 10910):
+# Baris Nyata hotfix: row()/addName() undeclared m/meta/kind under
+# 'use strict' (Beta11 fid comma assignments) threw ReferenceError
+# on every normal track/playlist row, poll paused with last state,
+# search results never rendered. Declared; guard
+# beta1910_beta17_undef_smoke. Beta16 Cari Aman hotfix: Beta15 pollSuggestions JNI use-after-free
+# (DeleteLocalRef(arr) before hintJson rebuild) crashed on
+# typing/search; arr now released once after hintJson_=safe.
+# WebUI malformed-row guards + render retry. Beta15 Pulih Nyata
+# hotfix/polish, Stable postponed (full-row segFp, poll
+# salvage, catalog watchdog, visible rejections, provider resolve
+# error surfaced, snapshot JSON/size hardening, duration bloom
+# anti-boxy). Beta14 Bloom Tenang (duration glow bloom, snapshot
+# hardening). Beta13 Snapshot Pulih hotfix (Beta12 malformed snapshot JSON double brace
 # after cosmetics segment made WebUI JSON.parse fail every poll, so
 # search/history/queue rendered empty; regression guard assembles and
 # parses snapshot tail). Beta12 Comet Sejati (measured comet tail sprite duration bar, lyric ladder,
@@ -31,7 +42,7 @@
 # metadata/levimc.toml stays at target stable VERSION 1.9.10 during
 # beta (LeviMC stable sync remains 1.9.9 until merge).
 # Concurrency group lyra1910-beta-<ref> is unique to 1.9.10. WebUI
-# budget guard below is 612000 (raised 584000 -> 612000 in Beta5;
+# budget guard below is 612000 (raised 584000 -> 610000 in Beta5 -> 612000 in Beta14;
 # Beta7 webui is 588155 bytes, unchanged from Beta6),
 # matching tests/SettingsSliderSmoke.js (raise together).
 # Guards include the beta199_* regression set plus
@@ -160,10 +171,18 @@ jobs:
       - name: Verify Beta13 Snapshot Pulih regression guard
         run: python3 tests/beta1910_beta13_snapshot_smoke.py
 
-      - name: Verify Beta14 Bloom Tenang bloom and snapshot hardening
+      - name: Verify Beta14 Bloom Tenang guard
         run: |
           python3 tests/beta1910_beta14_bloom_snapshot_smoke.py
           g++ -std=c++20 -Wall -Wextra -Werror -O2 -Isrc tests/beta1910_beta14_snapshot_smoke.cpp -o /tmp/lyra-beta14-snapshot && /tmp/lyra-beta14-snapshot
+
+      - name: Verify Beta15 Pulih Nyata hotfix guard
+        run: node tests/beta1910_beta15_hotfix_smoke.js
+
+      - name: Verify Beta16 Cari Aman search-crash guard
+        run: python3 tests/beta1910_beta16_search_crash_smoke.py
+      - name: Verify Beta17 Baris Nyata undef guard
+        run: node tests/beta1910_beta17_undef_smoke.js
 
       - name: Verify Beta8 ambience transition and composition presets
         run: g++ -std=c++20 -Wall -Wextra -Werror tests/beta8_policy_smoke.cpp -o /tmp/lyra-beta8-policy && /tmp/lyra-beta8-policy
@@ -555,6 +574,7 @@ jobs:
               assert b"Lcom/reaaurelis/levimusic/embedded/WordTimedTtml;" in dex
               assert b"Lcom/reaaurelis/levimusic/embedded/WordTimedYrc;" in dex
               assert b"Lcom/reaaurelis/levimusic/embedded/EmbeddedDownloads;" in dex
+              assert b"no streams returned by provider" in dex, "Beta15 resolve error missing"
           PY
 
       - name: Configure ARM64 Android
