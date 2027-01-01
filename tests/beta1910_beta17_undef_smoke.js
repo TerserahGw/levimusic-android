@@ -176,25 +176,25 @@ if (api) {
   }
 }
 
-// --- Metadata Beta17 (default path only; skipped for the Beta16
+// --- Metadata Stable candidate (default path only; skipped for the Beta16
 // FAIL-proof run against a temp html). ---
 if (!custom) {
   const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
-  check(read('BETA_ITERATION').trim() === '17', 'BETA_ITERATION is 17');
+  check(read('BETA_ITERATION').trim() === '0', 'BETA_ITERATION is 0 (stable)');
   const manifest = JSON.parse(read('manifest.json'));
   const levimod = JSON.parse(read('levimod.json'));
-  check(manifest.version === '1.9.10017', 'manifest version 1.9.10017');
-  check(levimod.version === '1.9.10017', 'levimod version 1.9.10017');
-  check('Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack' in levimod.release_assets.labels,
-    'levimod label filename Beta17');
-  check(Object.values(levimod.release_assets.labels).some((v) => v.includes('Beta17')),
-    'levimod label Beta17');
-  check(levimod.changelog.startsWith('1.9.10017 Beta (Beta17) Baris Nyata'),
-    'levimod changelog prepended Beta17 Baris Nyata');
-  check(read('src/DiscordPresence.hpp').includes('kMarkerVersion = "1.9.10017"'),
-    'Discord marker 1.9.10017');
-  check(read('metadata/levimc.toml').includes('1.9.10017 Beta'),
-    'levimc.toml display comment Beta17');
+  check(manifest.version === '1.9.10', 'manifest version 1.9.10');
+  check(levimod.version === '1.9.10', 'levimod version 1.9.10');
+  check('Aurelis-Lyra-1.9.10-arm64-v8a.levipack' in levimod.release_assets.labels,
+    'levimod label filename Stable');
+  check(Object.values(levimod.release_assets.labels).some((v) => v.includes('Stable')),
+    'levimod label Stable');
+  check(levimod.changelog.startsWith('1.9.10 Stable candidate'),
+    'levimod changelog prepended Stable candidate');
+  check(read('src/DiscordPresence.hpp').includes('kMarkerVersion = "1.9.10"'),
+    'Discord marker 1.9.10');
+  check(read('metadata/levimc.toml').includes('1.9.10 Stable candidate'),
+    'levimc.toml display comment Stable candidate');
   check(read('metadata/levimc.toml').includes('version = "1.9.10"'),
     'levimc.toml stays target stable 1.9.10');
   check(fs.statSync(htmlPath).size <= 612000,

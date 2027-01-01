@@ -93,22 +93,22 @@ for token in key_tokens:
     check(token in src, f"segment key input missing: {token}")
 
 # --- Metadata Beta14 ---
-check((ROOT / "BETA_ITERATION").read_text().strip() == "17",
-      "BETA_ITERATION != 17")
+check((ROOT / "BETA_ITERATION").read_text().strip() == "0",
+      "BETA_ITERATION != 0 (stable)")
 manifest = json.loads((ROOT / "manifest.json").read_text())
 levimod = json.loads((ROOT / "levimod.json").read_text())
-check(manifest["version"] == "1.9.10017", "manifest != 1.9.10017")
-check(levimod["version"] == "1.9.10017", "levimod != 1.9.10017")
+check(manifest["version"] == "1.9.10", "manifest != 1.9.10")
+check(levimod["version"] == "1.9.10", "levimod != 1.9.10")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10-arm64-v8a.levipack" in labels,
       "levipack filename != Beta14")
 check("Bloom Tenang" in levimod["changelog"]
       and "docs/1.9.10-BETA14.md" in levimod["changelog"],
       "changelog missing Beta14")
 check('version = "1.9.10"' in (ROOT / "metadata/levimc.toml").read_text(),
       "levimc.toml != target stable 1.9.10")
-check('"1.9.10017"' in (ROOT / "src/DiscordPresence.hpp").read_text(),
-      "Discord marker version != 1.9.10017")
+check('"1.9.10"' in (ROOT / "src/DiscordPresence.hpp").read_text(),
+      "Discord marker version != 1.9.10")
 doc_path = ROOT / "docs/1.9.10-BETA14.md"
 doc = doc_path.read_text(encoding="utf-8") if doc_path.exists() else ""
 for token in ("Bloom Tenang", "1.9.10014 Beta", "bloom", "snapshot",

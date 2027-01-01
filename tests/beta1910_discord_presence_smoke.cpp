@@ -597,7 +597,7 @@ int main() {
             std::string("version=") + kMarkerVersion + "\r\nstage=bind\r\n");
         assert(crlf.stage == "bind" && crlf.version == kMarkerVersion);
         // Beta13 marker version + wording.
-        assert(std::string(kMarkerVersion) == "1.9.10017");
+        assert(std::string(kMarkerVersion) == "1.9.10");
         assert(disabledDetail("bind").find(
                    "didn't finish connecting last launch") !=
                std::string::npos);

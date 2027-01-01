@@ -31,16 +31,16 @@ def check(cond, msg):
 
 
 # Identity.
-check(read("BETA_ITERATION").strip() == "17", "BETA_ITERATION != 17")
+check(read("BETA_ITERATION").strip() == "0", "BETA_ITERATION != 0 (stable)")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10017", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10017", "levimod != 1.9.10009")
-check("Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10", "levimod != 1.9.10009")
+check("Aurelis-Lyra-1.9.10-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10017 Beta" in read("metadata/levimc.toml"),
+check("1.9.10 Stable candidate" in read("metadata/levimc.toml"),
       "levimc.toml display comment not updated")
 doc6 = read("docs/1.9.10-BETA6.md")
 for token in ("Discord Bridge Fix", "1.9.10006 Beta", "592000", "10910",

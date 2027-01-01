@@ -82,18 +82,18 @@ def check(cond, msg):
 
 # --- Metadata 1.9.10 Beta7 ---
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
-check(read("RELEASE_CHANNEL").strip() == "beta", "RELEASE_CHANNEL != beta")
-check(read("BETA_ITERATION").strip() == "17", "BETA_ITERATION != 17")
+check(read("RELEASE_CHANNEL").strip() == "stable", "RELEASE_CHANNEL != stable")
+check(read("BETA_ITERATION").strip() == "0", "BETA_ITERATION != 0 (stable)")
 check("1.9.8" + "1".zfill(3) == "1.9.8001", "format example 1.9.8001 broken")
 check("1.9.12" + "1".zfill(3) == "1.9.12001", "format example 1.9.12001 broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10017", "manifest version != 1.9.10009")
-check(levimod["version"] == "1.9.10017", "levimod version != 1.9.10009")
+check(manifest["version"] == "1.9.10", "manifest version != 1.9.10009")
+check(levimod["version"] == "1.9.10", "levimod version != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack" in labels,
-      "levimod asset filename != Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack")
-check(any("Beta17" in v for v in labels.values()), "levimod label not Beta17")
+check("Aurelis-Lyra-1.9.10-arm64-v8a.levipack" in labels,
+      "levimod asset filename != Aurelis-Lyra-1.9.10-arm64-v8a.levipack")
+check(any("Stable" in v for v in labels.values()), "levimod label not Beta17")
 check("Comet Sejati" in levimod["changelog"]
       and "1.9.10012 Beta" in levimod["changelog"]
       and "docs/1.9.10-BETA12.md" in levimod["changelog"]

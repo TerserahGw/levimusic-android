@@ -121,7 +121,7 @@ inline constexpr int64_t kBinderAliveCheckMs = 5000;
 // exact version at a current stage disables Discord; anything else
 // (older/newer version, missing version, legacy SDK-era stage) is
 // stale and cleared.  Bump together with BETA_ITERATION/manifest.
-inline constexpr const char* kMarkerVersion = "1.9.10017";
+inline constexpr const char* kMarkerVersion = "1.9.10";
 
 inline int64_t monotonicMs() {
     using namespace std::chrono;

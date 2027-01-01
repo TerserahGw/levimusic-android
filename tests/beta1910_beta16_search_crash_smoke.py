@@ -128,28 +128,28 @@ try:
 except Exception as exc:
     print(f"node fixture unavailable ({exc}); token checks only")
 
-# Metadata Beta17 (current-version guards).
-check((ROOT / "BETA_ITERATION").read_text().strip() == "17",
-      "BETA_ITERATION != 17")
+# Metadata Stable candidate (current-version guards).
+check((ROOT / "BETA_ITERATION").read_text().strip() == "0",
+      "BETA_ITERATION != 0 (stable)")
 manifest = json.loads((ROOT / "manifest.json").read_text())
 levimod = json.loads((ROOT / "levimod.json").read_text())
-check(manifest["version"] == "1.9.10017", "manifest != 1.9.10017")
-check(levimod["version"] == "1.9.10017", "levimod != 1.9.10017")
-check("Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack"
+check(manifest["version"] == "1.9.10", "manifest != 1.9.10")
+check(levimod["version"] == "1.9.10", "levimod != 1.9.10")
+check("Aurelis-Lyra-1.9.10-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack label filename")
-check(any("Beta17" in v
+check(any("Stable" in v
           for v in levimod["release_assets"]["labels"].values()),
-      "label not Beta17")
+      "label not Stable")
 check("Cari Aman" in levimod["changelog"]
       and "docs/1.9.10-BETA16.md" in levimod["changelog"],
       "changelog missing Beta16")
 check('version = "1.9.10"' in (ROOT / "metadata/levimc.toml").read_text(),
       "levimc.toml != target stable 1.9.10")
-check("1.9.10017 Beta" in (ROOT / "metadata/levimc.toml").read_text(),
-      "levimc.toml display comment not Beta17")
-check('kMarkerVersion = "1.9.10017"'
+check("1.9.10 Stable candidate" in (ROOT / "metadata/levimc.toml").read_text(),
+      "levimc.toml display comment not Stable candidate")
+check('kMarkerVersion = "1.9.10"'
       in (ROOT / "src/DiscordPresence.hpp").read_text(),
-      "Discord marker version != 1.9.10017")
+      "Discord marker version != 1.9.10")
 check((ROOT / "docs/1.9.10-BETA16.md").exists(),
       "docs/1.9.10-BETA16.md missing")
 check('Beta16 "Cari Aman" (1.9.10016 Beta)'

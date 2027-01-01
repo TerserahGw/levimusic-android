@@ -28,17 +28,17 @@ def check(cond, msg):
 
 
 check(read("VERSION").strip() == "1.9.10", "VERSION != 1.9.10")
-check(read("RELEASE_CHANNEL").strip() == "beta", "channel != beta")
-check(read("BETA_ITERATION").strip() == "17", "BETA_ITERATION != 17")
+check(read("RELEASE_CHANNEL").strip() == "stable", "channel != stable")
+check(read("BETA_ITERATION").strip() == "0", "BETA_ITERATION != 0 (stable)")
 check("1.9.10" + "9".zfill(3) == "1.9.10009", "format example broken")
 manifest = json.loads(read("manifest.json"))
 levimod = json.loads(read("levimod.json"))
-check(manifest["version"] == "1.9.10017", "manifest != 1.9.10009")
-check(levimod["version"] == "1.9.10017", "levimod != 1.9.10009")
+check(manifest["version"] == "1.9.10", "manifest != 1.9.10009")
+check(levimod["version"] == "1.9.10", "levimod != 1.9.10009")
 labels = levimod["release_assets"]["labels"]
-check("Aurelis-Lyra-1.9.10017-Beta-arm64-v8a.levipack" in labels,
+check("Aurelis-Lyra-1.9.10-arm64-v8a.levipack" in labels,
       "levimod asset filename != Beta9 levipack")
-check(any("Beta17" in v for v in labels.values()), "label not Beta17")
+check(any("Stable" in v for v in labels.values()), "label not Stable")
 for token in ("Comet Sejati", "1.9.10012 Beta", "612000", "10910",
               "docs/1.9.10-BETA12.md", "default off",
               "Incursion unchanged"):

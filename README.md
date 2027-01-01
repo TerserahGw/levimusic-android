@@ -16,6 +16,12 @@ Aurelis Lyra brings an integrated music player, synchronized 3D lyrics and music
 | Cinematic | Experimental music-aware Cinematic AFK View with adaptive shots, letterbox lyrics and track transitions |
 | Personalization | Classic and Modern interfaces, adjustable effects, visual presets and adaptive performance |
 
+## 1.9.10 Stable candidate
+
+- **Stable candidate (plain 1.9.10):** label/version flip from the
+  Beta17 source for device testing; no feature or behaviour
+  change. Not merged or released yet. See docs/1.9.10-STABLE.md.
+
 ## 1.9.10 Beta
 
 - **Beta17 "Baris Nyata" (1.9.10017 Beta):** hotfix baris
