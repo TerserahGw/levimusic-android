@@ -5,7 +5,7 @@ java = (root / "standalone_browser/src/com/reaaurelis/levimusic/standalone/Music
 gradle = (root / "embedded_engine/build.gradle").read_text()
 native = (root / "src/LeviMusic.cpp").read_text()
 
-assert "NewPipeExtractor:v0.27.2" in gradle
+assert "NewPipeExtractor:v0.27.3" in gradle
 assert "NewPipeExtractor:v0.27.1" not in gradle
 assert 'studioStatus' in native  # dormant compatibility state; Modern UI never requests it
 for boundary in (
