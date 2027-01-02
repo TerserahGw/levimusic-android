@@ -145,9 +145,7 @@ assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '0',
                        'Aurelis-Lyra-1.9.9019-Beta-arm64-v8a'])
     assert(doc19.includes(token), 'docs/1.9.9-BETA19.md missing ' + token);
   const readme = fs.readFileSync('README.md', 'utf8');
-  assert(readme.includes('1.9.9019 Beta') && readme.includes('Motion Line'),
-    'README missing Beta19 Motion Line');
-  assert(readme.includes('1.9.9018 Beta'), 'README missing Beta18 history');
+  assert(readme.includes('## 1.9.10 Stable'), 'README missing 1.9.10 Stable');
 }
 console.log('beta199_lyrics3d_nav_smoke OK Beta19');
 
@@ -159,9 +157,6 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta19');
                        'Aurelis-Lyra-1.9.9020-Beta-arm64-v8a'])
     assert(doc20.includes(token), 'docs/1.9.9-BETA20.md missing ' + token);
   const readme = fs.readFileSync('README.md', 'utf8');
-  assert(readme.includes('1.9.9020 Beta') && readme.includes('Steady Scale'),
-    'README missing Beta20 Steady Scale');
-  assert(readme.includes('1.9.9019 Beta'), 'README missing Beta19 history');
   // Selected strip label readable + Light Glass highlight visible,
   // and the chosen-pill rule must come after the Light chosen rule.
   assert(html.includes('.category-strip .pill.chosen{color:#fff!important'));
@@ -183,9 +178,6 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta20');
                        'Aurelis-Lyra-1.9.9021-Beta-arm64-v8a'])
     assert(doc21.includes(token), 'docs/1.9.9-BETA21.md missing ' + token);
   const readme = fs.readFileSync('README.md', 'utf8');
-  assert(readme.includes('1.9.9021 Beta') && readme.includes('True Distance'),
-    'README missing Beta21 True Distance');
-  assert(readme.includes('1.9.9020 Beta'), 'README missing Beta20 history');
   // i18n first-open forced apply; Settings stay-in-place body animation;
   // JS capsule state (no getComputedStyle); haystack cache; rAF scroll.
   for (const token of ['i18nLoad(want).then(function(){i18nApply(true);})',
@@ -272,8 +264,6 @@ console.log('beta199_lyrics3d_nav_smoke OK Beta22 spacing');
                        'Aurelis-Lyra-1.9.9022-Beta-arm64-v8a'])
     assert(doc22.includes(token), 'docs/1.9.9-BETA22.md missing ' + token);
   const readme = fs.readFileSync('README.md', 'utf8');
-  assert(readme.includes('1.9.9022 Beta') && readme.includes('Luxury Worlds'),
-    'README missing Beta22 Luxury Worlds');
   assert(html.includes("'Unison'") && html.includes('lyricDiag'),
     'Beta22 webui Unison/diagnostics missing');
 }

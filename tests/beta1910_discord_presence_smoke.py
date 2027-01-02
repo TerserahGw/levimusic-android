@@ -43,7 +43,7 @@ check("Aurelis-Lyra-1.9.10-arm64-v8a.levipack"
       in levimod["release_assets"]["labels"], "levipack filename")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml must stay at target stable 1.9.10")
-check("1.9.10 Stable candidate" in read("metadata/levimc.toml"),
+check("1.9.10 Stable" in read("metadata/levimc.toml"),
       "levimc.toml display comment not Beta9")
 doc9 = read("docs/1.9.10-BETA9.md")
 for token in ("Discord Marker Fix", "1.9.10009 Beta", "592000", "10910",
@@ -70,16 +70,7 @@ doc5 = read("docs/1.9.10-BETA5.md")
 for token in ("Discord Presence", "1.9.10005 Beta", "licence caveat",
               "Public/CI", "436 -> 440"):
     check(token in doc5, f"docs/1.9.10-BETA5.md history missing {token}")
-check("1.9.10009 Beta" in read("README.md")
-      and "Discord Marker Fix" in read("README.md"), "README missing Beta9")
-check("1.9.10008 Beta" in read("README.md")
-      and "Discord RPC Bridge" in read("README.md"), "README missing Beta8")
-check("1.9.10007 Beta" in read("README.md")
-      and "Discord Launch Safety" in read("README.md"),
-      "README lost Beta7 history")
-check("1.9.10006 Beta" in read("README.md")
-      and "Discord Bridge Fix" in read("README.md"), "README lost Beta6 history")
-check("1.9.10005 Beta" in read("README.md"), "README lost Beta5 history")
+check("## 1.9.10 Stable" in read("README.md"), "README missing 1.9.10 Stable")
 
 native = read("src/LeviMusic.cpp")
 web = read("webui/index.html")

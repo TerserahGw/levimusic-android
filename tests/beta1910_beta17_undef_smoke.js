@@ -176,7 +176,7 @@ if (api) {
   }
 }
 
-// --- Metadata Stable candidate (default path only; skipped for the Beta16
+// --- Metadata Stable (default path only; skipped for the Beta16
 // FAIL-proof run against a temp html). ---
 if (!custom) {
   const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -189,12 +189,12 @@ if (!custom) {
     'levimod label filename Stable');
   check(Object.values(levimod.release_assets.labels).some((v) => v.includes('Stable')),
     'levimod label Stable');
-  check(levimod.changelog.startsWith('1.9.10 Stable candidate'),
-    'levimod changelog prepended Stable candidate');
+  check(levimod.changelog.startsWith('1.9.10 Stable'),
+    'levimod changelog prepended Stable');
   check(read('src/DiscordPresence.hpp').includes('kMarkerVersion = "1.9.10"'),
     'Discord marker 1.9.10');
-  check(read('metadata/levimc.toml').includes('1.9.10 Stable candidate'),
-    'levimc.toml display comment Stable candidate');
+  check(read('metadata/levimc.toml').includes('1.9.10 Stable'),
+    'levimc.toml display comment Stable');
   check(read('metadata/levimc.toml').includes('version = "1.9.10"'),
     'levimc.toml stays target stable 1.9.10');
   check(fs.statSync(htmlPath).size <= 612000,

@@ -134,7 +134,7 @@ const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' 
   assert(async_.includes('.put("error",diagError)'), 'diagError published');
 }
 
-// --- Metadata Stable candidate ---
+// --- Metadata Stable ---
 {
   assert.strictEqual(fs.readFileSync('BETA_ITERATION', 'utf8').trim(), '0');
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
@@ -143,7 +143,7 @@ const pick = (a, b) => { const i = script.indexOf(a); assert(i >= 0, 'missing ' 
   assert.strictEqual(levimod.version, '1.9.10');
   assert('Aurelis-Lyra-1.9.10-arm64-v8a.levipack' in levimod.release_assets.labels);
   assert(fs.readFileSync('src/DiscordPresence.hpp', 'utf8').includes('kMarkerVersion = "1.9.10"'));
-  assert(fs.readFileSync('metadata/levimc.toml', 'utf8').includes('1.9.10 Stable candidate'));
+  assert(fs.readFileSync('metadata/levimc.toml', 'utf8').includes('1.9.10 Stable'));
   assert(fs.existsSync('docs/1.9.10-BETA15.md'), 'beta15 doc');
 }
 console.log('beta1910_beta15_hotfix_smoke OK (webui ' + bytes + '/612000)');

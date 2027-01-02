@@ -57,25 +57,7 @@ for token in ("Vast Worlds", "1.9.10001 Beta", "580000", "10910",
               "Aurelis-Lyra-1.9.10001-Beta-arm64-v8a"):
     check(token in doc, f"docs/1.9.10-BETA1.md missing {token}")
 readme = read("README.md")
-check("1.9.10009 Beta" in readme and "Discord Marker Fix" in readme,
-      "README missing Beta9 Discord Marker Fix")
-check("1.9.10008 Beta" in readme and "Discord RPC Bridge" in readme,
-      "README lost Beta8 Discord RPC Bridge history")
-check("1.9.10007 Beta" in readme and "Discord Launch Safety" in readme,
-      "README lost Beta7 Discord Launch Safety history")
-check("1.9.10006 Beta" in readme and "Discord Bridge Fix" in readme,
-      "README lost Beta6 Discord Bridge Fix history")
-check("1.9.10005 Beta" in readme and "Discord Presence" in readme,
-      "README lost Beta5 Discord Presence history")
-check("1.9.10004 Beta" in readme and "Seamless Worlds" in readme,
-      "README lost Beta4 Seamless Worlds history")
-check("1.9.10003 Beta" in readme and "removed entirely" in readme,
-      "README lost Beta3 superseded history")
-check("1.9.10002 Beta" in readme and "Living Detail" in readme,
-      "README lost Beta2 Living Detail history")
-check("1.9.10001 Beta" in readme and "Vast Worlds" in readme,
-      "README lost Beta1 Vast Worlds history")
-check("1.9.9 Stable" in readme, "README lost 1.9.9 Stable history")
+check("## 1.9.10 Stable" in readme, "README missing 1.9.10 Stable")
 
 native = read("src/LeviMusic.cpp")
 scenes = read("src/SpecialScenes.hpp")

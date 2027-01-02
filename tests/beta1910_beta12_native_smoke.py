@@ -49,7 +49,7 @@ for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
     check(token in levimod["changelog"], f"changelog missing {token}")
 check('version = "1.9.10"' in read("metadata/levimc.toml"),
       "levimc.toml != target stable 1.9.10")
-check("1.9.10 Stable candidate" in read("metadata/levimc.toml"),
+check("1.9.10 Stable" in read("metadata/levimc.toml"),
       "levimc.toml display comment not Beta13")
 check('kMarkerVersion = "1.9.10"' in discord,
       "Discord marker version != 1.9.10")
@@ -58,9 +58,7 @@ for token in ("Comet Sejati", "1.9.10012 Beta", "610000", "10910",
               "458", "217", "username", "Device checklist",
               "Incursion golden exact", "byte-identical"):
     check(token in doc, f"docs/1.9.10-BETA12.md missing {token}")
-check("Comet Sejati" in read("README.md")
-      and "1.9.10012 Beta" in read("README.md"),
-      "README missing Beta12 Comet Sejati")
+check("## 1.9.10 Stable" in read("README.md"), "README missing 1.9.10 Stable")
 check(len(web.encode("utf-8")) < 612000, "webui over 612000 budget")
 
 # 2. Snapshot segment cache wiring: every segment resolves

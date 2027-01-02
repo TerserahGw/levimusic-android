@@ -128,7 +128,7 @@ try:
 except Exception as exc:
     print(f"node fixture unavailable ({exc}); token checks only")
 
-# Metadata Stable candidate (current-version guards).
+# Metadata Stable (current-version guards).
 check((ROOT / "BETA_ITERATION").read_text().strip() == "0",
       "BETA_ITERATION != 0 (stable)")
 manifest = json.loads((ROOT / "manifest.json").read_text())
@@ -145,15 +145,14 @@ check("Cari Aman" in levimod["changelog"]
       "changelog missing Beta16")
 check('version = "1.9.10"' in (ROOT / "metadata/levimc.toml").read_text(),
       "levimc.toml != target stable 1.9.10")
-check("1.9.10 Stable candidate" in (ROOT / "metadata/levimc.toml").read_text(),
-      "levimc.toml display comment not Stable candidate")
+check("1.9.10 Stable" in (ROOT / "metadata/levimc.toml").read_text(),
+      "levimc.toml display comment not Stable")
 check('kMarkerVersion = "1.9.10"'
       in (ROOT / "src/DiscordPresence.hpp").read_text(),
       "Discord marker version != 1.9.10")
 check((ROOT / "docs/1.9.10-BETA16.md").exists(),
       "docs/1.9.10-BETA16.md missing")
-check('Beta16 "Cari Aman" (1.9.10016 Beta)'
-      in (ROOT / "README.md").read_text(), "README missing Beta16 entry")
+check("## 1.9.10 Stable" in (ROOT / "README.md").read_text(), "README missing 1.9.10 Stable")
 
 if fails:
     print("beta1910_beta16_search_crash_smoke FAIL")

@@ -1,8 +1,8 @@
 format = 4
 id = "github.com/TerserahGw/Aurelis-Lyra"
 version = "1.9.10"
-# Distribution/stable sync identity for LeviMC: 1.9.10 Stable candidate
-# (plain 1.9.10 in manifest/levimod/CMake). URLs go live at Stable merge.
+# Distribution/stable sync identity for LeviMC: 1.9.10 Stable
+# (plain 1.9.10 in manifest/levimod/CMake).
 
 [info]
 name = "Aurelis Lyra"

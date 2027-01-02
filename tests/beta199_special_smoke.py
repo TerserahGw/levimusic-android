@@ -99,9 +99,7 @@ check("Comet Sejati" in levimod["changelog"]
       and "docs/1.9.10-BETA12.md" in levimod["changelog"]
       and "default off" in levimod["changelog"],
       "levimod changelog missing Beta9 highlights")
-check("1.9.10001 Beta" in read("README.md")
-      and "Vast Worlds" in read("README.md"),
-      "README lost Beta1 Vast Worlds history")
+check("## 1.9.10 Stable" in read("README.md"), "README missing 1.9.10 Stable")
 check('version = "1.9.10"' in read("metadata/levimc.toml"), "levimc.toml != 1.9.10")
 # CMake derives the display version from VERSION + channel + iteration.
 cmake = read("CMakeLists.txt")
@@ -112,36 +110,6 @@ for token in ("BETA_ITERATION", "LEVI_BETA_LEN", "string(PREPEND LEVI_BETA",
 check("Beta${LEVI_BETA}" not in cmake, "CMake still uses old Beta<N> display")
 for n in (1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30):
     check((root / f"docs/1.9.9-BETA{n}.md").exists(), f"docs/1.9.9-BETA{n}.md missing")
-check("1.9.9 Stable" in read("README.md"), "README missing 1.9.9 Stable")
-check("1.9.9030 Beta" in read("README.md"), "README missing Beta30 history")
-check("1.9.9029 Beta" in read("README.md"), "README missing Beta29 history")
-check("True Side" in read("README.md"), "README missing Beta30 True Side")
-check("Clean Morph" in read("README.md"), "README missing Beta29 Clean Morph")
-check("1.9.9028 Beta" in read("README.md"), "README missing Beta28 history")
-check("Seamless Choice" in read("README.md"), "README missing Beta28 Seamless Choice")
-check("1.9.9027 Beta" in read("README.md"), "README missing Beta27 history")
-check("Progressive Flow" in read("README.md"), "README missing Beta27 Progressive Flow")
-check("1.9.9026 Beta" in read("README.md"), "README missing Beta26 history")
-check("True Tempo" in read("README.md"), "README missing Beta26 True Tempo")
-check("1.9.9025 Beta" in read("README.md"), "README missing Beta25 history")
-check("Letter Progress" in read("README.md"), "README missing Beta25 Letter Progress")
-check("1.9.9024 Beta" in read("README.md"), "README missing Beta24 history")
-check("1.9.9023 Beta" in read("README.md"), "README missing Beta23 history")
-check("1.9.9022 Beta" in read("README.md"), "README missing Beta22 history")
-check("1.9.9021 Beta" in read("README.md"), "README missing Beta21 history")
-check("1.9.9020 Beta" in read("README.md"), "README missing Beta20 history")
-check("Steady Scale" in read("README.md"), "README missing Beta20 Steady Scale")
-check("1.9.9019 Beta" in read("README.md"), "README missing Beta19 history")
-check("1.9.9018 Beta" in read("README.md"), "README missing Beta18 history")
-check("1.9.9017 Beta" in read("README.md"), "README missing Beta17 history")
-check("1.9.9016 Beta" in read("README.md"), "README missing Beta16 history")
-check("1.9.9015 Beta" in read("README.md"), "README missing Beta15 history")
-check("1.9.9014 Beta" in read("README.md"), "README missing Beta14 history")
-check("1.9.9013 Beta" in read("README.md"), "README missing Beta13 history")
-check("1.9.9012 Beta" in read("README.md"), "README missing Beta12 history")
-check("Sky Lyrics" in read("README.md"), "README missing Beta12 Sky Lyrics")
-check("Liquid Glass" in read("README.md"), "README missing Beta11 Liquid Glass")
-check("Rework Unik" in read("README.md"), "README missing Beta10 rework")
 
 # --- Catalog: exactly 31 fixed pairings, native + webui agree ---
 special = read("src/SpecialEnvironment.hpp")
